@@ -116,7 +116,12 @@ extension PlaybackControlsView {
     }
 
     private var repeatButtonIcon: String {
-        switch viewModel.repeatMode {
+        Self.repeatIcon(viewModel.repeatMode)
+    }
+
+    /// The Repeat button's symbol for `mode`, here and in the pop-out player.
+    static func repeatIcon(_ mode: MusicRepeatMode) -> String {
+        switch mode {
         case .off, .context:
             "repeat"
         case .track:
@@ -129,7 +134,12 @@ extension PlaybackControlsView {
     }
 
     private var repeatAccessibilityLabel: String {
-        switch viewModel.repeatMode {
+        Self.repeatAccessibilityLabel(viewModel.repeatMode)
+    }
+
+    /// What VoiceOver says for the Repeat button in `mode`.
+    static func repeatAccessibilityLabel(_ mode: MusicRepeatMode) -> String {
+        switch mode {
         case .off:
             SpotiglassL10n.string("playback.repeat.off")
         case .context:
