@@ -232,6 +232,10 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
         try? await source.syncsLibraryToThisMac()
     }
 
+    func playlistLeavesWithTheLibrary(_ playlistID: String) -> Bool {
+        MusicKitContentSource.isLibraryPlaylistID(playlistID)
+    }
+
     func playlistTrackCounts(playlistIDs: [String]) async -> [String: Int] {
         guard !playlistIDs.isEmpty else { return [:] }
         var counts: [String: Int] = [:]

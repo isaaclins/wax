@@ -53,7 +53,7 @@ extension PlaylistBrowserView {
                 playURI: { uri in await playbackVM.play(uri: uri) },
                 markStale: { id, stale in store.markStale(id: id, stale) },
                 detailState: { browserVM.detailState },
-                playlistIsAwayFromThisMac: { browserVM.playlistsAwayFromThisMac.contains($0) }
+                playlistIsAwayFromThisMac: { browserVM.isPlaylistAwayFromThisMac($0) }
             )
         )
     }
