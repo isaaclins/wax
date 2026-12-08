@@ -210,6 +210,9 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `settings.shortcut` | Press a new shortcut in Settings' Keyboard page (the field shows it) | 94-96 → 21-29 | 102 → 36 | fixed in #815 |
 | `lyrics.holdLine` | Holding the lyrics, drag one line further (the next line is held) | 42-44 | 45-47 | |
 | `lyrics.holdRelease` | Let go of the held lyrics (the hold ends, the timing is saved) | 41-43 | 42-45 | |
+| `popOut.toggle.click` | Click Play/Pause in the pop-out (in front, as after a first click on it) | 35-43 | 36-47 | #977 |
+| `popOut.resize` | A two-finger swipe grows or shrinks the pop-out, until the glass starts to move | 25-33 | 29-35 | #977 |
+| `popOut.resize.frames` | The slowest frame of that resize: the frame where the window itself changes size misses one refresh (held to 16.7 ms) | 9-19 | 19-28 | #977, listed for #993 |
 | `popOut.holdLine` | The same drag in the pop-out | 40-43 | 44-52 | #879 |
 | `popOut.holdRelease` | Letting go in the pop-out | 38-45 → 36-41 | 43-50 → 38-44 | #879 ¶ |
 | `popOut.strip.holdLine` | The same drag in the pop-out's one-line strip | 22-34 | 25-36 | |
@@ -238,8 +241,8 @@ line's height (up, or back down when the last line is held), from the drag event
 frame that shows the next line held, or the release, to the first frame after the hold ended with
 the song's new timing saved. After each try it forgets that timing, so nothing stays shifted. The
 lyrics come from LRCLIB as in any screenshot-mode run, so these steps need the network. The
-pop-out is opened from the menu command and sized by the probe: its usual 340 by 460 points, then
-340 by 100 for the strip, and put back as it was afterwards. In the lyrics view both stayed
+pop-out is opened from the menu command and set by the probe to its size with lyrics, then to the
+slim size for the strip (#977), and put back as it was afterwards. In the lyrics view both stayed
 under 50 ms in every run. In the pop-out they went over it in some runs, the strip's release in
 every one (#867).
 
