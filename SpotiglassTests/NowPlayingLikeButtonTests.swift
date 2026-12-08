@@ -225,8 +225,14 @@ final class NowPlayingLikeButtonTests: XCTestCase {
     /// The player bar's heart and the pop-out's are one heart on one state (#1003): a click in the
     /// real player bar fills the pop-out's at once, a click in the pop-out empties the bar's, the
     /// song is looked up once for both, and each click goes out once.
+    ///
+    /// No step waits on the wall clock (#1042): the player's timers run on a clock only the test
+    /// moves, each step waits for the signal the step before it gives (the lookup, the save held
+    /// at the gate, the hub's edit), and a step whose signal never comes ends the test there,
+    /// with the held save let go, instead of every later step waiting out its own time too.
     func testThePlayerBarAndThePopOutShowOneHeart() async throws {
         let (gate, open) = AsyncStream<Void>.makeStream()
+        addTeardownBlock { open.finish() }
         let api = MockBrowsingAPI(
             playlistResults: [], trackResults: [:],
             saveTracksHandler: { _ in
@@ -234,8 +240,10 @@ final class NowPlayingLikeButtonTests: XCTestCase {
             },
             savedTrackStatusesHandler: { ids in ids.map { _ in false } })
         let hub = LikedSongsHub { $0 == .spotify ? api : nil }
+        let key = LikedSongsHub.Key(service: .spotify, id: "t1")
         let playback = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()),
+            clock: ManualPlaybackClock())
         playback.handle(.ready(deviceID: "device-1"))
         playback.handle(.stateChanged(playing("spotify:track:t1"), isPaused: false, nextTracks: []))
         let bar = host(
@@ -244,33 +252,40 @@ final class NowPlayingLikeButtonTests: XCTestCase {
             size: CGSize(width: 900, height: 160))
         let popOut = show("spotify:track:t1", hub: hub, placement: .artwork)
 
-        let ready = await AppKitTestSupport.settle(until: {
+        try await step("both hearts show the lookup's answer") {
             [bar, popOut].allSatisfy {
                 self.heart(in: $0)?.isEnabled == true
                     && self.heart(in: $0)?.accessibilityLabel() == self.label(isLiked: false)
             }
-        })
-        XCTAssertTrue(ready, "both hearts show the lookup's answer")
+        }
         XCTAssertEqual(api.savedTrackStatusesCalls, [["t1"]], "one lookup answers both")
 
         try XCTUnwrap(heart(in: bar)).performClick(nil)
-        let shown = await AppKitTestSupport.settle(until: {
+        try await step("the bar's click reached Spotify, which holds the save") {
+            api.saveTracksCalls == [["t1"]] && hub.isEditing(key)
+        }
+        try await step("the bar's like filled the pop-out's heart before Spotify answered") {
             self.heart(in: popOut)?.accessibilityLabel() == self.label(isLiked: true)
-        })
-        XCTAssertTrue(shown, "the bar's like filled the pop-out's heart before Spotify answered")
+        }
         open.yield()
         open.finish()
-        let liked = await AppKitTestSupport.settle(until: {
-            api.saveTracksCalls == [["t1"]] && !hub.isEditing(LikedSongsHub.Key(service: .spotify, id: "t1"))
-        })
-        XCTAssertTrue(liked, "the like went out")
+        try await step("the like went out") { !hub.isEditing(key) }
 
         try XCTUnwrap(heart(in: popOut)).performClick(nil)
-        let unliked = await AppKitTestSupport.settle(until: {
+        try await step("the pop-out's unlike emptied the bar's heart") {
             api.removeSavedTracksCalls == [["t1"]]
                 && self.heart(in: bar)?.accessibilityLabel() == self.label(isLiked: false)
-        })
-        XCTAssertTrue(unliked, "the pop-out's unlike emptied the bar's heart")
+        }
         XCTAssertEqual(api.saveTracksCalls, [["t1"]], "each click went out once")
+    }
+
+    /// Waits for `signal`; when it doesn't come, the test fails here and stops (#1042).
+    private func step(_ what: String, until signal: () -> Bool) async throws {
+        guard await AppKitTestSupport.settle(until: signal) else { throw StepFailed(what: what) }
+    }
+
+    private struct StepFailed: Error, CustomStringConvertible {
+        let what: String
+        var description: String { "never happened: \(what)" }
     }
 }
