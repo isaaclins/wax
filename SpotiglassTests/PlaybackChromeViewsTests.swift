@@ -1824,6 +1824,51 @@ final class PlaybackChromeViewsTests: XCTestCase {
         XCTAssertFalse(placement.coversSidebar)
     }
 
+    /// #1034: I press play, Spotify's page confirms it, then the media key pauses and resumes,
+    /// each change coming as soon as the bar shows the one before, well inside the play/pause
+    /// icon's 0.18 s swap. The bar showed the resume, but SwiftUI skipped the `onChange` that
+    /// logs it in 14 of 15 runs, so the log had no `bar updated to playing` for the resume.
+    func testQuickPlayStateChangesOnSpotifyEachGetTheirBarLine() {
+        var logged: [String] = []
+        let trace = PlaybackTrace(write: { logged.append($0) })
+        let playback = makePlayingPlayback(paused: true)
+        let controller = ViewTestHost.host(
+            PlaybackControlsView(
+                viewModel: playback, isLyricsPresented: .constant(false), openArtist: { _ in }, trace: trace),
+            size: CGSize(width: 900, height: 120)
+        )
+        defer { ViewTestHost.tearDownAll() }
+        func playPauseLabels() -> [String] {
+            func buttons(_ view: NSView) -> [NSButton] {
+                ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons)
+            }
+            let labels = [SpotiglassL10n.string("playback.pause"), SpotiglassL10n.string("playback.play")]
+            return buttons(controller.view).compactMap { $0.accessibilityLabel() }.filter(labels.contains)
+        }
+        func barLines() -> [String] {
+            logged.filter { $0.hasPrefix("bar updated to") }.map {
+                $0.components(separatedBy: " ").prefix(4).joined(separator: " ")
+            }
+        }
+        let play = [SpotiglassL10n.string("playback.play")]
+        let pause = [SpotiglassL10n.string("playback.pause")]
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { playPauseLabels() == play }), "\(playPauseLabels())")
+
+        playback.requestTogglePlayPause()
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { playPauseLabels() == pause }), "\(playPauseLabels())")
+        playback.handle(.stateChanged(Self.midnightCity(), isPaused: false, nextTracks: []))
+        playback.handle(.stateChanged(Self.midnightCity(), isPaused: true, nextTracks: []))
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { playPauseLabels() == play }), "\(playPauseLabels())")
+        playback.handle(.stateChanged(Self.midnightCity(), isPaused: false, nextTracks: []))
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { playPauseLabels() == pause }), "\(playPauseLabels())")
+
+        let expected = ["bar updated to playing", "bar updated to paused", "bar updated to playing"]
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { barLines() == expected }),
+            "a change the bar showed has no line in the log: \(barLines())"
+        )
+    }
+
     private func makePlayingPlayback(
         paused: Bool = false,
         artists: [String] = ["M83"]

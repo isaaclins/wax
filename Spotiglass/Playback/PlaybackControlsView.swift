@@ -1030,12 +1030,14 @@ struct PlaybackControlsView: View {
                 }
                 // The log says how long a press took to show (#645), the spinner too (#679).
                 // On the ZStack, which stays while the two take turns: the icon coming back after
-                // a start is a new view, and its own onChange wouldn't see it.
-                .onChange(of: playPauseShown) { _, shown in
-                    switch shown {
-                    case "starting": trace.barShowsStarting()
-                    case "pause.fill": trace.barShows("playing")
-                    default: trace.barShows("paused")
+                // a start is a new view, and anything on it wouldn't see the change.
+                .background {
+                    PlayPauseShownReporter(shown: playPauseShown) { shown in
+                        switch shown {
+                        case "starting": trace.barShowsStarting()
+                        case "pause.fill": trace.barShows("playing")
+                        default: trace.barShows("paused")
+                        }
                     }
                 }
             }
@@ -1552,6 +1554,35 @@ struct PlaybackControlsView: View {
         default:
             nil
         }
+    }
+}
+
+/// Calls `report` each time Play/Pause shows something new, for the log (#645, #679). An AppKit
+/// view's update instead of `onChange`: SwiftUI skipped `onChange` for a play state that changed
+/// again right after the last change, while it still drew the new state and updated the button
+/// beside it (#1034), so the log went without that change's line.
+private struct PlayPauseShownReporter: NSViewRepresentable {
+    let shown: String
+    let report: (String) -> Void
+
+    final class Coordinator {
+        var reported: String?
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        // What the bar shows when it appears isn't a change.
+        context.coordinator.reported = shown
+        return NSView(frame: .zero)
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        guard context.coordinator.reported != shown else { return }
+        context.coordinator.reported = shown
+        report(shown)
     }
 }
 

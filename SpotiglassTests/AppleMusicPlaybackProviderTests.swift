@@ -2569,6 +2569,58 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
             player.commands.filter { $0 == "pause" || $0 == "resume" }, [], "the app sent nothing: MusicKit did it")
     }
 
+    /// #1034 with Apple Music: I pause, play and pause again with the bar's button, each press as
+    /// soon as the bar shows the one before, inside the play/pause icon's 0.18 s swap. Every
+    /// change the bar shows gets its `bar updated to` line.
+    func testQuickPlayStateChangesOnAppleMusicEachGetTheirBarLine() async throws {
+        let player = ScriptedAppleMusicPlayer()
+        let provider = AppleMusicPlaybackProvider(player: player)
+        let session = PlaybackSessionViewModel(provider: provider)
+        try await provider.connectPlayer(generation: session.playbackHostGeneration)
+        session.setActivePlaybackDeviceID(AppleMusicPlaybackProvider.deviceID)
+        try await provider.play(.items(uris: Self.uris, startURI: nil), deviceID: "x")
+        player.advance(by: 1)
+        await session.syncTransportFromSpotify()
+        session.transportPollTask?.cancel()
+        XCTAssertTrue(Self.isPlaying(session))
+
+        var logged: [String] = []
+        let trace = PlaybackTrace(
+            write: { logged.append($0) }, afterDrawing: { drawn in MainActor.assumeIsolated { drawn() } })
+        let controller = ViewTestHost.host(
+            PlaybackControlsView(
+                viewModel: session, isLyricsPresented: .constant(false), openArtist: { _ in }, trace: trace),
+            size: CGSize(width: 900, height: 120)
+        )
+        defer { ViewTestHost.tearDownAll() }
+        func playPauseLabels() -> [String] {
+            func buttons(_ view: NSView) -> [NSButton] {
+                ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons)
+            }
+            let labels = [SpotiglassL10n.string("playback.pause"), SpotiglassL10n.string("playback.play")]
+            return buttons(controller.view).compactMap { $0.accessibilityLabel() }.filter(labels.contains)
+        }
+        func barLines() -> [String] { logged.filter { $0.hasPrefix("bar updated to") } }
+        let pause = [SpotiglassL10n.string("playback.pause")]
+        let play = [SpotiglassL10n.string("playback.play")]
+        let shownInitially = await AppKitTestSupport.settle(until: { playPauseLabels() == pause })
+        XCTAssertTrue(shownInitially, "\(playPauseLabels())")
+
+        // Pause, play, pause, each press as soon as the bar shows the one before.
+        var last: Task<Void, Never>?
+        for (shows, word) in [(play, "paused"), (pause, "playing"), (play, "paused")] {
+            last = session.requestTogglePlayPause()
+            let shown = await AppKitTestSupport.settle(until: { playPauseLabels() == shows })
+            XCTAssertTrue(shown, "the bar didn't show \(word): \(playPauseLabels())")
+        }
+        let expected = ["bar updated to paused", "bar updated to playing", "bar updated to paused"]
+        let allLogged = await AppKitTestSupport.settle(until: {
+            barLines().map { $0.components(separatedBy: " ").prefix(4).joined(separator: " ") } == expected
+        })
+        XCTAssertTrue(allLogged, "a change the bar showed has no line in the log: \(barLines())")
+        await last?.value
+    }
+
     /// A change notice that arrives while a press is still on its way to the player reads a
     /// player that hasn't applied the press yet. That read must not undo the press (#645: "a
     /// late or stale status from the service never flips the UI back").
