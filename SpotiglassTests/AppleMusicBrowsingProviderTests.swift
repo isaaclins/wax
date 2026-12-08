@@ -3199,7 +3199,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
                 playURI: { _ in },
                 markStale: { _, _ in },
                 detailState: { viewModel.detailState },
-                playlistIsAwayFromThisMac: { viewModel.playlistsAwayFromThisMac.contains($0) }
+                playlistIsAwayFromThisMac: { viewModel.isPlaylistAwayFromThisMac($0) }
             )
         )
     }
@@ -3276,6 +3276,123 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         await waitUntil("p.1 shows its songs again", changes: viewModel.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == ["p.1"]
         }
+    }
+
+    /// #1030: Sync Library was turned off while Wax was closed, so the first answer is already
+    /// off and Wax never sees it change. The saved list, from before, still has the library
+    /// playlist; Music no longer lists it. Its pin said nothing and opened an error page. Now it
+    /// says it isn't on this Mac and stays put, while a catalog pin and the pin of a playlist the
+    /// Mac keeps still open, and turning Sync Library on clears the mark.
+    @MainActor
+    func testAPinnedLibraryPlaylistOffThisMacAtLaunchDoesNotOpenAnErrorPage() async throws {
+        let source = MockAppleMusicSource()
+        let road = try AppleMusicFixtures.playlist(id: "p.1", name: "Road")
+        let imported = try AppleMusicFixtures.playlist(id: "p.mac", name: "Imported")
+        let catalog = try AppleMusicFixtures.playlist(id: "pl.u-catalog", name: "Chart")
+        let summary = { AppleMusicItemMapping.playlistSummary($0, fallbackOwnerName: "You") }
+        // What Music lists now: Sync Library is off, only the Mac's own playlist is left.
+        source.syncsLibrary = false
+        source.playlists = [imported]
+        for id in ["p.mac", "pl.u-catalog"] {
+            source.playlistTracksByID[id] = [.song(try AppleMusicFixtures.song(id: "s.\(id)", title: id))]
+        }
+        let roadPin = PinnedItem.playlist(summary(road))
+        let importedPin = PinnedItem.playlist(summary(imported))
+        let catalogPin = PinnedItem.playlist(summary(catalog))
+        // The list saved before Sync Library went off, young enough not to be read again by age.
+        let saved = [road, imported].map(summary)
+        let viewModel = PlaylistBrowserViewModel(
+            api: AppleMusicBrowsingProvider(source: source),
+            cache: MockBrowsingCache(cachedPlaylists: saved, playlistListCacheAge: 0),
+            libraryArrivalClock: ManualPlaybackClock()
+        )
+        await viewModel.load()
+        // The window opens: the first answer is off, so nothing changed as far as Wax knows.
+        await viewModel.readAgainIfSyncLibraryChanged()
+        XCTAssertEqual(viewModel.playlistState.currentValue?.map(\.id), ["p.mac"], "the saved list is read again")
+        XCTAssertTrue(viewModel.isPlaylistAwayFromThisMac("p.1"))
+        XCTAssertFalse(viewModel.isPlaylistAwayFromThisMac("p.mac"))
+        XCTAssertFalse(viewModel.isPlaylistAwayFromThisMac("pl.u-catalog"))
+
+        // Its pin stays where it is instead of opening an error page.
+        await viewModel.selectSidebar(.home)
+        let session = viewModel.detailSession
+        await openPin(roadPin, in: viewModel)
+        XCTAssertEqual(viewModel.sidebarSelection, .home)
+        XCTAssertEqual(viewModel.detailSession, session, "nothing was loaded for the pin")
+        if case .error = viewModel.detailState { XCTFail("the pin opened an error page") }
+
+        // A catalog playlist doesn't depend on the library: its pin opens it.
+        await openPin(catalogPin, in: viewModel)
+        XCTAssertEqual(viewModel.sidebarSelection, .playlist("pl.u-catalog"))
+        await waitUntil("the catalog playlist shows its songs", changes: viewModel.$detailState) {
+            PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == ["pl.u-catalog"]
+        }
+
+        // The pin of the playlist the Mac keeps still opens it.
+        await openPin(importedPin, in: viewModel)
+        XCTAssertEqual(viewModel.sidebarSelection, .playlist("p.mac"))
+        await waitUntil("p.mac shows its songs", changes: viewModel.$detailState) {
+            PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == ["p.mac"]
+        }
+
+        // Read again by hand: the mark holds while the list is read, rather than blinking off.
+        let listGate = TrackCountGate()
+        source.libraryPlaylistsGate = listGate
+        let refresh = Task { await viewModel.refreshPlaylists(trigger: .userInitiated) }
+        await waitUntil("the list is read again", changes: viewModel.$playlistState) {
+            if case .refreshing = viewModel.playlistState { return true }
+            return false
+        }
+        XCTAssertTrue(viewModel.isPlaylistAwayFromThisMac("p.1"), "still marked while the list is read")
+        listGate.open()
+        await refresh.value
+        XCTAssertTrue(viewModel.isPlaylistAwayFromThisMac("p.1"))
+
+        // Sync Library back on: the mark is gone and the pin opens its playlist.
+        source.syncsLibrary = true
+        source.playlists = [road, imported]
+        source.playlistTracksByID["p.1"] = [.song(try AppleMusicFixtures.song(id: "s.p.1", title: "p.1"))]
+        await viewModel.readAgainIfSyncLibraryChanged()
+        XCTAssertFalse(viewModel.isPlaylistAwayFromThisMac("p.1"))
+        await openPin(roadPin, in: viewModel)
+        XCTAssertEqual(viewModel.sidebarSelection, .playlist("p.1"))
+        await waitUntil("p.1 shows its songs", changes: viewModel.$detailState) {
+            PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == ["p.1"]
+        }
+    }
+
+    /// #1030: reading the saved list again with Sync Library off doesn't hold up the rest of the
+    /// launch: the first Sync Library answer after launch takes 0.1-0.2 s, and a playlist picked
+    /// from the saved list meanwhile shows its songs before it arrives.
+    @MainActor
+    func testAPlaylistPickedAtLaunchDoesNotWaitForTheSyncLibraryCheck() async throws {
+        let source = MockAppleMusicSource()
+        let road = try AppleMusicFixtures.playlist(id: "p.1", name: "Road")
+        let imported = try AppleMusicFixtures.playlist(id: "p.mac", name: "Imported")
+        let summary = { AppleMusicItemMapping.playlistSummary($0, fallbackOwnerName: "You") }
+        source.syncsLibrary = false
+        source.holdsSyncLibraryCheck = true
+        source.playlists = [imported]
+        source.playlistTracksByID["p.mac"] = [.song(try AppleMusicFixtures.song(id: "s.p.mac", title: "p.mac"))]
+        let viewModel = PlaylistBrowserViewModel(
+            api: AppleMusicBrowsingProvider(source: source),
+            cache: MockBrowsingCache(cachedPlaylists: [road, imported].map(summary), playlistListCacheAge: 0),
+            libraryArrivalClock: ManualPlaybackClock()
+        )
+        viewModel.sidebarSelection = .playlist("p.mac")
+        var held = source.heldSyncLibraryChecks.stream.makeAsyncIterator()
+        let launch = Task { await viewModel.load() }
+        _ = await held.next()
+        await waitUntil(
+            "the open playlist shows its songs while Sync Library is asked", changes: viewModel.$detailState
+        ) {
+            PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == ["p.mac"]
+        }
+        XCTAssertEqual(viewModel.playlistState.currentValue?.map(\.id), ["p.1", "p.mac"], "not read again yet")
+        source.answerSyncLibraryCheck()
+        await launch.value
+        XCTAssertEqual(viewModel.playlistState.currentValue?.map(\.id), ["p.mac"], "read again once it said off")
     }
 
     /// #1000, a look that gets no answer: the list reads empty but whether Sync Library is on
@@ -3836,8 +3953,12 @@ private final class MockAppleMusicSource: AppleMusicContentSource, @unchecked Se
         changes.send()
     }
 
+    /// Holds the playlist list's read until opened.
+    var libraryPlaylistsGate: TrackCountGate?
+
     func libraryPlaylists(limit: Int, offset: Int) async throws -> [Playlist] {
         record("libraryPlaylists(\(limit),\(offset))")
+        await libraryPlaylistsGate?.wait()
         guard offset < playlists.count else { return [] }
         return Array(playlists[offset..<min(playlists.count, offset + limit)])
     }

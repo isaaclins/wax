@@ -172,7 +172,7 @@ struct PlaylistBrowserSidebar: View {
                 item: item,
                 isSelected: viewModel.sidebarSelection == .pinnedItem(item.id),
                 isAwayFromThisMac: item.kind == .playlist
-                    && item.spotifyID.map(viewModel.playlistsAwayFromThisMac.contains) == true
+                    && item.spotifyID.map(viewModel.isPlaylistAwayFromThisMac) == true
             )
         }
     }

@@ -211,8 +211,9 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// an empty read that asked about it before the change asks again (#866).
     var syncLibraryChanges = 0
     /// Sync Library as last read on coming back to Wax, so turning it off is told apart from it
-    /// staying off (#882). `nil` until it was read: the window notes it when it opens.
-    var syncLibraryLastSeenOn: Bool?
+    /// staying off (#882). `nil` until it was read: the window notes it when it opens. Published
+    /// for the pins of library playlists, which say they aren't on this Mac while it is off (#1030).
+    @Published var syncLibraryLastSeenOn: Bool?
     /// The next look at a library that is still listed after Sync Library was turned off (#882).
     var libraryDepartureTask: Task<Void, Never>?
     /// The playlists that left this Mac with the library when Sync Library was turned off: their
