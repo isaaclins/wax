@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.206] - 2026-12-08
+
+### New
+
+- The pop-out lyrics window came in one size only, with no progress bar and no full row of playback controls. The pop-out comes in three sizes: slim, medium, and with lyrics, and a two-finger swipe down or up changes the size. ([#977](https://github.com/isaaclins/wax/issues/977), [#993](https://github.com/isaaclins/wax/issues/993), [#983](https://github.com/isaaclins/wax/pull/983))
+
+### Improved
+
+- The pop-out window did not match the new Wax look. The pop-out is a piece of glass on the desktop: clear in light mode and tinted, darkest at the top, in dark mode. ([#977](https://github.com/isaaclins/wax/issues/977), [#993](https://github.com/isaaclins/wax/issues/993), [#983](https://github.com/isaaclins/wax/pull/983))
+
 ## [0.8.205] - 2026-12-08
 
 ### Fixed
