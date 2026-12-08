@@ -2,6 +2,18 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.203] - 2026-12-08
+
+### Fixed
+
+- If Sync Library was turned off while Wax was closed, a pinned playlist from your library that the Mac no longer lists still looked normal in the sidebar and opened an error page when clicked. A saved playlist list less than 30 minutes old was also not re-read at launch, so it could still show playlists from before Sync Library was turned off. When Sync Library is already off at launch, the pin is marked Not on this Mac straight away, stays where it is when clicked, and the playlist list is re-read so it matches the library. ([#1030](https://github.com/isaaclins/wax/issues/1030), [#1035](https://github.com/isaaclins/wax/pull/1035))
+
+### Behind the scenes
+
+- The player bar code was one 1946-line file, so changes to one part of the bar kept causing regressions in the others. The player bar code is split by responsibility into six files (layout, volume, title and artist line, buttons, the bar itself, and transport controls), with no change to how the bar looks or behaves. ([#1025](https://github.com/isaaclins/wax/issues/1025), [#1037](https://github.com/isaaclins/wax/pull/1037))
+- When the play state changed twice within a fraction of a second, the playback log could miss the line for the second change, so the log did not show every state the bar showed. Every play state the bar shows is written to the playback log, including quick changes one after another, for both Spotify and Apple Music. ([#1034](https://github.com/isaaclins/wax/issues/1034), [#1036](https://github.com/isaaclins/wax/pull/1036))
+- The CI latency check reported the timings for ⌥⌘P and ⌥⌘E after a song is selected but had no limit for them, so they could get slower without anyone noticing. CI now holds ⌥⌘P and ⌥⌘E to a time limit, the same way as the other menu steps. ([#1005](https://github.com/isaaclins/wax/issues/1005), [#1032](https://github.com/isaaclins/wax/pull/1032))
+
 ## [0.8.202] - 2026-12-08
 
 ### Fixed
