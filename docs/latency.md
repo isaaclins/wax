@@ -398,7 +398,7 @@ the palette's own close: Esc alone took 42 / 49 in the same runs. These steps en
 shows the new place, not when the page's songs do. Timed to the songs instead (three runs of each,
 alternating, load 5-11), a sidebar click took 89-103 / 98-114 on main and 71-79 / 76-94 with the change,
 and a pick 74-85 / 89-93 and 73-81 / 81-95: the page doesn't come any later.
-Back stays listed with #675: its checked time was 24-42 across those runs, and a listed step comes off at
+Back stays listed with #675: its checked time was 30-42 across those runs, and a listed step comes off at
 40. On CI's runner the change gave medians of 27-52 for ⌘F, 23-29 for Back and 35-62 for a sidebar click over
 four runs, so their `ci` times are the slowest of those with half again on top: 78, 43 and 93 (were 104, 79
 and 129). A pick's medians there swung from 44 to 161 with the same code, so its 168 stays.
