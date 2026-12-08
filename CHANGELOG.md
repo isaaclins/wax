@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.204] - 2026-12-08
+
+### Fixed
+
+- When a song started on Apple Music from a state with nothing on screen yet, such as Liked Songs right after launch, the player bar showed Play for about 85 ms between the spinner and Pause, even though the song was already playing. The spinner now goes straight to Pause when a song starts on Apple Music, with no Play in between. ([#1038](https://github.com/isaaclins/wax/issues/1038), [#1041](https://github.com/isaaclins/wax/pull/1041))
+
+### Behind the scenes
+
+- The screenshot script exited silently with code 1 when no open window matched the given title, so the 'no matching window' message never printed. It prints a 'no matching window' message and exits with code 1, and a test checks both. ([#1027](https://github.com/isaaclins/wax/issues/1027), [#1029](https://github.com/isaaclins/wax/pull/1029))
+
 ## [0.8.203] - 2026-12-08
 
 ### Fixed
