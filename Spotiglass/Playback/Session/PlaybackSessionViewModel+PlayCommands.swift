@@ -47,7 +47,7 @@ extension PlaybackSessionViewModel {
                 return
             }
             noteLocalPlaybackMutation(shouldSyncTransportImmediately: false, playExpectation: .playing)
-            await showStartedPlay(of: dispatch, startURI: uri)
+            await showStartedPlay(of: dispatch, generation: generation, startURI: uri)
             if !isRemotePlaybackActive {
                 try await provider.didStartLocalPlayback(uri: uri)
             }
@@ -105,7 +105,7 @@ extension PlaybackSessionViewModel {
                 isPlayCommandDispatchCurrent(dispatch)
             else { return }
             noteLocalPlaybackMutation(shouldSyncTransportImmediately: false, playExpectation: .playing)
-            await showStartedPlay(of: dispatch, startURI: nil)
+            await showStartedPlay(of: dispatch, generation: generation, startURI: nil)
             if !isRemotePlaybackActive {
                 try await provider.didStartLocalPlayback(uri: contextURI)
             }
@@ -205,7 +205,7 @@ extension PlaybackSessionViewModel {
                 return
             }
             noteLocalPlaybackMutation(shouldSyncTransportImmediately: false, playExpectation: .playing)
-            await showStartedPlay(of: dispatch, startURI: clickedURI)
+            await showStartedPlay(of: dispatch, generation: generation, startURI: clickedURI)
             if !isRemotePlaybackActive {
                 try await provider.didStartLocalPlayback(uri: clickedURI)
             }
@@ -240,7 +240,9 @@ extension PlaybackSessionViewModel {
     /// Pause. The song the player holds now is the one this play started: it is shown playing
     /// at once, and the settle window keeps the trailing "paused" reads from undoing it.
     /// `startURI`: the song the play asked for, if it named one.
-    func showStartedPlay(of dispatch: PlayCommandDispatch, startURI: String?) async {
+    func showStartedPlay(
+        of dispatch: PlayCommandDispatch, generation: PlaybackHostGeneration, startURI: String?
+    ) async {
         if let startURI, let shown = optimisticNowPlaying(for: startURI) {
             setConnectionState(.playing(shown.with(positionMilliseconds: 0)))
             return
@@ -248,7 +250,8 @@ extension PlaybackSessionViewModel {
         guard !provider.capabilities.contains(.pushesPlayerState), !isRemotePlaybackActive else { return }
         // try?: a failed read leaves the bar as it was; the poll and the player's change notice read again.
         let snapshot = try? await provider.fetchPlaybackState()
-        guard isPlayCommandDispatchCurrent(dispatch), let started = snapshot?.playbackNowPlaying,
+        guard ownsPlaybackHostGeneration(generation), !Task.isCancelled, isPlayCommandDispatchCurrent(dispatch),
+            let started = snapshot?.playbackNowPlaying,
             startURI == nil || started.uri == startURI
         else { return }
         setConnectionState(.playing(started))

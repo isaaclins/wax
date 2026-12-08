@@ -2317,19 +2317,20 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
     /// playing. The bar goes from the spinner straight to Pause, never Play in between, and the
     /// trailing "paused" reads don't flip it back.
     func testStartingASongGoesFromTheSpinnerStraightToPause() async throws {
-        enum Start { case likedSongs, songWhileAnotherIsPaused }
-        for start in [Start.likedSongs, .songWhileAnotherIsPaused] {
+        enum Start { case likedSongs, songWhileAnotherIsPaused, albumHeaderPlay }
+        for start in [Start.likedSongs, .songWhileAnotherIsPaused, .albumHeaderPlay] {
             let player = ScriptedAppleMusicPlayer()
             let provider = AppleMusicPlaybackProvider(player: player)
             let session = PlaybackSessionViewModel(provider: provider)
             try await provider.connectPlayer(generation: session.playbackHostGeneration)
             session.deviceID = AppleMusicPlaybackProvider.deviceID
             session.setActivePlaybackDeviceID(AppleMusicPlaybackProvider.deviceID)
+            player.albums["7"] = Array(Self.uris.prefix(3))
             switch start {
             case .likedSongs:
                 // Just launched: nothing loaded, the bar shows Play.
                 session.setConnectionState(.ready(deviceID: AppleMusicPlaybackProvider.deviceID))
-            case .songWhileAnotherIsPaused:
+            case .songWhileAnotherIsPaused, .albumHeaderPlay:
                 try await provider.play(.items(uris: Self.uris, startURI: Self.uris[4]), deviceID: "x")
                 player.pause()
                 player.advance(by: 1)
@@ -2372,7 +2373,12 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
             player.startsPausedAtZero = true
             player.holdAfterQueueSet = true
             let play = Task {
-                await session.playFromPlaylist(clickedURI: Self.uris[0], playableURIs: Self.uris, playlistID: nil)
+                if start == .albumHeaderPlay {
+                    // The album's header Play names no song: the bar shows the one the player holds.
+                    await session.play(contextURI: "applemusic:album:7")
+                } else {
+                    await session.playFromPlaylist(clickedURI: Self.uris[0], playableURIs: Self.uris, playlistID: nil)
+                }
             }
             await waitUntil("the queue set, paused at 0:00", changes: player.changes) {
                 !player.waitingLookups.isEmpty
@@ -3115,6 +3121,8 @@ final class ScriptedAppleMusicPlayer: AppleMusicPlayerControlling {
     /// Like MusicKit on a Mac mini (#1038): a play sets its queue paused at 0:00 and announces
     /// it, and the player reports playing only 85 ms after its play returned.
     var startsPausedAtZero = false
+    /// The songs of each album a play can start by its id, like an album's header Play.
+    var albums: [String: [String]] = [:]
     private var lookupWaiters: [(name: String, resume: CheckedContinuation<Void, Never>)] = [] {
         didSet { changes.send() }
     }
@@ -3164,9 +3172,16 @@ final class ScriptedAppleMusicPlayer: AppleMusicPlayerControlling {
     func play(_ request: AppleMusicQueueRequest, isCurrent: @escaping @MainActor () -> Bool) async throws {
         if let failure = failure as? MusicPlaybackError { throw failure }
         if let failure { throw MusicPlaybackError(service: .appleMusic, reason: .failed, detail: "\(failure)") }
-        guard case .items(let uris, let start) = request else {
-            throw MusicPlaybackError(service: .appleMusic, reason: .notFound)
+        let uris: [String]
+        let start: String?
+        switch request {
+        case .items(let items, let startURI): (uris, start) = (items, startURI)
+        case .album(let id): (uris, start) = (albums[id] ?? [], nil)
+        case .playlist, .artist:
+            uris = []
+            start = nil
         }
+        guard !uris.isEmpty else { throw MusicPlaybackError(service: .appleMusic, reason: .notFound) }
         await lookup("play \(start ?? uris.first ?? "")")
         // The live player's contract: a play overtaken during its lookup leaves the queue alone.
         guard isCurrent() else { throw CancellationError() }
