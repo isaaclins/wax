@@ -29,21 +29,23 @@ extension PlaylistBrowserViewModel {
                 preserveSelection: true,
                 shownCounts: Dictionary(savedCounts, uniquingKeysWith: { first, _ in first })
             )
-            // With Sync Library off the saved list may still hold the library Music took off this
-            // Mac while Wax was closed: it is read again, one local read (#1030).
-            let syncLibraryOff = await api.syncsLibraryToThisMac() == false
-            if bundle.age >= playlistListAutoRefreshMinInterval || syncLibraryOff {
+            if bundle.age >= playlistListAutoRefreshMinInterval {
                 await refreshPlaylists(trigger: .automatic)
             } else {
                 // Learned alongside the detail load, not in front of it: the ID only decides
                 // the owner line and the rename item.
                 async let currentUser: Void = loadCurrentUserIfUnknown()
+                // Also alongside, since the first answer after launch takes 0.1-0.2 s: with Sync
+                // Library off the saved list may still hold the library Music took off this Mac
+                // while Wax was closed (#1030).
+                async let libraryLeftWhileClosed: Void = readAgainIfSyncLibraryIsOff()
                 if let sidebarSelection {
                     detailSession += 1
                     let session = detailSession
                     await scheduleDetailLoad(for: sidebarSelection, refreshCachedData: true, session: session)
                 }
                 await currentUser
+                await libraryLeftWhileClosed
             }
             return
         }
@@ -189,6 +191,13 @@ extension PlaylistBrowserViewModel {
         }
     }
 
+    /// The saved list is read again when Sync Library is off: it may still hold the library Music
+    /// took off this Mac while Wax was closed (#1030). One local read.
+    private func readAgainIfSyncLibraryIsOff() async {
+        guard await api.syncsLibraryToThisMac() == false else { return }
+        await refreshPlaylists(trigger: .automatic)
+    }
+
     /// Coming back to Wax, or an account change: Sync Library may have been turned on or off in
     /// Music meanwhile.
     func readAgainIfSyncLibraryChanged() async {
@@ -235,14 +244,15 @@ extension PlaylistBrowserViewModel {
     /// Whether a pin of this playlist would open an error page: one that left this Mac when Sync
     /// Library was turned off while Wax watched (#1016), or, with Sync Library off however long,
     /// a library playlist the Mac doesn't list, as after turning it off while Wax was closed
-    /// (#1030). Only once the list answered: while it loads or failed, nothing is known yet. A
+    /// (#1030). Only once the list answered: while it first loads or failed, nothing is known yet.
+    /// While it is read again the last answer still holds, so the mark doesn't blink off. A
     /// catalog playlist opens either way, and one the Mac keeps of its own is listed.
     func isPlaylistAwayFromThisMac(_ playlistID: String) -> Bool {
         if playlistsAwayFromThisMac.contains(playlistID) { return true }
         guard syncLibraryLastSeenOn == false, playlistsByID[playlistID] == nil else { return false }
         switch playlistState {
-        case .loaded, .empty: return api.playlistLeavesWithTheLibrary(playlistID)
-        case .loading, .refreshing, .staleCache, .error: return false
+        case .loaded, .empty, .refreshing, .staleCache: return api.playlistLeavesWithTheLibrary(playlistID)
+        case .loading, .error: return false
         }
     }
 

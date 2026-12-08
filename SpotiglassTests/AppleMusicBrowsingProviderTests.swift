@@ -3336,6 +3336,19 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == ["p.mac"]
         }
 
+        // Read again by hand: the mark holds while the list is read, rather than blinking off.
+        let listGate = TrackCountGate()
+        source.libraryPlaylistsGate = listGate
+        let refresh = Task { await viewModel.refreshPlaylists(trigger: .userInitiated) }
+        await waitUntil("the list is read again", changes: viewModel.$playlistState) {
+            if case .refreshing = viewModel.playlistState { return true }
+            return false
+        }
+        XCTAssertTrue(viewModel.isPlaylistAwayFromThisMac("p.1"), "still marked while the list is read")
+        listGate.open()
+        await refresh.value
+        XCTAssertTrue(viewModel.isPlaylistAwayFromThisMac("p.1"))
+
         // Sync Library back on: the mark is gone and the pin opens its playlist.
         source.syncsLibrary = true
         source.playlists = [road, imported]
@@ -3347,6 +3360,39 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         await waitUntil("p.1 shows its songs", changes: viewModel.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == ["p.1"]
         }
+    }
+
+    /// #1030: reading the saved list again with Sync Library off doesn't hold up the playlist that
+    /// was open: the first Sync Library answer after launch takes 0.1-0.2 s, and its songs show
+    /// before it arrives.
+    @MainActor
+    func testTheOpenPlaylistDoesNotWaitForTheSyncLibraryCheckAtLaunch() async throws {
+        let source = MockAppleMusicSource()
+        let road = try AppleMusicFixtures.playlist(id: "p.1", name: "Road")
+        let imported = try AppleMusicFixtures.playlist(id: "p.mac", name: "Imported")
+        let summary = { AppleMusicItemMapping.playlistSummary($0, fallbackOwnerName: "You") }
+        source.syncsLibrary = false
+        source.holdsSyncLibraryCheck = true
+        source.playlists = [imported]
+        source.playlistTracksByID["p.mac"] = [.song(try AppleMusicFixtures.song(id: "s.p.mac", title: "p.mac"))]
+        let viewModel = PlaylistBrowserViewModel(
+            api: AppleMusicBrowsingProvider(source: source),
+            cache: MockBrowsingCache(cachedPlaylists: [road, imported].map(summary), playlistListCacheAge: 0),
+            libraryArrivalClock: ManualPlaybackClock()
+        )
+        viewModel.sidebarSelection = .playlist("p.mac")
+        var held = source.heldSyncLibraryChecks.stream.makeAsyncIterator()
+        let launch = Task { await viewModel.load() }
+        _ = await held.next()
+        await waitUntil(
+            "the open playlist shows its songs while Sync Library is asked", changes: viewModel.$detailState
+        ) {
+            PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == ["p.mac"]
+        }
+        XCTAssertEqual(viewModel.playlistState.currentValue?.map(\.id), ["p.1", "p.mac"], "not read again yet")
+        source.answerSyncLibraryCheck()
+        await launch.value
+        XCTAssertEqual(viewModel.playlistState.currentValue?.map(\.id), ["p.mac"], "read again once it said off")
     }
 
     /// #1000, a look that gets no answer: the list reads empty but whether Sync Library is on
@@ -3907,8 +3953,12 @@ private final class MockAppleMusicSource: AppleMusicContentSource, @unchecked Se
         changes.send()
     }
 
+    /// Holds the playlist list's read until opened.
+    var libraryPlaylistsGate: TrackCountGate?
+
     func libraryPlaylists(limit: Int, offset: Int) async throws -> [Playlist] {
         record("libraryPlaylists(\(limit),\(offset))")
+        await libraryPlaylistsGate?.wait()
         guard offset < playlists.count else { return [] }
         return Array(playlists[offset..<min(playlists.count, offset + limit)])
     }
