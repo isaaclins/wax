@@ -585,7 +585,7 @@
     "count": 2
   },
   {
-    "file": "Spotiglass/Playback/PlaybackControlsView.swift",
+    "file": "Spotiglass/Playback/PlaybackTitleAndArtistLine.swift",
     "rule": "catch-drops-error",
     "code": "} catch {"
   },
