@@ -3362,11 +3362,11 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         }
     }
 
-    /// #1030: reading the saved list again with Sync Library off doesn't hold up the playlist that
-    /// was open: the first Sync Library answer after launch takes 0.1-0.2 s, and its songs show
-    /// before it arrives.
+    /// #1030: reading the saved list again with Sync Library off doesn't hold up the rest of the
+    /// launch: the first Sync Library answer after launch takes 0.1-0.2 s, and a playlist picked
+    /// from the saved list meanwhile shows its songs before it arrives.
     @MainActor
-    func testTheOpenPlaylistDoesNotWaitForTheSyncLibraryCheckAtLaunch() async throws {
+    func testAPlaylistPickedAtLaunchDoesNotWaitForTheSyncLibraryCheck() async throws {
         let source = MockAppleMusicSource()
         let road = try AppleMusicFixtures.playlist(id: "p.1", name: "Road")
         let imported = try AppleMusicFixtures.playlist(id: "p.mac", name: "Imported")
