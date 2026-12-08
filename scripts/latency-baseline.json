@@ -98,6 +98,7 @@
     "menu.firstShortcut": null,
     "playback.toggle.key": 83,
     "playback.toggle.click": 80,
+    "playback.toggle.mediaKey": null,
     "playback.next": 68,
     "playback.previous": 58,
     "playback.seek": 41,

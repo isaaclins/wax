@@ -1869,7 +1869,160 @@ final class PlaybackChromeViewsTests: XCTestCase {
         )
     }
 
-    private func makePlayingPlayback(
+    /// #651: a pause from the keyboard's play/pause key, Control Center or AirPods reaches
+    /// Spotify's player in its page, and the page reports it to the app. The bar has to show it
+    /// from that report, at once and without waiting for a read of Spotify's API, and the log has
+    /// to say how long after the report it did, as it does for Apple Music (#645). Replayed as it
+    /// comes in: I start a song with the bar's own play/pause, the page confirms it, then the media
+    /// key pauses it.
+    func testAMediaKeyPauseOnSpotifyShowsFromThePagesReportAndTheLogTimesIt() throws {
+        let bar = MediaKeyBar(paused: true, test: self)
+        defer { ViewTestHost.tearDownAll() }
+
+        // My press: the bar shows it before the page answers, and the page's answer agrees.
+        bar.playback.requestTogglePlayPause()
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { bar.labels() == bar.pause }), "\(bar.labels())")
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { bar.lines().count == 1 }), "\(bar.lines())")
+        XCTAssertTrue(bar.lines()[0].hasPrefix("bar updated to playing"), bar.lines()[0])
+        XCTAssertTrue(bar.lines()[0].hasSuffix("after the press"), bar.lines()[0])
+        bar.playback.handle(.stateChanged(Self.midnightCity(), isPaused: false, nextTracks: []))
+        XCTAssertFalse(
+            bar.logged().contains { $0.hasPrefix("player state") },
+            "the page's answer to my press read as a media key: \(bar.logged())")
+
+        try bar.mediaKey(pauses: true)
+    }
+
+    /// #651: the same for a media key that resumes a song paused in Wax.
+    func testAMediaKeyResumeOnSpotifyShowsFromThePagesReportAndTheLogTimesIt() throws {
+        let bar = MediaKeyBar(paused: true, test: self)
+        defer { ViewTestHost.tearDownAll() }
+        try bar.mediaKey(pauses: false)
+    }
+
+    /// A hosted player bar on a Spotify session whose playback log the test reads (#651).
+    @MainActor
+    private struct MediaKeyBar {
+        let playback: PlaybackSessionViewModel
+        let controller: NSViewController
+        let logged: () -> [String]
+        let play = [SpotiglassL10n.string("playback.play")]
+        let pause = [SpotiglassL10n.string("playback.pause")]
+
+        init(paused: Bool, test: PlaybackChromeViewsTests) {
+            final class Log { var lines: [String] = [] }
+            let log = Log()
+            let trace = PlaybackTrace(write: { log.lines.append($0) })
+            playback = test.makePlayingPlayback(paused: paused)
+            playback.trace = trace
+            logged = { log.lines }
+            controller = ViewTestHost.host(
+                PlaybackControlsView(
+                    viewModel: playback, isLyricsPresented: .constant(false), openArtist: { _ in }, trace: trace),
+                size: CGSize(width: 900, height: 120)
+            )
+            let shown = paused ? play : pause
+            XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { [self] in labels() == shown }), "\(labels())")
+        }
+
+        func labels() -> [String] {
+            func buttons(_ view: NSView) -> [NSButton] {
+                ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons)
+            }
+            let names = [SpotiglassL10n.string("playback.pause"), SpotiglassL10n.string("playback.play")]
+            return buttons(controller.view).compactMap { $0.accessibilityLabel() }.filter(names.contains)
+        }
+
+        func lines() -> [String] { logged().filter { $0.hasPrefix("bar updated to") } }
+
+        /// The media key: the page reports the change with no press from the app.
+        func mediaKey(pauses: Bool) throws {
+            let word = pauses ? "paused" : "playing"
+            playback.handle(
+                .stateChanged(PlaybackChromeViewsTests.midnightCity(), isPaused: pauses, nextTracks: []))
+            // Shown from the report itself, before anything else runs: no read, no wait.
+            XCTAssertEqual(
+                PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: playback.connectionState), !pauses,
+                "the bar kept the old state after the page reported \(word)")
+            let change = pauses ? "playing -> paused" : "paused -> playing"
+            XCTAssertTrue(
+                logged().contains { $0.hasPrefix("player state \(change) (") },
+                "the page's report isn't in the log: \(logged())")
+            XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { labels() == (pauses ? play : pause) }), "\(labels())")
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: { lines().last?.hasPrefix("bar updated to \(word)") == true }),
+                "the log: \(logged()), labels \(labels())")
+            let line = try XCTUnwrap(lines().last)
+            XCTAssertNotNil(
+                line.range(
+                    of: #"^bar updated to \w+ \d+\.\d ms after the player reported it$"#, options: .regularExpression),
+                "the bar's line doesn't time the media key from the page's report: \(line)")
+        }
+    }
+
+    /// #651: the page's first report after the player connects (Spotify picking up where it was)
+    /// changes a bar that showed no song, not one that showed it paused: no player change logged.
+    func testTheFirstReportAfterConnectingIsNotLoggedAsAPlayerChange() {
+        var logged: [String] = []
+        let playback = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
+        playback.trace = PlaybackTrace(write: { logged.append($0) })
+        playback.handle(.ready(deviceID: "device-1"))
+        playback.handle(.stateChanged(Self.midnightCity(), isPaused: false, nextTracks: []))
+        XCTAssertTrue(PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: playback.connectionState))
+        XCTAssertFalse(logged.contains { $0.hasPrefix("player state") }, "\(logged)")
+    }
+
+    /// #651: I press play and then pause quickly. The page's report for the first press comes
+    /// after the bar already shows the second, and the session holds it back as older than the
+    /// last press. It changes nothing on the bar, so the log must not say the player changed by
+    /// itself, which reads as a media key.
+    func testAReportHeldBackAfterAQuickDoublePressIsNotLoggedAsAPlayerChange() {
+        var logged: [String] = []
+        let trace = PlaybackTrace(write: { logged.append($0) })
+        let playback = makePlayingPlayback(paused: true)
+        playback.trace = trace
+
+        playback.requestTogglePlayPause()
+        playback.requestTogglePlayPause()
+        XCTAssertFalse(PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: playback.connectionState))
+
+        // The page answers my first press (play) late.
+        playback.handle(.stateChanged(Self.midnightCity(), isPaused: false, nextTracks: []))
+        XCTAssertFalse(
+            PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: playback.connectionState),
+            "the late report for the first press replaced the second")
+        XCTAssertFalse(
+            logged.contains { $0.hasPrefix("player state") },
+            "a report the bar left out is logged as the player changing by itself: \(logged)")
+    }
+
+    /// #651: a song I start from a row goes to Spotify through its API, and the page then reports
+    /// it playing while the bar still shows the last song paused. That report answers my play,
+    /// so the log must not say the player changed by itself.
+    func testThePagesAnswerToASongIStartIsNotLoggedAsAPlayerChange() async {
+        var logged: [String] = []
+        let trace = PlaybackTrace(write: { logged.append($0) })
+        let playback = makePlayingPlayback(paused: true)
+        playback.trace = trace
+
+        await playback.play(uri: "spotify:track:other")
+        XCTAssertFalse(PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: playback.connectionState))
+        let other = PlaybackNowPlaying(
+            name: "Other", artists: ["M83"], albumName: nil, albumID: nil, albumArtURL: nil,
+            durationMilliseconds: 200_000, positionMilliseconds: 0, uri: "spotify:track:other")
+        playback.handle(.stateChanged(other, isPaused: false, nextTracks: []))
+        XCTAssertTrue(PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: playback.connectionState))
+        XCTAssertFalse(
+            logged.contains { $0.hasPrefix("player state") },
+            "the page's answer to my play is logged as the player changing by itself: \(logged)")
+
+        // A pause after it, with no press from the app, is the player's own again.
+        playback.handle(.stateChanged(other, isPaused: true, nextTracks: []))
+        XCTAssertTrue(logged.contains { $0.hasPrefix("player state playing -> paused (") }, "\(logged)")
+    }
+
+    fileprivate func makePlayingPlayback(
         paused: Bool = false,
         artists: [String] = ["M83"]
     ) -> PlaybackSessionViewModel {
@@ -1880,7 +2033,7 @@ final class PlaybackChromeViewsTests: XCTestCase {
         return playback
     }
 
-    private static func midnightCity(
+    fileprivate static func midnightCity(
         name: String = "Midnight City",
         artists: [String] = ["M83"],
         positionMilliseconds: Int = 30_000

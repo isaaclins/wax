@@ -425,6 +425,9 @@ final class PlaybackSessionViewModel: ObservableObject {
     /// change the player announces by itself is a new one (a media key), not its state trailing
     /// the command (#645).
     var localCommandConfirmedByRead = false
+    /// The playback log. A test gives the session and the bar one of their own, to read the line
+    /// that says how long the bar took to show a change (#651).
+    var trace: PlaybackTrace = .shared
     /// The item a skip just left, on a player without pushed state. MusicKit's player keeps
     /// reporting the old item (at position 0) for up to about 0.3 s after a skip returns, so
     /// during the settle window a read of this item is stale, not a restart. Cleared by the

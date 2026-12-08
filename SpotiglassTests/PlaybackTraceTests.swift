@@ -75,7 +75,7 @@ final class PlaybackTraceTests: XCTestCase {
         drawn.removeFirst()()
         XCTAssertEqual(lines.last, "bar updated to playing 3.0 ms after the player reported it")
 
-        // A change nothing announced (Spotify's page, a read) says only what the bar shows.
+        // A change nothing announced (a read) says only what the bar shows.
         trace.barShows("paused")
         drawn.removeFirst()()
         XCTAssertEqual(lines.last, "bar updated to paused")

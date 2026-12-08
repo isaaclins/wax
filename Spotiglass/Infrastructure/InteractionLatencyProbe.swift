@@ -173,6 +173,16 @@ final class InteractionLatencyProbe {
                 else { return nil }
                 return { probe.isPlaying != wasPlaying }
             },
+            // A media key, Control Center or AirPods pause Spotify's player in its page, which
+            // reports the change to the app (#651). Here screenshot mode's stand-in player pauses
+            // or resumes itself the same way: the time runs from the page until the bar shows it.
+            Step(id: "playback.toggle.mediaKey", title: "A media key pauses or resumes (Spotify)") { probe in
+                let wasPlaying = probe.isPlaying
+                probe.inputSentAt = CACurrentMediaTime()
+                probe.playbackHosts.spotify.commander.runInPage(
+                    "window.__standInPlayer && window.__standInPlayer.togglePlay()")
+                return { probe.isPlaying != wasPlaying }
+            },
             Step(
                 id: "playback.next",
                 title: "⇧⌘→ skips to the next song",

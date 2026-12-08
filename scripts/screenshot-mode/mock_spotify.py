@@ -207,7 +207,9 @@ FAKE_SDK = r"""(function () {
   const S = __STATE__;
   class Player {
     constructor(options) { this.options = options; this.listeners = {}; this.paused = false;
-      this.position = S.position; this.startedAt = Date.now(); this.volume = options.volume || 0.8; }
+      this.position = S.position; this.startedAt = Date.now(); this.volume = options.volume || 0.8;
+      // The latency probe pauses and resumes it from here, as a media key reaches Spotify's (#651).
+      window.__standInPlayer = this; }
     addListener(event, cb) { (this.listeners[event] = this.listeners[event] || []).push(cb); return true; }
     on(event, cb) { return this.addListener(event, cb); }
     removeListener(event) { delete this.listeners[event]; return true; }

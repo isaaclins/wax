@@ -172,6 +172,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `menu.firstShortcut` | ⌘→ (Seek Forward, found by the menu bar's own lookup) as the first key after launch, timed once; ⌥⌘S before #962 | 69-110 → 34-48 (⌥⌘S) → 27-44 (⌘→) | 69-110 → 34-48 (⌥⌘S) → 27-44 (⌘→) | fixed in #862, #962 |
 | `playback.toggle.key` | Space pauses or resumes | 40-48 → 31-34 → 29-31 | 43-50 → 32-36 → 30-38 | #678, #726§ |
 | `playback.toggle.click` | Click the play/pause button | 39-47 → 31-35 → 32-34 | 41-47 → 35-38 → 33-42 | #678, #726§ |
+| `playback.toggle.mediaKey` | A media key pauses or resumes Spotify: screenshot mode's stand-in player pauses itself in its page, which reports it to the app as Spotify's does | 24-27 | 26-27 | new in #651 |
 | `playback.next` | ⇧⌘→ skips to the next song | 37 → 46-48 → 33-36 | 39 → 50-51 → 36-52 | #704 (fixed in #687, was never; over 50 again at the probe's full window size since #801; single tries still a frame late)¶ |
 | `playback.previous` | ⇧⌘← goes back a song | 38 → 31-38 | 39-53 → 35-44 | out of `known` in #894 (#704; was never; shows at once since #687)¶ |
 | `playback.seek` | ⌘→ jumps ahead in the song | 24-30 → 24-29 | 30-46 → 26-45 | #730 (was never) |
@@ -631,6 +632,13 @@ instead.
   holds the service's answer back and checks the rows already moved). A drop on the sidebar pins
   with the same `PinnedItemsStore.pin` that ⌘↩ in the palette uses, which `palette.pin` times
   (#797).
+- **A media key, Control Center or AirPods on Spotify.** macOS hands these to Spotify's player in
+  its page, not to the app, and screenshot mode has no Spotify account behind it. So
+  `playback.toggle.mediaKey` starts where the page has the pause: the stand-in player pauses
+  itself and reports it the way Spotify's does, and the time runs until the bar shows it. How long
+  Spotify's own player takes from the key to that report isn't measured. The playback log has it
+  on a real account: `player state playing -> paused` when the report comes in, then
+  `bar updated to paused … after the player reported it` (#651).
 - **Double-clicking a song in the queue.** A double-click the app posts to itself doesn't start
   the song (SwiftUI's double-click on a row seems to need the real mouse). The double-click runs
   the same action as Play Now in the row's menu, so `queue.playNow` times it, without the moment
