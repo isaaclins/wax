@@ -47,9 +47,7 @@ extension PlaybackSessionViewModel {
                 return
             }
             noteLocalPlaybackMutation(shouldSyncTransportImmediately: false, playExpectation: .playing)
-            if let optimisticNowPlaying = optimisticNowPlaying(for: uri) {
-                setConnectionState(.playing(optimisticNowPlaying.with(positionMilliseconds: 0)))
-            }
+            await showStartedPlay(of: dispatch, generation: generation, startURI: uri)
             if !isRemotePlaybackActive {
                 try await provider.didStartLocalPlayback(uri: uri)
             }
@@ -107,6 +105,7 @@ extension PlaybackSessionViewModel {
                 isPlayCommandDispatchCurrent(dispatch)
             else { return }
             noteLocalPlaybackMutation(shouldSyncTransportImmediately: false, playExpectation: .playing)
+            await showStartedPlay(of: dispatch, generation: generation, startURI: nil)
             if !isRemotePlaybackActive {
                 try await provider.didStartLocalPlayback(uri: contextURI)
             }
@@ -206,9 +205,7 @@ extension PlaybackSessionViewModel {
                 return
             }
             noteLocalPlaybackMutation(shouldSyncTransportImmediately: false, playExpectation: .playing)
-            if let optimisticNowPlaying = optimisticNowPlaying(for: clickedURI) {
-                setConnectionState(.playing(optimisticNowPlaying.with(positionMilliseconds: 0)))
-            }
+            await showStartedPlay(of: dispatch, generation: generation, startURI: clickedURI)
             if !isRemotePlaybackActive {
                 try await provider.didStartLocalPlayback(uri: clickedURI)
             }
@@ -232,6 +229,32 @@ extension PlaybackSessionViewModel {
             }
             finalizePlayCommandDispatchIfCurrent(dispatch)
         }
+    }
+
+    /// A play the player took: the bar shows it playing as the spinner goes (#679), not the Play
+    /// of what it showed before. The song already on screen is shown playing from 0:00.
+    ///
+    /// A player whose state is only read (Apple Music) sets the new queue paused at 0:00 and
+    /// reports it playing only after its play returned, about 85 ms later (#1038). The bar had
+    /// nothing playing to show until then, so it went from the spinner to Play and only then to
+    /// Pause. The song the player holds now is the one this play started: it is shown playing
+    /// at once, and the settle window keeps the trailing "paused" reads from undoing it.
+    /// `startURI`: the song the play asked for, if it named one.
+    func showStartedPlay(
+        of dispatch: PlayCommandDispatch, generation: PlaybackHostGeneration, startURI: String?
+    ) async {
+        if let startURI, let shown = optimisticNowPlaying(for: startURI) {
+            setConnectionState(.playing(shown.with(positionMilliseconds: 0)))
+            return
+        }
+        guard !provider.capabilities.contains(.pushesPlayerState), !isRemotePlaybackActive else { return }
+        // try?: a failed read leaves the bar as it was; the poll and the player's change notice read again.
+        let snapshot = try? await provider.fetchPlaybackState()
+        guard ownsPlaybackHostGeneration(generation), !Task.isCancelled, isPlayCommandDispatchCurrent(dispatch),
+            let started = snapshot?.playbackNowPlaying,
+            startURI == nil || started.uri == startURI
+        else { return }
+        setConnectionState(.playing(started))
     }
 
     /// Whether the player already reported playing the song this play named. Then a failure is
