@@ -573,7 +573,8 @@ median of two runs each (seek 27 and 41 ms, ⌘[ 59 and 79), as one run is a thi
 check. Next and previous (shown since #687), the interactions #680 and #801 added and
 `settings.shortcut` (#800) and the lyrics' hold steps got theirs the same way (#802): the slower
 median of the two main runs on the morning of 2026-12-03 (06:41 and 06:58 UTC) with half again
-on top, in ms:
+on top, in ms. ⌥⌘P and ⌥⌘E 0.35 s after a click selected a song (#1002) got theirs the same way
+from the two main runs of 2026-12-08 that started at 08:08 and 08:31 UTC (the last two rows):
 
 | Step | Medians | `ci` |
 |---|---|---|
@@ -597,6 +598,8 @@ on top, in ms:
 | `popOut.holdRelease` | 46, 33 | 69 |
 | `popOut.strip.holdLine` | 35, 33 | 53 |
 | `popOut.strip.holdRelease` | 42, 37 | 62 |
+| `menu.pinAfterClick` | 56, 44 | 84 |
+| `menu.enqueueAfterClick` | 21, 22 | 33 |
 
 None of the 18 green runs of the latency job between them and the evening before would have
 failed against these times. `player.scrub` missed one of its 8 tries in every run there: the
