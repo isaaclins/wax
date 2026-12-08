@@ -2,6 +2,17 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.205] - 2026-12-08
+
+### Fixed
+
+- Changing pages took 80 to 105 ms to show. The sidebar highlight, the window title and the Back button only updated after the whole window had redrawn for the change. The sidebar, the window title and the Back button switch to the new place right away, so the page change shows sooner. ([#799](https://github.com/isaaclins/wax/issues/799), [#675](https://github.com/isaaclins/wax/issues/675), [#979](https://github.com/isaaclins/wax/pull/979))
+- Pressing Return on a result in the command palette took 49 to 52 ms to close the palette and show the page. That was slower than the 40 ms target. Pressing Return on a palette result closes the palette and opens the page faster. ([#799](https://github.com/isaaclins/wax/issues/799), [#675](https://github.com/isaaclins/wax/issues/675), [#979](https://github.com/isaaclins/wax/pull/979))
+
+### Behind the scenes
+
+- The one-heart test could hang until the two-minute time limit ran out after one failed check, because each later wait started its own full timeout. Its timers also ran on the real clock, so the result depended on how loaded the test machine was. The test waits on explicit signals from a manual clock, stops at the first step that never happens, and closes its held save at the end. ([#1042](https://github.com/isaaclins/wax/issues/1042), [#1043](https://github.com/isaaclins/wax/pull/1043))
+
 ## [0.8.204] - 2026-12-08
 
 ### Fixed
