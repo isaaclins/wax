@@ -2022,6 +2022,42 @@ final class PlaybackChromeViewsTests: XCTestCase {
         XCTAssertTrue(logged.contains { $0.hasPrefix("player state playing -> paused (") }, "\(logged)")
     }
 
+    /// #1039: I start a playlist, the page reports it playing, and within the play's 6 s window I
+    /// pause and resume it with the keyboard's play/pause key. The play stays open until its
+    /// deadline to hold back the last song's reports, but its first "playing" already answered it,
+    /// so the media key's resume is the player's own and the log must time it.
+    func testAMediaKeyResumeWithinSixSecondsOfAPlaylistPlayIsLogged() async {
+        var logged: [String] = []
+        let clock = ManualPlaybackClock()
+        let playback = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()),
+            clock: clock)
+        playback.handle(.ready(deviceID: "device-1"))
+        playback.handle(.stateChanged(Self.midnightCity(), isPaused: true, nextTracks: []))
+        playback.trace = PlaybackTrace(write: { logged.append($0) })
+
+        await playback.play(contextURI: "spotify:playlist:road-trip")
+        let first = PlaybackNowPlaying(
+            name: "Wait", artists: ["M83"], albumName: nil, albumID: nil, albumArtURL: nil,
+            durationMilliseconds: 200_000, positionMilliseconds: 0, uri: "spotify:track:wait")
+        // The page's answer to my play.
+        playback.handle(.stateChanged(first, isPaused: false, nextTracks: []))
+        XCTAssertTrue(PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: playback.connectionState))
+        XCTAssertFalse(
+            logged.contains { $0.hasPrefix("player state") },
+            "the page's answer to my play is logged as the player changing by itself: \(logged)")
+
+        // The media key pauses, then resumes, with no time passing: still inside the 6 s.
+        playback.handle(.stateChanged(first, isPaused: true, nextTracks: []))
+        XCTAssertTrue(logged.contains { $0.hasPrefix("player state playing -> paused (") }, "\(logged)")
+        playback.handle(.stateChanged(first, isPaused: false, nextTracks: []))
+        XCTAssertNotNil(playback.pendingPlayTransition, "the play's 6 s window ended before the resume")
+        XCTAssertTrue(PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: playback.connectionState))
+        XCTAssertTrue(
+            logged.contains { $0.hasPrefix("player state paused -> playing (") },
+            "the media key's resume read as the answer to my play and isn't timed: \(logged)")
+    }
+
     fileprivate func makePlayingPlayback(
         paused: Bool = false,
         artists: [String] = ["M83"]
