@@ -94,10 +94,13 @@ final class SpotifyPlaybackProvider: MusicPlaybackProvider, MusicPlaybackDeviceT
     // MARK: - Commands for the in-app player
 
     func togglePlayPause(commandID: UInt64?) async throws {
+        PlaybackTrace.shared.command("togglePlay")
         try await webCommander.send(.togglePlay, payload: Self.commandPayload(commandID))
     }
 
     func setInAppPlayerPlaying(_ playing: Bool, commandID: UInt64?) async throws {
+        // In the log, so a report right after it reads as its answer, not a media key (#651).
+        PlaybackTrace.shared.command(playing ? "play" : "pause", playing ? "(resume)" : "")
         try await webCommander.send(playing ? .resume : .pause, payload: Self.commandPayload(commandID))
     }
 

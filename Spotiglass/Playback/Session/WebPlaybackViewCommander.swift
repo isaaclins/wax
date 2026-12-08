@@ -68,6 +68,15 @@ final class WebPlaybackViewCommander: WebPlaybackCommanding {
         )
     }
 
+    /// Runs `script` in the player's page without waiting for it: the latency probe makes
+    /// screenshot mode's stand-in player pause by itself, as a media key makes Spotify's (#651).
+    /// Only for that probe, which runs only in screenshot mode: commands to the player go through
+    /// ``send(_:payload:)``.
+    @MainActor
+    func runInPage(_ script: String) {
+        webView?.evaluateJavaScript(script, completionHandler: nil)
+    }
+
     @MainActor
     func send(_ command: PlaybackBridgeCommand, payload: [String: Any] = [:]) async throws {
         guard let webView else { return }

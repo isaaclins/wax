@@ -9,7 +9,7 @@ extension PlaybackSessionViewModel {
     /// Returns the send, or `nil` when there is nothing to toggle.
     @discardableResult
     func requestTogglePlayPause(file: String = #fileID, line: Int = #line) -> Task<Void, Never>? {
-        PlaybackTrace.shared.request("play/pause (\(service))", file: file, line: line)
+        trace.request("play/pause (\(service))", file: file, line: line)
         playbackCommandCount &+= 1
         guard let request = beginPlayPauseRequest() else { return nil }
         // A press replaces a failed command for Retry, like any other command (#451).
@@ -116,7 +116,7 @@ extension PlaybackSessionViewModel {
             onWillStartPlayback?()
         }
         playPauseRequestSerial &+= 1
-        PlaybackTrace.shared.playPausePressed()
+        trace.playPausePressed()
         let stateBefore = connectionState
         let sendsRequestedState = !usesInAppPlayer || Self.isShowingAnItem(connectionState)
         if !usesInAppPlayer, playPauseRequestsInFlight == 0 {
@@ -587,13 +587,13 @@ extension PlaybackSessionViewModel {
     }
 
     func previous(file: String = #fileID, line: Int = #line) async {
-        PlaybackTrace.shared.request("previous (\(service))", file: file, line: line)
+        trace.request("previous (\(service))", file: file, line: line)
         playbackCommandCount &+= 1
         await dispatchSkipCommand(.previous)
     }
 
     func next(file: String = #fileID, line: Int = #line) async {
-        PlaybackTrace.shared.request("next (\(service))", file: file, line: line)
+        trace.request("next (\(service))", file: file, line: line)
         playbackCommandCount &+= 1
         await dispatchSkipCommand(.next)
     }

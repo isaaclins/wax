@@ -163,6 +163,9 @@ extension PlaybackSessionViewModel {
                 handOverFollowUpReadTask?.cancel()
                 handOverFollowUpReadTask = nil
             }
+            // A song the app started through Spotify's API: the page's "playing" is its answer,
+            // not the player changing by itself. Read before the check below ends the wait.
+            let answersAPlay = !isPaused && pendingPlayTransition != nil
             let suppressed = shouldSuppressStaleStateChange(nowPlaying: nowPlaying, isPlaying: !isPaused)
             SpotiglassLog.info(
                 .playback,
@@ -199,6 +202,16 @@ extension PlaybackSessionViewModel {
             let effectiveNowPlaying = applyPendingSeekSuppression(to: nowPlaying)
             if effectiveNowPlaying != nil, !isRemotePlaybackActive {
                 hasTransferredPlaybackToCurrentDevice = true
+            }
+            // A pause or play the bar doesn't show yet (a media key, Control Center, AirPods, or
+            // the page answering a press late): the log times how long the bar takes to show it
+            // from here, as it does for Apple Music's player (#651). Only here, where the bar takes
+            // the report: one left out above (older than the last press) changes nothing.
+            // A bar that shows neither (connecting, ready) had nothing to change from.
+            let barShowsPlaying = PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: connectionState)
+            let barShowsPaused = if case .paused(.some) = connectionState { true } else { false }
+            if nowPlaying != nil, isPaused ? barShowsPlaying : barShowsPaused, !answersAPlay {
+                trace.playerReported(isPaused ? "state playing -> paused" : "state paused -> playing")
             }
             setConnectionState(
                 isPaused ? .paused(effectiveNowPlaying) : .playing(effectiveNowPlaying ?? fallbackNowPlaying()))
