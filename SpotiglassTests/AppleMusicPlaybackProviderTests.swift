@@ -2312,6 +2312,105 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
         XCTAssertEqual(session.currentNowPlaying?.uri, Self.uris[3])
     }
 
+    /// #1038: I press Play on Liked Songs (and start a song while another one is paused). MusicKit
+    /// sets the new queue paused at 0:00, its play returns, and only 85 ms later it reports
+    /// playing. The bar goes from the spinner straight to Pause, never Play in between, and the
+    /// trailing "paused" reads don't flip it back.
+    func testStartingASongGoesFromTheSpinnerStraightToPause() async throws {
+        enum Start { case likedSongs, songWhileAnotherIsPaused }
+        for start in [Start.likedSongs, .songWhileAnotherIsPaused] {
+            let player = ScriptedAppleMusicPlayer()
+            let provider = AppleMusicPlaybackProvider(player: player)
+            let session = PlaybackSessionViewModel(provider: provider)
+            try await provider.connectPlayer(generation: session.playbackHostGeneration)
+            session.deviceID = AppleMusicPlaybackProvider.deviceID
+            session.setActivePlaybackDeviceID(AppleMusicPlaybackProvider.deviceID)
+            switch start {
+            case .likedSongs:
+                // Just launched: nothing loaded, the bar shows Play.
+                session.setConnectionState(.ready(deviceID: AppleMusicPlaybackProvider.deviceID))
+            case .songWhileAnotherIsPaused:
+                try await provider.play(.items(uris: Self.uris, startURI: Self.uris[4]), deviceID: "x")
+                player.pause()
+                player.advance(by: 1)
+                await session.syncTransportFromSpotify()
+                XCTAssertEqual(session.connectionState, .paused(session.currentNowPlaying), "\(start)")
+                XCTAssertEqual(session.currentNowPlaying?.uri, Self.uris[4], "\(start)")
+            }
+            session.transportPollTask?.cancel()
+
+            var logged: [String] = []
+            let trace = PlaybackTrace(
+                write: { logged.append($0) }, afterDrawing: { drawn in MainActor.assumeIsolated { drawn() } })
+            let controller = ViewTestHost.host(
+                PlaybackControlsView(
+                    viewModel: session, isLyricsPresented: .constant(false), openArtist: { _ in }, trace: trace),
+                size: CGSize(width: 900, height: 120)
+            )
+            func barLines() -> [String] {
+                logged.filter { $0.hasPrefix("bar updated to") }.map {
+                    $0.components(separatedBy: " ").prefix(4).joined(separator: " ")
+                }
+            }
+            func playButtonLabels() -> [String] {
+                func buttons(_ view: NSView) -> [NSButton] {
+                    ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons)
+                }
+                let labels = [
+                    SpotiglassL10n.string("playback.controls.starting"), SpotiglassL10n.string("playback.pause"),
+                    SpotiglassL10n.string("playback.play"),
+                ]
+                return buttons(controller.view).compactMap { $0.accessibilityLabel() }.filter(labels.contains)
+            }
+            let starting = [SpotiglassL10n.string("playback.controls.starting")]
+            let pause = [SpotiglassL10n.string("playback.pause")]
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: { playButtonLabels() == [SpotiglassL10n.string("playback.play")] }
+                ),
+                "\(start): \(playButtonLabels())")
+
+            player.startsPausedAtZero = true
+            player.holdAfterQueueSet = true
+            let play = Task {
+                await session.playFromPlaylist(clickedURI: Self.uris[0], playableURIs: Self.uris, playlistID: nil)
+            }
+            await waitUntil("the queue set, paused at 0:00", changes: player.changes) {
+                !player.waitingLookups.isEmpty
+            }
+            XCTAssertEqual(player.readState().status, .paused, "\(start)")
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: { playButtonLabels() == starting }),
+                "\(start): the bar didn't show the song starting: \(playButtonLabels())")
+
+            // MusicKit's play returns; the player still reports paused at 0:00.
+            player.releaseLookups()
+            await play.value
+            XCTAssertFalse(session.isStartingPlay, "\(start)")
+            XCTAssertEqual(player.readState().status, .paused, "\(start): the player hasn't reported playing yet")
+            XCTAssertEqual(session.currentNowPlaying?.uri, Self.uris[0], "\(start)")
+            XCTAssertTrue(Self.isPlaying(session), "\(start): \(session.connectionState)")
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: { playButtonLabels() == pause }),
+                "\(start): the bar showed \(playButtonLabels()) after the spinner")
+            // A read before the player reports playing doesn't bring Play back.
+            await session.syncTransportFromSpotify()
+            XCTAssertTrue(Self.isPlaying(session), "\(start): \(session.connectionState)")
+
+            // 85 ms later the player reports playing.
+            player.advance(by: 0.085)
+            XCTAssertEqual(player.readState().status, .playing, "\(start)")
+            await session.syncTransportFromSpotify()
+            session.transportPollTask?.cancel()
+            XCTAssertTrue(Self.isPlaying(session), "\(start): \(session.connectionState)")
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: {
+                    barLines() == ["bar updated to starting", "bar updated to playing"]
+                }),
+                "\(start): the log's bar lines: \(barLines())")
+            ViewTestHost.tearDownAll()
+        }
+    }
+
     /// Starting a song MusicKit still has to look up took 1.4 s on a Mac mini before anything
     /// changed on screen (#679). The bar's Play shows "Starting" from the press, before the
     /// lookup returns, and goes back once the song plays, or once the play fails.
@@ -3013,6 +3112,9 @@ final class ScriptedAppleMusicPlayer: AppleMusicPlayerControlling {
     /// While true, play waits after it set its queue (like MusicKit's own `play()` finishing)
     /// until ``releaseLookups()``; it waits as "started <uri>".
     var holdAfterQueueSet = false
+    /// Like MusicKit on a Mac mini (#1038): a play sets its queue paused at 0:00 and announces
+    /// it, and the player reports playing only 85 ms after its play returned.
+    var startsPausedAtZero = false
     private var lookupWaiters: [(name: String, resume: CheckedContinuation<Void, Never>)] = [] {
         didSet { changes.send() }
     }
@@ -3087,8 +3189,23 @@ final class ScriptedAppleMusicPlayer: AppleMusicPlayerControlling {
             carryingAdded: carried.count,
             after: startIndex
         )
+        if startsPausedAtZero {
+            playing = false
+            onPlayerChange?()
+        }
         if holdAfterQueueSet {
             await withCheckedContinuation { lookupWaiters.append(("started \(newQueue[startIndex])", $0)) }
+        }
+        if startsPausedAtZero {
+            pending.append(
+                (
+                    now + 0.085,
+                    { [self] in
+                        positionAnchor = now
+                        playing = true
+                        onPlayerChange?()
+                    }
+                ))
         }
     }
 
