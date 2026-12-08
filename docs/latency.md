@@ -601,10 +601,10 @@ from the two main runs of 2026-12-08 that started at 08:08 and 08:31 UTC (the la
 | `menu.pinAfterClick` | 56, 44 | 84 |
 | `menu.enqueueAfterClick` | 21, 22 | 33 |
 
-None of the 18 green runs of the latency job between them and the evening before would have
-failed against these times. `player.scrub` missed one of its 8 tries in every run there: the
-first, pressed where the pointer had never been. The probe now moves the pointer onto the
-scrubber before each click, as a real pointer does (#936).
+None of the 18 green runs of the latency job between the 2026-12-03 runs and the evening before
+would have failed against their times. `player.scrub` missed one of its 8 tries in every run
+there: the first, pressed where the pointer had never been. The probe now moves the pointer onto
+the scrubber before each click, as a real pointer does (#936).
 
 ## What isn't measured yet
 
