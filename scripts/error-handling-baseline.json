@@ -585,11 +585,6 @@
     "count": 2
   },
   {
-    "file": "Spotiglass/Playback/PlaybackTitleAndArtistLine.swift",
-    "rule": "catch-drops-error",
-    "code": "} catch {"
-  },
-  {
     "file": "Spotiglass/Playback/QueueAutoplay.swift",
     "rule": "catch-drops-error",
     "code": "} catch { … guard !Task.isCancelled else { return }"

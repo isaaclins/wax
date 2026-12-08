@@ -346,9 +346,12 @@ struct PlaybackArtistLine: View {
                 scroll(to: 0, animation: animation)
                 try await Task.sleep(for: .seconds(duration))
             }
-        } catch {
+        } catch is CancellationError {
             // Cancellation is the normal path when the user scrolls, the
             // track changes, the view disappears, or Reduce Motion is enabled.
+        } catch {
+            // Task.sleep only throws on cancellation; anything else ends the scroll.
+            SpotiglassLog.debug(.playback, "Artist line scroll stopped: \(SpotiglassLog.describe(error))")
         }
     }
 }
