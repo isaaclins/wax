@@ -29,6 +29,10 @@
       "issue": 798,
       "measuredMs": 64
     },
+    "page.back": {
+      "issue": 675,
+      "measuredMs": 42
+    },
     "page.sidebarClick": {
       "issue": 675,
       "measuredMs": 54
@@ -103,9 +107,9 @@
     "queue.toggle": 209,
     "lyrics.toggle": 48,
     "lyrics.toggle.frames": null,
-    "page.search": 104,
-    "page.back": 79,
-    "page.sidebarClick": 129,
+    "page.search": 78,
+    "page.back": 43,
+    "page.sidebarClick": 93,
     "list.scroll": 37,
     "settings.open": 47,
     "playback.toggle.longList": 60,

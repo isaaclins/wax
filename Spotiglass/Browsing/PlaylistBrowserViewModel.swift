@@ -462,31 +462,12 @@ struct DisabledBrowsingCache: MusicBrowsingCache {
 /// view of the browser; the page itself follows once its content is set (#675, #799).
 @MainActor
 final class BrowserNavigationState: ObservableObject {
-    /// Writing the value already there announces nothing: the sidebar's list writes its selection
-    /// back, and Back and the trail are set again on most page changes.
-    var sidebarSelection: SidebarSelection? {
-        get { storedSelection }
-        set { announce(newValue, over: \.storedSelection) }
-    }
-    var canNavigateBack: Bool {
-        get { storedCanNavigateBack }
-        set { announce(newValue, over: \.storedCanNavigateBack) }
-    }
-    var breadcrumbPath: [BrowserBreadcrumb] {
-        get { storedBreadcrumbPath }
-        set { announce(newValue, over: \.storedBreadcrumbPath) }
-    }
-    private var storedSelection: SidebarSelection?
-    private var storedCanNavigateBack = false
-    private var storedBreadcrumbPath: [BrowserBreadcrumb] = []
-
-    private func announce<Value: Equatable>(
-        _ value: Value, over keyPath: ReferenceWritableKeyPath<BrowserNavigationState, Value>
-    ) {
-        guard self[keyPath: keyPath] != value else { return }
-        objectWillChange.send()
-        self[keyPath: keyPath] = value
-    }
+    let objectWillChange = ObservableObjectPublisher()
+    // Writing the value already there announces nothing: the sidebar's list writes its selection
+    // back, and Back and the trail are set again on most page changes.
+    @PublishedWhenChanged var sidebarSelection: SidebarSelection?
+    @PublishedWhenChanged var canNavigateBack = false
+    @PublishedWhenChanged var breadcrumbPath: [BrowserBreadcrumb] = []
 }
 
 /// The rows selected in the detail table (``PlaylistBrowserViewModel/selectedDetailTrackIDs``),

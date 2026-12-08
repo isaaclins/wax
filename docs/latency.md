@@ -186,7 +186,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 | 40 → 38 | fixed in #674 (was 114 / 123)‡, #870 |
 | `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 per refresh | #752‖, #933, #987 |
 | `page.search` | ⌘F opens Search | 86 → 25-27 | 89 → 28-30 | fixed in #701 and #799° |
-| `page.back` | ⌘[ goes back a page | 41-62 → 35-38 → 24-28 | 45-63 → 38-48 → 30-42 | #730, fixed with #799° (was never) |
+| `page.back` | ⌘[ goes back a page | 41-62 → 35-38 → 24-28 | 45-63 → 38-48 → 30-42 | #730, #799°, the rest #675 (was never) |
 | `page.sidebarClick` | Click a playlist in the sidebar | 60 → 34-45 | 66 → 46-55 | #675° |
 | `playback.toggle.longList` | Space with the 1000-song playlist open | 40-52 → 30-36 → 31-35 | 44-63 → 31-48 → 32-45 | #678, #726§ |
 | `list.scroll` | Scrolling a 1000-song playlist | 30 | 37 | |
@@ -398,6 +398,10 @@ the palette's own close: Esc alone took 42 / 49 in the same runs. These steps en
 shows the new place, not when the page's songs do. Timed to the songs instead (three runs of each,
 alternating, load 5-11), a sidebar click took 89-103 / 98-114 on main and 71-79 / 76-94 with the change,
 and a pick 74-85 / 89-93 and 73-81 / 81-95: the page doesn't come any later.
+Back stays listed with #675: its checked time was 24-42 across those runs, and a listed step comes off at
+40. On CI's runner the change gave medians of 27-52 for ⌘F, 23-29 for Back and 35-62 for a sidebar click over
+four runs, so their `ci` times are the slowest of those with half again on top: 78, 43 and 93 (were 104, 79
+and 129). A pick's medians there swung from 44 to 161 with the same code, so its 168 stays.
 ¶ After #796's first part (2026-12-02, two Release runs at load 13-23; in the second, another app
 held the key window for three tries of each step, so only the first has a checked time): a settings edit no longer
 re-runs the app's scenes and rebuilds the menu bar (an unrelated setting took 59 ms, now 33-35),
