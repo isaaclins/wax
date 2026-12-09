@@ -12,7 +12,15 @@ struct PlaylistTrackSort: Hashable {
 
         var id: String { rawValue }
 
-        var titleKey: String { "playlist.sort.\(rawValue)" }
+        /// Literal keys, so the localization audit finds each one in use.
+        var titleKey: String {
+            switch self {
+            case .title: "playlist.sort.title"
+            case .artist: "playlist.sort.artist"
+            case .album: "playlist.sort.album"
+            case .duration: "playlist.sort.duration"
+            }
+        }
     }
 
     /// `nil` lists the songs in the playlist's saved order.

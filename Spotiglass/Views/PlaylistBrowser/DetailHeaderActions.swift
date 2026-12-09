@@ -25,14 +25,16 @@ enum DetailHeaderPlaybackTarget: Equatable {
 @MainActor
 enum DetailHeaderPlayback {
     /// `inShownOrder` plays the rows as listed instead of the playlist itself: a page sorted by a
-    /// column plays in that order (#1052), which the service's playlist doesn't know.
+    /// column plays in that order (#1052), which the service's playlist doesn't know. A page whose
+    /// rows have nothing to play by themselves (local files only) starts the playlist as before.
     static func target(
         for detail: PlaylistDetailViewModel,
         inShownOrder: Bool = false,
         service: MusicService = MusicServiceSelection.current
     ) -> DetailHeaderPlaybackTarget {
         let playlist = detail.playlist
-        if inShownOrder || playlist.id == SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID {
+        let playsRows = inShownOrder && detail.tracks.contains { $0.playableURI != nil }
+        if playsRows || playlist.id == SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID {
             return .tracks(
                 uris: detail.tracks.compactMap(\.playableURI),
                 playlistID: playlist.id

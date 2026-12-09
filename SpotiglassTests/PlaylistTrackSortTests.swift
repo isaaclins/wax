@@ -84,6 +84,11 @@ final class PlaylistTrackSortTests: XCTestCase {
         XCTAssertEqual(
             DetailHeaderPlayback.target(for: detail, service: .spotify),
             .context(uri: "spotify:playlist:pl", playlistID: "pl"))
+        // Sorted, but with nothing to play by itself (a local file only): the playlist, not nothing.
+        let localOnly = PlaylistDetailViewModel(playlist: detail.playlist, tracks: playlist.filter { $0.id == "local" })
+        XCTAssertEqual(
+            DetailHeaderPlayback.target(for: localOnly, inShownOrder: true, service: .spotify),
+            .context(uri: "spotify:playlist:pl", playlistID: "pl"))
     }
 
     /// The menu bar's Add to Queue and Pin act on a selection one song after another: on a sorted
