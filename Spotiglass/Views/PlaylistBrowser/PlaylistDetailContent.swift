@@ -303,13 +303,22 @@ struct PlaylistDetailContent: View {
             VStack(alignment: .leading, spacing: SpotiglassDesign.spacingS) {
                 playlistTitle
 
-                Text(
-                    detail.playlist.ownerTracksLine(
-                        currentUserID: currentUserID,
-                        locale: spotiglassLocale
-                    ).nonEmptyLine
-                )
-                .foregroundStyle(.secondary)
+                if detail.playlist.albumArtistCredits.isEmpty {
+                    Text(
+                        detail.playlist.ownerTracksLine(
+                            currentUserID: currentUserID,
+                            locale: spotiglassLocale
+                        ).nonEmptyLine
+                    )
+                    .foregroundStyle(.secondary)
+                } else {
+                    AlbumHeaderArtistLine(
+                        credits: detail.playlist.albumArtistCredits,
+                        trackCountText: detail.playlist.localizedTrackCountText(locale: spotiglassLocale),
+                        locale: spotiglassLocale,
+                        openArtist: openArtist
+                    )
+                }
 
                 DetailHeaderActions(
                     play: playHeaderAction,
@@ -887,5 +896,62 @@ struct LibraryHeaderPinningModifier: ViewModifier {
                     }
                 }
             }
+    }
+}
+
+/// The line under an album page's title with each of its artists a link to the artist's page,
+/// like the names in a song row, and the track count after them as text (#1061).
+struct AlbumHeaderArtistLine: View {
+    let credits: [HomeArtistCredit]
+    let trackCountText: String
+    let locale: Locale
+    let openArtist: (MusicArtistRef) -> Void
+
+    /// The text around the artists in the line's own format ("%@ • %@"), so the line reads the
+    /// same as before in every language.
+    var countSuffix: String {
+        guard !trackCountText.isEmpty else { return "" }
+        let marker = "\u{E001}"
+        let line = String(
+            format: SpotiglassL10n.string("browser.playlistOwnerTracks", locale: locale), marker, trackCountText)
+        return line.components(separatedBy: marker).last ?? ""
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(credits.enumerated()), id: \.offset) { index, credit in
+                if index > 0 {
+                    Text(SpotiglassL10n.string("common.comma", locale: locale))
+                        .fixedSize()
+                        .accessibilityHidden(true)
+                }
+                creditView(credit)
+                    .lineLimit(1)
+                    .layoutPriority(Double(credits.count - index))
+            }
+            if !countSuffix.isEmpty {
+                Text(countSuffix)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private func creditView(_ credit: HomeArtistCredit) -> some View {
+        switch credit {
+        case .link(let artist):
+            Button {
+                openArtist(artist)
+            } label: {
+                Text(artist.name)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.spotiglassTextLink)
+            .accessibilityLabel(SpotiglassL10n.format("playback.controls.openArtist", locale: locale, artist.name))
+        case .name(let name):
+            Text(UnnamedMusicItem.displayName(name, kind: .artist, locale: locale))
+        }
     }
 }

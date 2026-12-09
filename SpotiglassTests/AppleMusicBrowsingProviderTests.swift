@@ -1105,6 +1105,27 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         }
     }
 
+    /// An album's songs come without their artists, so its page had nothing to link the artist
+    /// line under its title to (#1061). A song credited like the album carries the album's
+    /// artists; the album page's header finds them there.
+    func testAlbumSongsCreditedLikeTheAlbumCarryItsArtists() async throws {
+        let source = MockAppleMusicSource()
+        source.albumsByID["a1"] = try AppleMusicFixtures.album(
+            id: "a1", title: "Migration", tracks: [("1", "One"), ("2", "Two")], artists: [("159260351", "Bonobo")])
+        source.albumsByID["a2"] = try AppleMusicFixtures.album(id: "a2", title: "Fragments", tracks: [("3", "Three")])
+        let provider = AppleMusicBrowsingProvider(source: source)
+
+        let tracks = try await provider.albumTracks(albumID: "a1", market: nil, limit: 50)
+        XCTAssertEqual(
+            tracks.map(\.artistRefs), Array(repeating: [MusicArtistRef(id: "159260351", name: "Bonobo")], count: 2))
+        XCTAssertEqual(
+            AlbumLine.artistCredits(for: "Bonobo", tracks: tracks),
+            [.link(MusicArtistRef(id: "159260351", name: "Bonobo"))])
+
+        let withoutArtists = try await provider.albumTracks(albumID: "a2", market: nil, limit: 50)
+        XCTAssertEqual(withoutArtists.map(\.artistRefs), [[]], "an album read without its artists links nothing")
+    }
+
     /// A library artist page labelled "Good Girl Gone Bad: Reloaded" as "15 tracks" (MusicKit's
     /// count for the whole album) while the album page listed the one song in the library (#400).
     /// A library album now carries its library songs' count; a catalog album keeps its own.

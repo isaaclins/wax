@@ -17,6 +17,11 @@ struct PlaylistRowViewModel: Equatable, Identifiable {
     /// sent it, so the stand-in from when the row was built isn't kept as a real name (#547).
     let playlistName: String
 
+    /// An album page's artists, each linked to its page where the album's songs name it by ID
+    /// (#1061). Empty for playlists, and for an album none of whose artists could be found:
+    /// then the line stays plain text.
+    private(set) var albumArtistCredits: [HomeArtistCredit] = []
+
     var isAlbumDetail: Bool {
         snapshotID.hasPrefix("album-")
     }
@@ -133,7 +138,14 @@ struct PlaylistRowViewModel: Equatable, Identifiable {
     /// `albumID` is used as the row id so playback's `activePlaylistID` and the
     /// click-source identification stay consistent with how the rest of the
     /// app keys "currently shown collection".
-    init(albumDisplayName: String, artistsDisplay: String, totalTrackCount: Int, artworkURL: URL?, albumID: String) {
+    init(
+        albumDisplayName: String,
+        artistsDisplay: String,
+        totalTrackCount: Int,
+        artworkURL: URL?,
+        albumID: String,
+        artistCredits: [HomeArtistCredit] = []
+    ) {
         self.id = albumID
         self.title = albumDisplayName
         self.owner = artistsDisplay
@@ -144,6 +156,7 @@ struct PlaylistRowViewModel: Equatable, Identifiable {
         self.snapshotID = "album-\(albumID)"
         self.isUnnamed = false
         self.playlistName = title
+        self.albumArtistCredits = artistCredits
     }
 }
 
@@ -171,6 +184,34 @@ enum BrowsingDetailContent: Equatable {
 enum AlbumLine {
     static let yearlessKey = "pin.album.default"
     static let yearlessMarker = "\u{E000}" + yearlessKey
+
+    /// The album's artists as links, found on its own songs (#1061). The page is opened with
+    /// the artist line as text only (a pin, Home, search, the back stack), but its songs name
+    /// their artists by ID. A song credited exactly like the album gives every artist in order;
+    /// otherwise each name on the line is looked for among all the songs' artists. A name not
+    /// found ("Various Artists", a local file's artist) stays plain text; with none found the
+    /// whole line does.
+    static func artistCredits(for line: String, tracks: [MusicTrack]) -> [HomeArtistCredit] {
+        guard line != yearlessMarker, !line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return []
+        }
+        // Spotify names each artist and the line joins them with ", "; Apple Music names all
+        // of them in one string ("A & B") and lists them apart by ID.
+        if let credited = tracks.first(where: {
+            !$0.artistRefs.isEmpty && ($0.artists.joined(separator: ", ") == line || $0.artists == [line])
+        }) {
+            let credits = HomeArtistCredit.credits(names: credited.artists, refs: credited.artistRefs)
+            if credits.contains(where: \.isLink) { return credits }
+        }
+        var refsByName: [String: MusicArtistRef] = [:]
+        for ref in tracks.flatMap(\.artistRefs) where refsByName[ref.name] == nil {
+            refsByName[ref.name] = ref
+        }
+        let credits = line.components(separatedBy: ", ").map { name in
+            refsByName[name].map(HomeArtistCredit.link) ?? .name(name)
+        }
+        return credits.contains(where: \.isLink) ? credits : []
+    }
 
     static func shown(_ line: String, locale: Locale = SpotiglassL10n.locale) -> String {
         line == yearlessMarker
