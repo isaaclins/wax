@@ -4074,9 +4074,12 @@ private final class MockAppleMusicSource: AppleMusicContentSource, @unchecked Se
         return libraryArtistsByID[id]
     }
 
+    var catalogSongsError: Error?
+
     func catalogSongs(ids: [String]) async throws -> [Song] {
         record("catalogSongs(\(ids.joined(separator: ",")))")
         await catalogSongsGate?.wait()
+        if let catalogSongsError { throw catalogSongsError }
         return ids.compactMap { catalogSongsByID[$0] }
     }
 
@@ -4533,6 +4536,17 @@ final class AppleMusicSavedSongRatingTests: XCTestCase {
         let unknown = try await provider.songLinks(uri: uris[1])
         XCTAssertEqual(unknown?.artists, [])
         XCTAssertEqual(source.calls.filter { $0.hasPrefix("catalogSongs") }, ["catalogSongs(1060901)"])
+        XCTAssertEqual(unknown?.isComplete, true, "a row with no release to read is a full answer")
+
+        // Offline: the row's own album still opens, and the answer says it isn't complete, so the
+        // song is read again later for its artists.
+        struct Offline: Error {}
+        source.catalogSongsError = Offline()
+        let offline = try await provider.songLinks(uri: uris[0])
+        XCTAssertEqual(
+            offline, MusicSongLinks(artists: [], album: AlbumTapTarget(id: "l.album", name: "QLOO*"), isComplete: false)
+        )
+        source.catalogSongsError = nil
 
         // Read before the ratings lookup knew its release: the library entry names it.
         AppleMusicContentRatings.shared.resetSharedStateForTesting()

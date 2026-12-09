@@ -461,13 +461,21 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     func songLinks(uri: String) async throws -> MusicSongLinks? {
         guard let song = AppleMusicPlayableRegistry.shared.song(for: uri) else { return nil }
         let links = Self.links(of: try await songDetails(song))
-        // A catalog read that failed (offline, say) fails the read, so it is read again later:
-        // an answer without the artists would be kept for the session.
-        guard links.artists.isEmpty, let catalogID = try await catalogID(of: song),
-            let release = try await source.catalogSongs(ids: [catalogID]).first
-        else { return links }
-        let catalog = Self.links(of: release)
-        return MusicSongLinks(artists: catalog.artists, album: links.album ?? catalog.album)
+        guard links.artists.isEmpty else { return links }
+        do {
+            guard let catalogID = try await catalogID(of: song),
+                let release = try await source.catalogSongs(ids: [catalogID]).first
+            else { return links }
+            let catalog = Self.links(of: release)
+            return MusicSongLinks(artists: catalog.artists, album: links.album ?? catalog.album)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // Offline, say: the song's own album still opens, and the song is read again later
+            // for its artists.
+            SpotiglassLog.error(.api, "song's catalog artists read failed: \(SpotiglassLog.describe(error))")
+            return MusicSongLinks(artists: [], album: links.album, isComplete: false)
+        }
     }
 
     /// The catalog song a saved song is a copy of: known once the ratings lookup found it, else,

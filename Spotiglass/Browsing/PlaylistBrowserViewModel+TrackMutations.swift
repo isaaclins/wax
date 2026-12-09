@@ -237,8 +237,9 @@ extension PlaylistBrowserViewModel {
     }
 
     /// The song's own artists and album, read once per song. An answer of none is remembered, so
-    /// such a song is asked for once; a read that failed (offline, say) is not, so the song is read
-    /// again the next time its row settles or its menu is used (#1049).
+    /// such a song is asked for once; a read that failed (offline, say) is not, nor one that only
+    /// partly answered (#1060), so the song is read again the next time its row settles, its menu
+    /// is used or the pointer rests on it (#1049).
     func songLinks(for uri: String) async -> MusicSongLinks {
         if let known = songLinks.value(forKey: uri) { return known }
         if let reading = songLinkReadsInFlight[uri] { return await reading.value ?? MusicSongLinks.none }
@@ -259,7 +260,7 @@ extension PlaylistBrowserViewModel {
         // for what was.
         guard songLinkReadsInFlight[uri] == read else { return links ?? MusicSongLinks.none }
         songLinkReadsInFlight[uri] = nil
-        if let links { songLinks.setValue(links, forKey: uri) }
+        if let links, links.isComplete { songLinks.setValue(links, forKey: uri) }
         return links ?? MusicSongLinks.none
     }
 

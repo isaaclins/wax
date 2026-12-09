@@ -787,6 +787,17 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertEqual(read.artists.map(\.name), ["RaiNao"])
         XCTAssertEqual(api.songLinksRequestedURIs, [uri, uri])
 
+        // A read that only partly answered (its artists failed offline) is used, not kept.
+        let partial = "applemusic:song:i.partial"
+        api.songLinksHandler = { _ in
+            MusicSongLinks(artists: [], album: AlbumTapTarget(id: "l.album", name: "QLOO*"), isComplete: false)
+        }
+        let partly = await browser.songLinks(for: partial)
+        XCTAssertEqual(partly.album?.id, "l.album")
+        XCTAssertNil(browser.knownSongLinks(for: partial), "a partial answer was remembered")
+        _ = await browser.songLinks(for: partial)
+        XCTAssertEqual(api.songLinksRequestedURIs.filter { $0 == partial }.count, 2)
+
         let empty = "applemusic:song:i.empty"
         api.songLinksHandler = { _ in nil }
         _ = await browser.songLinks(for: empty)
@@ -998,20 +1009,25 @@ final class ListDetailViewsTests: XCTestCase {
         final class Reads { var count = 0 }
         let pointer = Pointer()
         let reads = Reads()
-        // The rest ends when the test says so, not after a time.
-        let rest = AsyncStream<Void>.makeStream()
+        // Each rest ends when the test says so, not after a time.
+        final class Rests {
+            var current = AsyncStream<Void>.makeStream()
+            var started = 0
+        }
+        let rests = Rests()
         struct Row: View {
             @ObservedObject var pointer: Pointer
             let track: TrackRowViewModel
-            let rest: AsyncStream<Void>
+            let rests: Rests
             var body: some View {
-                SongCreditLinks(track: track, areLinks: pointer.isOnRow) {
-                    for await _ in rest { break }
+                SongCreditLinks(track: track, areLinks: pointer.isOnRow) { @MainActor in
+                    rests.started += 1
+                    for await _ in rests.current.stream { break }
                 }
             }
         }
         let song = savedAppleMusicSong(artists: ["Bad Bunny"])
-        let row = Row(pointer: pointer, track: song, rest: rest.stream)
+        let row = Row(pointer: pointer, track: song, rests: rests)
             .environment(
                 \.songNavigation,
                 SongNavigation(
@@ -1027,14 +1043,18 @@ final class ListDetailViewsTests: XCTestCase {
         await AppKitTestSupport.settle()
         pointer.isOnRow = false
         await AppKitTestSupport.settle()
-        rest.continuation.yield()
+        rests.current.continuation.yield()
         await AppKitTestSupport.settle()
         XCTAssertEqual(reads.count, 0, "a row the pointer left before resting on it looked its artists up")
 
-        // One it stays on is read once the rest ends.
+        // One it stays on is read once the rest ends, and not before.
+        rests.current = AsyncStream<Void>.makeStream()
         pointer.isOnRow = true
+        let resting = await AppKitTestSupport.settle(until: { rests.started == 2 })
+        XCTAssertTrue(resting)
         await AppKitTestSupport.settle()
-        rest.continuation.yield()
+        XCTAssertEqual(reads.count, 0, "the row read before its rest ended")
+        rests.current.continuation.yield()
         let read = await AppKitTestSupport.settle(until: { reads.count == 1 })
         XCTAssertTrue(read, "a row the pointer rested on never read its artists")
     }
