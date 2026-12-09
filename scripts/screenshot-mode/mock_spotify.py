@@ -382,10 +382,24 @@ def make_handler(lib):
             return self.send(404, {"error": {"status": 404, "message": "not in the screenshot mock"}})
 
         def do_POST(self):
-            self.discard_body()
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             if self.path.startswith("/api/token"):
                 return self.send(200, {"access_token": "screenshot-mode", "token_type": "Bearer", "scope": SCOPES,
                                        "expires_in": 3600, "refresh_token": "screenshot-mode"})
+            parts = urllib.parse.urlparse(self.path).path.rstrip("/").split("/")
+            playlist = next((p for p in lib.playlists if len(parts) == 5 and parts[4] == "items" and p["id"] == parts[3]), None)
+            if playlist is not None:
+                # Add to Playlist, from the menu or a drop on the sidebar (#1058): the songs go in
+                # at the end, as Spotify does.
+                try:
+                    uris = json.loads(body or b"{}").get("uris", [])
+                except ValueError:
+                    uris = []
+                by_uri = {t["uri"]: t for t in lib.tracks}
+                playlist["_tracks"].extend(by_uri[u] for u in uris if u in by_uri)
+                for key in ("tracks", "items"):
+                    playlist[key]["total"] = len(playlist["_tracks"])
+                return self.send(201, {"snapshot_id": "s1"})
             return self.send(204)
 
         def do_PUT(self):

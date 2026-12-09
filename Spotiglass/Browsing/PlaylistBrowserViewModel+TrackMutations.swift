@@ -276,14 +276,57 @@ extension PlaylistBrowserViewModel {
         _ rows: [TrackRowViewModel], playlistID: String, playlistName: String,
         selectLeftOut: (@MainActor ([TrackRowViewModel]) -> Bool)? = nil
     ) async {
-        let uris = playableURIs(for: rows)
+        let session = detailSession
+        await addToPlaylist(uris: playableURIs(for: rows), playlistID: playlistID, playlistName: playlistName) {
+            completed in
+            let leftOut = Array(playlistMutationRows(for: rows).dropFirst(completed))
+            return selectLeftOut.map { $0(leftOut) }
+                ?? selectRowsLeftOut(leftOut, removedPositions: [], session: session)
+        }
+    }
+
+    /// Songs dropped on a playlist row in the sidebar (#1058): the same add as Add to Playlist,
+    /// with its notes. The songs aren't rows of a list here, so after an add that stopped part
+    /// way nothing is selected; the note says how many went in.
+    func addDroppedSongs(_ songs: [SongDragTransfer], playlistID: String, playlistName: String) async {
+        await addToPlaylist(uris: droppedSongURIs(songs), playlistID: playlistID, playlistName: playlistName) { _ in
+            false
+        }
+    }
+
+    /// What a drop adds. The track table puts only the row under the pointer on the drag, so a
+    /// drag that starts on one of several selected songs stands for all of them, in list order,
+    /// as the row's Add to Playlist does (``effectiveTrackTargets(for:selectedRows:)``).
+    func droppedSongURIs(_ songs: [SongDragTransfer]) -> [String] {
+        let dropped = Set(songs.map(\.uri))
+        let selected = selectedRowsForMenus
+        if selected.contains(where: { $0.playableURI.map(dropped.contains) == true }) {
+            return playableURIs(for: selected)
+        }
+        return songs.map(\.uri).filter(LibraryEditableTrackURI.isEditable)
+    }
+
+    /// Whether songs can go into this playlist: the playlists Add to Playlist lists (#1058). Like
+    /// that menu it leaves out the playlist that is open: the songs being dragged are its own, so
+    /// a drop on its row would only add them a second time.
+    func acceptsSongDrops(playlistID: String) -> Bool {
+        guard let summary = playlistsByID[playlistID], summary.ownerID == (currentUserID ?? "") else { return false }
+        if case .playlist(let detail)? = detailState.currentValue, detail.playlist.id == playlistID { return false }
+        return true
+    }
+
+    /// `selectLeftOut` gets how many songs went in after an add stopped part way, and returns
+    /// whether the ones that didn't are selected now.
+    private func addToPlaylist(
+        uris: [String], playlistID: String, playlistName: String,
+        selectLeftOut: (Int) -> Bool
+    ) async {
         guard !uris.isEmpty else {
             trackMutationToast = .done(LocalizedText(SpotiglassL10n.string("playlist.mutation.noEligibleTracks")))
             return
         }
         guard !playlistID.isEmpty else { return }
         guard await ensureEditAllowed(.addToPlaylist) else { return }
-        let session = detailSession
         do {
             rememberSnapshotID(
                 try await api.addTracksToPlaylist(playlistID: playlistID, uris: uris), playlistID: playlistID)
@@ -307,10 +350,7 @@ extension PlaylistBrowserViewModel {
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
             // No "try again": sending the same songs again would add the first ones twice. The
             // ones that didn't go in stay selected instead, so adding again finishes it (#711).
-            let leftOut = Array(playlistMutationRows(for: rows).dropFirst(partial.completed))
-            let selected =
-                selectLeftOut.map { $0(leftOut) }
-                ?? selectRowsLeftOut(leftOut, removedPositions: [], session: session)
+            let selected = selectLeftOut(partial.completed)
             trackMutationToast = Self.failureToast(
                 partial, while: "adding songs to a playlist",
                 SpotiglassL10n.format(
