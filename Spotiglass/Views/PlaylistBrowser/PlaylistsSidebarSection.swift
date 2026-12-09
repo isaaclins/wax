@@ -38,6 +38,8 @@ struct PlaylistsSidebarSectionContent: View {
     /// Not observed: each row reads by itself whether its playlist is pinned, so a pin re-renders
     /// that row only, not the whole section and every row (#797).
     @Environment(\.pinnedItemsStoreReference) private var pinnedStore
+    /// Play, Shuffle and Add to Queue in a row's menu (#1068); set once by the browser.
+    @Environment(\.collectionPlaybackActions) private var playbackActions
     @State private var editingPlaylistID: String?
     @State private var editedPlaylistName = ""
     @FocusState private var isPlaylistNameFocused: Bool
@@ -168,11 +170,19 @@ struct PlaylistsSidebarSectionContent: View {
                     for: .playlist(summary),
                     isPinned: pinned,
                     canRename: viewModel.canRenamePlaylist(summary),
-                    canDelete: viewModel.canDeletePlaylist(summary)
+                    canDelete: viewModel.canDeletePlaylist(summary),
+                    canPlay: playbackActions != nil
                 ),
                 placement: .sidebar
             ) { entry in
+                if let collection = CollectionMenuTarget.playlist(summary).playableCollection,
+                    playbackActions?.perform(entry, on: collection) == true
+                {
+                    return
+                }
                 switch entry {
+                case .play, .shuffle, .addToQueue, .goToArtist:
+                    return
                 case .editPlaylistName:
                     beginPlaylistNameEditing(for: playlist)
                 case .deletePlaylist:

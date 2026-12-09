@@ -169,6 +169,7 @@ struct PinnedSidebarLibraryRow: View {
     /// doesn't render every pinned row again (#797).
     @Environment(\.pinnedItemsStoreReference) private var pinnedStore
     @Environment(\.spotiglassLocale) private var spotiglassLocale
+    @Environment(\.collectionPlaybackActions) private var playbackActions
 
     var body: some View {
         #if DEBUG
@@ -180,6 +181,19 @@ struct PinnedSidebarLibraryRow: View {
             onUnpin: { pinnedStore?.unpin(id: item.id) }
         )
         .contextMenu {
+            // A pinned playlist or album plays, shuffles and queues like its card (#1068).
+            if let playbackActions, let collection = PlayableCollection(pin: item, artists: []) {
+                let menu = CollectionMenu.menu(
+                    for: .pinnable(item), isPinned: true, canRename: false, canDelete: false, canPlay: true)
+                ForEach(Array(menu.sections.dropLast().enumerated()), id: \.offset) { _, section in
+                    ForEach(section, id: \.self) { entry in
+                        Button(CollectionMenu.title(for: entry, placement: .sidebar, locale: spotiglassLocale)) {
+                            playbackActions.perform(entry, on: collection)
+                        }
+                    }
+                    Divider()
+                }
+            }
             Button(SpotiglassL10n.string("browser.unpin.short", locale: spotiglassLocale)) {
                 pinnedStore?.unpin(id: item.id)
             }

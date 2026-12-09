@@ -668,4 +668,198 @@ final class CollectionContextMenuTests: XCTestCase {
             ))
         XCTAssertEqual(roundTrip.artistRefs, [MusicArtistRef(id: "a", name: "A")])
     }
+    // MARK: - Play, Shuffle, Add to Queue, Go to Artist (#1068)
+
+    /// The menus from the issue's screenshot: a playlist offered only Edit and Pin, an album
+    /// only Pin. Where something can play, both now start with Play, Shuffle and Add to Queue.
+    func testPlaylistAndAlbumMenusStartWithPlayShuffleAndAddToQueue() throws {
+        let viewModel = makeBrowserViewModel()
+        let tile = try XCTUnwrap(viewModel.homeQuickAccessCards.first { $0.id == ownPlaylist.id }?.menuTarget)
+        let playlistMenu = CollectionMenu.menu(
+            for: tile, isPinned: false, canRename: true, canDelete: false, canPlay: true)
+        XCTAssertEqual(playlistMenu.sections, [[.play, .shuffle, .addToQueue], [.editPlaylistName], [.pin]])
+        XCTAssertEqual(
+            try buttonTitles(in: CollectionMenuItems(menu: playlistMenu, placement: .content) { _ in }),
+            [
+                SpotiglassL10n.string("playback.play"), SpotiglassL10n.string("menu.playback.shuffle"),
+                SpotiglassL10n.string("browser.addToQueue"), editTitle, pinTitle,
+            ])
+
+        let cover = try XCTUnwrap(HomeMediaCard(recentlyPlayed: recentlyPlayedTrack())?.menuTarget)
+        let searchAlbum = try XCTUnwrap(HomeMediaCard(album: album()).menuTarget)
+        let pinnedAlbum = CollectionMenuTarget.pinnable(cover.pinnedItem)
+        let pinnedPlaylist = CollectionMenuTarget.pinnable(.playlist(ownPlaylist))
+        for target in [cover, searchAlbum, pinnedAlbum] {
+            XCTAssertEqual(
+                CollectionMenu.menu(for: target, isPinned: true, canRename: true, canDelete: true, canPlay: true)
+                    .sections,
+                [[.play, .shuffle, .addToQueue], [.goToArtist], [.unpin]]
+            )
+        }
+        XCTAssertEqual(
+            CollectionMenu.menu(for: pinnedPlaylist, isPinned: true, canRename: false, canDelete: false, canPlay: true)
+                .sections,
+            [[.play, .shuffle, .addToQueue], [.unpin]]
+        )
+    }
+
+    func testArtistsAndPlacesThatCantPlayKeepTheirMenus() {
+        let artist = CollectionMenuTarget.pinnable(
+            .artist(MusicArtist(id: "steve", name: "Steve Lacy", imageURL: nil, uri: "spotify:artist:steve")))
+        XCTAssertEqual(
+            CollectionMenu.menu(for: artist, isPinned: false, canRename: false, canDelete: false, canPlay: true)
+                .entries,
+            [.pin])
+        XCTAssertEqual(
+            CollectionMenu.menu(
+                for: .playlist(ownPlaylist), isPinned: false, canRename: true, canDelete: false, canPlay: false
+            ).sections,
+            [[.editPlaylistName], [.pin]],
+            "Apple Music without a subscription can't play: no entries that would fail"
+        )
+    }
+
+    /// Play starts the playlist or album itself, as its page's Play does, in the service that
+    /// owns the ID, and marks its sidebar row.
+    func testPlayStartsTheCollectionInItsOwnService() throws {
+        let cover = try XCTUnwrap(HomeMediaCard(recentlyPlayed: recentlyPlayedTrack())?.menuTarget?.playableCollection)
+        XCTAssertEqual(
+            cover.playbackTarget(service: .spotify),
+            .context(uri: "spotify:album:album-oh-yeah", playlistID: "album-oh-yeah"))
+        let playlist = try XCTUnwrap(CollectionMenuTarget.pinnable(.playlist(ownPlaylist)).playableCollection)
+        XCTAssertEqual(
+            playlist.playbackTarget(service: .appleMusic),
+            .context(uri: "\(AppleMusicItemMapping.uriScheme):playlist:mine", playlistID: "mine"))
+    }
+
+    /// "to queue up a whole album I have to open it and add its songs": Add to Queue on an album
+    /// that isn't open puts all its songs in, in order, and says how many.
+    func testAddToQueueOnAnAlbumQueuesAllItsSongsInOrder() async throws {
+        let songs = (1...3).map {
+            PlaylistBrowsingTestFixtures.fallbackTrack(id: "s\($0)", name: "Song \($0)", artistId: "steve")
+        }
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([ownPlaylist])], trackResults: [:],
+            albumTracksHandler: { id, _, _ in id == "album-oh-yeah" ? songs : [] })
+        let viewModel = makeBrowserViewModel(api: api)
+        let album = try XCTUnwrap(HomeMediaCard(recentlyPlayed: recentlyPlayedTrack())?.menuTarget?.playableCollection)
+
+        var queued: [[String]] = []
+        await viewModel.enqueueCollection(album) { uris in
+            queued.append(uris)
+            return QueueEnqueueResult(requested: uris.count, enqueued: uris.count)
+        }
+
+        XCTAssertEqual(queued, [["spotify:track:s1", "spotify:track:s2", "spotify:track:s3"]])
+        XCTAssertEqual(
+            viewModel.trackMutationToast,
+            .done(LocalizedText(SpotiglassL10n.format("browser.collection.queue.added", Int64(3), "Oh yeah?"))))
+    }
+
+    func testAddToQueueOfASingleSongAlbumSaysSong() async throws {
+        let song = PlaylistBrowsingTestFixtures.fallbackTrack(id: "s1", name: "Song", artistId: "steve")
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([ownPlaylist])], trackResults: [:],
+            albumTracksHandler: { _, _, _ in [song] })
+        let viewModel = makeBrowserViewModel(api: api)
+        let album = try XCTUnwrap(HomeMediaCard(recentlyPlayed: recentlyPlayedTrack())?.menuTarget?.playableCollection)
+
+        await viewModel.enqueueCollection(album) { uris in
+            QueueEnqueueResult(requested: uris.count, enqueued: uris.count)
+        }
+
+        XCTAssertEqual(viewModel.trackMutationToast?.text, "Added 1 song from “Oh yeah?” to the queue.")
+    }
+
+    func testAddToQueueOnAPlaylistSaysInOneLineWhenPartOfItWasntAdded() async throws {
+        let items = ["a", "b", "c", "d"].map(PlaylistBrowsingTestFixtures.track(id:))
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([ownPlaylist])], trackResults: [ownPlaylist.id: [.success(items)]])
+        let viewModel = makeBrowserViewModel(api: api)
+        let playlist = try XCTUnwrap(CollectionMenuTarget.playlist(ownPlaylist).playableCollection)
+
+        var queued: [String] = []
+        await viewModel.enqueueCollection(playlist) { uris in
+            queued = uris
+            // The queue stopped after two, as a rate limit stops it.
+            return QueueEnqueueResult(requested: uris.count, enqueued: 2)
+        }
+
+        XCTAssertEqual(queued, ["spotify:track:a", "spotify:track:b", "spotify:track:c", "spotify:track:d"])
+        XCTAssertEqual(
+            viewModel.trackMutationToast,
+            .done(
+                LocalizedText(
+                    SpotiglassL10n.format("browser.collection.queue.partial", Int64(2), Int64(4), "Road Trip"))))
+    }
+
+    /// The queue took nothing (Apple Music with nothing loaded, no player): its reason shows
+    /// where the click was, not only in the queue panel, which is often closed.
+    func testAddToQueueTheQueueRefusesSaysWhyWhereTheClickWas() async throws {
+        let items = ["a", "b"].map(PlaylistBrowsingTestFixtures.track(id:))
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([ownPlaylist])], trackResults: [ownPlaylist.id: [.success(items)]])
+        let viewModel = makeBrowserViewModel(api: api)
+        let playlist = try XCTUnwrap(CollectionMenuTarget.playlist(ownPlaylist).playableCollection)
+
+        await viewModel.enqueueCollection(
+            playlist,
+            enqueue: { uris in QueueEnqueueResult(requested: uris.count, enqueued: 0) },
+            queueRefusal: { "Play something first, then add to the queue." }
+        )
+
+        XCTAssertEqual(viewModel.trackMutationToast?.isFailure, true)
+        XCTAssertEqual(viewModel.trackMutationToast?.text, "Play something first, then add to the queue.")
+    }
+
+    func testAddToQueueThatCantLoadTheSongsQueuesNothingAndSaysSo() async throws {
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([ownPlaylist])], trackResults: [:],
+            albumTracksHandler: { _, _, _ in throw URLError(.notConnectedToInternet) })
+        let viewModel = makeBrowserViewModel(api: api)
+        let album = try XCTUnwrap(HomeMediaCard(recentlyPlayed: recentlyPlayedTrack())?.menuTarget?.playableCollection)
+
+        var queued = false
+        await viewModel.enqueueCollection(album) { uris in
+            queued = true
+            return QueueEnqueueResult(requested: uris.count, enqueued: uris.count)
+        }
+        XCTAssertFalse(queued)
+        XCTAssertEqual(viewModel.trackMutationToast?.isFailure, true)
+    }
+
+    /// A card knows its album's artist: Go to Artist opens it without asking the service.
+    func testGoToArtistOnACoverOpensItsArtist() async throws {
+        let api = MockBrowsingAPI(playlistResults: [.success([ownPlaylist])], trackResults: [:])
+        let viewModel = makeBrowserViewModel(api: api)
+        let album = try XCTUnwrap(HomeMediaCard(recentlyPlayed: recentlyPlayedTrack())?.menuTarget?.playableCollection)
+
+        await viewModel.openArtist(ofAlbum: album)
+
+        XCTAssertEqual(api.albumTracksCallCount, 0)
+        XCTAssertEqual(viewModel.currentNavigationTarget, .artist("steve"))
+    }
+
+    /// A pinned album keeps no artist: Go to Artist reads the album's songs for it.
+    func testGoToArtistOnAPinnedAlbumLooksUpItsArtist() async throws {
+        let songs = [PlaylistBrowsingTestFixtures.fallbackTrack(id: "s1", name: "Song", artistId: "steve")]
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([ownPlaylist])], trackResults: [:],
+            albumTracksHandler: { _, _, _ in songs })
+        let viewModel = makeBrowserViewModel(api: api)
+        let pin = try XCTUnwrap(HomeMediaCard(recentlyPlayed: recentlyPlayedTrack())?.menuTarget?.pinnedItem)
+        let album = try XCTUnwrap(CollectionMenuTarget.pinnable(pin).playableCollection)
+        XCTAssertEqual(album.artists, [])
+
+        await viewModel.openArtist(ofAlbum: album)
+
+        XCTAssertEqual(api.albumTracksCallCount, 1)
+        XCTAssertEqual(viewModel.currentNavigationTarget, .artist("steve"))
+    }
+
+    private func album() -> MusicAlbum {
+        MusicAlbum(
+            id: "al1", name: "Gemini Rights", artists: ["Steve Lacy"],
+            artistRefs: [MusicArtistRef(id: "steve", name: "Steve Lacy")], imageURL: nil, uri: "spotify:album:al1")
+    }
 }
