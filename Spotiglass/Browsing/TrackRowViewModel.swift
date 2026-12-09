@@ -29,6 +29,12 @@ struct TrackRowViewModel: Equatable, Identifiable {
     let isExplicit: Bool
     let playableURI: String?
     let artistRefs: [MusicArtistRef]
+    /// The artists as the service named them, for a song listed without ``artistRefs`` (an Apple
+    /// Music saved song names only its credit): Go to Artist still has something to open (#1049).
+    let artistNames: [String]
+    /// The song's album, for Go to Album (#1049): `nil` for a song without one (an episode, a
+    /// local file). Its ID may be missing (an Apple Music saved song names only the title).
+    let album: AlbumTapTarget?
     /// Shows the "In your library" mark on an album page's saved songs (#658).
     private(set) var isInLibrary = false
 
@@ -104,6 +110,8 @@ struct TrackRowViewModel: Equatable, Identifiable {
             self.isExplicit = track.isExplicit
             self.playableURI = track.isPlayable == false ? nil : track.uri
             self.artistRefs = track.artistRefs
+            self.artistNames = track.artists
+            self.album = Self.album(name: track.albumName, id: track.albumID)
         case .episode(let episode):
             self.spotifyTrackID = nil
             self.titleText = .musicName(episode.name, kind: .episode)
@@ -127,6 +135,8 @@ struct TrackRowViewModel: Equatable, Identifiable {
             self.isExplicit = false
             self.playableURI = episode.isPlayable == false ? nil : episode.uri
             self.artistRefs = []
+            self.artistNames = []
+            self.album = nil
         case .localTrack(let track):
             self.spotifyTrackID = nil
             self.titleText = .musicName(track.name, kind: .track)
@@ -146,6 +156,8 @@ struct TrackRowViewModel: Equatable, Identifiable {
             self.isExplicit = false
             self.playableURI = nil
             self.artistRefs = []
+            self.artistNames = []
+            self.album = nil
         case .unavailable(let reason):
             self.spotifyTrackID = nil
             self.titleText = LocalizedText(
@@ -163,6 +175,8 @@ struct TrackRowViewModel: Equatable, Identifiable {
             self.isExplicit = false
             self.playableURI = nil
             self.artistRefs = []
+            self.artistNames = []
+            self.album = nil
         }
     }
 
@@ -189,6 +203,8 @@ struct TrackRowViewModel: Equatable, Identifiable {
         self.isExplicit = track.isExplicit
         self.playableURI = track.isPlayable == false ? nil : track.uri
         self.artistRefs = track.artistRefs
+        self.artistNames = track.artists
+        self.album = Self.album(name: track.albumName, id: track.albumID)
         self.isInLibrary = track.isInLibrary
     }
 
@@ -223,6 +239,22 @@ struct TrackRowViewModel: Equatable, Identifiable {
             guard let id = target.id else { return nil }
             return MusicArtistRef(id: id, name: target.name)
         }
+        self.artistNames = item.artistTapTargets.map(\.name)
+        self.album = uri?.contains(":episode:") == true ? nil : Self.album(name: item.albumName, id: item.albumID)
+    }
+
+    /// The album a song names, when it names one by title or ID.
+    private static func album(name: String?, id: String?) -> AlbumTapTarget? {
+        let title = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let id = id.flatMap { $0.isEmpty ? nil : $0 }
+        guard !title.isEmpty || id != nil else { return nil }
+        return AlbumTapTarget(id: id, name: title)
+    }
+
+    /// What Go to Artist lists for this song (#1049): its artists with their IDs, else the names
+    /// it came with, which a click looks up as the player bar's links do (#637).
+    var artistTargets: [ArtistTapTarget] {
+        QueueItem.artistTapTargets(artistRefs: artistRefs, fallbackNames: artistNames)
     }
 
     /// The row's Spotify track, the seed for a library continuation; `nil` for Apple Music

@@ -116,6 +116,8 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
         var followedArtistsHandler: ((Int, Int?) async throws -> [MusicArtist])?
         var artistTopTracksHandler: ((String, String?) async throws -> [MusicTrack])?
         var artistPageExtrasHandler: ((String) async throws -> MusicArtistPageExtras?)?
+        var songLinksHandler: ((String) async throws -> MusicSongLinks?)?
+        var songLinksRequestedURIs: [String] = []
         var moreArtistLibraryHandler: ((String, MusicArtistLibraryContinuation) async throws -> MusicArtistPageExtras)?
         var recentlyPlayedCallCount = 0
         var recentlyPlayedCacheModes: [MusicRequestCacheMode] = []
@@ -445,6 +447,20 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
     func artistPageExtras(id: String) async throws -> MusicArtistPageExtras? {
         guard let handler = artistPageExtrasHandler else { return nil }
         return try await handler(id)
+    }
+
+    /// A song's own artists and album (#1049); none by default, as Spotify answers.
+    var songLinksHandler: ((String) async throws -> MusicSongLinks?)? {
+        get { locked { $0.songLinksHandler } }
+        set { locked { $0.songLinksHandler = newValue } }
+    }
+
+    var songLinksRequestedURIs: [String] { locked { $0.songLinksRequestedURIs } }
+
+    func songLinks(uri: String) async throws -> MusicSongLinks? {
+        locked { $0.songLinksRequestedURIs.append(uri) }
+        guard let handler = songLinksHandler else { return nil }
+        return try await handler(uri)
     }
     /// The next part of an artist page's library section; nothing by default.
     var moreArtistLibraryHandler: ((String, MusicArtistLibraryContinuation) async throws -> MusicArtistPageExtras)? {

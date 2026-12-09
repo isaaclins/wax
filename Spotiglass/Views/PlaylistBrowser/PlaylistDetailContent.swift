@@ -250,11 +250,7 @@ struct PlaylistDetailContent: View {
                                             isPromptingNewPlaylist = true
                                         },
                                         onRequestLibraryContinuation: onRequestLibraryContinuation,
-                                        openArtist: { target in
-                                            if let id = target.id {
-                                                openArtist(MusicArtistRef(id: id, name: target.name))
-                                            }
-                                        },
+                                        isOnAlbumPage: detail.playlist.isAlbumDetail,
                                         addToQueue: addToQueue,
                                         hasPlaybackDevice: hasPlaybackDevice,
                                         copyableURI: targets.count == 1 ? targets.first?.playableURI : nil
@@ -516,6 +512,20 @@ enum TrackOpsMenuAction: Hashable {
     case removeFromPlaylist
 }
 
+/// Where a song menu's Go to Artist and Go to Album lead (#1049): the browser's own pages, after
+/// looking up what the song names without an ID. Set once by the browser, so every list's song
+/// menu (Liked Songs, playlists, albums, artist pages, Home, search, the queue) has both.
+struct SongNavigation {
+    /// Opens the artist; the song is the one it was listed on, for an artist named without an ID.
+    let openArtist: @MainActor (ArtistTapTarget, TrackRowViewModel) -> Void
+    /// Opens the song's album.
+    let openAlbum: @MainActor (AlbumTapTarget, TrackRowViewModel) -> Void
+}
+
+extension EnvironmentValues {
+    @Entry var songNavigation: SongNavigation? = nil
+}
+
 /// Spotify track-ops menu rendered inside a track-row context menu.
 /// The caller supplies the targets so playlist selection, catalog results, and
 /// queue occurrences can all share this one action list. It stays outside the
@@ -535,8 +545,12 @@ struct TrackOpsMenuItems: View {
     /// Starts a library continuation using the row as its seed. The browser
     /// host injects queue orchestration so this menu stays reusable.
     let onRequestLibraryContinuation: ((TrackRowViewModel) -> Void)?
-    /// Opens an artist from the shared context-menu submenu.
+    /// Opens an artist from Go to Artist; without it the browser's ``SongNavigation`` does.
     let openArtist: ((ArtistTapTarget) -> Void)?
+    /// Opens the album from Go to Album; without it the browser's ``SongNavigation`` does.
+    let openAlbum: ((AlbumTapTarget) -> Void)?
+    /// On an album's own page Go to Album would lead to the page already open (#1049).
+    let isOnAlbumPage: Bool
     /// Queue occurrences retain artist names even when Spotify omitted an ID.
     /// Other surfaces derive this list from their row's artist references.
     let artistTargetsOverride: [ArtistTapTarget]?
@@ -550,6 +564,7 @@ struct TrackOpsMenuItems: View {
     let selectLeftOut: (@MainActor ([TrackRowViewModel]) -> Bool)?
 
     @EnvironmentObject private var pinnedStore: PinnedItemsStore
+    @Environment(\.songNavigation) private var songNavigation
 
     init(
         targets: [TrackRowViewModel],
@@ -558,6 +573,8 @@ struct TrackOpsMenuItems: View {
         onRequestCreatePlaylist: (([TrackRowViewModel]) -> Void)? = nil,
         onRequestLibraryContinuation: ((TrackRowViewModel) -> Void)? = nil,
         openArtist: ((ArtistTapTarget) -> Void)? = nil,
+        openAlbum: ((AlbumTapTarget) -> Void)? = nil,
+        isOnAlbumPage: Bool = false,
         artistTargetsOverride: [ArtistTapTarget]? = nil,
         addToQueue: ((String) async -> Void)? = nil,
         hasPlaybackDevice: Bool = false,
@@ -570,6 +587,8 @@ struct TrackOpsMenuItems: View {
         self.onRequestCreatePlaylist = onRequestCreatePlaylist
         self.onRequestLibraryContinuation = onRequestLibraryContinuation
         self.openArtist = openArtist
+        self.openAlbum = openAlbum
+        self.isOnAlbumPage = isOnAlbumPage
         self.artistTargetsOverride = artistTargetsOverride
         self.addToQueue = addToQueue
         self.hasPlaybackDevice = hasPlaybackDevice
@@ -587,11 +606,11 @@ struct TrackOpsMenuItems: View {
     /// The menu's actions. The pin state and the artists each walk every target, and a menu
     /// for a selection of thousands is built again for each selected row on screen whenever
     /// the selection changes (#694), so the menu works them out once and hands them in.
-    private func menuActionKinds(pinState: TrackSelectionPinState, artistTargets: [ArtistTapTarget]) -> Set<
+    private func menuActionKinds(pinState: TrackSelectionPinState, artistTargets: [SongArtist]) -> Set<
         TrackOpsMenuAction
     > {
         var actions: Set<TrackOpsMenuAction> = []
-        if openArtist != nil, !artistTargets.isEmpty, artistTargets.count <= Self.mostArtistsToOpen {
+        if goToArtist != nil, !artistTargets.isEmpty, artistTargets.count <= Self.mostArtistsToOpen {
             actions.insert(.openArtist)
         }
         if addToQueue != nil {
@@ -635,14 +654,79 @@ struct TrackOpsMenuItems: View {
         return sourcePlaylistID
     }
 
-    private var artistTargets: [ArtistTapTarget] {
+    /// An artist Go to Artist lists, with the song it was named on.
+    struct SongArtist: Identifiable {
+        let target: ArtistTapTarget
+        let song: TrackRowViewModel
+        var id: String { target.stableID }
+    }
+
+    private var goToArtist: (@MainActor (ArtistTapTarget, TrackRowViewModel) -> Void)? {
+        if let openArtist { return { target, _ in openArtist(target) } }
+        return songNavigation?.openArtist
+    }
+
+    private var goToAlbum: (@MainActor (AlbumTapTarget, TrackRowViewModel) -> Void)? {
+        if let openAlbum { return { album, _ in openAlbum(album) } }
+        return songNavigation?.openAlbum
+    }
+
+    /// The artists of the targets, each once. A song listed without its artists' IDs lists the
+    /// ones read from the song itself once they are known, else the names it came with (#1049).
+    private var artistTargets: [SongArtist] {
         var seen: Set<String> = []
-        let supplied =
-            artistTargetsOverride
-            ?? targets.flatMap { row in
-                row.artistRefs.map { ArtistTapTarget(id: $0.id, name: $0.name) }
+        let supplied: [SongArtist]
+        if let artistTargetsOverride, let first = targets.first {
+            supplied = artistTargetsOverride.map { SongArtist(target: $0, song: first) }
+        } else {
+            supplied = targets.flatMap { row in
+                Self.artists(
+                    of: row, links: row.artistRefs.isEmpty ? browserViewModel.knownSongLinks(for: row.playableURI) : nil
+                )
+                .map { SongArtist(target: $0, song: row) }
             }
-        return supplied.filter { seen.insert($0.stableID).inserted }
+        }
+        return supplied.filter { seen.insert($0.id).inserted }
+    }
+
+    /// The song's artists: with their IDs as listed, else as read from the song, else its names.
+    static func artists(of row: TrackRowViewModel, links: MusicSongLinks?) -> [ArtistTapTarget] {
+        if row.artistRefs.isEmpty, let links, !links.artists.isEmpty {
+            return links.artists.map { ArtistTapTarget(id: $0.id, name: $0.name) }
+        }
+        return row.artistTargets
+    }
+
+    /// The song's album: with its ID as listed, else as read from the song, else its title.
+    static func album(of row: TrackRowViewModel, links: MusicSongLinks?) -> AlbumTapTarget? {
+        guard let listed = row.album else { return links?.album }
+        guard listed.id == nil, let read = links?.album, read.id != nil else { return listed }
+        return AlbumTapTarget(id: read.id, name: listed.name.isEmpty ? read.name : listed.name)
+    }
+
+    /// The album Go to Album opens: the one all the targets are on, and none on the album's own
+    /// page or when a target is on no album or another one (#1049).
+    private var albumTarget: (album: AlbumTapTarget, song: TrackRowViewModel)? {
+        guard !isOnAlbumPage, goToAlbum != nil else { return nil }
+        var found: (album: AlbumTapTarget, song: TrackRowViewModel)?
+        for row in targets {
+            let links = row.album?.id == nil ? browserViewModel.knownSongLinks(for: row.playableURI) : nil
+            guard let album = Self.album(of: row, links: links) else { return nil }
+            if let found {
+                guard Self.isSameAlbum(found.album, album) else { return nil }
+            } else {
+                found = (album, row)
+            }
+        }
+        return found
+    }
+
+    static func isSameAlbum(_ lhs: AlbumTapTarget, _ rhs: AlbumTapTarget) -> Bool {
+        if let left = lhs.id, let right = rhs.id { return left == right }
+        let fold = { (name: String) in
+            name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        }
+        return !lhs.name.isEmpty && fold(lhs.name) == fold(rhs.name)
     }
 
     private var pinnableItems: [PinnedItem] {
@@ -701,14 +785,29 @@ struct TrackOpsMenuItems: View {
             Divider()
         }
 
-        if actions.contains(.openArtist), let openArtist {
-            Menu(SpotiglassL10n.string("browser.track.openArtist")) {
-                ForEach(artistTargets) { target in
-                    Button(target.name) {
-                        openArtist(target)
+        let albumTarget = self.albumTarget
+        if actions.contains(.openArtist), let goToArtist {
+            if artistTargets.count == 1, let only = artistTargets.first {
+                Button(SpotiglassL10n.string("browser.track.openArtist")) {
+                    goToArtist(only.target, only.song)
+                }
+            } else {
+                Menu(SpotiglassL10n.string("browser.track.openArtist")) {
+                    ForEach(artistTargets) { artist in
+                        Button(artist.target.nameInAppLanguage) {
+                            goToArtist(artist.target, artist.song)
+                        }
                     }
                 }
             }
+        }
+        if let albumTarget, let goToAlbum {
+            Button(SpotiglassL10n.string("browser.track.goToAlbum")) {
+                goToAlbum(albumTarget.album, albumTarget.song)
+            }
+        }
+        if actions.contains(.openArtist) || albumTarget != nil {
+            Divider()
         }
 
         if actions.contains(.addToQueue), let addToQueue {

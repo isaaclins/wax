@@ -3593,25 +3593,48 @@
         }
       }
     },
+    "browser.track.goToAlbum": {
+      "extractionState": "stale",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Album"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go to Album"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ir al álbum"
+          }
+        }
+      }
+    },
     "browser.track.openArtist": {
       "extractionState": "stale",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Künstler öffnen"
+            "value": "Zum Künstler"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Artist"
+            "value": "Go to Artist"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abrir artista"
+            "value": "Ir al artista"
           }
         }
       }

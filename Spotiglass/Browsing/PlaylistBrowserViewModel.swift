@@ -214,6 +214,12 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// list: the queue beside a playlist scrolls on its own, and its rows mustn't call off the
     /// playlist's lookup (#728).
     var menuPreparationTasks: [TrackMenuSurface: Task<Void, Never>] = [:]
+    /// Each song's own artists and album, read for the songs listed without them (#1049), by the
+    /// song's URI. Not published, like ``savedTrackStates``: only a song menu reads it, when it
+    /// opens. Bounded: a long scroll through a large library reads many songs.
+    var songLinks = LRUDictionary<String, MusicSongLinks>(capacity: 2_000)
+    /// Song URIs a ``MusicBrowsingProvider/songLinks(uri:)`` read is on its way for.
+    var songLinkReadsInFlight: [String: Task<MusicSongLinks, Never>] = [:]
     /// The next read of a library that is still arriving (#654).
     var libraryArrivalTask: Task<Void, Never>?
     /// Reads made since the library was first seen still arriving; bounded by
@@ -422,6 +428,7 @@ final class PlaylistBrowserViewModel: ObservableObject {
         lastLikedSongsRevalidationAt = nil
         for task in menuPreparationTasks.values { task.cancel() }
         menuPreparationTasks = [:]
+        songLinks = LRUDictionary(capacity: songLinks.capacity)
         forgetSavedTrackStates()
         savedAlbumStates = [:]
         playlistPendingDeletion = nil

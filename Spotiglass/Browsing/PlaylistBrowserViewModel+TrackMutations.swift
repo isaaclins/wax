@@ -180,8 +180,9 @@ extension PlaylistBrowserViewModel {
     /// each time would be a request per frame.
     func prepareTrackMenus(for rows: [TrackRowViewModel], on surface: TrackMenuSurface = .detail) {
         menuPreparationTasks[surface]?.cancel()
+        let linkURIs = songLinkURIs(for: rows)
         let rows = likedSongsMutationRows(for: rows)
-        guard !rows.isEmpty else { return }
+        guard !rows.isEmpty || !linkURIs.isEmpty else { return }
         let clock = menuPreparationClock
         let deadline = clock.now.advanced(by: Self.menuPreparationSettle)
         menuPreparationTasks[surface] = Task { [weak self] in
@@ -189,8 +190,50 @@ extension PlaylistBrowserViewModel {
             try? await clock.sleep(until: deadline, tolerance: nil)
             guard let self, !Task.isCancelled else { return }
             // Its own task: rows that come on screen later don't cancel a lookup on its way.
-            Task { await self.loadSavedTrackStates(for: rows) }
+            if !rows.isEmpty { Task { await self.loadSavedTrackStates(for: rows) } }
+            for uri in linkURIs { Task { _ = await self.songLinks(for: uri) } }
         }
+    }
+
+    /// The URIs of the songs in `rows` that were listed without their artists' or album's IDs,
+    /// so their Go to Artist and Go to Album need the song's own (#1049).
+    func songLinkURIs(for rows: [TrackRowViewModel]) -> [String] {
+        rows.compactMap { row in
+            guard let uri = MusicPlayableURI.canonical(row.playableURI),
+                row.artistRefs.isEmpty || (row.album != nil && row.album?.id == nil)
+            else { return nil }
+            return uri
+        }
+    }
+
+    /// The song's own artists and album when they were read, without reading anything: what a
+    /// menu that opens now shows (#1049).
+    func knownSongLinks(for uri: String?) -> MusicSongLinks? {
+        guard let uri = MusicPlayableURI.canonical(uri) else { return nil }
+        return songLinks.value(forKey: uri)
+    }
+
+    /// The song's own artists and album, read once per song; a read that fails or finds nothing
+    /// is remembered as none, so a song is asked for once (#1049).
+    func songLinks(for uri: String) async -> MusicSongLinks {
+        if let known = songLinks.value(forKey: uri) { return known }
+        if let reading = songLinkReadsInFlight[uri] { return await reading.value }
+        let api = self.api
+        let read = Task { @MainActor () -> MusicSongLinks in
+            do {
+                return try await api.songLinks(uri: uri) ?? .none
+            } catch {
+                if !(error is CancellationError) {
+                    SpotiglassLog.error(.api, "song links read failed: \(SpotiglassLog.describe(error))")
+                }
+                return .none
+            }
+        }
+        songLinkReadsInFlight[uri] = read
+        let links = await read.value
+        songLinkReadsInFlight[uri] = nil
+        songLinks.setValue(links, forKey: uri)
+        return links
     }
 
     /// Resolves the missing saved states for a menu's catalog rows. The Liked
