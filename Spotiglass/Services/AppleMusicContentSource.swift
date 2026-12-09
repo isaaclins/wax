@@ -286,7 +286,9 @@ struct MusicKitContentSource: AppleMusicContentSource {
             guard MusicKitLibraryLookup.isCatalogID(id) else { return try await libraryAlbum(id: id) }
             let catalog = try await MusicCatalogResourceRequest<Album>(matching: \.id, equalTo: MusicItemID(id))
                 .response().items.first
-            return try await catalog?.with([.tracks])
+            // Its songs come without their artists; the album's own give the ones credited like
+            // the album (the album page's header and song rows link them, #1061).
+            return try await catalog?.with([.tracks, .artists])
         }
     }
 

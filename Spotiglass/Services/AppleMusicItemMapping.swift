@@ -335,13 +335,16 @@ enum AppleMusicItemMapping {
 }
 
 extension MusicTrack {
-    /// Album tracks often come without their own artwork or album reference; the album has both.
+    /// Album tracks often come without their own artwork, album reference or artists; the album
+    /// has them. A song credited exactly like the album is by the album's artists (#1061).
     fileprivate func withAlbum(_ album: Album) -> MusicTrack {
-        MusicTrack(
+        let creditedLikeAlbum = !album.artistName.isEmpty && artists == [album.artistName]
+        let albumArtists = album.artists.map { $0.map { MusicArtistRef(id: $0.id.rawValue, name: $0.name) } } ?? []
+        return MusicTrack(
             id: id,
             name: name,
             artists: artists,
-            artistRefs: artistRefs,
+            artistRefs: artistRefs.isEmpty && creditedLikeAlbum ? albumArtists : artistRefs,
             albumArtworkURL: albumArtworkURL
                 ?? AppleMusicItemMapping.artworkURL(album.artwork, size: AppleMusicItemMapping.ArtworkSize.row),
             albumName: albumName ?? album.title,
