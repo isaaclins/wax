@@ -511,8 +511,8 @@ enum LyricsPopOutSwipeArea {
     }
 }
 
-/// What the pop-out's Previous, Play/Pause and Next do and when they can, for its buttons and its
-/// keys alike: the same rules as the player bar's.
+/// What the pop-out's Previous, Play/Pause and Next do and when they can, for its buttons, its keys
+/// and the Dock menu (#1057) alike: the same rules as the player bar's.
 @MainActor
 enum LyricsPopOutTransport {
     static func canRun(_ commandID: String, on player: PlaybackSessionViewModel) -> Bool {

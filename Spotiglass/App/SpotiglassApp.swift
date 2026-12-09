@@ -165,6 +165,9 @@ struct SpotiglassApp: App {
         playbackHosts.followSpotifySession(authVM.$state)
         playbackHosts.followSpotifyAccountSwitches(authVM.$spotifyAccountSwitches)
         _playbackHosts = StateObject(wrappedValue: playbackHosts)
+        SpotiglassApplicationDelegate.dockPlayer = { [weak playbackHosts, weak services] in
+            DockPlaybackMenu.player(service: services?.active, hosts: playbackHosts)
+        }
         SpotiglassL10n.settingsStore = store
     }
 
@@ -385,6 +388,14 @@ struct SpotiglassApp: App {
 final class SpotiglassApplicationDelegate: NSObject, NSApplicationDelegate {
     /// Set at launch, so quitting can wait for an equalizer start that is still running (#604).
     @MainActor static weak var equalizerEngine: AudioEqualizerEngine?
+    /// The player the Dock menu controls (#1057), set at launch.
+    @MainActor static var dockPlayer: () -> PlaybackSessionViewModel? = { nil }
+
+    /// The playing song and Play/Pause, Next and Previous above the Dock menu's standard items (#1057).
+    @MainActor
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        DockPlaybackMenu.make(player: Self.dockPlayer())
+    }
 
     /// Quitting while the equalizer is still starting waits until the start has ended and the
     /// output is off the EQ device, at most 5 s so a start that hangs can't keep Wax open (#604).
@@ -772,5 +783,77 @@ final class MenuBarWarmUp {
             current = item.supermenu
         }
         return false
+    }
+}
+
+/// The Dock menu's playback part (#1057): the song you hear, then Play/Pause, Next and Previous,
+/// like the Music app's. Built fresh each time the menu opens, so it shows the state of that moment.
+@MainActor
+enum DockPlaybackMenu {
+    /// The player the bar and the pop-out show: the on-screen service's, or the other service's
+    /// while that one is the music you hear. Apple Music's player is never made here.
+    static func player(service: MusicService?, hosts: SpotiglassPlaybackHosts?) -> PlaybackSessionViewModel? {
+        guard let service, let hosts else { return nil }
+        let onScreen: PlaybackSessionViewModel? =
+            switch service {
+            case .spotify: hosts.spotify.playbackViewModel
+            case .appleMusic: hosts.appleMusicIfCreated?.playbackViewModel
+            }
+        return onScreen?.audiblePlayer
+    }
+
+    /// The items, in the order they show. With no player every transport item is there but off.
+    static func make(player: PlaybackSessionViewModel?) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        if let track = player?.connectionState.currentTrack {
+            menu.addItem(infoItem(track.name))
+            menu.addItem(infoItem(track.artistText))
+            menu.addItem(.separator())
+        }
+        let isPlaying: Bool
+        if case .playing = player?.connectionState { isPlaying = true } else { isPlaying = false }
+        let commands: [(String, String)] = [
+            (CommandPaletteCommandID.togglePlayback, isPlaying ? "playback.pause" : "playback.play"),
+            (CommandPaletteCommandID.nextTrack, "menu.playback.next"),
+            (CommandPaletteCommandID.previousTrack, "menu.playback.previous"),
+        ]
+        for (commandID, titleKey) in commands {
+            let item = NSMenuItem(
+                title: SpotiglassL10n.string(titleKey), action: #selector(Runner.run(_:)), keyEquivalent: "")
+            item.target = Runner.shared
+            item.representedObject = Command(id: commandID, player: player)
+            item.isEnabled = player.map { LyricsPopOutTransport.canRun(commandID, on: $0) } ?? false
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    private static func infoItem(_ title: String) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        return item
+    }
+
+    /// What an item runs, and on which player. Weak: a menu left open never keeps a player alive.
+    final class Command: NSObject {
+        let id: String
+        weak var player: PlaybackSessionViewModel?
+
+        init(id: String, player: PlaybackSessionViewModel?) {
+            self.id = id
+            self.player = player
+        }
+    }
+
+    /// Runs an item the way the pop-out's and the bar's buttons do.
+    @MainActor
+    final class Runner: NSObject {
+        static let shared = Runner()
+
+        @objc func run(_ sender: NSMenuItem) {
+            guard let command = sender.representedObject as? Command, let player = command.player else { return }
+            LyricsPopOutTransport.run(command.id, on: player)
+        }
     }
 }

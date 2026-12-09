@@ -568,7 +568,8 @@ final class InteractionLatencyProbe {
                     _ = await probe.waitUntil { NSApp.keyWindow === $0.window }
                 }
             ),
-        ] + pointerSteps + paletteResultSteps + settingsSteps + popOutSteps + lyricsHoldSteps + appleMusicSteps
+        ] + pointerSteps + paletteResultSteps + settingsSteps + popOutSteps + dockSteps + lyricsHoldSteps
+            + appleMusicSteps
     }
 
     /// Right-click menus, the player bar's sliders and links, the queue and the service switcher
@@ -903,6 +904,48 @@ final class InteractionLatencyProbe {
                 }
             ),
         ]
+    }
+
+    /// The Dock menu's Play/Pause and Next (#1057). The Dock draws the menu and takes the click,
+    /// out of the app's reach, so the clock starts where the app gets the click: before the menu is
+    /// built (the Dock asks for it when it opens) and the chosen item runs.
+    private static var dockSteps: [Step] {
+        [
+            Step(id: "dock.toggle", title: "Choose Play/Pause in the Dock menu") { probe in
+                let wasPlaying = probe.isPlaying
+                probe.inputSentAt = CACurrentMediaTime()
+                guard probe.chooseInDockMenu(CommandPaletteCommandID.togglePlayback) else { return nil }
+                return { probe.isPlaying != wasPlaying }
+            },
+            Step(
+                id: "dock.next",
+                title: "Choose Next Track in the Dock menu",
+                prepare: { await $0.waitUntil { !$0.playback.isSkipCommandPending } },
+                // Shown once the player bar names another song, as for ⇧⌘→.
+                start: { probe in
+                    let uri = probe.nowPlayingURI
+                    probe.inputSentAt = CACurrentMediaTime()
+                    guard probe.chooseInDockMenu(CommandPaletteCommandID.nextTrack) else { return nil }
+                    return { probe.nowPlayingURI != uri }
+                },
+                finish: { await $0.endSkipWait() }
+            ),
+        ]
+    }
+
+    /// Builds the Dock menu as the Dock asks for it and runs its item for `commandID`.
+    private func chooseInDockMenu(_ commandID: String) -> Bool {
+        guard let menu = NSApp.delegate?.applicationDockMenu?(NSApp),
+            let index = menu.items.firstIndex(where: {
+                ($0.representedObject as? DockPlaybackMenu.Command)?.id == commandID
+            }),
+            menu.items[index].isEnabled
+        else {
+            inputSentAt = nil
+            return false
+        }
+        menu.performActionForItem(at: index)
+        return true
     }
 
     /// Holding the lyrics to fix their timing (#640, #858), in the lyrics view, the full pop-out

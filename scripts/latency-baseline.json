@@ -150,6 +150,8 @@
     "popOut.holdRelease": 69,
     "popOut.strip.holdLine": 53,
     "popOut.strip.holdRelease": 62,
+    "dock.toggle": null,
+    "dock.next": null,
     "service.switch": null,
     "queue.remove": null
   }
