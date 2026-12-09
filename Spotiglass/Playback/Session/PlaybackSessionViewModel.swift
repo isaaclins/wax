@@ -951,6 +951,23 @@ final class PlaybackSessionViewModel: ObservableObject {
         return defaultPlaybackVolume
     }
 
+    /// Moves the volume by `delta` from where the slider is (Volume Up and Down, #1063).
+    func stepPlaybackVolume(by delta: Double) {
+        setPlaybackVolume(playbackVolume + delta)
+    }
+
+    /// Whether Wax's own volume can be changed: its player is ready and plays here. With the music on
+    /// another device the slider is off, and so are Volume Up and Down (#1063).
+    static func isPlaybackVolumeReady(
+        connectionState: PlaybackConnectionState,
+        deviceID: String?,
+        activePlaybackDeviceID: String?
+    ) -> Bool {
+        guard connectionState.hasReadyDevice else { return false }
+        guard let activePlaybackDeviceID, let deviceID else { return true }
+        return activePlaybackDeviceID == deviceID
+    }
+
     func setPlaybackVolume(_ value: Double) {
         let clamped = min(max(value, 0), 1)
         let version = beginPendingPlaybackVolumeMutation(target: clamped)

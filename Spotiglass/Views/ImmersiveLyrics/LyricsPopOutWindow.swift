@@ -214,6 +214,8 @@ enum LyricsPopOutWindow {
         CommandPaletteCommandID.cycleRepeat,
         CommandPaletteCommandID.seekForward,
         CommandPaletteCommandID.seekBackward,
+        CommandPaletteCommandID.volumeUp,
+        CommandPaletteCommandID.volumeDown,
         CommandPaletteCommandID.popOutLyrics,
     ]
 

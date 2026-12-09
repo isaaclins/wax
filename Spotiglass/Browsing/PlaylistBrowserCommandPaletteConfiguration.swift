@@ -140,6 +140,14 @@ enum PlaylistBrowserCommandPaletteConfiguration {
         manager.playURI = { [weak playback = dependencies.playbackViewModel] uri in
             await playback?.play(uri: uri)
         }
+        // The same volume as the player bar's slider. Apple Music has none of its own: it plays at
+        // the Mac's volume, so Volume Up and Down are left out there (#1063).
+        manager.adjustVolume =
+            dependencies.playbackViewModel.supportsPlayerVolume
+            ? { [weak playback = dependencies.playbackViewModel] delta in
+                playback?.stepPlaybackVolume(by: delta)
+            }
+            : nil
         if !dependencies.isPlaybackAvailable {
             // The service can't play (Apple Music without a subscription): none of the
             // transport commands may reach the player, from the palette, a shortcut or the
@@ -153,6 +161,7 @@ enum PlaylistBrowserCommandPaletteConfiguration {
             manager.setRepeatModeAction = nil
             manager.enqueueTrackSelection = nil
             manager.seekBy = nil
+            manager.adjustVolume = nil
             manager.playURI = nil
         }
         // Going somewhere from the palette shows that page, so it closes the lyrics over the

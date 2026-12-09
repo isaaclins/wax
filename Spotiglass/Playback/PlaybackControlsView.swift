@@ -496,7 +496,11 @@ struct PlaybackControlsView: View {
     }
 
     private var isPlaybackVolumeReady: Bool {
-        hasReadyDevice && !viewModel.isRemotePlaybackActive
+        PlaybackSessionViewModel.isPlaybackVolumeReady(
+            connectionState: viewModel.connectionState,
+            deviceID: viewModel.deviceID,
+            activePlaybackDeviceID: viewModel.activePlaybackDeviceID
+        )
     }
 
     var hasReadyDevice: Bool {
