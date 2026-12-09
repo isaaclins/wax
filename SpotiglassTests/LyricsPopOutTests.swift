@@ -530,6 +530,57 @@ final class LyricsPopOutTests: XCTestCase {
         XCTAssertEqual(LyricsPopOutWindow.glassRect(for: .medium, in: frame), saved)
     }
 
+    /// Dragged up, the glass parks flush under the menu bar, as when the window was the glass
+    /// (#1045). AppKit keeps a titled window's top under the menu bar, also when the app moves it
+    /// as the glass's drag does, which stopped the glass the clear room above it short. Other
+    /// windows keep AppKit's rule. The test windows elsewhere skip that rule, so these are plain ones.
+    func testDraggedUpTheGlassSitsFlushUnderTheMenuBar() throws {
+        AppKitTestSupport.activateAppIfNeeded()
+        func makeTitledWindow() -> NSWindow {
+            let window = NSWindow(
+                contentRect: NSRect(origin: .zero, size: LyricsPopOutWindow.roomSize),
+                styleMask: [.titled, .closable, .fullSizeContentView],
+                backing: .buffered,
+                defer: false
+            )
+            window.isReleasedWhenClosed = false
+            window.alphaValue = 0
+            window.orderFront(nil)
+            return window
+        }
+        let popOut = makeTitledWindow()
+        let other = makeTitledWindow()
+        defer {
+            AppKitTestSupport.closeWindowSafely(popOut)
+            AppKitTestSupport.closeWindowSafely(other)
+        }
+        LyricsPopOutWindow.adopt(popOut)
+        let visible = try XCTUnwrap(popOut.screen?.visibleFrame)
+
+        // Dragged well past the menu bar, the way the glass's drag moves the window.
+        let past = NSPoint(x: visible.minX + 40, y: visible.maxY + 200 - LyricsPopOutWindow.roomSize.height)
+        popOut.setFrameOrigin(past)
+        other.setFrameOrigin(past)
+        for size in LyricsPopOutSize.allCases {
+            let glass = LyricsPopOutWindow.glassRect(for: size, in: popOut.frame)
+            XCTAssertEqual(glass.maxY, visible.maxY, "\(size): the glass stops flush under the menu bar")
+        }
+        XCTAssertEqual(popOut.frame.size, LyricsPopOutWindow.roomSize, "only moved, never resized")
+        XCTAssertEqual(other.frame.maxY, visible.maxY, "other windows still stop under the menu bar")
+
+        // Below the menu bar nothing holds the window back.
+        let lower = NSPoint(x: past.x, y: visible.maxY - 300 - LyricsPopOutWindow.roomSize.height)
+        popOut.setFrameOrigin(lower)
+        XCTAssertEqual(popOut.frame.origin, lower)
+
+        // Placing a size from up there keeps the glass where it is.
+        popOut.setFrameOrigin(past)
+        for size in LyricsPopOutSize.allCases {
+            LyricsPopOutWindow.place(popOut, for: size)
+            XCTAssertEqual(LyricsPopOutWindow.glassRect(for: size, in: popOut.frame).maxY, visible.maxY, "\(size)")
+        }
+    }
+
     /// Every size change moves the real window at most, never resizes it: a resized window gets a
     /// new backing, and the frame that waited for it took 18-30 ms (#993).
     func testChangingTheSizeNeverResizesTheWindow() throws {
