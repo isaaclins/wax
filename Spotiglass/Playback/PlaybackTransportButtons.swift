@@ -2,12 +2,19 @@ import AppKit
 import SwiftUI
 
 /// SwiftUI's macOS 26 button bridge does not publish its accessibility label
-/// for ordinary hosted buttons. Keep the visual SwiftUI content and put a
-/// transparent native button beside it so AppKit gets a real AXButton (#334).
+/// for ordinary hosted buttons, and the element it makes for a hosted AppKit
+/// button has the button's role and label but no press action (#1053). So the
+/// visual SwiftUI content takes the clicks through a transparent native button
+/// (#334), and the whole control is one accessibility element of its own, with
+/// the label, the button role and a press action that runs the same action, which
+/// VoiceOver and the accessibility interface can activate.
 /// The pop-out lyrics window uses it too (#439).
 struct PlaybackTransportButton<Content: View>: View {
     let accessibilityLabel: String
     let accessibilityHint: String
+    /// What hovering shows; the hint when there is none. VoiceOver says the hint either way: a
+    /// `.help` on the call site would replace it, since this is the element VoiceOver reads (#1053).
+    let tooltip: String?
     let size: CGSize
     let isEnabled: Bool
     let action: () -> Void
@@ -16,6 +23,7 @@ struct PlaybackTransportButton<Content: View>: View {
     init(
         accessibilityLabel: String,
         accessibilityHint: String,
+        tooltip: String? = nil,
         size: CGSize = SpotiglassDesign.Layout.iconButtonFrame,
         isEnabled: Bool = true,
         action: @escaping () -> Void,
@@ -23,6 +31,7 @@ struct PlaybackTransportButton<Content: View>: View {
     ) {
         self.accessibilityLabel = accessibilityLabel
         self.accessibilityHint = accessibilityHint
+        self.tooltip = tooltip
         self.size = size
         self.isEnabled = isEnabled
         self.action = action
@@ -32,25 +41,13 @@ struct PlaybackTransportButton<Content: View>: View {
     var body: some View {
         ZStack {
             content
-                .accessibilityHidden(true)
-
-            Button(action: {}) {
-                EmptyView()
-            }
-            .frame(width: size.width, height: size.height)
-            .hidden()
-            .allowsHitTesting(false)
-            .disabled(!isEnabled)
-            .accessibilityLabel(accessibilityLabel)
-            .accessibilityHint(accessibilityHint)
-            .accessibilityHidden(true)
 
             // The native button is borderless and titleless, so it is already
             // visually transparent. A near-zero opacity here makes SwiftUI's
             // AppKit bridge swallow mouse events before they reach the button.
             PlaybackNativeButton(
                 accessibilityLabel: accessibilityLabel,
-                accessibilityHint: accessibilityHint,
+                tooltip: tooltip ?? accessibilityHint,
                 isEnabled: isEnabled,
                 action: action
             )
@@ -58,12 +55,23 @@ struct PlaybackTransportButton<Content: View>: View {
         }
         .frame(width: size.width, height: size.height)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .help(tooltip ?? accessibilityHint)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityHint(accessibilityHint)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            if isEnabled { action() }
+        }
+        .disabled(!isEnabled)
     }
 }
 
+/// Only takes the clicks: the accessibility element is the SwiftUI one around it. It keeps the
+/// label so code that looks for the button by its label (the latency probe, tests) finds it.
 private struct PlaybackNativeButton: NSViewRepresentable {
     let accessibilityLabel: String
-    let accessibilityHint: String
+    let tooltip: String
     let isEnabled: Bool
     let action: () -> Void
 
@@ -88,6 +96,7 @@ private struct PlaybackNativeButton: NSViewRepresentable {
         let button = NSButton(frame: .zero)
         button.title = ""
         button.isBordered = false
+        button.setAccessibilityElement(false)
         configure(button, coordinator: context.coordinator)
         return button
     }
@@ -101,10 +110,7 @@ private struct PlaybackNativeButton: NSViewRepresentable {
         button.target = coordinator
         button.action = #selector(Coordinator.performAction(_:))
         button.isEnabled = isEnabled
-        button.setAccessibilityElement(true)
-        button.setAccessibilityRole(.button)
         button.setAccessibilityLabel(accessibilityLabel)
-        button.setAccessibilityHelp(accessibilityHint)
-        button.toolTip = accessibilityHint
+        button.toolTip = tooltip
     }
 }

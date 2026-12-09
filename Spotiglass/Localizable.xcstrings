@@ -19290,6 +19290,54 @@
         }
       }
     },
+    "nowPlaying.like.announce.added": {
+      "comment": "What VoiceOver says once the heart beside the playing song added it to Liked Songs.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added to Liked Songs"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadida a Tus me gusta"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu Lieblingssongs hinzugefügt"
+          }
+        }
+      }
+    },
+    "nowPlaying.like.announce.removed": {
+      "comment": "What VoiceOver says once the heart beside the playing song removed it from Liked Songs.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removed from Liked Songs"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitada de Tus me gusta"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus Lieblingssongs entfernt"
+          }
+        }
+      }
+    },
     "nowPlaying.like.failed.add": {
       "comment": "Title of the note at the heart when liking the playing song failed; the reason follows.",
       "extractionState": "manual",

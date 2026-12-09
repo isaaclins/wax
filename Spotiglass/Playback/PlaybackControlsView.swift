@@ -219,6 +219,7 @@ struct PlaybackControlsView: View {
                                     ? SpotiglassL10n.string("browser.closeLyrics")
                                     : SpotiglassL10n.string("playback.controls.openLyrics"),
                                 accessibilityHint: Self.lyricsButtonHint(presented: presented),
+                                tooltip: Self.lyricsButtonTooltip(presented: presented),
                                 size: CGSize(
                                     width: PlaybackTransportLayoutPolicy.nowPlayingArtworkSize,
                                     height: PlaybackTransportLayoutPolicy.nowPlayingArtworkSize
@@ -227,7 +228,6 @@ struct PlaybackControlsView: View {
                             ) {
                                 EmptyView()
                             }
-                            .help(Self.lyricsButtonTooltip(presented: presented))
                         }
                     }
                     .frame(
@@ -292,6 +292,7 @@ struct PlaybackControlsView: View {
             PlaybackTransportButton(
                 accessibilityLabel: SpotiglassL10n.string("playback.controls.lyrics"),
                 accessibilityHint: Self.lyricsButtonHint(presented: presented),
+                tooltip: Self.lyricsButtonTooltip(presented: presented),
                 size: SpotiglassDesign.Layout.iconButtonFrame,
                 action: toggleLyrics
             ) {
@@ -304,7 +305,6 @@ struct PlaybackControlsView: View {
             }
             .frame(width: SpotiglassDesign.Layout.iconButtonSize, height: SpotiglassDesign.Layout.iconButtonSize)
             .accessibilityAddTraits(presented ? .isSelected : [])
-            .help(Self.lyricsButtonTooltip(presented: presented))
         }
     }
 

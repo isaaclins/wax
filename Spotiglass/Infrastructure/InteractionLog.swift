@@ -259,17 +259,21 @@ final class InteractionLog {
         var element = content.accessibilityHitTest(point)
         var parts: [String] = []
         for _ in 0..<4 {
-            guard let current = element as? NSAccessibilityProtocol else { break }
-            let role = current.accessibilityRole()?.rawValue ?? ""
-            let label = current.accessibilityLabel() ?? ""
-            let title = current.accessibilityTitle() ?? ""
-            let identifier = current.accessibilityIdentifier() ?? ""
+            // Asked by message, not through a cast: SwiftUI's own elements answer these but don't
+            // declare `NSAccessibilityProtocol`, and the player bar's buttons are such elements
+            // (#1053). A view answers the same way.
+            guard let current = element as? NSObject else { break }
+            let object: AnyObject = current
+            let role = (object.accessibilityRole?() ?? nil)?.rawValue ?? ""
+            let label = object.accessibilityLabel?() ?? nil ?? ""
+            let title = object.accessibilityTitle?() ?? nil ?? ""
+            let identifier = object.accessibilityIdentifier?() ?? ""
             let name = [label, title].first { !$0.isEmpty } ?? identifier
             if !name.isEmpty || parts.isEmpty {
                 parts.append("\(role.replacingOccurrences(of: "AX", with: "").lowercased()) “\(name)”")
             }
             if parts.count >= 2 || role == NSAccessibility.Role.row.rawValue { break }
-            element = current.accessibilityParent()
+            element = object.accessibilityParent?() ?? nil
         }
         return parts.isEmpty ? nil : parts.joined(separator: " in ")
     }

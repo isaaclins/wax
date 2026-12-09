@@ -11,6 +11,7 @@ extension PlaybackControlsView {
             PlaybackTransportButton(
                 accessibilityLabel: repeatAccessibilityLabel,
                 accessibilityHint: SpotiglassL10n.string("playback.controls.repeat.hint"),
+                tooltip: PlaybackTransportTooltips.repeatTooltip(currentMode: viewModel.repeatMode),
                 size: SpotiglassDesign.Layout.iconButtonFrame,
                 isEnabled: viewModel.isTransportMutationReady,
                 action: { Task { await viewModel.cycleRepeat() } }
@@ -23,13 +24,13 @@ extension PlaybackControlsView {
                     )
             }
             .frame(width: SpotiglassDesign.Layout.iconButtonSize, height: SpotiglassDesign.Layout.iconButtonSize)
-            .help(PlaybackTransportTooltips.repeatTooltip(currentMode: viewModel.repeatMode))
 
             PlaybackTransportButton(
                 accessibilityLabel: SpotiglassL10n.string("playback.controls.previous"),
                 accessibilityHint: Self.serviceString(
                     "playback.controls.previous.hint", appleMusic: "playback.controls.previous.appleMusic.hint",
                     service: shownService),
+                tooltip: SpotiglassL10n.string("tooltip.playback.previous"),
                 size: SpotiglassDesign.Layout.iconButtonFrame,
                 isEnabled: canSkip && !viewModel.isSkipCommandPending,
                 action: { Task { await viewModel.previous() } }
@@ -40,13 +41,15 @@ extension PlaybackControlsView {
                     .opacity(canSkip ? 1 : 0.45)
             }
             .frame(width: SpotiglassDesign.Layout.iconButtonSize, height: SpotiglassDesign.Layout.iconButtonSize)
-            .help(SpotiglassL10n.string("tooltip.playback.previous"))
 
             PlaybackTransportButton(
                 accessibilityLabel: playPauseAccessibilityLabel,
                 accessibilityHint: Self.serviceString(
                     "playback.controls.playPause.hint", appleMusic: "playback.controls.playPause.appleMusic.hint",
                     service: shownService),
+                // Label and tooltip agree here: the state and the next action are
+                // the same word, so "Pause" shows while something is playing.
+                tooltip: playPauseAccessibilityLabel,
                 size: SpotiglassDesign.Layout.iconButtonFrame,
                 isEnabled: viewModel.isPlaybackToggleReady,
                 action: { viewModel.requestTogglePlayPause() }
@@ -80,15 +83,13 @@ extension PlaybackControlsView {
                 }
             }
             .frame(width: SpotiglassDesign.Layout.iconButtonSize, height: SpotiglassDesign.Layout.iconButtonSize)
-            // Label and tooltip agree here: the state and the next action are
-            // the same word, so "Pause" shows while something is playing.
-            .help(playPauseAccessibilityLabel)
 
             PlaybackTransportButton(
                 accessibilityLabel: SpotiglassL10n.string("playback.controls.next"),
                 accessibilityHint: Self.serviceString(
                     "playback.controls.next.hint", appleMusic: "playback.controls.next.appleMusic.hint",
                     service: shownService),
+                tooltip: SpotiglassL10n.string("tooltip.playback.next"),
                 size: SpotiglassDesign.Layout.iconButtonFrame,
                 isEnabled: canSkip
                     && !viewModel.isSkipCommandPending
@@ -100,7 +101,6 @@ extension PlaybackControlsView {
                     .opacity(canSkip ? 1 : 0.45)
             }
             .frame(width: SpotiglassDesign.Layout.iconButtonSize, height: SpotiglassDesign.Layout.iconButtonSize)
-            .help(SpotiglassL10n.string("tooltip.playback.next"))
 
             // The heart beside Next (#976), the same one the pop-out shows (#1003). The slot keeps
             // its room while the other service plays, or without the app's Liked Songs state
@@ -341,6 +341,7 @@ extension PlaybackControlsView {
             PlaybackTransportButton(
                 accessibilityLabel: accessibilityLabel,
                 accessibilityHint: accessibilityHint,
+                tooltip: title,
                 size: SpotiglassDesign.Layout.wideButtonFrame,
                 action: action
             ) {
@@ -351,13 +352,13 @@ extension PlaybackControlsView {
             PlaybackTransportButton(
                 accessibilityLabel: accessibilityLabel,
                 accessibilityHint: accessibilityHint,
+                tooltip: title,
                 action: action
             ) {
                 Image(systemName: systemImage)
             }
             .frame(width: SpotiglassDesign.Layout.iconButtonSize, height: SpotiglassDesign.Layout.iconButtonSize)
         }
-        .help(title)
     }
 }
 
