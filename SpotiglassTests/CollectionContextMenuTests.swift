@@ -423,6 +423,155 @@ final class CollectionContextMenuTests: XCTestCase {
         XCTAssertNotEqual(viewModel.sidebarSelection, .playlist(theirs.id))
     }
 
+    // MARK: - Home as a whole (#1055)
+
+    /// Right-clicking the second album of Recently played opened the menu of the second
+    /// quick-access tile above it: "Edit playlist name" and "Delete playlist…" acted on a playlist.
+    /// Home is laid out as it is in the app, a tile and a cover at the same position in their rows,
+    /// and every tile and cover is right-clicked where it is on screen: each menu is its own.
+    func testEveryHomeTileAndCoverOpensItsOwnMenuWhereItIs() async throws {
+        let playlists = ["Night Drive", "Focus", "Road Trip", "Morning"].enumerated().map { index, name in
+            MusicPlaylistSummary(
+                id: "playlist-\(index)", name: name, ownerID: "me", ownerName: "Me", imageURL: nil,
+                trackCount: 10, snapshotID: "s\(index)")
+        }
+        let albums = ["Awake", "Dive", "Epoch", "Weather"].enumerated().map { index, name in
+            MusicTrack(
+                id: "track-\(index)", name: "Song \(index)", artists: ["Tycho"],
+                artistRefs: [MusicArtistRef(id: "tycho", name: "Tycho")], albumArtworkURL: nil,
+                albumName: name, albumID: "album-\(index)", durationMilliseconds: 180_000, isExplicit: false,
+                isPlayable: true, linkedFromID: nil, uri: "spotify:track:track-\(index)")
+        }
+        let viewModel = PlaylistBrowserViewModel(
+            api: LibraryEditsMockAPI(edits: .all), cache: MockBrowsingCache())
+        viewModel.currentUserID = "me"
+        viewModel.playlistsByID = Dictionary(uniqueKeysWithValues: playlists.map { ($0.id, $0) })
+        viewModel.playlistState = .loaded(playlists.map { PlaylistRowViewModel($0) })
+        viewModel.homeRecentlyPlayed = .loaded(albums.compactMap { HomeMediaCard(recentlyPlayed: $0) })
+        viewModel.homeTopTracks = .loaded([])
+        let playback = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
+        let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
+        store.bind(userID: "home-menus")
+        let home = HomeView(
+            viewModel: viewModel, playbackViewModel: playback,
+            queueViewModel: QueueViewModel(provider: playback.provider, playbackSession: playback),
+            hasPlaybackDevice: true
+        )
+        .pinnedItemsStore(store)
+        let controller = ViewTestHost.host(home, size: CGSize(width: 1100, height: 800), takesClicks: true)
+        let window = try XCTUnwrap(controller.view.window)
+        window.setContentSize(NSSize(width: 1100, height: 800))
+        window.makeKeyAndOrderFront(nil)
+        await AppKitTestSupport.settle()
+
+        /// Where an element with this VoiceOver label sits, in the window's coordinates.
+        func center(of label: String) throws -> NSPoint {
+            var found: AXUIElement?
+            func find(_ element: AXUIElement, depth: Int) -> AXUIElement? {
+                guard depth < 80 else { return nil }
+                if AppKitTestSupport.axAttribute(element, kAXDescriptionAttribute) as? String == label {
+                    return element
+                }
+                for child in AppKitTestSupport.axAttribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+                    if let match = find(child, depth: depth + 1) { return match }
+                }
+                return nil
+            }
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: {
+                    found = (try? AppKitTestSupport.hostedWindowElement(window)).flatMap { find($0, depth: 0) }
+                    return found != nil
+                }), "\(label) never reached the accessibility tree")
+            let element = try XCTUnwrap(found)
+            var position = CGPoint.zero
+            var size = CGSize.zero
+            let positionValue = try XCTUnwrap(AppKitTestSupport.axAttribute(element, kAXPositionAttribute))
+            let sizeValue = try XCTUnwrap(AppKitTestSupport.axAttribute(element, kAXSizeAttribute))
+            XCTAssertTrue(AXValueGetValue(positionValue as! AXValue, .cgPoint, &position))
+            XCTAssertTrue(AXValueGetValue(sizeValue as! AXValue, .cgSize, &size))
+            // Accessibility counts from the top of the main screen, the window from its bottom.
+            let screenHeight = try XCTUnwrap(NSScreen.screens.first).frame.height
+            let onScreen = NSPoint(x: position.x + size.width / 2, y: screenHeight - position.y - size.height / 2)
+            return NSPoint(x: onScreen.x - window.frame.minX, y: onScreen.y - window.frame.minY)
+        }
+        /// The menu a right-click at `point` opens: the click goes through the app as a mouse's
+        /// does, and the menu that would open is kept instead of shown.
+        func menu(at point: NSPoint) throws -> NSMenu? {
+            // Without a card there, the click would reach the table, which shows its own menu
+            // and waits for it to close.
+            guard CollectionMenuAnchorView.anchor(at: point, in: window) != nil else { return nil }
+            var shown: NSMenu?
+            let present = CollectionMenuAnchorView.present
+            CollectionMenuAnchorView.present = { menu, _, _ in shown = menu }
+            defer { CollectionMenuAnchorView.present = present }
+            for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
+                let event = try XCTUnwrap(
+                    NSEvent.mouseEvent(
+                        with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                        pressure: type == .rightMouseUp ? 0 : 1
+                    ))
+                NSApp.postEvent(event, atStart: false)
+            }
+            while let next = NSApp.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) {
+                NSApp.sendEvent(next)
+            }
+            return shown
+        }
+        /// Chooses Pin to Sidebar in the menu at `point` and says what it pinned.
+        func pinned(at point: NSPoint, label: String) async throws -> [String] {
+            let menu = try XCTUnwrap(try menu(at: point), "no menu on \(label)")
+            let index = menu.indexOfItem(withTitle: pinTitle)
+            XCTAssertGreaterThanOrEqual(index, 0, "no Pin to Sidebar on \(label): \(menu.items.map(\.title))")
+            guard index >= 0 else { return [] }
+            menu.performActionForItem(at: index)
+            await AppKitTestSupport.settle()
+            let ids = store.items.map(\.id)
+            for item in store.items { store.unpin(id: item.id) }
+            await AppKitTestSupport.settle()
+            return ids
+        }
+
+        func checkEveryCard(_ moment: String, albums: [MusicTrack]) async throws {
+            for track in albums {
+                let card = try XCTUnwrap(HomeMediaCard(recentlyPlayed: track))
+                let label = "\(card.title), \(card.subtitle)"
+                let point = try center(of: label)
+                let titles = try XCTUnwrap(try menu(at: point), "no menu on \(label) \(moment)").items.map(\.title)
+                XCTAssertFalse(titles.contains(editTitle), "the \(label) album offers \(titles) \(moment)")
+                XCTAssertFalse(titles.contains(deleteTitle), "the \(label) album offers \(titles) \(moment)")
+                let pinnedIDs = try await pinned(at: point, label: label)
+                XCTAssertEqual(
+                    pinnedIDs,
+                    [PinnedItem.id(forKind: .album, spotifyID: try XCTUnwrap(track.albumID))],
+                    "Pin to Sidebar on the \(label) album pinned something else \(moment)")
+            }
+            for playlist in playlists {
+                let point = try center(of: playlist.name)
+                let titles = try XCTUnwrap(try menu(at: point), "no menu on \(playlist.name) \(moment)").items.map(
+                    \.title)
+                XCTAssertTrue(titles.contains(editTitle), "the \(playlist.name) tile offers \(titles) \(moment)")
+                let pinnedIDs = try await pinned(at: point, label: playlist.name)
+                XCTAssertEqual(
+                    pinnedIDs,
+                    [PinnedItem.id(forKind: .playlist, spotifyID: playlist.id)],
+                    "Pin to Sidebar on the \(playlist.name) tile pinned something else \(moment)")
+            }
+        }
+
+        try await checkEveryCard("at first", albums: albums)
+        // Narrower: the quick-access grid goes from three columns to two, so every tile moves.
+        window.setContentSize(NSSize(width: 760, height: 800))
+        await AppKitTestSupport.settle()
+        try await checkEveryCard("after a resize", albums: albums)
+        // Home reloads with the albums in another order: the covers change places.
+        let reloaded = Array(albums.reversed())
+        viewModel.homeRecentlyPlayed = .loaded(reloaded.compactMap { HomeMediaCard(recentlyPlayed: $0) })
+        await AppKitTestSupport.settle()
+        try await checkEveryCard("after a reload", albums: reloaded)
+    }
+
     // MARK: - Search results carry the artist IDs
 
     func testSpotifySearchAlbumKeepsItsArtistIDs() throws {
