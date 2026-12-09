@@ -4481,6 +4481,68 @@ final class AppleMusicSavedSongRatingTests: XCTestCase {
         XCTAssertEqual(source.ratingLookups.flatMap { $0 }.sorted(), ["9518011", "9518012"])
     }
 
+    /// A library playlist lists its songs under the Music app's persistent ID, and MusicKit read
+    /// every row of a real playlist with no artists, so no artist under them could be a link. They
+    /// come from the catalog song the row is a copy of now, with IDs an artist page opens; the
+    /// row's own album stays. A row whose release isn't known keeps having none. Rows are read as
+    /// soon as they are on screen, before the ratings lookup read the library (seen in the real
+    /// app): such a row finds its catalog song in the library itself.
+    func testAPlaylistRowsArtistsComeFromItsCatalogSong() async throws {
+        let source = MockAppleMusicSource()
+        source.savedSongs = [
+            try AppleMusicFixtures.song(
+                id: "i.1060001", title: "QLOO*", catalogID: "1060901", persistentID: "-1060000000000000001")
+        ]
+        source.playlistTracksByID["p.1060"] = try [
+            .song(
+                AppleMusicFixtures.song(
+                    id: "-1060000000000000001", title: "QLOO*", artist: "Young Cister & Kreamly",
+                    persistentID: "-1060000000000000001", albumRefs: [("l.album", "QLOO*")])),
+            .song(
+                AppleMusicFixtures.song(
+                    id: "-1060000000000000002", title: "Low Tide", persistentID: "-1060000000000000002")),
+        ]
+        source.catalogSongsByID["1060901"] = try AppleMusicFixtures.song(
+            id: "1060901", title: "QLOO*", artist: "Young Cister & Kreamly",
+            artistRefs: [("1060801", "Young Cister"), ("1060802", "Kreamly")], albumRefs: [("1060701", "QLOO*")])
+        source.catalogRatings = ["1060901": false]
+        var provider = Self.provider(source)
+        provider.songDetails = { $0 }
+
+        let rows = try await provider.playlistTracks(playlistID: "p.1060", limit: 100, maxPages: 1)
+        let uris = rows.compactMap { item -> String? in
+            guard case .track(let track) = item.content else { return nil }
+            return track.uri
+        }
+        XCTAssertEqual(uris.count, 2)
+        let links = try await provider.songLinks(uri: uris[0])
+        XCTAssertEqual(
+            links,
+            MusicSongLinks(
+                artists: [
+                    ArtistTapTarget(id: "1060801", name: "Young Cister"),
+                    ArtistTapTarget(id: "1060802", name: "Kreamly"),
+                ],
+                album: AlbumTapTarget(id: "l.album", name: "QLOO*")))
+
+        let unknown = try await provider.songLinks(uri: uris[1])
+        XCTAssertEqual(unknown?.artists, [])
+        XCTAssertEqual(source.calls.filter { $0.hasPrefix("catalogSongs") }, ["catalogSongs(1060901)"])
+
+        // Read before the ratings lookup knew its release: the library entry names it.
+        AppleMusicContentRatings.shared.resetSharedStateForTesting()
+        let lookup = MockLibraryLookup()
+        lookup.libraryIdentitiesByPersistentID["-1060000000000000001"] = AppleMusicSongIdentity(
+            catalogID: "1060901", cloudLibraryID: "i.1060001", musicKitPersistentID: "-1060000000000000001")
+        var early = AppleMusicBrowsingProvider(
+            source: source, editor: AppleMusicLibraryEditor(lookup: lookup, pending: AppleMusicPendingLibraryEdits()))
+        early.songDetails = { $0 }
+        let row = try XCTUnwrap(AppleMusicPlayableRegistry.shared.song(for: uris[0]))
+        XCTAssertNil(AppleMusicContentRatings.shared.catalogID(of: row))
+        let found = try await early.songLinks(uri: uris[0])
+        XCTAssertEqual(found?.artists.map(\.id), ["1060801", "1060802"])
+    }
+
     /// MusicKit can also name a song's release only in its identifier set (`meta`), as for a song
     /// it has only on this Mac: a playlist row like that carries its own release, and a library
     /// song like that tells its playlist rows theirs.

@@ -151,6 +151,14 @@ final class AppleMusicContentRatings: @unchecked Sendable {
         }
     }
 
+    /// The catalog song a saved song is a copy of, when known: a library playlist row names it
+    /// only once a library read has (#1060). `nil` for a catalog song, an upload, or a release
+    /// not known yet.
+    func catalogID(of song: Song) -> String? {
+        guard case .catalog(let catalogID) = releaseID(of: song) else { return nil }
+        return catalogID
+    }
+
     /// The cover of the catalog release a saved song names, once a lookup has found it; `nil`
     /// for a catalog song, an upload, or a release not looked up yet.
     ///
