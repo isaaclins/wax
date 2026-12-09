@@ -2,6 +2,19 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.207] - 2026-12-09
+
+### Fixed
+
+- Resizing the pop-out window could drop a frame when the window itself changed size, which showed as a small stutter. The window keeps one size, so resizing no longer rebuilds it and most frames of a resize take a fraction of the time. ([#993](https://github.com/isaaclins/wax/issues/993), [#1044](https://github.com/isaaclins/wax/pull/1044))
+- A faint outline box, the size of the largest pop-out, stayed visible around a smaller one. The pop-out draws its own shadow, so only the glass shows around a smaller size. ([#993](https://github.com/isaaclins/wax/issues/993), [#1044](https://github.com/isaaclins/wax/pull/1044))
+
+### Behind the scenes
+
+- A media-key resume within six seconds of starting a Spotify playlist was missing from the playback log, and its timing line was not written. The first playing report of a playlist start counts as its answer, so later resumes are logged and timed like any other. ([#1039](https://github.com/isaaclins/wax/issues/1039), [#1040](https://github.com/isaaclins/wax/pull/1040))
+- Spotify pauses and plays from the media keys had no timing in the playback log, so their speed could not be checked. The log writes the page's report and the time until the bar shows it, the same as for Apple Music. ([#651](https://github.com/isaaclins/wax/issues/651), [#1031](https://github.com/isaaclins/wax/pull/1031))
+- There was no latency probe step for media-key pauses on Spotify. A new probe step measures a media-key pause on Spotify at about 25 ms, well under the 50 ms target. ([#651](https://github.com/isaaclins/wax/issues/651), [#1031](https://github.com/isaaclins/wax/pull/1031))
+
 ## [0.8.206] - 2026-12-08
 
 ### New
