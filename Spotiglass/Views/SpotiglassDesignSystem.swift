@@ -203,6 +203,13 @@ enum SpotiglassDesign {
         static let lyricsPopOutCornerRadius: CGFloat = 24
         static let lyricsPopOutSlimArtworkSize: CGFloat = 44
         static let lyricsPopOutArtworkSize: CGFloat = 52
+        /// Clear room around its glass in the window, for the shadow the glass draws (#993): more
+        /// below, where the shadow falls.
+        static let lyricsPopOutShadowRoomTop: CGFloat = 24
+        static let lyricsPopOutShadowRoomSide: CGFloat = 32
+        static let lyricsPopOutShadowRoomBottom: CGFloat = 48
+        /// The light hairline just inside the glass's edge.
+        static let lyricsPopOutRimWidth: CGFloat = 1
         /// Artwork on the service choice buttons of the welcome screen.
         static let serviceChoiceLogoSize: CGFloat = 44
         static let serviceChoiceWidth: CGFloat = 192

@@ -436,6 +436,11 @@ private struct LyricsPopOutChrome<Body: View, StripLine: View>: View {
         // size of the glass, resized every frame, and AppKit then worked out again which parts of
         // the window move it.
         .mask(alignment: .top) { LyricsPopOutGlassImage(.outline).frame(height: glassHeight) }
+        // Dragging the glass anywhere but on a control or the lyrics moves the window. AppKit's own
+        // dragging only works on the hidden title bar's strip, which now lies over the clear room
+        // above the glass (#993).
+        .gesture(WindowDragGesture())
+        .allowsWindowActivationEvents(true)
         .overlay(alignment: .top) {
             LyricsPopOutGlassImage(.rim)
                 .frame(height: glassHeight)
@@ -633,7 +638,8 @@ private struct LyricsPopOutGlassImage: View {
                     resizingMode: .stretch
                 )
                 .padding(EdgeInsets(top: -room.top, leading: -room.left, bottom: -room.bottom, trailing: -room.right))
-                .allowsHitTesting(false)
+                // Used as a mask, the outline is also where the glass takes clicks.
+                .allowsHitTesting(part == .outline)
                 .accessibilityHidden(true)
         }
     }
@@ -644,21 +650,22 @@ private struct LyricsPopOutGlassImage: View {
     private static let scale: CGFloat = 2
 
     private static let images: [Part: CGImage?] = [
-        .outline: draw(room: NSEdgeInsets()) { context, glass in
+        .outline: draw(room: NSEdgeInsets()) { context, glass, _ in
             context.addPath(glass)
             context.setFillColor(gray: 1, alpha: 1)
             context.fillPath()
         },
-        .rim: draw(room: NSEdgeInsets()) { context, _ in
-            // A 1 pt line just inside the edge, as a border drawn on the glass.
-            let inset = CGRect(x: 0.5, y: 0.5, width: LyricsPopOutSize.width - 1, height: radius * 2 + 1)
+        .rim: draw(room: NSEdgeInsets()) { context, _, bounds in
+            // A line just inside the edge, as a border drawn on the glass.
+            let rim = SpotiglassDesign.Layout.lyricsPopOutRimWidth
             context.addPath(
-                RoundedRectangle(cornerRadius: radius - 0.5, style: .continuous).path(in: inset).cgPath)
+                RoundedRectangle(cornerRadius: radius - rim / 2, style: .continuous)
+                    .path(in: bounds.insetBy(dx: rim / 2, dy: rim / 2)).cgPath)
             context.setStrokeColor(gray: 1, alpha: 1)
-            context.setLineWidth(1)
+            context.setLineWidth(rim)
             context.strokePath()
         },
-        .shadow: draw(room: room) { context, glass in
+        .shadow: draw(room: room) { context, glass, _ in
             // As macOS draws one under a floating window: a soft one that falls below, a close
             // one, and a dark hairline at the edge. Shadow offsets and blur are in pixels, y up,
             // whatever the drawing's transform.
@@ -681,10 +688,12 @@ private struct LyricsPopOutGlassImage: View {
         },
     ]
 
-    /// The glass at its smallest stretchable height with `room` around it, top down in points,
-    /// as `drawing` draws it given the glass's outline.
-    private static func draw(room: NSEdgeInsets, _ drawing: (CGContext, CGPath) -> Void) -> CGImage? {
-        let glass = CGSize(width: LyricsPopOutSize.width, height: radius * 2 + 2)
+    /// The glass at its smallest stretchable height (its corners and a strip between them) with
+    /// `room` around it, top down in points, as `drawing` draws it given the glass's outline and
+    /// bounds.
+    private static func draw(room: NSEdgeInsets, _ drawing: (CGContext, CGPath, CGRect) -> Void) -> CGImage? {
+        let stretch = SpotiglassDesign.gridUnit
+        let glass = CGSize(width: LyricsPopOutSize.width, height: radius * 2 + stretch)
         let size = CGSize(width: glass.width + room.left + room.right, height: glass.height + room.top + room.bottom)
         guard
             let context = CGContext(
@@ -695,11 +704,8 @@ private struct LyricsPopOutGlassImage: View {
         context.translateBy(x: 0, y: size.height * scale)
         context.scaleBy(x: scale, y: -scale)
         context.translateBy(x: room.left, y: room.top)
-        drawing(
-            context,
-            RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: CGRect(origin: .zero, size: glass))
-                .cgPath
-        )
+        let bounds = CGRect(origin: .zero, size: glass)
+        drawing(context, RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: bounds).cgPath, bounds)
         return context.makeImage()
     }
 }

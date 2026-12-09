@@ -18,7 +18,12 @@ enum LyricsPopOutWindow {
     static let isPinnedByDefault = true
     /// Clear room around the glass for its shadow, which the app draws itself (#993): the window
     /// draws none of its own. More below than above, where the shadow falls.
-    nonisolated static let shadowRoom = NSEdgeInsets(top: 24, left: 32, bottom: 48, right: 32)
+    nonisolated static let shadowRoom = NSEdgeInsets(
+        top: SpotiglassDesign.Layout.lyricsPopOutShadowRoomTop,
+        left: SpotiglassDesign.Layout.lyricsPopOutShadowRoomSide,
+        bottom: SpotiglassDesign.Layout.lyricsPopOutShadowRoomBottom,
+        right: SpotiglassDesign.Layout.lyricsPopOutShadowRoomSide
+    )
     /// The window's one size: room for the biggest glass and its shadow. The glass hangs from the
     /// top and grows and shrinks inside it, so a new size never resizes the window: a resized
     /// window gets a new backing, and the frame that waited for it missed a refresh (#993).
