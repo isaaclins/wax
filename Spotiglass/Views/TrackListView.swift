@@ -167,6 +167,9 @@ struct TrackListView<Row: View>: View {
         // menu of its own any more. The same object for the list's whole life, so the rows that
         // read it don't run again for it.
         .environment(\.trackListTableMenus, rowActions == nil ? nil : tableFocus)
+        // A playlist tile or album card in the header opens its own menu, not one the table
+        // picks from the row (#1055).
+        .environment(\.collectionMenusInNativeTable, true)
         .onChange(of: selection) {
             if !selection.isEmpty { tableFocus.focusTable() }
             selectionFeed.announce()

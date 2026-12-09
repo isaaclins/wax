@@ -389,7 +389,7 @@ extension AppKitTestSupport {
         }
     }
 
-    private static func hostedWindowElement(_ window: NSWindow) throws -> AXUIElement {
+    static func hostedWindowElement(_ window: NSWindow) throws -> AXUIElement {
         let app = AXUIElementCreateApplication(getpid())
         let windows = try XCTUnwrap(axAttribute(app, kAXWindowsAttribute) as? [AXUIElement])
         // Tests host windows of the same size, so the window is told apart by an identifier.

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// A whole playlist, album or artist shown as a tile, card or row. Every place that shows one
@@ -129,6 +130,7 @@ struct CollectionContextMenuModifier: ViewModifier {
     /// Acted on here, and read only for whether this target is pinned, so a pin elsewhere leaves
     /// this menu alone; observing the store ran every card's menu on each pin (#852).
     @Environment(\.pinnedItemsStoreReference) private var pinnedStore
+    @Environment(\.collectionMenusInNativeTable) private var inNativeTable
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -148,11 +150,27 @@ struct CollectionContextMenuModifier: ViewModifier {
             let _ = ViewBodyTally.record("CollectionContextMenu:\(target.pinnedItem.id)")
         #endif
         let menu = menu(for: target, isPinned: isPinned)
+        // Inside the track table the table answers every right-click in a row with one of the
+        // row's menus, whichever card was under the pointer (#1055). There the card's own menu
+        // opens before the table sees the click.
+        let opensBeforeTheTable = parts.contains(.menu) && inNativeTable
         return
             content
             .modifier(
-                OptionalContextMenu(isEnabled: parts.contains(.menu)) {
+                OptionalContextMenu(isEnabled: parts.contains(.menu) && !opensBeforeTheTable) {
                     CollectionMenuItems(menu: menu, placement: .content) { perform($0, on: target) }
+                }
+            )
+            .background {
+                if opensBeforeTheTable {
+                    CollectionMenuAnchor(id: target.pinnedItem.id) { appKitMenu(for: target) }
+                }
+            }
+            // Without SwiftUI's menu the card lost VoiceOver's Show Menu (VO-Shift-M); it opens
+            // the same menu a right-click does.
+            .modifier(
+                OptionalShowMenuAction(isEnabled: opensBeforeTheTable) {
+                    CollectionMenuAnchorView.showMenu(id: target.pinnedItem.id)
                 }
             )
             .accessibilityActions {
@@ -164,6 +182,12 @@ struct CollectionContextMenuModifier: ViewModifier {
                     }
                 }
             }
+    }
+
+    /// The menu as it is when it opens: pinned or not is read then, not when the card was drawn.
+    private func appKitMenu(for target: CollectionMenuTarget) -> NSMenu {
+        let isPinned = pinnedStore?.isPinned(id: target.pinnedItem.id) ?? false
+        return menu(for: target, isPinned: isPinned).appKitMenu(placement: .content) { perform($0, on: target) }
     }
 
     private func menu(for target: CollectionMenuTarget, isPinned: Bool) -> CollectionMenu {
@@ -208,5 +232,179 @@ private struct OptionalContextMenu<MenuItems: View>: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+// MARK: - Inside the track table (#1055)
+
+extension EnvironmentValues {
+    /// True in the rows of a ``TrackListView``: Home's and the artist page's headers sit in the
+    /// native track table, and the table picked the menu of a row's first card (or the card at
+    /// the same position in another shelf) for a right-click anywhere in it. Recently played
+    /// albums offered "Delete playlist…" for a quick-access playlist.
+    @Entry var collectionMenusInNativeTable = false
+}
+
+extension CollectionMenu {
+    /// The same entries as ``CollectionMenuItems``, for a menu AppKit shows.
+    func appKitMenu(placement: Placement, perform: @escaping (CollectionMenuEntry) -> Void) -> NSMenu {
+        let menu = NSMenu()
+        for (index, section) in sections.enumerated() {
+            if index > 0 { menu.addItem(.separator()) }
+            for entry in section {
+                menu.addItem(
+                    CollectionMenuAppKitItem(title: Self.title(for: entry, placement: placement)) { perform(entry) })
+            }
+        }
+        return menu
+    }
+}
+
+private final class CollectionMenuAppKitItem: NSMenuItem {
+    private let handler: () -> Void
+
+    init(title: String, handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(choose), keyEquivalent: "")
+        target = self
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    @objc private func choose() {
+        handler()
+    }
+}
+
+/// Marks where a card is, behind it, so a right-click there opens the card's own menu.
+private struct CollectionMenuAnchor: NSViewRepresentable {
+    let id: String
+    let makeMenu: () -> NSMenu
+
+    func makeNSView(context: Context) -> CollectionMenuAnchorView {
+        let view = CollectionMenuAnchorView()
+        view.id = id
+        view.makeMenu = makeMenu
+        return view
+    }
+
+    func updateNSView(_ view: CollectionMenuAnchorView, context: Context) {
+        view.id = id
+        view.makeMenu = makeMenu
+    }
+}
+
+private struct OptionalShowMenuAction: ViewModifier {
+    let isEnabled: Bool
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.accessibilityAction(.showMenu, action)
+        } else {
+            content
+        }
+    }
+}
+
+/// A card's place on screen. It never takes a click itself: a right-click (or control-click)
+/// over it is caught as the app receives it, before the table under it builds a menu.
+final class CollectionMenuAnchorView: NSView {
+    fileprivate var id: String?
+    fileprivate var makeMenu: (() -> NSMenu)?
+
+    private static let anchors = NSHashTable<CollectionMenuAnchorView>.weakObjects()
+    private static var monitor: Any?
+    /// Shows the menu. A context menu runs its own event loop until it closes, so tests swap
+    /// this to see which menu would open.
+    static var present: (NSMenu, NSEvent, NSView) -> Void = { menu, event, view in
+        NSMenu.popUpContextMenu(menu, with: event, for: view)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            Self.anchors.remove(self)
+            Self.stopMonitoringWhenNoCardIsLeft()
+        } else {
+            Self.anchors.add(self)
+            Self.startMonitoring()
+        }
+    }
+
+    private static func startMonitoring() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { event in
+            MainActor.assumeIsolated { handle(event) }
+        }
+    }
+
+    private static func stopMonitoringWhenNoCardIsLeft() {
+        guard let monitor, anchors.allObjects.isEmpty else { return }
+        NSEvent.removeMonitor(monitor)
+        self.monitor = nil
+    }
+
+    /// Opens the menu of the card under a right-click and swallows the click, or lets it through.
+    /// The latency probe hands its right-clicks here first, as the app does with a real one.
+    static func handle(_ event: NSEvent) -> NSEvent? {
+        let opensMenu = event.type == .rightMouseDown || event.modifierFlags.contains(.control)
+        guard opensMenu, let window = event.window,
+            let anchor = anchor(at: event.locationInWindow, in: window),
+            let makeMenu = anchor.makeMenu
+        else { return event }
+        present(makeMenu(), event, anchor)
+        return nil
+    }
+
+    /// VoiceOver's Show Menu on a card: its menu opens at the card's lower edge. The same item may
+    /// show twice (a playlist in quick access and in Recently played); both have the same menu.
+    @discardableResult
+    static func showMenu(id: String) -> Bool {
+        let shown = anchors.allObjects.filter {
+            $0.id == id && $0.window != nil && !$0.isHiddenOrHasHiddenAncestor && !$0.shownRect.isEmpty
+        }
+        guard let anchor = shown.first(where: { $0.window?.isKeyWindow == true }) ?? shown.first,
+            let makeMenu = anchor.makeMenu
+        else { return false }
+        presentAt(makeMenu(), NSPoint(x: anchor.shownRect.minX, y: anchor.shownRect.minY), anchor)
+        return true
+    }
+
+    /// Shows the menu for Show Menu, where no click says where. Swapped by tests like ``present``.
+    static var presentAt: (NSMenu, NSPoint, NSView) -> Void = { menu, point, view in
+        menu.popUp(positioning: nil, at: point, in: view)
+    }
+
+    /// The card under `point` (window coordinates), when nothing covers it there: the view the
+    /// click lands on must be in the same track table as the card, so a right-click on the
+    /// player bar floating over Home stays the player bar's.
+    static func anchor(at point: NSPoint, in window: NSWindow) -> CollectionMenuAnchorView? {
+        // A sheet or alert in front (Delete playlist…) keeps the cards behind it out of reach.
+        guard window.attachedSheet == nil, NSApp.modalWindow == nil,
+            let hit = window.contentView?.hitTest(point)
+        else { return nil }
+        return anchors.allObjects
+            .filter { anchor in
+                guard anchor.window === window, !anchor.isHiddenOrHasHiddenAncestor,
+                    anchor.shownRect.contains(anchor.convert(point, from: nil)),
+                    let list = sequence(first: anchor.superview, next: { $0?.superview })
+                        .lazy.compactMap({ $0 as? NSTableView }).first?.enclosingScrollView
+                else { return false }
+                return hit === list || hit.isDescendant(of: list)
+            }
+            // A card inside a card (none today) would be the one meant.
+            .min { $0.shownRect.width * $0.shownRect.height < $1.shownRect.width * $1.shownRect.height }
+    }
+
+    /// The part of the card on screen. `visibleRect` alone reaches past the bounds of a view that
+    /// doesn't clip to them, which no view does by default since macOS 14.
+    private var shownRect: NSRect {
+        bounds.intersection(visibleRect)
     }
 }
