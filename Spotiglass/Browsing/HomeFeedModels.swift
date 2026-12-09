@@ -123,6 +123,11 @@ enum HomeArtistCredit: Equatable {
     case link(MusicArtistRef)
     case name(String)
 
+    var isLink: Bool {
+        if case .link = self { return true }
+        return false
+    }
+
     static func credits(names: [String], refs: [MusicArtistRef]) -> [HomeArtistCredit] {
         guard !refs.isEmpty else { return names.map(HomeArtistCredit.name) }
         // Apple Music names every artist in one string ("A & B") and lists them apart by ID,

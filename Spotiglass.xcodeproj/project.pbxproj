@@ -447,6 +447,7 @@
 		TST00000000000000000015 /* PlaylistBrowserArtistFallbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000065 /* PlaylistBrowserArtistFallbackTests.swift */; };
 		TST00000000000000000016 /* PlaylistBrowserConcurrencyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000066 /* PlaylistBrowserConcurrencyTests.swift */; };
 		TST00000000000000000017 /* PlaylistBrowserTracksFetchingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000067 /* PlaylistBrowserTracksFetchingTests.swift */; };
+		F1061000000000000000001 /* AlbumHeaderArtistLinksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1061000000000000000002 /* AlbumHeaderArtistLinksTests.swift */; };
 		TST00000000000000000018 /* PlaylistBrowserBreadcrumbTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000068 /* PlaylistBrowserBreadcrumbTests.swift */; };
 		TST00000000000000000019 /* PlaybackBridgeAndModelsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000069 /* PlaybackBridgeAndModelsTests.swift */; };
 		TST00000000000000000020 /* PlaybackSessionPlayAndDedupeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000070 /* PlaybackSessionPlayAndDedupeTests.swift */; };
@@ -877,6 +878,7 @@
 		TST00000000000000000065 /* PlaylistBrowserArtistFallbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistBrowserArtistFallbackTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000066 /* PlaylistBrowserConcurrencyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistBrowserConcurrencyTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000067 /* PlaylistBrowserTracksFetchingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistBrowserTracksFetchingTests.swift; sourceTree = "<group>"; };
+		F1061000000000000000002 /* AlbumHeaderArtistLinksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlbumHeaderArtistLinksTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000068 /* PlaylistBrowserBreadcrumbTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistBrowserBreadcrumbTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000069 /* PlaybackBridgeAndModelsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackBridgeAndModelsTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000070 /* PlaybackSessionPlayAndDedupeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackSessionPlayAndDedupeTests.swift; sourceTree = "<group>"; };
@@ -1481,6 +1483,7 @@
 				TST00000000000000000100D0 /* SpotifyPlaybackAPITests.swift */,
 				TST00000000000000000066 /* PlaylistBrowserConcurrencyTests.swift */,
 				TST00000000000000000067 /* PlaylistBrowserTracksFetchingTests.swift */,
+				F1061000000000000000002 /* AlbumHeaderArtistLinksTests.swift */,
 				TST00000000000000000068 /* PlaylistBrowserBreadcrumbTests.swift */,
 				TST00000000000000000069 /* PlaybackBridgeAndModelsTests.swift */,
 				TST000000000000000000C0 /* PlaybackProgressAnchorTests.swift */,
@@ -2425,6 +2428,7 @@
 				TST00000000000000000000D0 /* SpotifyPlaybackAPITests.swift in Sources */,
 				TST00000000000000000016 /* PlaylistBrowserConcurrencyTests.swift in Sources */,
 				TST00000000000000000017 /* PlaylistBrowserTracksFetchingTests.swift in Sources */,
+				F1061000000000000000001 /* AlbumHeaderArtistLinksTests.swift in Sources */,
 				TST00000000000000000018 /* PlaylistBrowserBreadcrumbTests.swift in Sources */,
 				TST00000000000000000019 /* PlaybackBridgeAndModelsTests.swift in Sources */,
 				TST000000000000000000C1 /* PlaybackProgressAnchorTests.swift in Sources */,

@@ -145,7 +145,8 @@ extension PlaylistBrowserViewModel {
                 artistsDisplay: displaySubtitle,
                 totalTrackCount: tracks.count,
                 artworkURL: artworkURL,
-                albumID: id
+                albumID: id,
+                artistCredits: AlbumLine.artistCredits(for: displaySubtitle, tracks: tracks)
             )
             let trackRows = TrackRowViewModel.numberedTopTracks(tracks)
             if trackRows.isEmpty {
