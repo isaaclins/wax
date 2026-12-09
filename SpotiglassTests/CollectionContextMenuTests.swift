@@ -812,6 +812,43 @@ final class CollectionContextMenuTests: XCTestCase {
         XCTAssertEqual(viewModel.trackMutationToast?.text, "Play something first, then add to the queue.")
     }
 
+    /// One click on a long Spotify playlist was one request per song, thousands of them:
+    /// only the first ones go in, and the line says so.
+    func testAddToQueueOfALongPlaylistQueuesTheFirstSongsAndSaysSo() async throws {
+        let items = (1...150).map { PlaylistBrowsingTestFixtures.track(id: "t\($0)") }
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([ownPlaylist])], trackResults: [ownPlaylist.id: [.success(items)]])
+        let viewModel = makeBrowserViewModel(api: api)
+        let playlist = try XCTUnwrap(CollectionMenuTarget.playlist(ownPlaylist).playableCollection)
+
+        var queued: [String] = []
+        await viewModel.enqueueCollection(playlist) { uris in
+            queued = uris
+            return QueueEnqueueResult(requested: uris.count, enqueued: uris.count)
+        }
+
+        XCTAssertEqual(queued.count, PlaylistBrowserViewModel.collectionQueueLimit)
+        XCTAssertEqual(queued.first, "spotify:track:t1")
+        XCTAssertEqual(queued.last, "spotify:track:t\(PlaylistBrowserViewModel.collectionQueueLimit)")
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            "Added the first \(PlaylistBrowserViewModel.collectionQueueLimit) songs of “Road Trip” to the queue (it has 150)."
+        )
+    }
+
+    /// Apple Music without a subscription can't play: the browser hands no playback actions
+    /// down, which is what leaves Play, Shuffle and Add to Queue out of every menu.
+    func testTheBrowserOffersPlaybackEntriesOnlyWhereSomethingCanPlay() {
+        let viewModel = makeBrowserViewModel()
+        let api = MockPlaybackAPI()
+        let playback = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
+        let queue = QueueViewModel(provider: SpotifyPlaybackProvider(playbackAPI: api), playbackSession: playback)
+        let actions = CollectionPlaybackActions(browser: viewModel, playback: playback, queue: queue)
+        XCTAssertTrue(PlaylistBrowserView.collectionPlaybackActions(actions, in: .live) === actions)
+        XCTAssertNil(PlaylistBrowserView.collectionPlaybackActions(actions, in: .unavailable("No subscription")))
+    }
+
     func testAddToQueueThatCantLoadTheSongsQueuesNothingAndSaysSo() async throws {
         let api = MockBrowsingAPI(
             playlistResults: [.success([ownPlaylist])], trackResults: [:],

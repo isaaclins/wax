@@ -152,6 +152,9 @@ final class CollectionPlaybackActions {
     private let browser: PlaylistBrowserViewModel
     private let playback: PlaybackSessionViewModel
     private weak var queue: QueueViewModel?
+    /// The Add to Queue that is running. A new one stops it, so two never feed the queue at once
+    /// and a long one can be replaced.
+    private var queueTask: Task<Void, Never>?
 
     init(browser: PlaylistBrowserViewModel, playback: PlaybackSessionViewModel, queue: QueueViewModel) {
         self.browser = browser
@@ -171,7 +174,8 @@ final class CollectionPlaybackActions {
         case .shuffle:
             Task { await DetailHeaderPlayback.shuffleAndPlay(target: collection.playbackTarget(), using: playback) }
         case .addToQueue:
-            Task {
+            queueTask?.cancel()
+            queueTask = Task {
                 await browser.enqueueCollection(
                     collection,
                     enqueue: { uris in

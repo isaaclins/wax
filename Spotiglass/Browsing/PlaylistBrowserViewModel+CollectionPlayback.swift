@@ -3,6 +3,11 @@ import Foundation
 /// Add to Queue and Go to Artist for a whole playlist or album from its right-click menu (#1068).
 /// Play and Shuffle need no songs here: they start the playlist or album itself, as its page does.
 extension PlaylistBrowserViewModel {
+    /// The most songs one Add to Queue puts in. Spotify takes one request per song, so a
+    /// 2,000-song playlist was thousands of requests over minutes from one click; past this the
+    /// line says only the first ones went in.
+    static let collectionQueueLimit = 100
+
     /// Puts every song of the playlist or album after what is queued, in its own order, and says
     /// in one line how it went. The queue is handed in, so the browser never owns playback.
     /// `queueRefusal` is the queue's own words for why it took nothing (no player, nothing
@@ -34,7 +39,8 @@ extension PlaylistBrowserViewModel {
                 LocalizedText(SpotiglassL10n.format("browser.collection.queue.nothing", collection.title)))
             return
         }
-        let result = await enqueue(uris)
+        let queued = Array(uris.prefix(Self.collectionQueueLimit))
+        let result = await enqueue(queued)
         guard !Task.isCancelled else { return }
         guard result.enqueued > 0 else {
             // The queue logged why; this only says it where the click was.
@@ -51,6 +57,15 @@ extension PlaylistBrowserViewModel {
                         Int64(result.enqueued),
                         Int64(result.requested),
                         collection.title
+                    )))
+        } else if uris.count > queued.count {
+            trackMutationToast = .done(
+                LocalizedText(
+                    SpotiglassL10n.format(
+                        "browser.collection.queue.firstOnly",
+                        Int64(result.enqueued),
+                        collection.title,
+                        Int64(uris.count)
                     )))
         } else if result.enqueued == 1 {
             trackMutationToast = .done(

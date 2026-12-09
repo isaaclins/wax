@@ -2074,6 +2074,29 @@
         }
       }
     },
+    "browser.collection.queue.firstOnly": {
+      "comment": "Toast when a long playlist or album was added only up to the limit: songs added, its name, how many songs it has.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die ersten %1$lld Titel aus „%2$@“ zur Warteschlange hinzugefügt (insgesamt %3$lld)."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added the first %1$lld songs of “%2$@” to the queue (it has %3$lld)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se añadieron a la cola las primeras %1$lld canciones de «%2$@» (tiene %3$lld)."
+          }
+        }
+      }
+    },
     "browser.collection.queue.failed": {
       "comment": "Toast when the queue took none of a playlist's or album's songs and gave no reason. %@ is its name.",
       "localizations": {
@@ -2103,7 +2126,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld von %lld Titeln aus „%@“ zur Warteschlange hinzugefügt. Der Rest ging nicht."
+            "value": "%lld von %lld Titeln aus „%@“ zur Warteschlange hinzugefügt. Der Rest konnte nicht hinzugefügt werden."
           }
         },
         "en": {
@@ -2115,7 +2138,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se añadieron %lld de %lld canciones de «%@» a la cola. El resto no se pudo añadir."
+            "value": "Canciones de «%3$@» añadidas a la cola: %1$lld de %2$lld. El resto no se pudo añadir."
           }
         }
       }
