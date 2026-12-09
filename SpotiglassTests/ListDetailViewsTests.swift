@@ -885,6 +885,44 @@ final class ListDetailViewsTests: XCTestCase {
 
     private final class SearchLog { var queries: [String] = [] }
 
+    /// A page of Apple Music playlist rows names none of its songs' artists, and each song is its
+    /// own read: they used to be sent all at once. A few go at a time now, and all of them are read.
+    func testSongReadsForTheRowsOnScreenGoAFewAtATime() async {
+        final class Reads {
+            var inFlight = 0
+            var most = 0
+            var done: [String] = []
+            var gates: [CheckedContinuation<Void, Never>] = []
+        }
+        let reads = Reads()
+        // Each read says when it has started and waits for the test to let it finish.
+        let (started, readStarted) = AsyncStream<Void>.makeStream()
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        api.songLinksHandler = { @MainActor uri in
+            reads.inFlight += 1
+            reads.most = max(reads.most, reads.inFlight)
+            await withCheckedContinuation { gate in
+                reads.gates.append(gate)
+                readStarted.yield()
+            }
+            reads.inFlight -= 1
+            reads.done.append(uri)
+            return nil
+        }
+        let browser = browser(api)
+        let uris = (0..<10).map { "applemusic:song:i.row\($0)" }
+        let reading = Task { await browser.readSongLinks(uris) }
+        var starts = started.makeAsyncIterator()
+        for _ in uris {
+            await starts.next()
+            XCTAssertLessThanOrEqual(reads.inFlight, PlaylistBrowserViewModel.songLinkReadsAtOnce)
+            reads.gates.removeFirst().resume()
+        }
+        await reading.value
+        XCTAssertEqual(Set(reads.done), Set(uris))
+        XCTAssertLessThanOrEqual(reads.most, PlaylistBrowserViewModel.songLinkReadsAtOnce)
+    }
+
     func testGoToAlbumIsLeftOutWhereItDoesNotApply() throws {
         let log = NavigationLog()
         let browser = browser()

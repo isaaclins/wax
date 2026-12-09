@@ -194,7 +194,27 @@ extension PlaylistBrowserViewModel {
             guard let self, !Task.isCancelled else { return }
             // Its own task: rows that come on screen later don't cancel a lookup on its way.
             if !rows.isEmpty { Task { await self.loadSavedTrackStates(for: rows) } }
-            for uri in linkURIs { Task { _ = await self.songLinks(for: uri) } }
+            if !linkURIs.isEmpty { Task { await self.readSongLinks(linkURIs) } }
+        }
+    }
+
+    /// How many songs' own artists and album are read at once: a page of Apple Music playlist rows
+    /// names none of them, and each is its own MusicKit read.
+    static let songLinkReadsAtOnce = 4
+
+    /// Reads the songs' own artists and album a few at a time, so a page of rows coming on screen
+    /// doesn't send a read per row at once (#1049).
+    func readSongLinks(_ uris: [String]) async {
+        await withTaskGroup(of: Void.self) { group in
+            var waiting = uris.makeIterator()
+            for _ in 0..<Self.songLinkReadsAtOnce {
+                guard let uri = waiting.next() else { break }
+                group.addTask { _ = await self.songLinks(for: uri) }
+            }
+            while await group.next() != nil {
+                guard let uri = waiting.next() else { continue }
+                group.addTask { _ = await self.songLinks(for: uri) }
+            }
         }
     }
 
