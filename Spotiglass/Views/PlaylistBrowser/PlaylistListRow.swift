@@ -6,8 +6,6 @@ struct PlaylistListRow: View {
     var currentUserID: String?
     var isActive: Bool = false
     var isPlaying: Bool = false
-    /// Sidebar list row is the current `List` selection (drives heart vs heart.fill for Liked Songs).
-    var isListSelected: Bool = false
     /// Source-side indicator: this row is also pinned in the pinned area.
     var isPinned: Bool = false
     /// Optional inline title editor supplied by the playlist sidebar.
@@ -26,8 +24,7 @@ struct PlaylistListRow: View {
         #endif
         SidebarRow(subtitle: playlist.ownerTracksLine(currentUserID: currentUserID, locale: spotiglassLocale)) {
             if isLikedSongsRow {
-                LikedSongsArtwork(
-                    size: artworkSize, isEmphasized: isListSelected, cornerRadius: SpotiglassDesign.cornerXS)
+                SidebarSymbolTile(systemImage: LikedSongsArtwork.systemImage, color: LikedSongsArtwork.tileColor)
             } else {
                 // The cover the Music app shows, Apple's generated ones included; the placeholder
                 // only when there is no artwork at all (#477).

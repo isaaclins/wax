@@ -63,21 +63,22 @@ struct PinnedBadge: View {
 /// contrast.
 struct LikedSongsArtwork: View {
     let size: CGFloat
-    /// Filled heart while the row is selected or the tile is the current
-    /// destination, matching the sidebar row's behavior.
-    var isEmphasized: Bool = false
     var cornerRadius: CGFloat = SpotiglassDesign.cornerS
 
     var body: some View {
         // A glossy tile in the accent color with a white heart, the same everywhere (#976).
         WaxIconTile(
-            systemImage: isEmphasized ? "heart.fill" : "heart",
-            color: .accent,
+            systemImage: Self.systemImage,
+            color: Self.tileColor,
             size: size,
             cornerRadius: cornerRadius,
             glyphShare: Self.glyphShare
         )
     }
+
+    /// Filled everywhere, like Home's house, whether or not the row is selected (#1047).
+    static let systemImage = "heart.fill"
+    static let tileColor: WaxLook.TileColor = .accent
 
     /// The heart is a cover's emblem rather than an icon's symbol, so it leaves more room.
     static let glyphShare: CGFloat = 0.42

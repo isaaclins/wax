@@ -673,8 +673,6 @@ enum WaxLook {
     /// The symbol's point size as a share of its tile.
     static let tileGlyphShare: CGFloat = 0.55
 
-    /// The tile at the front of Search and Home in the sidebar.
-    static let sidebarTileSize: CGFloat = 24
     /// The tile next to a page's title.
     static let pageTileSize: CGFloat = 28
     /// Gap between a page's tile and its title.

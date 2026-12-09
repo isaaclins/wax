@@ -18,14 +18,14 @@ final class PlaylistListRowViewTests: XCTestCase {
                 imageURL: nil, trackCount: 4, snapshotID: "snap"
             )
         )
-        let view = PlaylistListRow(playlist: row, isListSelected: true)
+        let view = PlaylistListRow(playlist: row)
         ViewTestHost.host(view)
         XCTAssertNoThrow(try view.inspect().find(text: "Focus"))
     }
 
     func testLikedSongsRowUsesHeartIcon() throws {
         let row = PlaylistRowViewModel(likedSongsOwnerDisplay: "Me", totalTrackCount: 10, artworkURL: nil)
-        let view = PlaylistListRow(playlist: row, isListSelected: false)
+        let view = PlaylistListRow(playlist: row)
         ViewTestHost.host(view)
         XCTAssertNoThrow(try view.inspect().find(ViewType.Image.self))
     }
