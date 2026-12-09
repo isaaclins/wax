@@ -106,12 +106,8 @@ extension PlaylistBrowserViewModel {
         return .fromPlaylist(playlistRows, playlistID: playlistID)
     }
 
-    /// Runs a Delete key removal as the songs' menu runs its Remove. A Delete pressed again before
-    /// the service answered does nothing: the songs are still selected until then.
+    /// Runs a Delete key removal as the songs' menu runs its Remove.
     func perform(_ removal: TrackDeleteKeyRemoval) async {
-        guard !isRunningDeleteKeyRemoval else { return }
-        isRunningDeleteKeyRemoval = true
-        defer { isRunningDeleteKeyRemoval = false }
         switch removal {
         case .fromPlaylist(let rows, let playlistID):
             await removeRowsFromPlaylist(
@@ -127,6 +123,10 @@ extension PlaylistBrowserViewModel {
             trackMutationToast = .done(LocalizedText(SpotiglassL10n.string("playlist.mutation.noEligibleTracks")))
             return
         }
+        // A removal of any of these songs that is still waiting for the service: this one would
+        // send them again (#1066).
+        guard let inFlight = startSongRemoval(rows.map { "\(playlistID)/\($0.id)" }) else { return }
+        defer { songRemovalsInFlight.subtract(inFlight) }
         let count = removals.reduce(0) { $0 + $1.positions.count }
         do {
             let snapshotID = try await api.removeTracksFromPlaylist(
@@ -168,6 +168,14 @@ extension PlaylistBrowserViewModel {
         } catch {
             trackMutationToast = Self.failureToast(error, operation: .removeFromPlaylist)
         }
+    }
+
+    /// Marks songs as being removed, or `nil` when a removal of any of them is still running.
+    func startSongRemoval(_ keys: [String]) -> Set<String>? {
+        let keys = Set(keys)
+        guard songRemovalsInFlight.isDisjoint(with: keys) else { return nil }
+        songRemovalsInFlight.formUnion(keys)
+        return keys
     }
 
     // MARK: - Reorder (#543)

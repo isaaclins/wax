@@ -131,29 +131,67 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
     }
 
     /// Delete pressed again while the first removal still waits for the service sends nothing: on
-    /// Apple Music the same songs again would take out a second copy or report them missing.
-    func testASecondDeleteBeforeTheServiceAnswersRemovesNothingMore() async throws {
+    /// Apple Music the same songs again would take out a second copy or report them missing. The
+    /// menu's Remove and Delete share the guard, and other songs can still go meanwhile.
+    func testASecondRemovalOfTheSameSongsBeforeTheServiceAnswersSendsNothing() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         api.playlists = [playlist("-1", "Spotiglass test")]
         let gate = LibraryEditsGate()
         api.removeGate = gate
         let viewModel = await makeViewModel(api)
-        let removal = try XCTUnwrap(viewModel.deleteKeyRemoval(of: [row("-30", position: 1)], onPage: "-1"))
+        let song = row("-30", position: 1)
+        let removal = try XCTUnwrap(viewModel.deleteKeyRemoval(of: [song], onPage: "-1"))
 
         let first = Task { await viewModel.perform(removal) }
-        let started = await AppKitTestSupport.settle(until: { viewModel.isRunningDeleteKeyRemoval })
+        let started = await AppKitTestSupport.settle(until: { !viewModel.songRemovalsInFlight.isEmpty })
         XCTAssertTrue(started, "the first removal never started")
         await viewModel.perform(removal)
+        await viewModel.removeRowsFromPlaylist([song], playlistID: "-1", playlistName: "Spotiglass test")
+        XCTAssertTrue(api.removals.isEmpty, "a second removal went out before the first was answered")
+        let other = Task {
+            await viewModel.removeRowsFromPlaylist(
+                [row("-40", position: 2)], playlistID: "-1", playlistName: "Spotiglass test")
+        }
         gate.open()
         await first.value
+        await other.value
 
-        XCTAssertEqual(api.calls.filter { $0.hasPrefix("removeTracks") }, ["removeTracks(-1)"])
-        XCTAssertEqual(api.removals.count, 1)
-        XCTAssertFalse(viewModel.isRunningDeleteKeyRemoval)
+        XCTAssertEqual(Set(api.removals.map(\.uri)), ["applemusic:song:-30", "applemusic:song:-40"])
+        XCTAssertTrue(viewModel.songRemovalsInFlight.isEmpty)
 
         // Once it answered, the next Delete removes again.
         await viewModel.perform(removal)
-        XCTAssertEqual(api.removals.count, 2)
+        XCTAssertEqual(api.removals.count, 3)
+    }
+
+    /// In Apple Music's Liked Songs the removal runs after the question: Delete during it asks
+    /// nothing and sends nothing more.
+    func testDeleteWhileAConfirmedLikedSongsRemovalRunsSendsNothingMore() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let gate = LibraryEditsGate()
+        api.removeGate = gate
+        let viewModel = await makeViewModel(api)
+        let song = row("699902614", position: 1)
+        let removal = try XCTUnwrap(
+            viewModel.deleteKeyRemoval(of: [song], onPage: SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID))
+
+        await viewModel.perform(removal)
+        let pending = try XCTUnwrap(viewModel.pendingLibraryRemoval)
+        viewModel.pendingLibraryRemoval = nil
+        let confirmed = Task { await viewModel.confirmLibraryRemoval(pending) }
+        let started = await AppKitTestSupport.settle(until: { !viewModel.songRemovalsInFlight.isEmpty })
+        XCTAssertTrue(started, "the confirmed removal never started")
+
+        await viewModel.perform(removal)
+        XCTAssertNotNil(viewModel.pendingLibraryRemoval, "Delete asks again, as the menu's Remove does")
+        let again = try XCTUnwrap(viewModel.pendingLibraryRemoval)
+        viewModel.pendingLibraryRemoval = nil
+        await viewModel.confirmLibraryRemoval(again)
+        gate.open()
+        await confirmed.value
+
+        XCTAssertEqual(api.calls.filter { $0.hasPrefix("removeSavedTracks") }, ["removeSavedTracks(699902614)"])
+        XCTAssertTrue(viewModel.songRemovalsInFlight.isEmpty)
     }
 
     /// An album page has no Remove, so its list has no Delete: the key does nothing there.
@@ -1019,7 +1057,7 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
 
     /// Holds Save to Library until `open()`.
     var saveGate: LibraryEditsGate?
-    /// Holds a playlist removal until opened.
+    /// Holds a removal (from a playlist or from Liked Songs) until opened.
     var removeGate: LibraryEditsGate?
 
     /// What the next saves do, in turn, before `error`: a failure, or `nil` to go through.
@@ -1034,6 +1072,7 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
 
     func removeSavedTracks(ids: [String]) async throws {
         if let error { throw error }
+        await removeGate?.wait()
         calls.append("removeSavedTracks(\(ids.joined(separator: ",")))")
     }
 
