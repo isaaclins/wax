@@ -102,6 +102,11 @@ enum PlaylistBrowserTapTargetResolver {
             .filter { seen.insert(folded($0)).inserted }
     }
 
+    /// Each single name in the credit, in order, as written.
+    static func creditPieceNames(_ credit: String) -> [String] {
+        creditPieces(credit).map { String(credit[$0]) }
+    }
+
     /// Every stretch of the credit from one name to a later one, with the separators between
     /// them kept as written: in the order they start, the longest first.
     static func creditRuns(_ credit: String) -> [String] {

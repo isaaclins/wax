@@ -220,6 +220,11 @@ final class PlaylistBrowserViewModel: ObservableObject {
     var songLinks = LRUDictionary<String, MusicSongLinks>(capacity: 2_000)
     /// Song URIs a ``MusicBrowsingProvider/songLinks(uri:)`` read is on its way for.
     var songLinkReadsInFlight: [String: Task<MusicSongLinks?, Never>] = [:]
+    /// The artist page each artist named without an ID opens, by name, for the artist links in
+    /// song rows (#1060). An artist with no page is remembered too, so it's looked up once.
+    var artistPages = LRUDictionary<String, ArtistPageLookup>(capacity: 1_000)
+    /// Artist names a page lookup is on its way for.
+    var artistPageLookupsInFlight: [String: Task<ArtistPageLookup?, Never>] = [:]
     /// The next read of a library that is still arriving (#654).
     var libraryArrivalTask: Task<Void, Never>?
     /// Reads made since the library was first seen still arriving; bounded by
@@ -430,6 +435,8 @@ final class PlaylistBrowserViewModel: ObservableObject {
         menuPreparationTasks = [:]
         songLinks = LRUDictionary(capacity: songLinks.capacity)
         songLinkReadsInFlight = [:]
+        artistPages = LRUDictionary(capacity: artistPages.capacity)
+        artistPageLookupsInFlight = [:]
         forgetSavedTrackStates()
         savedAlbumStates = [:]
         playlistPendingDeletion = nil

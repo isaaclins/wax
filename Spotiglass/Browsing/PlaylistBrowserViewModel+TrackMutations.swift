@@ -263,6 +263,80 @@ extension PlaylistBrowserViewModel {
         return links ?? MusicSongLinks.none
     }
 
+    /// The song's own artists for the links in its row when they are known, without reading
+    /// anything: `nil` until the song was read (#1060). An artist whose page wasn't looked up yet
+    /// is a link, which looks it up when clicked.
+    func knownCreditArtists(for row: TrackRowViewModel) -> [SongCreditArtist]? {
+        knownSongLinks(for: row.playableURI).map { links in Self.creditTargets(of: row, links: links).map(creditArtist)
+        }
+    }
+
+    /// The artists a song row links: the song's own, then each name of its credit the song didn't
+    /// list (Apple Music lists "La Santa" by Bad Bunny alone, credited "Bad Bunny & Daddy Yankee"),
+    /// which opens only an artist of exactly that name. None for a song whose artists can't be read.
+    static func creditTargets(of row: TrackRowViewModel, links: MusicSongLinks) -> [ArtistTapTarget] {
+        guard !links.artists.isEmpty else { return [] }
+        let fold = { (name: String) in
+            name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        }
+        let listed = links.artists.map { fold($0.name) }
+        let unlisted = PlaylistBrowserTapTargetResolver.creditPieceNames(row.subtitle).filter { piece in
+            let name = fold(piece)
+            return !listed.contains { $0.contains(name) || name.contains($0) }
+        }
+        return links.artists + unlisted.map { ArtistTapTarget(id: nil, name: $0) }
+    }
+
+    /// The song's own artists for the links in its row, each one's artist page looked up once
+    /// (#1060). An artist with no page stays plain text instead of a link that opens nothing.
+    func creditArtists(
+        for row: TrackRowViewModel, resolveArtistID: @escaping @MainActor (String) async throws -> String?
+    ) async -> [SongCreditArtist] {
+        guard let uri = MusicPlayableURI.canonical(row.playableURI) else { return [] }
+        let artists = Self.creditTargets(of: row, links: await songLinks(for: uri))
+        for artist in artists where artist.id == nil {
+            await lookUpArtistPage(named: artist.name, resolveArtistID: resolveArtistID)
+        }
+        return artists.map(creditArtist)
+    }
+
+    private func creditArtist(_ artist: ArtistTapTarget) -> SongCreditArtist {
+        guard artist.id == nil else { return SongCreditArtist(target: artist, isLinked: true) }
+        guard let page = artistPages.value(forKey: artist.stableID) else {
+            return SongCreditArtist(target: artist, isLinked: true)
+        }
+        return SongCreditArtist(target: ArtistTapTarget(id: page.id, name: artist.name), isLinked: page.id != nil)
+    }
+
+    /// Looks up the artist page `name` opens, once. A lookup that failed (offline, say) isn't
+    /// remembered, so the name is looked up again later; one that found nothing is.
+    private func lookUpArtistPage(
+        named name: String, resolveArtistID: @escaping @MainActor (String) async throws -> String?
+    ) async {
+        let key = ArtistTapTarget(id: nil, name: name).stableID
+        if artistPages.value(forKey: key) != nil { return }
+        if let lookup = artistPageLookupsInFlight[key] {
+            _ = await lookup.value
+            return
+        }
+        let lookup = Task { @MainActor () -> ArtistPageLookup? in
+            do {
+                return ArtistPageLookup(id: try await resolveArtistID(name))
+            } catch {
+                if !(error is CancellationError) {
+                    SpotiglassLog.error(.api, "artist page lookup failed: \(SpotiglassLog.describe(error))")
+                }
+                return nil
+            }
+        }
+        artistPageLookupsInFlight[key] = lookup
+        let found = await lookup.value
+        // A sign-out or a service switch meanwhile forgot the lookups on their way.
+        guard artistPageLookupsInFlight[key] == lookup else { return }
+        artistPageLookupsInFlight[key] = nil
+        if let found { artistPages.setValue(found, forKey: key) }
+    }
+
     /// Resolves the missing saved states for a menu's catalog rows. The Liked
     /// Songs surface skips this entirely because membership is known locally.
     /// IDs a lookup is already on its way for aren't asked for again.

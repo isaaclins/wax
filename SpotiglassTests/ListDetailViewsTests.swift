@@ -923,6 +923,181 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertLessThanOrEqual(reads.most, PlaylistBrowserViewModel.songLinkReadsAtOnce)
     }
 
+    // MARK: - Artist links in a song row (#1060)
+
+    /// A song row of `song` with the pointer on it, whose artists open through `browser` as the
+    /// real browser wires them, and whose artist pages are looked up by `pages`.
+    private func creditRow(
+        _ song: TrackRowViewModel, browser: PlaylistBrowserViewModel, log: NavigationLog,
+        pages: @escaping @MainActor (String) async throws -> String?
+    ) -> some View {
+        TrackListRow(
+            trackNumber: 1, track: song, playURI: { _ in }, togglePlayPause: {}, isCurrent: false,
+            isPlaying: false, openArtist: { _ in XCTFail("a song without artist IDs opened one") },
+            showsHoverControls: true
+        )
+        .environment(
+            \.songNavigation,
+            SongNavigation(
+                openArtist: { target, row in log.artists.append((target, row.id)) },
+                openAlbum: { _, _ in },
+                knownCreditArtists: { browser.knownCreditArtists(for: $0) },
+                readCreditArtists: { await browser.creditArtists(for: $0, resolveArtistID: pages) }
+            )
+        )
+        .pinnedItemsStore(pinnedStore())
+    }
+
+    /// An Apple Music saved song is listed with only its credit text, so its row showed the
+    /// artists as plain text with the pointer on it, where a Spotify song's row links each one: there
+    /// was no way from a song to its artist. Now the row reads the song's own artists and links each
+    /// one that has an artist page, in the credit as written. One without a page stays plain text.
+    func testASavedSongsRowLinksEachArtistThatHasAPage() async throws {
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        api.songLinksHandler = { _ in
+            MusicSongLinks(
+                artists: [ArtistTapTarget(id: nil, name: "Bad Bunny"), ArtistTapTarget(id: nil, name: "RaiNao")],
+                album: nil)
+        }
+        let browser = browser(api)
+        let log = NavigationLog()
+        final class Lookups { var names: [String] = [] }
+        let lookups = Lookups()
+        let song = savedAppleMusicSong(artists: ["Bad Bunny & RaiNao"])
+        let row = creditRow(song, browser: browser, log: log) { name in
+            lookups.names.append(name)
+            return name == "Bad Bunny" ? "1126808565" : nil
+        }
+        let controller = ViewTestHost.host(row, size: CGSize(width: 520, height: 60))
+        let window = try XCTUnwrap(controller.view.window)
+        window.makeKeyAndOrderFront(nil)
+
+        let looked = await AppKitTestSupport.settle(until: { lookups.names.count == 2 })
+        XCTAssertTrue(looked, "the row never read its song's artists")
+        XCTAssertEqual(lookups.names, ["Bad Bunny", "RaiNao"], "each artist's page is looked up once")
+        await AppKitTestSupport.settle()
+        // The play button and Bad Bunny: RaiNao has no artist page, so it isn't a link.
+        XCTAssertEqual(buttonAreas(in: controller.view), 2, "the row's links aren't Bad Bunny alone")
+
+        // A click on the name opens Bad Bunny's page by its ID.
+        XCTAssertTrue(
+            try AppKitTestSupport.performAccessibilityAction(titled: "Bad Bunny", in: window),
+            "Bad Bunny's link can't be clicked")
+        let opened = await AppKitTestSupport.settle(until: { !log.artists.isEmpty })
+        XCTAssertTrue(opened, "a click on Bad Bunny opened nothing")
+        XCTAssertEqual(log.artists.map(\.0), [ArtistTapTarget(id: "1126808565", name: "Bad Bunny")])
+        XCTAssertEqual(log.artists.map(\.1), [song.id])
+    }
+
+    /// The clickable parts of a song row in `view`: its play button and its artist links.
+    private func buttonAreas(in view: NSView) -> Int {
+        (view is TrackRowButtonArea.Marker ? 1 : 0) + view.subviews.reduce(0) { $0 + buttonAreas(in: $1) }
+    }
+
+    /// The pieces of a credit the row shows: the credit as written, each artist's name linked to
+    /// its page, several artists each their own link, one without a page plain text.
+    func testACreditLinksEachArtistItNames() {
+        func artist(_ name: String, _ id: String?, linked: Bool = true) -> SongCreditArtist {
+            SongCreditArtist(target: ArtistTapTarget(id: id, name: name), isLinked: linked)
+        }
+        let segments = PlaylistBrowserTapTargetNavigation.creditSegments(
+            "Tyler, The Creator & Kali Uchis feat. A",
+            artists: [artist("Tyler, The Creator", "t"), artist("Kali Uchis", "k"), artist("A", nil, linked: false)],
+            separator: ", ")
+        XCTAssertEqual(segments.map(\.text), ["Tyler, The Creator", " & ", "Kali Uchis", " feat. ", "A"])
+        XCTAssertEqual(segments.map(\.artist?.id), ["t", nil, "k", nil, nil])
+        XCTAssertNil(segments[4].artist, "an artist with no page is a link")
+
+        // An artist called "A" isn't the "a" inside a name; accents and case don't matter.
+        let words = PlaylistBrowserTapTargetNavigation.creditSegments(
+            "Bad Bunny & Beyoncé", artists: [artist("A", "a"), artist("beyonce", "b")], separator: ", ")
+        XCTAssertEqual(words.map(\.text), ["Bad Bunny & ", "Beyoncé"])
+        XCTAssertEqual(words.map(\.artist?.id), [nil, "b"])
+
+        // A credit that names none of them shows their names.
+        let other = PlaylistBrowserTapTargetNavigation.creditSegments(
+            "ビートルズ", artists: [artist("The Beatles", "b"), artist("Billy Preston", "p")], separator: ", ")
+        XCTAssertEqual(other.map(\.text), ["The Beatles", ", ", "Billy Preston"])
+        XCTAssertEqual(other.map(\.artist?.id), ["b", nil, "p"])
+    }
+
+    /// A song whose artists can't be read keeps its credit as plain text, not a link that opens
+    /// nothing; so does one none of whose artists has a page.
+    func testASongWhoseArtistCantBeFoundStaysPlainText() async throws {
+        for links in [
+            nil, MusicSongLinks(artists: [ArtistTapTarget(id: nil, name: "Nobody Known")], album: nil),
+        ] {
+            let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+            api.songLinksHandler = { _ in links }
+            let browser = browser(api)
+            let song = savedAppleMusicSong(artists: ["Nobody Known"])
+            let row = creditRow(song, browser: browser, log: NavigationLog()) { _ in nil }
+            let controller = ViewTestHost.host(row, size: CGSize(width: 520, height: 60))
+            controller.view.window?.makeKeyAndOrderFront(nil)
+            let read = await AppKitTestSupport.settle(until: { browser.knownSongLinks(for: song.playableURI) != nil })
+            XCTAssertTrue(read)
+            await AppKitTestSupport.settle()
+            XCTAssertEqual(
+                buttonAreas(in: controller.view), 1,
+                "an artist that can't be found is a link (\(String(describing: links)))")
+        }
+    }
+
+    /// Apple Music lists "La Santa" by Bad Bunny alone, though its credit is "Bad Bunny & Daddy
+    /// Yankee": only Bad Bunny was a link. Each other name in the credit is looked up too and links
+    /// to an artist of exactly that name; one without such an artist stays plain text.
+    func testACreditNameTheSongDoesntListIsLinkedWhenItsArtistExists() async {
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        api.songLinksHandler = { _ in
+            MusicSongLinks(artists: [ArtistTapTarget(id: "1126808565", name: "Bad Bunny")], album: nil)
+        }
+        let browser = browser(api)
+        final class Lookups { var names: [String] = [] }
+        let lookups = Lookups()
+        let pages: @MainActor (String) async throws -> String? = { name in
+            lookups.names.append(name)
+            return name == "Daddy Yankee" ? "1171421" : nil
+        }
+        let song = savedAppleMusicSong(artists: ["Bad Bunny & Daddy Yankee feat. Nobody Known"])
+        let artists = await browser.creditArtists(for: song, resolveArtistID: pages)
+        XCTAssertEqual(lookups.names, ["Daddy Yankee", "Nobody Known"], "Bad Bunny came with his ID")
+        let segments = PlaylistBrowserTapTargetNavigation.creditSegments(
+            song.subtitle, artists: artists, separator: ", ")
+        XCTAssertEqual(segments.map(\.text), ["Bad Bunny", " & ", "Daddy Yankee", " feat. ", "Nobody Known"])
+        XCTAssertEqual(segments.map(\.artist?.id), ["1126808565", nil, "1171421", nil, nil])
+
+        // A song whose artists can't be read links nothing, not even by its credit.
+        api.songLinksHandler = { _ in nil }
+        let unread = savedAppleMusicSong(id: "i.unread", artists: ["Daddy Yankee"])
+        let none = await browser.creditArtists(for: unread, resolveArtistID: pages)
+        XCTAssertEqual(none, [])
+    }
+
+    /// Reading a song's artists for its row looks each artist's page up once, also across songs,
+    /// and a click then opens the page by its ID without looking anything up.
+    func testArtistPagesAreLookedUpOnceAcrossRows() async {
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        api.songLinksHandler = { _ in
+            MusicSongLinks(artists: [ArtistTapTarget(id: nil, name: "Mazzy Star")], album: nil)
+        }
+        let browser = browser(api)
+        final class Lookups { var count = 0 }
+        let lookups = Lookups()
+        let pages: @MainActor (String) async throws -> String? = { _ in
+            lookups.count += 1
+            return "56887"
+        }
+        let first = savedAppleMusicSong(id: "i.fade", artists: ["Mazzy Star"])
+        let second = savedAppleMusicSong(id: "i.halah", artists: ["Mazzy Star"])
+        XCTAssertNil(browser.knownCreditArtists(for: first), "known before it was read")
+        let read = await browser.creditArtists(for: first, resolveArtistID: pages)
+        XCTAssertEqual(
+            read, [SongCreditArtist(target: ArtistTapTarget(id: "56887", name: "Mazzy Star"), isLinked: true)])
+        XCTAssertEqual(browser.knownCreditArtists(for: first), read)
+        _ = await browser.creditArtists(for: second, resolveArtistID: pages)
+        XCTAssertEqual(lookups.count, 1, "Mazzy Star's page was looked up again")
+    }
+
     func testGoToAlbumIsLeftOutWhereItDoesNotApply() throws {
         let log = NavigationLog()
         let browser = browser()

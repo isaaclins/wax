@@ -370,3 +370,9 @@ struct MusicSongLinks: Equatable {
 
     static let none = MusicSongLinks(artists: [], album: nil)
 }
+
+/// What an artist named without an ID opens, once looked up by name (#1060): `id` is `nil` when
+/// no artist page has that name.
+struct ArtistPageLookup: Equatable {
+    let id: String?
+}
