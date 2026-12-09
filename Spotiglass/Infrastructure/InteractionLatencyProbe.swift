@@ -1762,9 +1762,9 @@ final class InteractionLatencyProbe {
 
     /// A right-click at `point` in the main window; the check turns true once a menu is open.
     ///
-    /// The press goes straight to the list under the point (every page, the sidebar and Home are
-    /// lists), which asks the clicked row or card for its menu and opens it, as for a real
-    /// right-click. Posted to the window, it reaches the row, but SwiftUI's rows and cards open
+    /// The press goes to a card's own menu first, as a real one does (#1055), and otherwise
+    /// straight to the list under the point (every page, the sidebar and Home are lists), which
+    /// asks the clicked row for its menu and opens it, as for a real right-click. Posted to the window, it reaches the row, but SwiftUI's rows and cards open
     /// their menu only for the real mouse button (a Control-click opens an empty one), so a
     /// posted press opened nothing on a song or a Home card (#680).
     private func rightClick(at point: NSPoint) -> (() -> Bool)? {
@@ -1786,7 +1786,11 @@ final class InteractionLatencyProbe {
         inputSentAt = CACurrentMediaTime()
         // After the probe starts waiting: the menu runs its own loop until it closes. A turn of
         // the run loop, not a main-queue block, which would hold the main queue that long.
-        RunLoop.main.perform(inModes: [.default]) { list.rightMouseDown(with: event) }
+        // A card inside a list opens its own menu before the list sees the click, as a real
+        // right-click does (#1055).
+        RunLoop.main.perform(inModes: [.default]) {
+            if CollectionMenuAnchorView.handle(event) != nil { list.rightMouseDown(with: event) }
+        }
         return { [unowned self] in self.menuOpenedSinceInput }
     }
 

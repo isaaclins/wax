@@ -351,7 +351,8 @@ final class CollectionMenuAnchorView: NSView {
     }
 
     /// Opens the menu of the card under a right-click and swallows the click, or lets it through.
-    private static func handle(_ event: NSEvent) -> NSEvent? {
+    /// The latency probe hands its right-clicks here first, as the app does with a real one.
+    static func handle(_ event: NSEvent) -> NSEvent? {
         let opensMenu = event.type == .rightMouseDown || event.modifierFlags.contains(.control)
         guard opensMenu, let window = event.window,
             let anchor = anchor(at: event.locationInWindow, in: window),
