@@ -654,17 +654,24 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         XCTAssertTrue(listed, "the playlist and the sidebar never listed their rows")
         root.layoutSubtreeIfNeeded()
 
-        // The bar's controls: every button outside the columns' lists. Its top edge is above
-        // the highest of them.
-        let barButtons = Self.allNSButtons(in: root).filter { $0.enclosingScrollView == nil }
+        let lists = Self.allViews(in: root).compactMap { $0 as? NSTableView }.filter { $0.numberOfRows > 0 }
+        let trackList = try XCTUnwrap(lists.first { $0.numberOfRows >= tracks.count }, "the playlist shows no tracks")
+        // The bar's controls: every button outside the columns' lists and below the top of the
+        // page's list, where the bar floats. The page's header has buttons outside the lists
+        // too, the sort menu among them (#1052), and on some systems that menu is an AppKit
+        // pop-up button. The bar's top edge is above the highest of them.
+        let listTop = try XCTUnwrap(trackList.enclosingScrollView).convert(
+            try XCTUnwrap(trackList.enclosingScrollView).bounds, to: nil
+        ).maxY
+        let barButtons = Self.allNSButtons(in: root).filter {
+            $0.enclosingScrollView == nil && $0.convert($0.bounds, to: nil).maxY <= listTop
+        }
         XCTAssertTrue(
             barButtons.contains { $0.accessibilityLabel() == SpotiglassL10n.string("playback.controls.lyrics") },
             "the player bar is gone"
         )
         let barFrame = barButtons.map { $0.convert($0.bounds, to: nil) }.reduce(CGRect.null) { $0.union($1) }
 
-        let lists = Self.allViews(in: root).compactMap { $0 as? NSTableView }.filter { $0.numberOfRows > 0 }
-        let trackList = try XCTUnwrap(lists.first { $0.numberOfRows >= tracks.count }, "the playlist shows no tracks")
         // At the window's minimum height the sidebar's rows don't fit either.
         let sidebar = try XCTUnwrap(lists.first { $0 !== trackList }, "the sidebar shows no rows")
         for (name, list) in [("playlist", trackList), ("sidebar", sidebar)] {
