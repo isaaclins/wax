@@ -44,6 +44,14 @@ extension PlaylistBrowserViewModel {
             return
         }
 
+        // Another app or device may have changed the song since Wax started this list: when the
+        // list's saved songs don't hold it, the album opens at once, with no detour through the
+        // list and no stop there for Back.
+        if let saved = savedSongs(of: list), Self.row(of: song, in: saved) == nil {
+            await goToAlbum(of: song, openAlbum: openAlbum)
+            return
+        }
+
         // A playlist shows its saved songs first and reads the service after: the row is selected
         // as soon as it shows, not once the read is back.
         var revealedRowID: String?
@@ -80,6 +88,25 @@ extension PlaylistBrowserViewModel {
         await openAlbum(song)
         guard let detail = shownPlaylistDetail, detail.playlist.isAlbumDetail else { return }
         _ = revealRow(of: song, inListWithID: detail.playlist.id)
+    }
+
+    /// The songs saved on disk for a playlist or Liked Songs, however old; `nil` when none are.
+    private func savedSongs(of list: CurrentSongList) -> [TrackRowViewModel]? {
+        let key: (id: String, snapshotID: String)
+        switch list {
+        case .likedSongs:
+            key = (
+                SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID, SpotiglassSidebarLibrary.likedSongsCacheSnapshotID
+            )
+        case .playlist(let id):
+            guard let playlist = playlistsByID[id] ?? knownPlaylistSummariesByID[id] else { return nil }
+            key = (id, playlist.snapshotID)
+        case .album:
+            return nil
+        }
+        // try?: an unreadable cache entry is a miss; the list then opens and is searched as it shows.
+        let tracks = try? cache.loadTracksIgnoringAge(playlistID: key.id, snapshotID: key.snapshotID)
+        return tracks.map(TrackRowViewModel.numberedPlaylistRows)
     }
 
     /// The playlist, album or Liked Songs page on screen.

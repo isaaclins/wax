@@ -137,6 +137,26 @@ final class GoToCurrentSongTests: XCTestCase {
         XCTAssertTrue(openedAlbum)
     }
 
+    /// Another app or device changed the song since Wax started the playlist: its saved songs
+    /// don't hold it, so the album opens without opening the playlist first (no flash of it, and
+    /// Back doesn't stop there).
+    func testAStaleListWhoseSavedSongsLackTheSongOpensTheAlbumDirectly() async {
+        let two = PlaylistBrowsingTestFixtures.playlist(id: "two", name: "Two", snapshotID: "two-snapshot")
+        let cache = MockBrowsingCache(
+            cachedPlaylists: [two], cachedTracks: ["two": ["a", "b"].map(PlaylistBrowsingTestFixtures.track(id:))])
+        let (viewModel, api) = library(["a", "b"], cache: cache)
+        await viewModel.load()
+        let readsBefore = api.playlistTracksInvocationCountByID["two"]
+        var openedAlbum = false
+
+        await viewModel.goToCurrentSong(song("from-another-app"), playingFrom: "two") { _ in openedAlbum = true }
+
+        XCTAssertTrue(openedAlbum)
+        XCTAssertEqual(viewModel.sidebarSelection, .home, "the playlist never opened on the way")
+        XCTAssertFalse(viewModel.canNavigateBack, "Back has no stop at the playlist")
+        XCTAssertEqual(api.playlistTracksInvocationCountByID["two"], readsBefore, "nothing was read for it")
+    }
+
     /// An Apple Music song started from another list carries that list's URI: the row with the same
     /// title, artists and length is the one.
     func testRowIsFoundBySongWhenTheURIDiffers() {
