@@ -86,6 +86,28 @@ final class PlaylistTrackSortTests: XCTestCase {
             .context(uri: "spotify:playlist:pl", playlistID: "pl"))
     }
 
+    /// A pick in the menu has to show its new order within 50 ms (#656): sorting a 2,000-song
+    /// playlist is a small part of that.
+    func testSortingTwoThousandSongsStaysWellInsideTheInteractionBudget() {
+        let rows = TrackRowViewModel.numberedPlaylistRows(
+            (0..<2_000).map { index in
+                song(
+                    "x\(index)", "Song \((index * 7919) % 2_000) Ü", artist: "Artist \(index % 97)",
+                    album: index % 11 == 0 ? nil : "Album \(index % 151)", ms: 120_000 + (index * 31) % 240_000)
+            })
+        for key in PlaylistTrackSort.Key.allCases {
+            // The best of three: other work on the Mac only ever makes a run slower.
+            let elapsed = (0..<3).map { _ in
+                let start = ContinuousClock.now
+                let sorted = PlaylistTrackSort(key: key, ascending: false).apply(to: rows)
+                XCTAssertEqual(sorted.count, rows.count)
+                return ContinuousClock.now - start
+            }.min()!
+            XCTAssertLessThan(elapsed, .milliseconds(25), "sorting by \(key) took \(elapsed)")
+            print("sort-timing \(key): \(elapsed)")
+        }
+    }
+
     func testTheCacheSortsAgainOnlyWhenTheRowsOrTheSortChange() {
         let cache = PlaylistTrackSortCache()
         let byTitle = PlaylistTrackSort(key: .title)

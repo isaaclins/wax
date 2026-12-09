@@ -53,8 +53,10 @@ struct PlaylistTrackSort: Equatable {
         func compare(to other: Value) -> ComparisonResult {
             switch (self, other) {
             case (.text(let left), .text(let right)):
-                // Finder's order: case and accents don't count, and "Track 2" comes before "Track 10".
-                return left.localizedStandardCompare(right)
+                // Finder's order: case and accents were folded away and numbers padded once per
+                // row, so "Track 2" comes before "Track 10" with a plain compare. A locale-aware
+                // compare per pair took 37 ms for 2,000 songs, most of the 50 ms a pick may take (#656).
+                return left == right ? .orderedSame : (left < right ? .orderedAscending : .orderedDescending)
             case (.number(let left), .number(let right)):
                 return left == right ? .orderedSame : (left < right ? .orderedAscending : .orderedDescending)
             default:
@@ -76,9 +78,34 @@ struct PlaylistTrackSort: Equatable {
         }
     }
 
+    /// `string` without case and accents, each run of digits padded to the same width.
+    static func sortKey(_ string: String) -> String {
+        let folded = string.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        var key = ""
+        key.reserveCapacity(folded.utf8.count + 8)
+        var digits = ""
+        func flushDigits() {
+            guard !digits.isEmpty else { return }
+            let trimmed = digits.drop { $0 == "0" }
+            key += String(repeating: "0", count: max(0, 12 - trimmed.count)) + trimmed
+            digits = ""
+        }
+        for character in folded {
+            if character.isASCII, character.isNumber {
+                digits.append(character)
+            } else {
+                flushDigits()
+                key.append(character)
+            }
+        }
+        flushDigits()
+        return key
+    }
+
     private static func text(_ string: String) -> Value? {
         let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : .text(trimmed)
+        guard !trimmed.isEmpty else { return nil }
+        return .text(sortKey(trimmed))
     }
 }
 
