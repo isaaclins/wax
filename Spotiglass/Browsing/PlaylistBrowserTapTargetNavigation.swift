@@ -54,7 +54,7 @@ enum PlaylistBrowserTapTargetNavigation {
             return exact
         }
         let named = links.artists.compactMap { artist -> (artist: ArtistTapTarget, at: String.Index)? in
-            wordRange(of: fold(artist.name), in: wanted).map { (artist, $0.lowerBound) }
+            wordRange(of: fold(artist.name), in: wanted, avoiding: []).map { (artist, $0.lowerBound) }
         }
         return named.min(by: { $0.at < $1.at })?.artist ?? target
     }
@@ -118,21 +118,6 @@ enum PlaylistBrowserTapTargetNavigation {
             if !isInWord(before), !isInWord(after), !taken.contains(where: { $0.overlaps(range) }) {
                 return range
             }
-            from = credit.index(after: range.lowerBound)
-        }
-        return nil
-    }
-
-    /// Where `name` stands in `credit` as whole words: an artist called "A" isn't named by "Bad
-    /// Bunny & RaiNao".
-    private static func wordRange(of name: String, in credit: String) -> Range<String.Index>? {
-        guard !name.isEmpty else { return nil }
-        let isInWord = { (character: Character?) in character.map { $0.isLetter || $0.isNumber } ?? false }
-        var from = credit.startIndex
-        while let range = credit.range(of: name, range: from..<credit.endIndex) {
-            let before = range.lowerBound == credit.startIndex ? nil : credit[credit.index(before: range.lowerBound)]
-            let after = range.upperBound == credit.endIndex ? nil : credit[range.upperBound]
-            if !isInWord(before), !isInWord(after) { return range }
             from = credit.index(after: range.lowerBound)
         }
         return nil

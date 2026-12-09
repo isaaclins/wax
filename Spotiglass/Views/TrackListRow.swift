@@ -450,7 +450,10 @@ struct SongCreditLinks: View {
 
     /// How long the pointer stays on a row before its artists are read: a row it only crosses
     /// (scrolling with the pointer on the list, passing over it) looks nothing up.
-    var restBeforeReading: Duration = .milliseconds(150)
+    var restBeforeReading: @Sendable () async -> Void = {
+        // try?: a cancelled wait is the pointer leaving; the read checks for it after.
+        try? await Task.sleep(for: .milliseconds(150))
+    }
 
     @Environment(\.songNavigation) private var songNavigation
     @State private var artists: [SongCreditArtist]?
@@ -518,8 +521,7 @@ struct SongCreditLinks: View {
         guard let songNavigation else { return }
         if artists == nil { artists = songNavigation.knownCreditArtists(track) }
         reading = Task {
-            // try?: a cancelled wait is the pointer leaving; the check below ends the read.
-            try? await Task.sleep(for: restBeforeReading)
+            await restBeforeReading()
             guard !Task.isCancelled else { return }
             artists = await songNavigation.readCreditArtists(track)
         }

@@ -991,21 +991,27 @@ final class ListDetailViewsTests: XCTestCase {
 
     /// Every row the pointer crossed (scrolling Liked Songs with the pointer on the list) started
     /// its artist page lookups at once, and they went on after the pointer left. A row is read
-    /// only once the pointer rests on it now; one it leaves before then reads nothing.
+    /// only once the pointer rests on it now; one it leaves before then reads nothing, even when
+    /// the rest would have ended after.
     func testARowThePointerOnlyCrossesLooksNothingUp() async throws {
         final class Pointer: ObservableObject { @Published var isOnRow = false }
         final class Reads { var count = 0 }
         let pointer = Pointer()
         let reads = Reads()
+        // The rest ends when the test says so, not after a time.
+        let rest = AsyncStream<Void>.makeStream()
         struct Row: View {
             @ObservedObject var pointer: Pointer
             let track: TrackRowViewModel
+            let rest: AsyncStream<Void>
             var body: some View {
-                SongCreditLinks(track: track, areLinks: pointer.isOnRow, restBeforeReading: .seconds(3_600))
+                SongCreditLinks(track: track, areLinks: pointer.isOnRow) {
+                    for await _ in rest { break }
+                }
             }
         }
         let song = savedAppleMusicSong(artists: ["Bad Bunny"])
-        let row = Row(pointer: pointer, track: song)
+        let row = Row(pointer: pointer, track: song, rest: rest.stream)
             .environment(
                 \.songNavigation,
                 SongNavigation(
@@ -1016,11 +1022,21 @@ final class ListDetailViewsTests: XCTestCase {
                     }))
         let controller = ViewTestHost.host(row, size: CGSize(width: 320, height: 40))
         controller.view.window?.makeKeyAndOrderFront(nil)
+
         pointer.isOnRow = true
         await AppKitTestSupport.settle()
         pointer.isOnRow = false
         await AppKitTestSupport.settle()
+        rest.continuation.yield()
+        await AppKitTestSupport.settle()
         XCTAssertEqual(reads.count, 0, "a row the pointer left before resting on it looked its artists up")
+
+        // One it stays on is read once the rest ends.
+        pointer.isOnRow = true
+        await AppKitTestSupport.settle()
+        rest.continuation.yield()
+        let read = await AppKitTestSupport.settle(until: { reads.count == 1 })
+        XCTAssertTrue(read, "a row the pointer rested on never read its artists")
     }
 
     /// The clickable parts of a song row in `view`: its play button and its artist links.
