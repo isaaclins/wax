@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.212] - 2026-12-09
+
+### New
+
+- Playlist pages had only Play and Shuffle, so the songs could only be heard in the order they were saved. A sort button next to Play and Shuffle orders a playlist by title, artist, album or duration, ascending or descending, and can go back to the saved order. ([#1072](https://github.com/isaaclins/wax/pull/1072))
+
 ## [0.8.211] - 2026-12-09
 
 ### New
