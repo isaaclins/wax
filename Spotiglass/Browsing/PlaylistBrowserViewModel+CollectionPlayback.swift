@@ -20,9 +20,9 @@ extension PlaylistBrowserViewModel {
         // The songs may come from the service: say at once that the click arrived.
         trackMutationToast = .done(
             LocalizedText(SpotiglassL10n.format("browser.collection.queue.adding", collection.title)))
-        let uris: [String]
+        let songs: CollectionSongs
         do {
-            uris = try await playableURIs(of: collection)
+            songs = try await playableSongs(of: collection)
         } catch is CancellationError {
             return
         } catch {
@@ -34,6 +34,7 @@ extension PlaylistBrowserViewModel {
             return
         }
         guard !Task.isCancelled else { return }
+        let uris = songs.uris
         guard !uris.isEmpty else {
             trackMutationToast = .done(
                 LocalizedText(SpotiglassL10n.format("browser.collection.queue.nothing", collection.title)))
@@ -58,14 +59,14 @@ extension PlaylistBrowserViewModel {
                         Int64(result.requested),
                         collection.title
                     )))
-        } else if uris.count > queued.count {
+        } else if songs.total > queued.count {
             trackMutationToast = .done(
                 LocalizedText(
                     SpotiglassL10n.format(
                         "browser.collection.queue.firstOnly",
                         Int64(result.enqueued),
                         collection.title,
-                        Int64(uris.count)
+                        Int64(songs.total)
                     )))
         } else if result.enqueued == 1 {
             trackMutationToast = .done(
@@ -115,16 +116,20 @@ extension PlaylistBrowserViewModel {
         await selectArtist(id: artist.id, origin: .extend, displayName: artist.name)
     }
 
-    /// The songs that can play, in the playlist's or album's own order. An open page's songs are
-    /// used as they are; otherwise a fresh copy in the cache, else the service.
-    func playableURIs(of collection: PlayableCollection) async throws -> [String] {
+    /// The songs that can play, in the playlist's or album's own order, and how many it has. An
+    /// open page's songs are used as they are; otherwise a fresh copy in the cache, else the
+    /// service, which is asked only for the pages Add to Queue can use: a 2,000-song playlist
+    /// read all of its 40 pages to queue its first 100 songs.
+    func playableSongs(of collection: PlayableCollection) async throws -> CollectionSongs {
         if let shown = openPageTracks(of: collection) {
-            return shown.compactMap(\.playableURI)
+            let uris = shown.compactMap(\.playableURI)
+            return CollectionSongs(uris: uris, total: uris.count)
         }
         switch collection.kind {
         case .album:
-            return TrackRowViewModel.numberedTopTracks(try await albumTracks(albumID: collection.id))
+            let uris = TrackRowViewModel.numberedTopTracks(try await albumTracks(albumID: collection.id))
                 .compactMap(\.playableURI)
+            return CollectionSongs(uris: uris, total: uris.count)
         case .playlist:
             let summary = playlistsByID[collection.id] ?? knownPlaylistSummariesByID[collection.id]
             if let summary,
@@ -133,15 +138,26 @@ extension PlaylistBrowserViewModel {
                     playlistID: summary.id, snapshotID: summary.snapshotID, now: now(), maxAge: maxCacheAge),
                 !cached.isEmpty
             {
-                return TrackRowViewModel.numberedPlaylistRows(cached).compactMap(\.playableURI)
+                let uris = TrackRowViewModel.numberedPlaylistRows(cached).compactMap(\.playableURI)
+                return CollectionSongs(uris: uris, total: uris.count)
             }
-            // The same page size as the playlist page's loader: 100 was refused by Spotify.
-            let items = try await api.playlistTracks(playlistID: collection.id, limit: 50, maxPages: 200)
-            if let summary {
-                // try?: a cache that can't be written only means the next load asks the service.
-                try? cache.saveTracks(items, playlistID: summary.id, snapshotID: summary.snapshotID, cachedAt: now())
+            // The same page size as the playlist page's loader: 100 was refused by Spotify. One
+            // page more than the limit needs, for songs that can't play.
+            let pageSize = 50
+            let maxPages = Self.collectionQueueLimit / pageSize + 1
+            let items = try await api.playlistTracks(playlistID: collection.id, limit: pageSize, maxPages: maxPages)
+            let uris = TrackRowViewModel.numberedPlaylistRows(items).compactMap(\.playableURI)
+            guard items.count >= pageSize * maxPages else {
+                // The whole playlist came back: keep it for its page.
+                if let summary {
+                    // try?: a cache that can't be written only means the next load asks the service.
+                    try? cache.saveTracks(
+                        items, playlistID: summary.id, snapshotID: summary.snapshotID, cachedAt: now())
+                }
+                return CollectionSongs(uris: uris, total: uris.count)
             }
-            return TrackRowViewModel.numberedPlaylistRows(items).compactMap(\.playableURI)
+            // Only its first pages: never cached as the playlist, and its size is the library's.
+            return CollectionSongs(uris: uris, total: max(summary?.trackCount ?? 0, items.count))
         }
     }
 
@@ -160,4 +176,11 @@ extension PlaylistBrowserViewModel {
         let market = try? await api.currentUserProfile().country
         return try await api.albumTracks(albumID: albumID, market: market, limit: 50)
     }
+}
+
+/// A playlist's or album's songs for Add to Queue: those that can play, in order, and how many
+/// it has, which is more than were read when only its first pages were (#1068).
+struct CollectionSongs: Equatable {
+    let uris: [String]
+    let total: Int
 }
