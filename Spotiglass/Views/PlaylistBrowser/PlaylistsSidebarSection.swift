@@ -42,8 +42,6 @@ struct PlaylistsSidebarSectionContent: View {
     @State private var editedPlaylistName = ""
     @FocusState private var isPlaylistNameFocused: Bool
     let playlistSummaryFromRow: (PlaylistRowViewModel) -> MusicPlaylistSummary
-    /// Every click on a row, the highlighted one too (#1056).
-    var onRowClick: (SidebarSelection) -> Void = { _ in }
 
     private var visiblePlaylistIDs: [String] {
         playlistState.currentValue?.map(\.id) ?? []
@@ -124,7 +122,6 @@ struct PlaylistsSidebarSectionContent: View {
         }
         .id(SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID)
         .tag(SidebarSelection.likedSongs)
-        .sidebarRowClick(.likedSongs, onRowClick)
     }
 
     private func playlistSidebarRow(playlist: PlaylistRowViewModel) -> some View {
@@ -134,8 +131,6 @@ struct PlaylistsSidebarSectionContent: View {
             content: { pinned in pinnablePlaylistRow(playlist: playlist, pinned: pinned) }
         )
         .tag(SidebarSelection.playlist(playlist.id))
-        // Not while its name is being edited: a click in the field is not a click on the row.
-        .sidebarRowClick(.playlist(playlist.id), editingPlaylistID == playlist.id ? { _ in } : onRowClick)
         .id(playlist.id)
     }
 

@@ -26,9 +26,9 @@ extension PlaylistBrowserView {
         }
     }
 
-    /// Any click on a sidebar row. Queued behind the list's own selection change, so a click
-    /// that moves the highlight has already opened its page and this does nothing (#1056).
-    func handleSidebarRowClick(_ clicked: SidebarSelection) {
+    /// A click on the sidebar row that is highlighted already (#1056).
+    func handleSidebarRowClick(_ clicked: SidebarSelection?) {
+        guard let clicked else { return }
         Task { @MainActor in
             switch PlaylistBrowserSidebarSelectionHandling.clickAction(
                 clicked: clicked,

@@ -24,8 +24,9 @@ struct PlaylistBrowserSidebar: View {
 
     let onLibraryAppear: () -> Void
     let onSidebarListSelectionChange: (SidebarSelection?, SidebarSelection?) -> Void
-    /// Every click on a row, the highlighted one too: that one goes back to its own page (#1056).
-    var onSidebarRowClick: (SidebarSelection) -> Void = { _ in }
+    /// A click on the row that is highlighted already, which the list reports as no change: it
+    /// goes back to that row's own page (#1056).
+    var onSidebarRowClick: (SidebarSelection?) -> Void = { _ in }
     /// Native `List.onMove` reorder of the Library section rows.
     let moveLibraryRows: (IndexSet, Int) -> Void
     /// Drag-to-pin: a `PinnedItemTransfer` dropped anywhere on the sidebar
@@ -49,7 +50,6 @@ struct PlaylistBrowserSidebar: View {
                     // top and never joins the drag-to-reorder group.
                     SearchSidebarRow(keymapStore: keymapStore)
                         .tag(SidebarSelection.search)
-                        .sidebarRowClick(.search, onSidebarRowClick)
                     PinnedItemsReader { store in
                         libraryRows(store)
                     }
@@ -63,8 +63,7 @@ struct PlaylistBrowserSidebar: View {
                         viewModel: viewModel,
                         navigation: navigation,
                         playbackViewModel: playbackViewModel,
-                        playlistSummaryFromRow: playlistSummaryFromRow,
-                        onRowClick: onSidebarRowClick
+                        playlistSummaryFromRow: playlistSummaryFromRow
                     )
                 } header: {
                     PlaylistsSidebarSectionHeader(playlistState: viewModel.playlistState)
@@ -108,6 +107,7 @@ struct PlaylistBrowserSidebar: View {
                         .padding(SpotiglassDesign.spacingM)
                 }
             }
+            .background(SidebarRepeatClickWatcher { onSidebarRowClick(navigation.sidebarSelection) })
             .listStyle(.sidebar)
             .tint(SpotiglassDesign.controlAccent)
             // The window's glass, a touch lighter, in place of the system's sidebar material (#976).
@@ -133,7 +133,6 @@ struct PlaylistBrowserSidebar: View {
         ForEach(PlaylistBrowserLibraryActions.libraryRows(order: libraryRowOrder, pinnedItems: store.items)) { row in
             libraryRow(row)
                 .tag(row.sidebarSelectionTag)
-                .sidebarRowClick(row.sidebarSelectionTag, onSidebarRowClick)
         }
         .onMove { source, destination in
             moveLibraryRows(source, destination)
@@ -186,10 +185,74 @@ struct PlaylistBrowserSidebar: View {
     }
 }
 
-extension View {
-    /// Reports a click on a sidebar row alongside the list's own selection, which says nothing
-    /// when the row clicked is the one already highlighted (#1056).
-    func sidebarRowClick(_ tag: SidebarSelection, _ action: @escaping (SidebarSelection) -> Void) -> some View {
-        simultaneousGesture(TapGesture().onEnded { action(tag) })
+/// Watches the sidebar list's mouse-downs for a click on the row that is highlighted already. The
+/// list reports no selection change for it, so a page opened from that row (an album from Home)
+/// stayed on screen (#1056). The click is left to the list as it is: a gesture on the rows took
+/// the click away from the list, and a posted click then selected nothing.
+private struct SidebarRepeatClickWatcher: NSViewRepresentable {
+    let onRepeatClick: () -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        context.coordinator.anchor = view
+        context.coordinator.onRepeatClick = onRepeatClick
+        context.coordinator.start()
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.anchor = nsView
+        context.coordinator.onRepeatClick = onRepeatClick
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        coordinator.stop()
+    }
+
+    @MainActor
+    final class Coordinator {
+        weak var anchor: NSView?
+        var onRepeatClick: () -> Void = {}
+        private weak var table: NSTableView?
+        private var monitor: Any?
+
+        func start() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+                self?.handle(event)
+                return event
+            }
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+
+        private func handle(_ event: NSEvent) {
+            guard let window = anchor?.window, event.window === window,
+                event.modifierFlags.isDisjoint(with: [.command, .shift, .control]),
+                let table = currentTable(),
+                let hit = window.contentView?.hitTest(event.locationInWindow), hit.isDescendant(of: table),
+                // A click in a playlist's name field while it is renamed is not a click on the row.
+                !(hit is NSText), (hit as? NSTextField)?.isEditable != true
+            else { return }
+            let row = table.row(at: table.convert(event.locationInWindow, from: nil))
+            guard row >= 0, table.selectedRowIndexes.contains(row) else { return }
+            // After the list has had the click, so a click that moved the highlight is already
+            // known and this one is told apart from it.
+            DispatchQueue.main.async { [weak self, weak table] in
+                guard let self, let table, table.selectedRowIndexes.contains(row) else { return }
+                self.onRepeatClick()
+            }
+        }
+
+        private func currentTable() -> NSTableView? {
+            if let table, table.window === anchor?.window { return table }
+            table = anchor.flatMap(TrackListTableFocus.table(around:))
+            return table
+        }
     }
 }
