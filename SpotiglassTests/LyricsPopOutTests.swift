@@ -556,13 +556,44 @@ final class LyricsPopOutTests: XCTestCase {
             forName: NSWindow.didResizeNotification, object: window, queue: nil
         ) { _ in resizes += 1 }
         defer { NotificationCenter.default.removeObserver(observer) }
+        // Placed the way the real one is: the size store tells the window's configurator, which
+        // places it before the view redraws at the new size.
+        LyricsPopOutWindow.followsChosenSize = true
+        defer { LyricsPopOutWindow.followsChosenSize = false }
         for next in [LyricsPopOutSize.medium, .slim, .medium, .lyrics, .slim, .lyrics] {
             sizes.size = next
-            LyricsPopOutWindow.place(window, for: next)
             AppKitTestSupport.settle()
             XCTAssertEqual(window.frame.size, LyricsPopOutWindow.roomSize, "\(next)")
         }
         XCTAssertEqual(resizes, 0, "the window changed size")
+    }
+
+    /// Dragging the glass moves the window with the pointer, by exactly as far as the pointer went,
+    /// counting the little way it moved before the drag was recognised (#993).
+    func testDraggingTheGlassMovesTheWindowWithThePointer() {
+        let window = NSWindow(
+            contentRect: NSRect(origin: NSPoint(x: 300, y: 300), size: LyricsPopOutWindow.roomSize),
+            styleMask: .borderless, backing: .buffered, defer: true)
+        defer { LyricsPopOutWindow.endDrag() }
+        let grabbed = CGPoint(x: 100, y: 60)
+        // Recognised after 4 pt right and 2 pt down (y-down), the pointer then at (504, 638).
+        LyricsPopOutWindow.follow(
+            window, pointer: NSPoint(x: 504, y: 638), translation: CGSize(width: 4, height: 2), from: grabbed)
+        XCTAssertEqual(window.frame.origin, NSPoint(x: 304, y: 298))
+        LyricsPopOutWindow.follow(window, pointer: NSPoint(x: 560, y: 700), translation: .zero, from: grabbed)
+        XCTAssertEqual(window.frame.origin, NSPoint(x: 360, y: 360))
+        // That drag cancelled without ending, a new one from the same point on the glass (the
+        // pointer at (560, 700) again), recognised 40 pt right and 1 pt down: the pointer is as far
+        // from the window's origin as before, so the window still follows it.
+        LyricsPopOutWindow.follow(
+            window, pointer: NSPoint(x: 600, y: 699), translation: CGSize(width: 40, height: 1), from: grabbed)
+        XCTAssertEqual(window.frame.origin, NSPoint(x: 400, y: 359))
+        // A new drag from elsewhere on the glass starts from where the window is.
+        LyricsPopOutWindow.endDrag()
+        LyricsPopOutWindow.follow(
+            window, pointer: NSPoint(x: 700, y: 500), translation: CGSize(width: 2, height: 0),
+            from: CGPoint(x: 10, y: 10))
+        XCTAssertEqual(window.frame.origin, NSPoint(x: 402, y: 359))
     }
 
     /// Real trackpad phases: a swipe down grows once, however far it goes; up shrinks; a mostly

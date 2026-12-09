@@ -75,9 +75,9 @@ enum LyricsPopOutWindow {
         }
     }
 
-    /// The tests host the content in windows of their own size; only the real pop-out is sized
-    /// by its chosen size.
-    static let followsChosenSize = !AppMetadata.isRunningUnitTests
+    /// The tests host the content in windows of their own size; only the real pop-out is placed
+    /// by its chosen size. A test that checks that placing turns it on.
+    static var followsChosenSize = !AppMetadata.isRunningUnitTests
 
     /// Where the glass of `size` is in a window whose content has `bounds` (origin bottom left).
     nonisolated static func glassRect(for size: LyricsPopOutSize, in bounds: NSRect) -> NSRect {
@@ -124,37 +124,52 @@ enum LyricsPopOutWindow {
     }
 
     /// Where the window and the pointer were when the drag began, and where in the window it
-    /// began: a new start point is a new drag, also after one that was cancelled.
+    /// began. A drag that starts at the same point in the window as the last one (which may have
+    /// been cancelled, never ending) keeps that start: the pointer is then as far from the window's
+    /// origin as it was, so the window still follows it.
     private static var dragStart: (origin: NSPoint, pointer: NSPoint, at: CGPoint)?
 
     /// Dragging the glass moves the window with the pointer. SwiftUI's window drag held the
     /// window's top 17 pt under the menu bar, and with the clear room above the glass that kept
-    /// the glass 41 pt short of it (#993); moved by the app, the window's top goes up to the menu
-    /// bar like any titled window's, so only that room is left between them.
+    /// the glass 41 pt short of it (#993). Moved by the app, the window goes up to the menu bar:
+    /// AppKit holds a titled window's top there whoever moves it (checked 2026-12-09 with
+    /// setFrameOrigin and setFrame alike), so only the clear room is left between it and the glass.
     static var drag: some Gesture {
         DragGesture(minimumDistance: 1)
-            .onChanged { value in followPointer(value) }
+            .onChanged { value in
+                guard let window else { return }
+                follow(
+                    window, pointer: NSEvent.mouseLocation, translation: value.translation, from: value.startLocation)
+            }
             .onEnded { value in
-                followPointer(value)
-                dragStart = nil
+                if let window {
+                    follow(
+                        window, pointer: NSEvent.mouseLocation, translation: value.translation,
+                        from: value.startLocation)
+                }
+                endDrag()
             }
     }
 
-    private static func followPointer(_ value: DragGesture.Value) {
-        guard let window else { return }
-        let pointer = NSEvent.mouseLocation
-        if dragStart?.at != value.startLocation {
+    /// Moves `window` with a drag that began at `start` (in the window) and has gone `translation`
+    /// (y-down) with the pointer now at `pointer` (on the screen, y-up).
+    static func follow(_ window: NSWindow, pointer: NSPoint, translation: CGSize, from start: CGPoint) {
+        if dragStart?.at != start {
             // The first change comes after the pointer moved a little, before the window did: the
-            // drag began that far back. The translation is y-down, the screen's points y-up.
+            // drag began that far back.
             dragStart = (
                 window.frame.origin,
-                NSPoint(x: pointer.x - value.translation.width, y: pointer.y + value.translation.height),
-                value.startLocation
+                NSPoint(x: pointer.x - translation.width, y: pointer.y + translation.height),
+                start
             )
         }
-        guard let start = dragStart else { return }
+        guard let began = dragStart else { return }
         window.setFrameOrigin(
-            NSPoint(x: start.origin.x + pointer.x - start.pointer.x, y: start.origin.y + pointer.y - start.pointer.y))
+            NSPoint(x: began.origin.x + pointer.x - began.pointer.x, y: began.origin.y + pointer.y - began.pointer.y))
+    }
+
+    static func endDrag() {
+        dragStart = nil
     }
 
     /// Menu commands that act right where you are when the pop-out has focus: they control the
