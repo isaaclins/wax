@@ -448,7 +448,8 @@ final class CollectionContextMenuTests: XCTestCase {
         viewModel.playlistsByID = Dictionary(uniqueKeysWithValues: playlists.map { ($0.id, $0) })
         viewModel.playlistState = .loaded(playlists.map { PlaylistRowViewModel($0) })
         viewModel.homeRecentlyPlayed = .loaded(albums.compactMap { HomeMediaCard(recentlyPlayed: $0) })
-        viewModel.homeTopTracks = .loaded([])
+        // A song in Your top tracks, in the same table: its right-click stays the table's.
+        viewModel.homeTopTracks = .loaded([TrackRowViewModel(topTrack: albums[0], listPosition: 1)])
         let playback = PlaybackSessionViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
         let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
@@ -466,11 +467,12 @@ final class CollectionContextMenuTests: XCTestCase {
         await AppKitTestSupport.settle()
 
         /// The VoiceOver element with this label.
-        func element(labelled label: String) throws -> AXUIElement {
+        func element(labelled label: String, prefixOnly: Bool = false) throws -> AXUIElement {
             var found: AXUIElement?
             func find(_ element: AXUIElement, depth: Int) -> AXUIElement? {
                 guard depth < 80 else { return nil }
-                if AppKitTestSupport.axAttribute(element, kAXDescriptionAttribute) as? String == label {
+                let description = AppKitTestSupport.axAttribute(element, kAXDescriptionAttribute) as? String
+                if prefixOnly ? description?.hasPrefix(label) == true : description == label {
                     return element
                 }
                 for child in AppKitTestSupport.axAttribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
@@ -486,8 +488,8 @@ final class CollectionContextMenuTests: XCTestCase {
             return try XCTUnwrap(found)
         }
         /// Where an element with this VoiceOver label sits, in the window's coordinates.
-        func center(of label: String) throws -> NSPoint {
-            let element = try element(labelled: label)
+        func center(of label: String, prefixOnly: Bool = false) throws -> NSPoint {
+            let element = try element(labelled: label, prefixOnly: prefixOnly)
             var position = CGPoint.zero
             var size = CGSize.zero
             let positionValue = try XCTUnwrap(AppKitTestSupport.axAttribute(element, kAXPositionAttribute))
@@ -565,6 +567,21 @@ final class CollectionContextMenuTests: XCTestCase {
         }
 
         try await checkEveryCard("at first", albums: albums)
+
+        // The song row in the same table keeps the table's song menu: no card claims its click.
+        let songRow = try center(of: "1. \(albums[0].name)", prefixOnly: true)
+        XCTAssertNil(CollectionMenuAnchorView.anchor(at: songRow, in: window), "a card claimed the song row's click")
+        let table = try XCTUnwrap(
+            sequence(first: window.contentView?.hitTest(songRow), next: { $0?.superview }).lazy
+                .compactMap { $0 as? NSTableView }.first)
+        let songEvent = try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: .rightMouseDown, location: songRow, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        let songTitles = try XCTUnwrap(table.menu(for: songEvent), "the song row has no menu").items.map(\.title)
+        XCTAssertFalse(songTitles.contains(editTitle), "the song row offers \(songTitles)")
+        XCTAssertTrue(
+            songTitles.contains(SpotiglassL10n.string("browser.track.play")), "the song row offers \(songTitles)")
 
         // A sheet in front (the Delete playlist… alert) keeps the cards behind it out of reach: a
         // right-click there used to open a card's menu under the open alert.
