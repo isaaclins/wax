@@ -128,6 +128,13 @@ enum CommandPaletteCommandCatalog {
             defaultKeystroke: "shift-alt-cmd-l"
         ),
         spec(
+            commandID: CommandPaletteCommandID.goToCurrentSong,
+            iconSystemName: "scope",
+            defaultWhen: .signedIn,
+            // The Music app's Go to Current Song.
+            defaultKeystroke: "cmd-l"
+        ),
+        spec(
             commandID: CommandPaletteCommandID.toggleSidebar,
             iconSystemName: "sidebar.left",
             defaultWhen: .signedIn,
@@ -198,6 +205,7 @@ enum CommandPaletteCommandCatalog {
         CommandPaletteCommandID.toggleQueue,
         CommandPaletteCommandID.toggleLyrics,
         CommandPaletteCommandID.popOutLyrics,
+        CommandPaletteCommandID.goToCurrentSong,
         CommandPaletteCommandID.toggleSidebar,
         CommandPaletteCommandID.openSettings,
         CommandPaletteCommandID.pinSelected,

@@ -495,4 +495,6 @@ final class DetailTrackSelection: ObservableObject {
 
     /// Fires after each change, once the new selection is stored (`objectWillChange` fires before).
     let changed = PassthroughSubject<Void, Never>()
+    /// Scrolls the table to a row, for Go to Current Song (#1062).
+    let reveal = TrackListReveal()
 }

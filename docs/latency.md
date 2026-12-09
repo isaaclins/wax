@@ -194,6 +194,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 per refresh | #752‖, #933, #987 |
 | `page.search` | ⌘F opens Search | 86 → 25-27 | 89 → 28-30 | fixed in #701 and #799° |
 | `page.back` | ⌘[ goes back a page | 41-62 → 35-38 → 24-28 | 45-63 → 38-48 → 30-42 | #730, #799°, the rest #675 (was never) |
+| `page.currentSong` | ⌘L goes to the song that's playing: the sample song plays from no list in Wax, so its album page opens | 17 | 17 | new in #1062 |
 | `page.sidebarClick` | Click a playlist in the sidebar | 60 → 34-45 | 66 → 46-55 | #675° |
 | `playback.toggle.longList` | Space with the 1000-song playlist open | 40-52 → 30-36 → 31-35 | 44-63 → 31-48 → 32-45 | #678, #726§ |
 | `list.scroll` | Scrolling a 1000-song playlist | 30 | 37 | |

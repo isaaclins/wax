@@ -102,6 +102,8 @@ final class CommandPaletteManager: ObservableObject {
     var popOutLyrics: (() -> Void)?
     /// Shows or hides the browser's playlist sidebar (#436).
     var toggleSidebar: (() -> Void)?
+    /// Opens the list the song in the player bar plays from, with its row selected (#1062).
+    var goToCurrentSong: (() async -> Void)?
     /// Bulk-warms the on-disk track cache for every library playlist + Liked
     /// Songs. Invoking the command while a run is in flight cancels it.
     var prefetchAllPlaylists: (() -> Void)?
@@ -121,6 +123,8 @@ final class CommandPaletteManager: ObservableObject {
     /// Whether Next and Previous Track have a song to skip from: with nothing loaded (the bar
     /// says "Ready to play") they did nothing (#500), so the palette and menu leave them out.
     @Published private(set) var canSkipTrack = false
+    /// Whether a song of this window's service is in the player bar, for Go to Current Song (#1062).
+    @Published private(set) var canGoToCurrentSong = false
     /// Mirrors whether ``connectPlayback`` is wired, so Playback › Connect Playback shows only
     /// for a player that has a connection (#453).
     @Published private(set) var canConnectPlayback = false
@@ -220,6 +224,12 @@ final class CommandPaletteManager: ObservableObject {
         viewModel.refreshListedCommands()
     }
 
+    func setCurrentSongAvailability(_ available: Bool) {
+        guard canGoToCurrentSong != available else { return }
+        canGoToCurrentSong = available
+        viewModel.refreshListedCommands()
+    }
+
     func setSkipAvailability(_ available: Bool) {
         guard canSkipTrack != available else { return }
         canSkipTrack = available
@@ -303,6 +313,8 @@ final class CommandPaletteManager: ObservableObject {
             )
             // Skipping goes to the music you hear (#396): the other service's song counts too.
             self?.setSkipAvailability(isOtherServiceHeard || connectionState.hasTrackToSkipFrom)
+            // The other service's song isn't in this window's library (#1062).
+            self?.setCurrentSongAvailability(!followsOtherService && connectionState.currentTrack != nil)
             let isTransportMutationReady = PlaybackSessionViewModel.isTransportMutationReady(
                 isTransportStateKnown: isTransportStateKnown,
                 connectionState: connectionState,
@@ -473,6 +485,9 @@ final class CommandPaletteManager: ObservableObject {
             if binding.command == CommandPaletteCommandID.popOutLyrics {
                 return popOutLyrics != nil
             }
+            if binding.command == CommandPaletteCommandID.goToCurrentSong {
+                return canGoToCurrentSong && goToCurrentSong != nil
+            }
             // Apple Music has no connection to make (#453): the key goes on to the app.
             if binding.command == CommandPaletteCommandID.connectPlayback {
                 return connectPlayback != nil
@@ -595,6 +610,10 @@ final class CommandPaletteManager: ObservableObject {
         case CommandPaletteCommandID.popOutLyrics:
             viewModel.hide()
             popOutLyrics?()
+        case CommandPaletteCommandID.goToCurrentSong:
+            guard canGoToCurrentSong else { return }
+            viewModel.hide()
+            Task { await goToCurrentSong?() }
         case CommandPaletteCommandID.toggleSidebar:
             // Like the system item it replaces, Show/Hide Sidebar acts on the window in front:
             // with Settings in front it collapses Settings' own sidebar, not the browser's
@@ -653,6 +672,7 @@ final class CommandPaletteManager: ObservableObject {
         canTogglePlayback = false
         canToggleLyrics = false
         canSkipTrack = false
+        canGoToCurrentSong = false
         shuffleEnabled = false
         repeatMode = .off
         canMutatePlaybackTransport = false
@@ -687,6 +707,7 @@ final class CommandPaletteManager: ObservableObject {
         toggleQueue = nil
         toggleLyrics = nil
         toggleSidebar = nil
+        goToCurrentSong = nil
         prefetchAllPlaylists = nil
         dismissLyricsOverlayIfPresented = nil
         isLyricsPresented = nil
@@ -718,6 +739,10 @@ final class CommandPaletteManager: ObservableObject {
                 return nil
             }
             guard spec.commandID != CommandPaletteCommandID.toggleSidebar || toggleSidebar != nil else { return nil }
+            guard
+                spec.commandID != CommandPaletteCommandID.goToCurrentSong
+                    || (goToCurrentSong != nil && canGoToCurrentSong)
+            else { return nil }
             if let service = MusicService(switchCommandID: spec.commandID) {
                 guard switchService != nil, switchableServices.contains(service) else { return nil }
             }
@@ -770,6 +795,8 @@ final class CommandPaletteManager: ObservableObject {
             ["lyrics", "pop out", "window", "mini player", "miniplayer", "float", "on top", "pin"]
         case CommandPaletteCommandID.toggleSidebar:
             ["sidebar", "library", "playlists", "show", "hide"]
+        case CommandPaletteCommandID.goToCurrentSong:
+            ["now playing", "current", "playing", "song", "reveal", "show", "jump", "go to", "locate"]
         case CommandPaletteCommandID.signOut:
             ["disconnect", "logout", "sign out"]
         case CommandPaletteCommandID.switchToSpotify, CommandPaletteCommandID.switchToAppleMusic:

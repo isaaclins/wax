@@ -7,6 +7,7 @@ palette.command.lyrics.popOut.subtitle
 palette.command.lyrics.popOut.title
 palette.command.lyrics.toggle.subtitle
 palette.command.lyrics.toggle.title
+palette.command.navigation.currentSong.reveal.subtitle
 palette.command.navigation.search.open.title
 palette.command.palette.enqueue.subtitle
 palette.command.palette.enqueue.title

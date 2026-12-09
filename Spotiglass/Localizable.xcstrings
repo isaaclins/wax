@@ -17934,6 +17934,52 @@
         }
       }
     },
+    "palette.command.navigation.currentSong.reveal.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum aktuellen Titel"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go to Current Song"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ir a la canción actual"
+          }
+        }
+      }
+    },
+    "palette.command.navigation.currentSong.reveal.subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeigt den laufenden Titel in der Liste, aus der er spielt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show the playing song in the list it plays from"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muestra la canción actual en la lista desde la que se reproduce"
+          }
+        }
+      }
+    },
     "palette.command.lyrics.popOut.title": {
       "extractionState": "manual",
       "localizations": {

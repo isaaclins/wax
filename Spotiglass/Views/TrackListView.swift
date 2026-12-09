@@ -60,6 +60,8 @@ struct TrackListView<Row: View>: View {
     /// own songs (a click, the arrow keys), but they aren't in `tracks`: their rows keep their own
     /// double-click and menu.
     var trailingSection: TrackListTrailingSection<Row>? = nil
+    /// Scrolls to a row on request (Go to Current Song, #1062). `nil` never scrolls by itself.
+    var reveal: TrackListReveal? = nil
 
     init(
         tracks: [TrackRowViewModel],
@@ -71,7 +73,8 @@ struct TrackListView<Row: View>: View {
         rowContentKey: AnyHashable? = nil,
         headerContent: AnyView? = nil,
         footerContent: AnyView? = nil,
-        trailingSection: TrackListTrailingSection<Row>? = nil
+        trailingSection: TrackListTrailingSection<Row>? = nil,
+        reveal: TrackListReveal? = nil
     ) {
         self.tracks = tracks
         self.selection = selection.wrappedValue
@@ -84,6 +87,7 @@ struct TrackListView<Row: View>: View {
         self.rowActions = rowActions
         self.rowContentKey = rowContentKey
         self.trailingSection = trailingSection
+        self.reveal = reveal
     }
 
     /// A reference type rather than state: the counter moves on as the body runs, and the rows
@@ -174,6 +178,15 @@ struct TrackListView<Row: View>: View {
             if !selection.isEmpty { tableFocus.focusTable() }
             selectionFeed.announce()
         }
+        // A request made before this list was on screen (another page was) waits for it. It is
+        // made as the page's songs change, before this list shows them: a list still showing the
+        // last page's songs leaves it for the one that shows the new songs, as this list once its
+        // songs change, or the new list a new sort makes as it appears.
+        .onAppear { revealRequestedRow() }
+        .onChange(of: tracksGeneration) { revealRequestedRow() }
+        .onReceive(reveal?.requested.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) {
+            revealRequestedRow()
+        }
         // The table's own menu, not each row's: a row's menu was built on every mouse-down to
         // find out whether the row wanted the click (#689).
         .modifier(TrackListRowActionsModifier(tracks: tracks, selection: liveSelection, actions: rowActions))
@@ -193,6 +206,12 @@ struct TrackListView<Row: View>: View {
                 rowsAboveTracks: headerContent == nil
                     ? .noRows : footerContent == nil && trailingSection == nil ? .allOtherRows : nil
             ))
+    }
+
+    private func revealRequestedRow() {
+        let tracks = tracks
+        guard let id = reveal?.take(where: { id in tracks.contains { $0.id == id } }) else { return }
+        tableFocus.reveal(trackID: id)
     }
 
     /// The table's row of the song with an id: the header, when there is one, is the first row.
@@ -260,6 +279,27 @@ final class TrackListTableFocus {
             }
             view = current.superview
         }
+    }
+
+    /// Scrolls the song with `id` to the middle of the list and gives the table the keyboard
+    /// (#1062). The page that holds it may still be on its way: until the table has the row
+    /// (about half a second at most), it tries again each frame.
+    func reveal(trackID id: String, attemptsLeft: Int = 30) {
+        guard let table = currentTable(), let row = rowOfTrack?(id), row < table.numberOfRows,
+            let clip = table.enclosingScrollView?.contentView
+        else {
+            guard attemptsLeft > 0 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.016) { [weak self] in
+                self?.reveal(trackID: id, attemptsLeft: attemptsLeft - 1)
+            }
+            return
+        }
+        let rowRect = table.convert(table.rect(ofRow: row), to: clip)
+        var bounds = clip.bounds
+        bounds.origin.y = rowRect.midY - bounds.height / 2
+        clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+        table.enclosingScrollView?.reflectScrolledClipView(clip)
+        focusTable()
     }
 
     /// What a double-click on a selected row does, handed in as the list's body runs.
@@ -1141,5 +1181,25 @@ extension EnvironmentValues {
     var trackListRowSelection: TrackListRowSelection? {
         get { self[TrackListRowSelectionKey.self] }
         set { self[TrackListRowSelectionKey.self] = newValue }
+    }
+}
+
+/// A row a ``TrackListView`` scrolls to (#1062). The request is kept until a list takes it: the
+/// page holding the row may not be on screen yet when it is made.
+@MainActor
+final class TrackListReveal {
+    private var pendingID: String?
+    let requested = PassthroughSubject<Void, Never>()
+
+    func request(_ id: String) {
+        pendingID = id
+        requested.send()
+    }
+
+    /// The row asked for, when `holdsRow` says this list has it; otherwise the request waits.
+    func take(where holdsRow: (String) -> Bool) -> String? {
+        guard let id = pendingID, holdsRow(id) else { return nil }
+        pendingID = nil
+        return id
     }
 }

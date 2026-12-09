@@ -175,6 +175,34 @@ enum PlaylistBrowserCommandPaletteConfiguration {
                 origin: .reset
             )
         }
+        // Go to Current Song (#1062) shows the song's list, so it closes the lyrics too (#438).
+        let goToCatalog = dependencies.catalogProvider
+        manager.goToCurrentSong = {
+            [weak viewModel = dependencies.viewModel, weak playback = dependencies.playbackViewModel] in
+            guard let viewModel, let playback, let song = playback.connectionState.currentTrack else { return }
+            lyricsPresented.wrappedValue = false
+            await viewModel.goToCurrentSong(song, playingFrom: playback.activePlaylistID) { song in
+                await PlaylistBrowserTapTargetNavigation.openAlbum(
+                    AlbumTapTarget(id: song.albumID, name: song.albumName ?? ""),
+                    artistSubtitle: song.artists.joined(separator: ", "),
+                    artworkURL: song.albumArtURL,
+                    origin: .reset,
+                    selectAlbum: { id, title, subtitle, artwork, origin in
+                        await viewModel.selectAlbum(
+                            id: id, displayTitle: title, displaySubtitle: subtitle, artworkURL: artwork, origin: origin)
+                    },
+                    resolveAlbumID: { name, artist in
+                        guard !name.isEmpty else { return nil }
+                        return try await PlaylistBrowserTapTargetResolver.resolveAlbumID(name: name, artistHint: artist)
+                        {
+                            query, limit in
+                            try await goToCatalog.search(query: query, limit: limit)
+                        }
+                    },
+                    showFailure: { viewModel.trackMutationToast = .failed($0) }
+                )
+            }
+        }
         // The Search view owns no API client; it borrows the browser's catalog
         // client. `/v1/search` caps `limit` at 10 per type, so depth comes from offset.
         let catalogProvider = dependencies.catalogProvider
