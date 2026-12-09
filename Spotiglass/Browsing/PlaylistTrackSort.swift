@@ -3,7 +3,7 @@ import Foundation
 /// How a playlist page lists its songs (#1052): in the playlist's saved order, or by one of its
 /// columns, either way round. Only the page changes: the playlist keeps its saved order, and the
 /// rows keep their playlist number.
-struct PlaylistTrackSort: Equatable {
+struct PlaylistTrackSort: Hashable {
     enum Key: String, CaseIterable, Identifiable {
         case title
         case artist
@@ -112,13 +112,45 @@ struct PlaylistTrackSort: Equatable {
 /// The sorted rows of one page, worked out again only when its rows or its sort change: the page's
 /// body runs on many changes that touch neither, and a 2,000-song playlist shouldn't be sorted
 /// again for each of them.
+///
+/// Right after the sort changes it hands out only the first ``firstSongCount`` songs, which fill
+/// any window, and calls `listInFull` once that frame is on screen to list the rest. The page
+/// shows a new sort in a new list: with all of a 1,000-song playlist in it the pick took 70 ms to
+/// show, with the first 100 61 ms (#656, #1077).
 @MainActor
 final class PlaylistTrackSortCache {
+    static let firstSongCount = 100
+
     private var tracks: [TrackRowViewModel] = []
     private var sort = PlaylistTrackSort.playlistOrder
     private var sorted: [TrackRowViewModel] = []
+    /// The playlist and sort the page listed last, to tell a new pick from a new page.
+    private var listed: (playlistID: String, sort: PlaylistTrackSort)?
+    /// Set from a new pick until the frame that shows its first songs is on screen.
+    private var listsFirstSongsOnly = false
 
-    func rows(_ tracks: [TrackRowViewModel], sortedBy sort: PlaylistTrackSort) -> [TrackRowViewModel] {
+    func rows(
+        _ tracks: [TrackRowViewModel],
+        sortedBy sort: PlaylistTrackSort,
+        inPlaylist playlistID: String? = nil,
+        listInFull: (@MainActor () -> Void)? = nil
+    ) -> [TrackRowViewModel] {
+        let rows = sortedRows(tracks, sortedBy: sort)
+        if let playlistID, let listInFull {
+            let previous = listed
+            listed = (playlistID, sort)
+            if let previous, previous.playlistID == playlistID, previous.sort != sort, !listsFirstSongsOnly {
+                listsFirstSongsOnly = true
+                MainRunLoop.afterThisFrame { [weak self] in
+                    self?.listsFirstSongsOnly = false
+                    listInFull()
+                }
+            }
+        }
+        return listsFirstSongsOnly ? Array(rows.prefix(Self.firstSongCount)) : rows
+    }
+
+    private func sortedRows(_ tracks: [TrackRowViewModel], sortedBy sort: PlaylistTrackSort) -> [TrackRowViewModel] {
         guard !sort.isPlaylistOrder else { return tracks }
         if sort == self.sort, tracks == self.tracks { return sorted }
         self.tracks = tracks
@@ -128,14 +160,30 @@ final class PlaylistTrackSortCache {
     }
 }
 
+/// How each playlist page lists its songs, by playlist ID (#1052). A playlist without an entry
+/// lists them in its saved order. Kept for the session, like the page's scroll spot. Observed only
+/// by the playlist page, through ``PlaylistTrackSortReader``.
+@MainActor
+final class PlaylistTrackSorts: ObservableObject {
+    @Published private(set) var byPlaylist: [String: PlaylistTrackSort] = [:]
+
+    func sort(forPlaylist playlistID: String) -> PlaylistTrackSort {
+        byPlaylist[playlistID] ?? .playlistOrder
+    }
+
+    func set(_ sort: PlaylistTrackSort, forPlaylist playlistID: String) {
+        guard self.sort(forPlaylist: playlistID) != sort else { return }
+        byPlaylist[playlistID] = sort.isPlaylistOrder ? nil : sort
+    }
+}
+
 extension PlaylistBrowserViewModel {
     func trackSort(forPlaylist playlistID: String) -> PlaylistTrackSort {
-        playlistTrackSorts[playlistID] ?? .playlistOrder
+        trackSorts.sort(forPlaylist: playlistID)
     }
 
     func setTrackSort(_ sort: PlaylistTrackSort, forPlaylist playlistID: String) {
-        guard trackSort(forPlaylist: playlistID) != sort else { return }
-        playlistTrackSorts[playlistID] = sort.isPlaylistOrder ? nil : sort
+        trackSorts.set(sort, forPlaylist: playlistID)
     }
 
     /// The page's rows in the order it shows them, for playing from it: a double-click or Play

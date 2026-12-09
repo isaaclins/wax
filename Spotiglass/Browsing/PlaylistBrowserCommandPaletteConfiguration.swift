@@ -104,7 +104,7 @@ enum PlaylistBrowserCommandPaletteConfiguration {
                 weak queue = dependencies.queueViewModel
             ] in
             guard let browser, let queue else { return }
-            for row in browser.selectedTrackRows {
+            for row in browser.selectedTrackRowsInShownOrder {
                 guard let uri = row.playableURI else { continue }
                 await queue.addToQueue(uri: uri)
             }
@@ -115,7 +115,7 @@ enum PlaylistBrowserCommandPaletteConfiguration {
                 weak store = dependencies.pinnedStore
             ] in
             guard let browser, let store else { return }
-            let items = browser.selectedTrackRows.compactMap { $0.pinnedTrackItem() }
+            let items = browser.selectedTrackRowsInShownOrder.compactMap { $0.pinnedTrackItem() }
             guard !items.isEmpty else { return }
             // Unpin only when every selected row is already pinned, which is the
             // same rule that decides whether the menu says Pin or Unpin.

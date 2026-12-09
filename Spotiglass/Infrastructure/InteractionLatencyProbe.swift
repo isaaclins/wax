@@ -495,6 +495,20 @@ final class InteractionLatencyProbe {
                     await probe.waitUntil { $0.browser?.selectedDetailTrackIDs.isEmpty != false }
                 }
             ),
+            // A pick in a playlist's sort menu lists the long playlist's songs by another column,
+            // or in the playlist's own order again (#1052). A menu runs its own loop, in which the
+            // probe doesn't run, so the try makes the pick the menu item makes.
+            Step(
+                id: "list.sort",
+                title: "Sort a long playlist by another column",
+                prepare: { await $0.showLongPlaylist() },
+                start: { probe in probe.pickNextSort() },
+                // The steps after it click songs in the playlist's own order.
+                done: { probe in
+                    guard let browser = probe.browser, let id = probe.longPlaylistID else { return }
+                    browser.setTrackSort(.playlistOrder, forPlaylist: id)
+                }
+            ),
             // Selecting a song turns Pin and Add to Queue on in the menu bar, and SwiftUI changes
             // those items about 50 ms later. The first shortcut after that brought the menu bar up
             // to date itself: 53-75 ms for ⌥⌘P where it otherwise took 30-44 (#997). Each try clicks
@@ -2119,6 +2133,21 @@ final class InteractionLatencyProbe {
         return await waitUntil(timeout: 10) {
             Self.listHoldsWholePlaylist(rows: $0.trackList()?.numberOfRows, songs: songs)
         }
+    }
+
+    /// Picks the long playlist's next sort, each try another one, and returns the check that the
+    /// page lists its songs by it.
+    private func pickNextSort() -> (() -> Bool)? {
+        guard let browser, let id = longPlaylistID else { return nil }
+        let picks: [PlaylistTrackSort] = [
+            .init(key: .title), .init(key: .artist, ascending: false), .init(key: .album),
+            .init(key: .duration, ascending: false), .playlistOrder,
+        ]
+        let current = picks.firstIndex(of: browser.trackSort(forPlaylist: id)) ?? picks.count - 1
+        let next = picks[(current + 1) % picks.count]
+        inputSentAt = CACurrentMediaTime()
+        browser.setTrackSort(next, forPlaylist: id)
+        return { browser.trackSort(forPlaylist: id) == next }
     }
 
     /// How many songs the long playlist has, as the library lists it.

@@ -61,7 +61,7 @@ final class PlaylistTrackSortTests: XCTestCase {
 
         viewModel.setTrackSort(.playlistOrder, forPlaylist: "pl")
         XCTAssertEqual(viewModel.shownOrder(of: detail), detail)
-        XCTAssertTrue(viewModel.playlistTrackSorts.isEmpty)
+        XCTAssertTrue(viewModel.trackSorts.byPlaylist.isEmpty)
     }
 
     func testPlayFollowsTheOrderOnScreen() {
@@ -86,26 +86,61 @@ final class PlaylistTrackSortTests: XCTestCase {
             .context(uri: "spotify:playlist:pl", playlistID: "pl"))
     }
 
-    /// A pick in the menu has to show its new order within 50 ms (#656): sorting a 2,000-song
-    /// playlist is a small part of that.
-    func testSortingTwoThousandSongsStaysWellInsideTheInteractionBudget() {
+    /// The menu bar's Add to Queue and Pin act on a selection one song after another: on a sorted
+    /// page in the order on screen, as the row's own menu does. Before, they went in the playlist's
+    /// saved order.
+    func testTheMenuBarTakesASelectionInTheOrderOnScreen() {
+        let viewModel = PlaylistBrowserViewModel(
+            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]), cache: MockBrowsingCache())
+        viewModel.detailState = .loaded(
+            .playlist(
+                PlaylistDetailViewModel(
+                    playlist: PlaylistRowViewModel(PlaylistBrowsingTestFixtures.playlist(id: "pl", name: "Mix")),
+                    tracks: playlist)))
+        viewModel.selectedDetailTrackIDs = ["s1", "s2", "s3"]
+        XCTAssertEqual(viewModel.selectedTrackRowsInShownOrder.map(\.id), ["s1", "s2", "s3"])
+
+        viewModel.setTrackSort(.init(key: .duration), forPlaylist: "pl")
+        XCTAssertEqual(viewModel.selectedTrackRowsInShownOrder.map(\.id), ["s2", "s3", "s1"])
+        viewModel.setTrackSort(.init(key: .title, ascending: false), forPlaylist: "pl")
+        XCTAssertEqual(viewModel.selectedTrackRowsInShownOrder.map(\.id), ["s2", "s1", "s3"])
+    }
+
+    /// A new pick shows a new list, and a list of 1,000 songs took 70 ms to build: the frame of the
+    /// pick lists the first screen of songs in the new order, and the rest come right after that
+    /// frame. Opening another playlist, or new rows in the same sort, list every song at once.
+    func testANewPickListsTheFirstSongsInItsFrameAndTheRestRightAfter() {
         let rows = TrackRowViewModel.numberedPlaylistRows(
-            (0..<2_000).map { index in
-                song(
-                    "x\(index)", "Song \((index * 7919) % 2_000) Ü", artist: "Artist \(index % 97)",
-                    album: index % 11 == 0 ? nil : "Album \(index % 151)", ms: 120_000 + (index * 31) % 240_000)
-            })
-        for key in PlaylistTrackSort.Key.allCases {
-            // The best of three: other work on the Mac only ever makes a run slower.
-            let elapsed = (0..<3).map { _ in
-                let start = ContinuousClock.now
-                let sorted = PlaylistTrackSort(key: key, ascending: false).apply(to: rows)
-                XCTAssertEqual(sorted.count, rows.count)
-                return ContinuousClock.now - start
-            }.min()!
-            XCTAssertLessThan(elapsed, .milliseconds(25), "sorting by \(key) took \(elapsed)")
-            print("sort-timing \(key): \(elapsed)")
+            (0..<250).map { song("x\($0)", "Song \($0)", artist: "A", album: "B", ms: 1_000 + $0) })
+        let cache = PlaylistTrackSortCache()
+        var listedInFull = 0
+        let restListed = expectation(description: "the rest of the songs after the frame")
+        func list(_ sort: PlaylistTrackSort, in playlistID: String = "pl", _ tracks: [TrackRowViewModel]? = nil) -> Int
+        {
+            cache.rows(
+                tracks ?? rows, sortedBy: sort, inPlaylist: playlistID,
+                listInFull: {
+                    listedInFull += 1
+                    restListed.fulfill()
+                }
+            ).count
         }
+
+        XCTAssertEqual(list(.playlistOrder), 250, "the page opens with every song")
+        let byLength = PlaylistTrackSort(key: .duration, ascending: false)
+        XCTAssertEqual(list(byLength), PlaylistTrackSortCache.firstSongCount)
+        // The page's body runs again in the same frame: still the first songs, one call to come.
+        XCTAssertEqual(list(byLength), PlaylistTrackSortCache.firstSongCount)
+        XCTAssertEqual(cache.rows(rows, sortedBy: byLength).first?.id, "x249")
+
+        // After the frame: the run loop has to turn once, which waiting does.
+        wait(for: [restListed], timeout: 5)
+        XCTAssertEqual(listedInFull, 1)
+        XCTAssertEqual(list(byLength), 250)
+
+        XCTAssertEqual(list(byLength, Array(rows.prefix(200))), 200, "new rows in the same sort")
+        XCTAssertEqual(list(byLength, in: "other"), 250, "another playlist")
+        XCTAssertEqual(listedInFull, 1)
     }
 
     func testTheCacheSortsAgainOnlyWhenTheRowsOrTheSortChange() {

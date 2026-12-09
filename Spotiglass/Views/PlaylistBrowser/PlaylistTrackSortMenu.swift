@@ -30,7 +30,8 @@ struct PlaylistTrackSortMenu: View {
             .labelsHidden()
             .disabled(sort.isPlaylistOrder)
         } label: {
-            Label(currentTitle, systemImage: "arrow.up.arrow.down")
+            // The arrow says which way round a sorted page runs, without opening the menu.
+            Label(currentTitle, systemImage: symbolName)
         }
         .menuStyle(.button)
         .buttonStyle(.bordered)
@@ -39,6 +40,11 @@ struct PlaylistTrackSortMenu: View {
         .help(SpotiglassL10n.string("playlist.sort.menu"))
         .accessibilityLabel(SpotiglassL10n.string("playlist.sort.menu"))
         .accessibilityValue(accessibilityValue)
+    }
+
+    private var symbolName: String {
+        guard !sort.isPlaylistOrder else { return "arrow.up.arrow.down" }
+        return sort.ascending ? "arrow.up" : "arrow.down"
     }
 
     private var currentTitle: String {
@@ -72,5 +78,16 @@ struct PlaylistTrackSortMenu: View {
                 next.ascending = ascending
                 setSort(next)
             })
+    }
+}
+
+/// Runs its content again when a playlist page's sort changes (#1052), so only the page that
+/// shows the sort observes it.
+struct PlaylistTrackSortReader<Content: View>: View {
+    @ObservedObject var sorts: PlaylistTrackSorts
+    @ViewBuilder let content: (PlaylistTrackSorts) -> Content
+
+    var body: some View {
+        content(sorts)
     }
 }
