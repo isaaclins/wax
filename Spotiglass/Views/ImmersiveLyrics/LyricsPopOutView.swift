@@ -376,7 +376,7 @@ private struct LyricsPopOutChrome<Body: View, StripLine: View>: View {
             let _ = ViewBodyTally.record("LyricsPopOutChrome:\(track?.uri ?? "-")")
         #endif
         let size = size
-        let shape = RoundedRectangle(cornerRadius: SpotiglassDesign.Layout.lyricsPopOutCornerRadius, style: .continuous)
+        let glassHeight = size.glassSize.height
         // Every part stays built at every size and only fades: a size change then builds nothing,
         // so the glass starts to move in the next frame. The hidden lyrics stand still meanwhile.
         let showsContent = size == .lyrics || (size == .medium && player == nil)
@@ -389,8 +389,17 @@ private struct LyricsPopOutChrome<Body: View, StripLine: View>: View {
                 content()
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .frame(height: Self.lyricsHeight, alignment: .top)
-                    .frame(minHeight: 0, maxHeight: Self.lyricsHeight, alignment: .top)
                     .clipShape(HorizontalOverhangClip(overhang: LyricsTimingHighlight.boxOverhang))
+                    // Only the part above the controls shows, as a mask whose outline moves: a clip
+                    // or a mask that changes size changes the visible part of the lyrics' scroll
+                    // view, an AppKit view, which then resized and laid itself out every frame (#993).
+                    .mask {
+                        LyricsPopOutTopPart(
+                            height: glassHeight - SpotiglassDesign.Layout.lyricsPopOutHeaderHeight
+                                - (player != nil ? SpotiglassDesign.Layout.lyricsPopOutControlsHeight : 0),
+                            overhang: LyricsTimingHighlight.boxOverhang
+                        )
+                    }
                     .opacity(showsContent ? 1 : 0)
                     .allowsHitTesting(showsContent)
                     .accessibilityHidden(!showsContent)
@@ -398,40 +407,61 @@ private struct LyricsPopOutChrome<Body: View, StripLine: View>: View {
             }
             .padding(.top, size == .slim ? Self.slimInset : Self.inset)
             .padding(.horizontal, Self.inset)
-            // No minimum of its own: at the medium size the header, its spacing and the controls'
-            // room add up to more than the glass, and a column that insisted on its height pushed
-            // the controls 20 pt down, under the glass's bottom edge. The collapsed lyrics hang
-            // into the controls' room instead, out of sight.
-            .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
-            .padding(.bottom, showsControls && player != nil ? SpotiglassDesign.Layout.lyricsPopOutControlsHeight : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
             if let player {
                 LyricsPopOutControlsSection(playbackViewModel: player, heart: heart)
                     .padding(.horizontal, Self.inset)
                     .padding(.bottom, Self.inset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    // Riding the glass's bottom edge.
+                    .offset(y: glassHeight - Self.fullHeight)
                     .opacity(showsControls ? 1 : 0)
                     .allowsHitTesting(showsControls)
                     .accessibilityHidden(!showsControls)
                     .disabled(!showsControls)
             }
         }
-        // While the glass grows or shrinks, the header and the lyrics keep their place at the top
-        // and the controls ride its bottom edge: nothing inside changes size on the way.
-        .frame(width: LyricsPopOutSize.width, height: size.windowSize.height, alignment: .top)
-        .background {
-            LyricsPopOutGlass(isDark: colorScheme == .dark, reduceTransparency: reduceTransparency)
+        // Laid out once at the biggest size (#993): while the glass grows or shrinks, only its
+        // outline, the lyrics' clip, the controls' offset and the tint move, which lays nothing
+        // out again. Animating the frame's height laid the whole pop-out out every frame, 8-17 ms
+        // of the 16.7 a frame has. The header and the lyrics keep their place at the top and the
+        // controls ride the bottom edge.
+        .frame(width: LyricsPopOutSize.width, height: Self.fullHeight, alignment: .top)
+        .background(alignment: .top) {
+            LyricsPopOutGlass(isDark: colorScheme == .dark, reduceTransparency: reduceTransparency, height: glassHeight)
         }
-        .clipShape(shape)
-        .overlay {
-            shape.strokeBorder(.white.opacity(colorScheme == .dark ? 0.14 : 0.32), lineWidth: 1)
+        // The glass's outline cuts everything and its rim lies on top, both drawn once and
+        // stretched to the glass's height (#993). As shapes, each was drawn into an AppKit view the
+        // size of the glass, resized every frame, and AppKit then worked out again which parts of
+        // the window move it.
+        .mask(alignment: .top) { LyricsPopOutGlassImage(.outline).frame(height: glassHeight) }
+        // Dragging the glass anywhere but on a control or the lyrics moves the window. AppKit's own
+        // dragging only works on the hidden title bar's strip, which now lies over the clear room
+        // above the glass (#993).
+        .gesture(LyricsPopOutWindow.drag)
+        .allowsWindowActivationEvents(true)
+        .overlay(alignment: .top) {
+            LyricsPopOutGlassImage(.rim)
+                .frame(height: glassHeight)
+                .opacity(colorScheme == .dark ? 0.14 : 0.32)
         }
         // Light text on the glass in light and dark mode alike, so the controls render for a dark
         // background.
         .environment(\.colorScheme, .dark)
+        // Under the glass, the window draws none (#993). It changes size with the glass.
+        .background(alignment: .top) { LyricsPopOutGlassImage(.shadow).frame(height: glassHeight) }
         .animation(reduceMotion ? nil : LyricsPopOutSize.resizeAnimation, value: size)
-        // The glass hangs from the window's top edge: the window is taller than the glass while
-        // it shrinks, and that room is clear.
+        // The glass hangs from the top of the window, which has room for the biggest glass and its
+        // shadow at every size: below a smaller glass that room is clear.
+        .padding(
+            EdgeInsets(
+                top: LyricsPopOutWindow.shadowRoom.top,
+                leading: LyricsPopOutWindow.shadowRoom.left,
+                bottom: 0,
+                trailing: LyricsPopOutWindow.shadowRoom.right
+            )
+        )
         .frame(maxHeight: .infinity, alignment: .top)
         // Right-click anywhere but on the lyrics, whose right-click holds their timing (#640).
         .contextMenu { menu }
@@ -443,12 +473,11 @@ private struct LyricsPopOutChrome<Body: View, StripLine: View>: View {
         .ignoresSafeArea()
         // No minimum height of its own: SwiftUI adds the hidden title bar's height to whatever the
         // content asks for, which kept the slim glass 22 pt too tall. The sizes set the frame.
-        .frame(minWidth: LyricsPopOutSize.width, minHeight: 0, maxHeight: .infinity)
+        .frame(minWidth: LyricsPopOutWindow.roomSize.width, minHeight: 0, maxHeight: .infinity)
         .background {
             LyricsPopOutWindowConfigurator(
                 isPinned: isPinned,
                 size: size,
-                reduceMotion: reduceMotion,
                 onSwipe: { grow in sizes.size = sizes.size.stepped(grow: grow) }
             )
             .frame(width: 0, height: 0)
@@ -456,13 +485,15 @@ private struct LyricsPopOutChrome<Body: View, StripLine: View>: View {
     }
 
     static var inset: CGFloat { SpotiglassDesign.spacingM }
+    /// The biggest glass, the height everything is laid out in.
+    static var fullHeight: CGFloat { LyricsPopOutSize.lyrics.glassSize.height }
     /// The slim size's row sits in the middle of its height.
     static var slimInset: CGFloat {
-        (LyricsPopOutSize.slim.windowSize.height - SpotiglassDesign.Layout.lyricsPopOutSlimArtworkSize) / 2
+        (LyricsPopOutSize.slim.glassSize.height - SpotiglassDesign.Layout.lyricsPopOutSlimArtworkSize) / 2
     }
     /// The lyrics' room between the header and the controls.
     static var lyricsHeight: CGFloat {
-        LyricsPopOutSize.lyrics.windowSize.height
+        LyricsPopOutSize.lyrics.glassSize.height
             - SpotiglassDesign.Layout.lyricsPopOutHeaderHeight
             - SpotiglassDesign.Layout.lyricsPopOutControlsHeight
     }
@@ -542,6 +573,9 @@ extension LyricsPopOutChrome where StripLine == EmptyView {
 private struct LyricsPopOutGlass: View {
     let isDark: Bool
     let reduceTransparency: Bool
+    /// The glass's height: the tint spans it. The blur stays at the biggest size, so a resize
+    /// never resizes the blur's view (#993); the glass's outline cuts it.
+    let height: CGFloat
 
     var body: some View {
         if reduceTransparency {
@@ -550,8 +584,9 @@ private struct LyricsPopOutGlass: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
+            .scaleEffect(x: 1, y: height / LyricsPopOutSize.lyrics.glassSize.height, anchor: .top)
         } else {
-            ZStack {
+            ZStack(alignment: .top) {
                 LyricsPopOutBlur()
                     // Clear glass lets most of the desktop through; tinted glass frosts it fully.
                     .opacity(isDark ? 1 : 0.55)
@@ -562,8 +597,116 @@ private struct LyricsPopOutGlass: View {
                     startPoint: .top,
                     endPoint: .bottom
                 )
+                // Squeezed as drawn rather than laid out at each height, which sent the whole
+                // gradient to the screen again every frame.
+                .scaleEffect(x: 1, y: height / LyricsPopOutSize.lyrics.glassSize.height, anchor: .top)
             }
         }
+    }
+}
+
+/// The glass's outline, rim and shadow (#993): each drawn once into a bitmap and stretched to the
+/// glass's height, so a resize draws nothing and resizes no view. The shadow lies outside the glass
+/// (the window draws none of its own), around it in the window's clear room.
+private struct LyricsPopOutGlassImage: View {
+    enum Part {
+        /// The glass's shape, filled: what shows of everything on it.
+        case outline
+        /// A hairline just inside its edge.
+        case rim
+        /// Its shadow, around it and clear inside.
+        case shadow
+    }
+
+    let part: Part
+
+    init(_ part: Part) {
+        self.part = part
+    }
+
+    var body: some View {
+        if let image = Self.images[part] ?? nil {
+            let room = part == .shadow ? Self.room : NSEdgeInsets()
+            Image(decorative: image, scale: Self.scale)
+                .resizable(
+                    capInsets: EdgeInsets(
+                        top: room.top + Self.radius,
+                        leading: 0,
+                        bottom: room.bottom + Self.radius,
+                        trailing: 0
+                    ),
+                    resizingMode: .stretch
+                )
+                .padding(EdgeInsets(top: -room.top, leading: -room.left, bottom: -room.bottom, trailing: -room.right))
+                // Used as a mask, the outline is also where the glass takes clicks.
+                .allowsHitTesting(part == .outline)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private static let room = LyricsPopOutWindow.shadowRoom
+    private static let radius = SpotiglassDesign.Layout.lyricsPopOutCornerRadius
+    /// Sharp on a Retina screen, the pop-out's usual home.
+    private static let scale: CGFloat = 2
+
+    private static let images: [Part: CGImage?] = [
+        .outline: draw(room: NSEdgeInsets()) { context, glass, _ in
+            context.addPath(glass)
+            context.setFillColor(gray: 1, alpha: 1)
+            context.fillPath()
+        },
+        .rim: draw(room: NSEdgeInsets()) { context, _, bounds in
+            // A line just inside the edge, as a border drawn on the glass.
+            let rim = SpotiglassDesign.Layout.lyricsPopOutRimWidth
+            context.addPath(
+                RoundedRectangle(cornerRadius: radius - rim / 2, style: .continuous)
+                    .path(in: bounds.insetBy(dx: rim / 2, dy: rim / 2)).cgPath)
+            context.setStrokeColor(gray: 1, alpha: 1)
+            context.setLineWidth(rim)
+            context.strokePath()
+        },
+        .shadow: draw(room: room) { context, glass, _ in
+            // As macOS draws one under a floating window: a soft one that falls below, a close
+            // one, and a dark hairline at the edge. Shadow offsets and blur are in pixels, y up,
+            // whatever the drawing's transform.
+            for (offset, blur, alpha) in [(CGFloat(12), CGFloat(34), 0.5), (1, 4, 0.3), (0, 0.8, 0.45)] {
+                context.saveGState()
+                context.setShadow(
+                    offset: CGSize(width: 0, height: -offset * scale),
+                    blur: blur * scale,
+                    color: CGColor(gray: 0, alpha: alpha)
+                )
+                context.addPath(glass)
+                context.setFillColor(gray: 0, alpha: 1)
+                context.fillPath()
+                context.restoreGState()
+            }
+            // The glass itself shows the desktop through: no shadow under it.
+            context.setBlendMode(.clear)
+            context.addPath(glass)
+            context.fillPath()
+        },
+    ]
+
+    /// The glass at its smallest stretchable height (its corners and a strip between them) with
+    /// `room` around it, top down in points, as `drawing` draws it given the glass's outline and
+    /// bounds.
+    private static func draw(room: NSEdgeInsets, _ drawing: (CGContext, CGPath, CGRect) -> Void) -> CGImage? {
+        let stretch = SpotiglassDesign.gridUnit
+        let glass = CGSize(width: LyricsPopOutSize.width, height: radius * 2 + stretch)
+        let size = CGSize(width: glass.width + room.left + room.right, height: glass.height + room.top + room.bottom)
+        guard
+            let context = CGContext(
+                data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8,
+                bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.translateBy(x: 0, y: size.height * scale)
+        context.scaleBy(x: scale, y: -scale)
+        context.translateBy(x: room.left, y: room.top)
+        let bounds = CGRect(origin: .zero, size: glass)
+        drawing(context, RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: bounds).cgPath, bounds)
+        return context.makeImage()
     }
 }
 
@@ -935,5 +1078,23 @@ struct HorizontalOverhangClip: Shape {
 
     func path(in rect: CGRect) -> Path {
         Path(rect.insetBy(dx: -overhang, dy: 0))
+    }
+}
+
+/// The top `height` of its frame, wider by `overhang` on both sides; its height animates as a
+/// shape's.
+struct LyricsPopOutTopPart: Shape {
+    var height: CGFloat
+    let overhang: CGFloat
+
+    var animatableData: CGFloat {
+        get { height }
+        set { height = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var part = rect.insetBy(dx: -overhang, dy: 0)
+        part.size.height = min(part.height, max(0, height))
+        return Path(part)
     }
 }

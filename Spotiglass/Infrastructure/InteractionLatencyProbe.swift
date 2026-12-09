@@ -865,33 +865,39 @@ final class InteractionLatencyProbe {
             Step(
                 id: "popOut.resize",
                 title: "A two-finger swipe grows or shrinks the pop-out",
-                prepare: { probe in
-                    guard await probe.showPopOut(nil) else { return false }
-                    // Ready once the last resize has ended.
-                    return await probe.waitUntil { probe in
-                        guard let popOut = probe.popOutWindow else { return false }
-                        return popOut.frame.size == LyricsPopOutSizeStore.shared.size.windowSize
-                    }
-                },
+                // The glass's last resize has ended by the time the try starts (the settle wait
+                // is longer than the animation).
+                prepare: { await $0.showPopOut(nil) },
                 // Shown once the size the glass is drawn at has changed: its animation starts in
                 // that frame.
                 start: { probe in
                     guard let popOut = probe.popOutWindow else { return nil }
                     let sizes = LyricsPopOutSizeStore.shared
                     let before = sizes.size
-                    // Down from the slim size and the medium one, back up from the lyrics.
-                    guard probe.swipe(in: popOut, fingersDown: before != .lyrics) else { return nil }
+                    // Every step both ways (#993): from the lyrics down to slim, and back up.
+                    let grows =
+                        switch before {
+                        case .slim: true
+                        case .lyrics: false
+                        case .medium: probe.popOutResizeGrows
+                        }
+                    probe.popOutResizeGrows = grows
+                    guard probe.swipe(in: popOut, fingersDown: grows) else { return nil }
                     return { sizes.size != before }
                 },
                 done: { await $0.closePopOut() },
-                // Settled once the window has room for the whole glass. After a shrink the window
-                // trims its clear room to the glass a moment later, which shows nothing.
+                // Settled once the window, which never changes size (#993), still holds the whole
+                // glass.
                 followUp: { probe in
                     (
                         LyricsPopOutSize.resizeDuration,
                         {
-                            (probe.popOutWindow?.frame.height ?? 0)
-                                >= LyricsPopOutSizeStore.shared.size.windowSize.height
+                            guard let popOut = probe.popOutWindow, let visible = popOut.screen?.visibleFrame,
+                                let bounds = popOut.contentView?.bounds
+                            else { return false }
+                            let glass = popOut.convertToScreen(
+                                LyricsPopOutWindow.glassRect(for: LyricsPopOutSizeStore.shared.size, in: bounds))
+                            return popOut.frame.size == LyricsPopOutWindow.roomSize && visible.contains(glass)
                         }
                     )
                 }
@@ -2383,6 +2389,8 @@ final class InteractionLatencyProbe {
     private var lyricsHold: LyricsHoldDrive?
     /// The pop-out's size before the probe picked one, put back when its steps are done.
     private var popOutSizeBeforeSteps: LyricsPopOutSize?
+    /// Which way the pop-out's medium size steps next in the resize step's tries.
+    private var popOutResizeGrows = false
 
     private var popOutWindow: NSWindow? {
         NSApp.windows.first { LyricsPopOutWindow.isPopOut($0) && $0.isVisible }
@@ -2397,7 +2405,7 @@ final class InteractionLatencyProbe {
         let sizes = LyricsPopOutSizeStore.shared
         popOutSizeBeforeSteps = popOutSizeBeforeSteps ?? sizes.size
         if let size { sizes.size = size }
-        return await waitUntil { $0.popOutWindow?.frame.size == sizes.size.windowSize }
+        return await waitUntil { $0.popOutWindow?.frame.size == LyricsPopOutWindow.roomSize }
     }
 
     private func closePopOut() async {
@@ -2421,7 +2429,8 @@ final class InteractionLatencyProbe {
             ).first as? LyricsPopOutWindowConfigurator.ProbeView,
             let bounds = window.contentView?.bounds
         else { return false }
-        let point = NSPoint(x: bounds.midX, y: bounds.maxY - 20)
+        let glass = LyricsPopOutWindow.glassRect(for: LyricsPopOutSizeStore.shared.size, in: bounds)
+        let point = NSPoint(x: glass.midX, y: glass.maxY - 20)
         let step: CGFloat = fingersDown ? 6 : -6
         inputSentAt = inputSentAt ?? CACurrentMediaTime()
         let phases: [(NSEvent.Phase, CGFloat)] = [

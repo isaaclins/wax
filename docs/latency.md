@@ -213,7 +213,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `lyrics.holdRelease` | Let go of the held lyrics (the hold ends, the timing is saved) | 41-43 | 42-45 | |
 | `popOut.toggle.click` | Click Play/Pause in the pop-out (in front, as after a first click on it) | 35-43 | 36-47 | #977 |
 | `popOut.resize` | A two-finger swipe grows or shrinks the pop-out, until the glass starts to move | 25-33 | 29-35 | #977 |
-| `popOut.resize.frames` | The slowest frame of that resize: the frame where the window itself changes size misses one refresh (held to 16.7 ms) | 9-19 | 19-28 | #977, listed for #993 |
+| `popOut.resize.frames` | The slowest frame of that resize, every step both ways since #993 (held to 16.7 ms) | 9-19 → 15-18 | 19-28 → 22-26 | #977, listed for #993 ‡ |
 | `popOut.holdLine` | The same drag in the pop-out | 40-43 | 44-52 | #879 |
 | `popOut.holdRelease` | Letting go in the pop-out | 38-45 → 36-41 | 43-50 → 38-44 | #879 ¶ |
 | `popOut.strip.holdLine` | The same drag in the pop-out's one-line strip | 22-34 | 25-36 | |
@@ -246,6 +246,26 @@ pop-out is opened from the menu command and set by the probe to its size with ly
 slim size for the strip (#977), and put back as it was afterwards. In the lyrics view both stayed
 under 50 ms in every run. In the pop-out they went over it in some runs, the strip's release in
 every one (#867).
+
+‡ Until #993 the window changed size with the glass: at once at the start of a grow, and around
+the smaller glass at the end of a shrink. A window that changes size gets a new backing, and that
+frame took 18-30 ms. Now the window keeps one size, room for the biggest glass and its shadow, and
+the glass grows and shrinks inside it; it only moves when the glass would run off the screen. The
+window draws no shadow of its own (it outlined the whole window around a smaller glass), the glass
+draws one. A Time Profiler trace of the resize then showed every frame laying out the whole pop-out
+again, and AppKit working out which parts of the window move it each time any AppKit view in it
+changed size. The pop-out is now laid out once at the biggest size, and the glass's outline, rim,
+shadow and tint, the lyrics' visible part and the controls' place change as drawn: as stretched
+bitmaps, masks and a scale. The window is dragged by its glass, the app moving it with the pointer, since the hidden title
+bar's strip, the only part AppKit drags by, now lies over the clear room above it (SwiftUI's window
+drag held the window 17 pt under the menu bar; macOS holds its top at the menu bar either way, so
+the glass stops 24 pt under it, #1045). The probe now steps through every size both ways (lyrics, medium,
+slim, medium, lyrics). Release runs on 2026-12-09 at a load average of 4-10, the first two taking
+turns with main: medians 15.6, 15.2, 17.6 and 15.4 ms, checked 23.9, 25.3, 26.4 and 22.4 (main,
+lyrics and medium only: medians 25.0 and 23.9, checked 26.7 and 24.8). Most frames of a resize now take 7-12 ms; what is
+left over one refresh is single frames, mostly the first one of a step into or out of the size
+with lyrics (the lyrics starting or stopping to follow the song, and the new size's layout), so it
+stays listed under `known` for #993.
 
 ¶ Letting go saves the song's timing in the shared store. Until #867 every view that read the store
 was built again when it changed: the whole pop-out (its header, controls and background, not only
