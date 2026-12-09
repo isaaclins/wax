@@ -48,6 +48,7 @@ enum LyricsPopOutWindow {
         guard window !== newWindow else { return }
         let previous = window
         window = newWindow
+        GlassUnderMenuBar.install
         newWindow.isMovableByWindowBackground = true
         styleAsWidget(newWindow)
         guard savesFrame else { return }
@@ -115,6 +116,38 @@ enum LyricsPopOutWindow {
         return frame
     }
 
+    /// Where AppKit lets the pop-out go when it would keep `rect` on `screen` with `constrain`, its
+    /// own rule for windows (#1045). That rule keeps a window's top edge under the menu bar, also
+    /// when the app moves it, which left the clear room above the glass between the glass and the
+    /// menu bar. The rule is applied to the glass's top instead: the room above it may go under
+    /// the menu bar, which draws over it, and the glass parks flush under the menu bar as it did
+    /// when the window was the glass.
+    nonisolated static func constrained(
+        _ rect: NSRect, on screen: NSScreen?, by constrain: (NSRect, NSScreen?) -> NSRect
+    ) -> NSRect {
+        constrain(rect.offsetBy(dx: 0, dy: -shadowRoom.top), screen).offsetBy(dx: 0, dy: shadowRoom.top)
+    }
+
+    /// Routes AppKit's frame rule for the pop-out through ``constrained(_:on:by:)``. The window is
+    /// SwiftUI's, so the rule is replaced for every window once, and every other window still gets
+    /// AppKit's own.
+    private enum GlassUnderMenuBar {
+        typealias Constrain = @convention(c) (NSWindow, Selector, NSRect, NSScreen?) -> NSRect
+
+        static let install: Void = {
+            let selector = #selector(NSWindow.constrainFrameRect(_:to:))
+            guard let method = class_getInstanceMethod(NSWindow.self, selector) else { return }
+            let appKit = unsafeBitCast(method_getImplementation(method), to: Constrain.self)
+            let replacement: @convention(block) (NSWindow, NSRect, NSScreen?) -> NSRect = { window, rect, screen in
+                // Every window comes through here: one off the main thread is never the pop-out.
+                let isPopOut = Thread.isMainThread && MainActor.assumeIsolated { LyricsPopOutWindow.isPopOut(window) }
+                guard isPopOut else { return appKit(window, selector, rect, screen) }
+                return LyricsPopOutWindow.constrained(rect, on: screen) { appKit(window, selector, $0, $1) }
+            }
+            method_setImplementation(method, imp_implementationWithBlock(replacement))
+        }()
+    }
+
     /// Puts `window` where the glass of `size` fits. Only a window from before #993 changes size
     /// here; after that the window only moves, which costs no new backing.
     static func place(_ window: NSWindow, for size: LyricsPopOutSize) {
@@ -131,9 +164,8 @@ enum LyricsPopOutWindow {
 
     /// Dragging the glass moves the window with the pointer. SwiftUI's window drag held the
     /// window's top 17 pt under the menu bar, and with the clear room above the glass that kept
-    /// the glass 41 pt short of it (#993). Moved by the app, the window goes up to the menu bar:
-    /// AppKit holds a titled window's top there whoever moves it (checked 2026-12-09 with
-    /// setFrameOrigin and setFrame alike), so only the clear room is left between it and the glass.
+    /// the glass 41 pt short of it (#993). Moved by the app, the glass goes up to the menu bar
+    /// (``constrained(_:on:by:)``, #1045).
     static var drag: some Gesture {
         DragGesture(minimumDistance: 1)
             .onChanged { value in
