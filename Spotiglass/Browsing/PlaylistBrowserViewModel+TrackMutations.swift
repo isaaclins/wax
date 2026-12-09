@@ -177,11 +177,14 @@ extension PlaylistBrowserViewModel {
     /// Looks up whether `rows`, the rows on screen now, are in Liked Songs, for their menus to
     /// show (#689). Only once the rows on screen stop changing for a moment: a scroll of any
     /// kind (trackpad, mouse wheel, arrow keys) brings new rows nearly every frame, and asking
-    /// each time would be a request per frame.
-    func prepareTrackMenus(for rows: [TrackRowViewModel], on surface: TrackMenuSurface = .detail) {
+    /// each time would be a request per frame. Liked Songs knows its songs are liked and passes
+    /// `lookUpSavedStates: false`; its songs' own artists and album are still read (#1049).
+    func prepareTrackMenus(
+        for rows: [TrackRowViewModel], on surface: TrackMenuSurface = .detail, lookUpSavedStates: Bool = true
+    ) {
         menuPreparationTasks[surface]?.cancel()
         let linkURIs = songLinkURIs(for: rows)
-        let rows = likedSongsMutationRows(for: rows)
+        let rows = lookUpSavedStates ? likedSongsMutationRows(for: rows) : []
         guard !rows.isEmpty || !linkURIs.isEmpty else { return }
         let clock = menuPreparationClock
         let deadline = clock.now.advanced(by: Self.menuPreparationSettle)

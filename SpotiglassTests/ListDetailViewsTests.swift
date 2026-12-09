@@ -713,6 +713,57 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertEqual(log.albums.map(\.0), [AlbumTapTarget(id: "l.album", name: "DtMF")])
     }
 
+    /// Liked Songs is where Apple Music lists saved songs without IDs, but it skipped the menus'
+    /// look-ahead, as it knows without asking that its songs are liked. So a song by two artists
+    /// there only ever offered its whole credit, which opened the first artist: the second could
+    /// never be picked. Its rows on screen are now read too, without asking whether they're liked.
+    func testLikedSongsReadsItsSongsArtistsBeforeAMenuOpens() async throws {
+        let menuClock = ManualPlaybackClock()
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        api.songLinksHandler = { _ in
+            MusicSongLinks(
+                artists: [ArtistTapTarget(id: nil, name: "Bad Bunny"), ArtistTapTarget(id: nil, name: "RaiNao")],
+                album: AlbumTapTarget(id: "l.album", name: "DtMF"))
+        }
+        let browser = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache(), menuPreparationClock: menuClock)
+        let song = savedAppleMusicSong(artists: ["Bad Bunny & RaiNao"], album: "DtMF")
+        let liked = PlaylistRowViewModel(likedSongsOwnerDisplay: "You", totalTrackCount: 1, artworkURL: nil)
+        let view = PlaylistDetailContent(
+            detail: PlaylistDetailViewModel(playlist: liked, tracks: [song]),
+            playURI: { _ in },
+            playback: .nothingPlaying,
+            togglePlayPause: {},
+            hasPlaybackDevice: true,
+            addToQueue: { _ in },
+            openArtist: { _ in },
+            browserViewModel: browser
+        )
+        .pinnedItemsStore(pinnedStore())
+        let window = try XCTUnwrap(ViewTestHost.host(view, size: CGSize(width: 720, height: 520)).view.window)
+        // In the window list, as a real window is: rows off it never come on screen.
+        window.orderFrontRegardless()
+        // The window starts at the page's ideal size, which has no rows; a real one has its
+        // height, and the rows come on screen.
+        window.setContentSize(NSSize(width: 720, height: 520))
+        await AppKitTestSupport.settle()
+
+        let armed = await menuClock.waitForSleepers(1)
+        XCTAssertTrue(armed, "Liked Songs' rows on screen never waited to have their menus prepared")
+        menuClock.advance(by: PlaylistBrowserViewModel.menuPreparationSettle)
+        let read = await AppKitTestSupport.settle(until: { browser.knownSongLinks(for: song.playableURI) != nil })
+        XCTAssertTrue(read, "Liked Songs' rows on screen weren't read")
+        XCTAssertEqual(api.songLinksRequestedURIs, [song.playableURI!])
+        XCTAssertEqual(api.savedTrackStatusesCalls, [], "Liked Songs asked whether its own songs are liked")
+
+        // The menu as a first right-click builds it: both artists, to pick from.
+        let log = NavigationLog()
+        let menu = songMenu([song], browser: browser, log: log)
+        ViewTestHost.host(menu)
+        try menu.inspect().find(button: "RaiNao").tap()
+        XCTAssertEqual(log.artists.map(\.0), [ArtistTapTarget(id: nil, name: "RaiNao")])
+        XCTAssertNoThrow(try menu.inspect().find(button: "Bad Bunny"))
+    }
+
     func testGoToAlbumIsLeftOutWhereItDoesNotApply() throws {
         let log = NavigationLog()
         let browser = browser()

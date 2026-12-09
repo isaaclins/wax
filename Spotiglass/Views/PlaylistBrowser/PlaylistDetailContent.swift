@@ -164,12 +164,13 @@ struct PlaylistDetailContent: View {
         ])
     }
 
-    /// Looks up whether the songs on screen are liked, for their menus (#689). Liked Songs knows
-    /// without asking.
-    private var prepareTrackMenus: (@MainActor ([TrackRowViewModel]) -> Void)? {
-        guard detail.playlist.id != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID else { return nil }
+    /// Looks up whether the songs on screen are liked, for their menus (#689), and reads the
+    /// artists and album of those listed without them (#1049). Liked Songs knows they are liked
+    /// without asking, but its Apple Music songs are the ones listed without IDs.
+    private var prepareTrackMenus: @MainActor ([TrackRowViewModel]) -> Void {
+        let lookUpSavedStates = detail.playlist.id != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID
         let browserViewModel = browserViewModel
-        return { browserViewModel.prepareTrackMenus(for: $0) }
+        return { browserViewModel.prepareTrackMenus(for: $0, lookUpSavedStates: lookUpSavedStates) }
     }
 
     private var isEditingDisplayedPlaylistName: Bool {
