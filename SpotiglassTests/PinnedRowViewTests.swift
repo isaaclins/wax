@@ -21,7 +21,7 @@ final class PinnedRowViewTests: XCTestCase {
                 imageURL: nil, trackCount: 3, snapshotID: "s"
             )
         )
-        let view = PinnedRowView(item: pin, isSelected: false, onUnpin: {})
+        let view = PinnedRowView(item: pin, onUnpin: {})
         ViewTestHost.host(view)
         XCTAssertNoThrow(try view.inspect().find(text: "Daily"))
     }
@@ -58,22 +58,9 @@ final class PinnedRowViewTests: XCTestCase {
     }
 
     func testLikedSongsAndArtistRows() throws {
-        let liked = PinnedRowView(
-            item: .likedSongs(ownerDisplay: "You", artworkURL: nil),
-            isSelected: true,
-            onUnpin: {}
-        )
+        let liked = PinnedRowView(item: .likedSongs(ownerDisplay: "You", artworkURL: nil), onUnpin: {})
         ViewTestHost.host(liked)
         XCTAssertNoThrow(try liked.inspect().find(text: "Liked Songs"))
-
-        // Unselected liked songs takes the other branch of the heart glyph.
-        let likedUnselected = PinnedRowView(
-            item: .likedSongs(ownerDisplay: "You", artworkURL: nil),
-            isSelected: false,
-            onUnpin: {}
-        )
-        ViewTestHost.host(likedUnselected)
-        XCTAssertNoThrow(try likedUnselected.inspect().find(text: "Liked Songs"))
 
         let artist = PinnedRowView(
             item: .artist(MusicArtist(id: "a1", name: "M83", imageURL: nil, uri: "spotify:artist:a1")),

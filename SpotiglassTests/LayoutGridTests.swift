@@ -114,7 +114,6 @@ final class LayoutGridTests: XCTestCase {
         ("detailColumnMinWidth", SpotiglassDesign.detailColumnMinWidth),
         ("queuePanelMinWidth", SpotiglassDesign.queuePanelMinWidth),
         ("queuePanelMaxWidth", SpotiglassDesign.queuePanelMaxWidth),
-        ("WaxLook.sidebarTileSize", WaxLook.sidebarTileSize),
         ("WaxLook.pageTileSize", WaxLook.pageTileSize),
         ("WaxLook.cardCornerRadius", WaxLook.cardCornerRadius),
         ("WaxLook.capHeight", WaxLook.capHeight),
@@ -590,5 +589,59 @@ final class SidebarRowLayoutTests: XCTestCase {
             SpotiglassDesign.Layout.sidebarRowHeight,
             SpotiglassDesign.Layout.sidebarRowArtworkSize + 2 * SpotiglassDesign.spacingXXS
         )
+    }
+
+    /// Where a row draws its tile: the box around the opaque pixels in the row's leading column.
+    private func tileBox(of view: some View) throws -> CGRect {
+        let renderer = ImageRenderer(content: view.frame(width: 280))
+        renderer.scale = 1
+        let image = try XCTUnwrap(renderer.cgImage)
+        let width = image.width
+        let height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let context = try XCTUnwrap(
+            CGContext(
+                data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        // The tile column ends before the title starts.
+        let column = Int(SpotiglassDesign.Layout.sidebarRowArtworkSize + SpotiglassDesign.spacingXS / 2)
+        var minX = Int.max
+        var minY = Int.max
+        var maxX = -1
+        var maxY = -1
+        for y in 0..<height {
+            for x in 0..<min(column, width) where pixels[(y * width + x) * 4 + 3] > 127 {
+                minX = min(minX, x)
+                maxX = max(maxX, x)
+                minY = min(minY, y)
+                maxY = max(maxY, y)
+            }
+        }
+        XCTAssertGreaterThanOrEqual(maxX, 0, "nothing drawn in the tile column")
+        return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+    }
+
+    /// Search and Home drew a 24 pt squircle in the middle of the 32 pt cover column, so their
+    /// tiles sat 4 pt in from Liked Songs and the covers under them (#1047).
+    func testEverySymbolTileFillsTheCoverColumn() throws {
+        let likedSongs = PlaylistRowViewModel(
+            likedSongsOwnerDisplay: "Me", totalTrackCount: 120, artworkURL: nil)
+        let size = SpotiglassDesign.Layout.sidebarRowArtworkSize
+        let column = CGRect(
+            x: 0, y: (SpotiglassDesign.Layout.sidebarRowHeight - size) / 2, width: size, height: size)
+        let rows: [(String, CGRect)] = [
+            ("Search", try tileBox(of: SearchSidebarRow())),
+            ("Home", try tileBox(of: LibraryHomeSidebarRow())),
+            ("Liked Songs", try tileBox(of: PlaylistListRow(playlist: likedSongs))),
+            (
+                "pinned Liked Songs",
+                try tileBox(of: PinnedRowView(item: .likedSongs(ownerDisplay: "Me", artworkURL: nil), onUnpin: {}))
+            ),
+        ]
+        for (name, box) in rows {
+            XCTAssertEqual(box, column, "\(name) tile")
+        }
     }
 }

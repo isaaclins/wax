@@ -224,7 +224,7 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
         store.bind(userID: "u1")
         store.pin(item)
-        let row = PinnedSidebarLibraryRow(item: item, isSelected: false)
+        let row = PinnedSidebarLibraryRow(item: item)
             .pinnedItemsStore(store)
         ViewTestHost.host(row, size: CGSize(width: 240, height: 44))
         XCTAssertNoThrow(try row.inspect().find(text: "Pinned"))

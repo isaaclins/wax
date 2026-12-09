@@ -79,8 +79,26 @@ struct SidebarRowStatus: View {
     }
 }
 
+/// The tile of a sidebar row that has a symbol instead of a cover (Search, Home, Liked Songs).
+///
+/// Search and Home drew a 24 pt app-icon squircle in the middle of the 32 pt cover column, and
+/// Liked Songs a 32 pt cover-cornered tile whose heart was outlined until the row was selected,
+/// so the three never lined up with each other or with the covers (#1047). Now they are one
+/// tile: the cover's size and corners, the same glyph size and weight, filled, and the same
+/// whether the row is selected or not (the row's highlight shows the selection).
+struct SidebarSymbolTile: View {
+    let systemImage: String
+    let color: WaxLook.TileColor
+
+    var body: some View {
+        WaxIconTile(
+            systemImage: systemImage, color: color, size: SpotiglassDesign.Layout.sidebarRowArtworkSize,
+            cornerRadius: SpotiglassDesign.cornerXS)
+    }
+}
+
 /// A sidebar destination without artwork of its own (Search, Home): a glossy icon tile in the
-/// cover's column, so its title lines up with the covers below it (#444, #976).
+/// cover's column, so its title lines up with the covers below it (#444, #976, #1047).
 struct SidebarDestinationRow<Accessory: View>: View {
     let titleKey: String
     let systemImage: String
@@ -101,7 +119,7 @@ struct SidebarDestinationRow<Accessory: View>: View {
 
     var body: some View {
         SidebarRow {
-            WaxIconTile(systemImage: systemImage, color: tileColor, size: WaxLook.sidebarTileSize)
+            SidebarSymbolTile(systemImage: systemImage, color: tileColor)
         } title: {
             L10nText(titleKey)
         } accessory: {
@@ -146,7 +164,6 @@ struct LibraryHomeSidebarRow: View {
 
 struct PinnedSidebarLibraryRow: View {
     let item: PinnedItem
-    let isSelected: Bool
     var isAwayFromThisMac = false
     /// Not observed: the row shows `item` and only acts on the pins, so a new pin elsewhere
     /// doesn't render every pinned row again (#797).
@@ -159,7 +176,6 @@ struct PinnedSidebarLibraryRow: View {
         #endif
         PinnedRowView(
             item: item,
-            isSelected: isSelected,
             isAwayFromThisMac: isAwayFromThisMac,
             onUnpin: { pinnedStore?.unpin(id: item.id) }
         )

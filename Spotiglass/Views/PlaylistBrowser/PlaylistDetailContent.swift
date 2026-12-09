@@ -288,13 +288,10 @@ struct PlaylistDetailContent: View {
         HStack(alignment: .center, spacing: SpotiglassDesign.spacingL) {
             Group {
                 if detail.playlist.id == SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID {
-                    LikedSongsArtwork(
-                        size: SpotiglassDesign.detailHeaderArtworkSize,
-                        isEmphasized: true
-                    )
-                    .overlay(alignment: .topTrailing) {
-                        HeaderPinnedBadge(itemID: headerPinnedItem.id)
-                    }
+                    LikedSongsArtwork(size: SpotiglassDesign.detailHeaderArtworkSize)
+                        .overlay(alignment: .topTrailing) {
+                            HeaderPinnedBadge(itemID: headerPinnedItem.id)
+                        }
                 } else {
                     ArtworkView(url: detail.playlist.artworkURL, size: SpotiglassDesign.detailHeaderArtworkSize)
                         .overlay(alignment: .topTrailing) {

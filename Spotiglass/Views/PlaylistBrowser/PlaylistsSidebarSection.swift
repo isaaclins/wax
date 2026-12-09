@@ -117,7 +117,6 @@ struct PlaylistsSidebarSectionContent: View {
                 currentUserID: viewModel.currentUserID,
                 isActive: mark.isActive,
                 isPlaying: mark.isPlaying,
-                isListSelected: navigation.sidebarSelection == .likedSongs,
                 isPinned: false
             )
         }
@@ -144,7 +143,6 @@ struct PlaylistsSidebarSectionContent: View {
                 currentUserID: viewModel.currentUserID,
                 isActive: mark.isActive,
                 isPlaying: mark.isPlaying,
-                isListSelected: navigation.sidebarSelection == .playlist(playlist.id),
                 isPinned: pinned,
                 titleOverride: editingPlaylistID == playlist.id
                     ? AnyView(playlistRenameEditor(playlist: playlist))

@@ -5,9 +5,6 @@ import SwiftUI
 /// stale-state visuals; drag/reorder lives on the Library sidebar host view.
 struct PinnedRowView: View {
     let item: PinnedItem
-    /// Sidebar selection currently bound to this row (drives the same
-    /// highlight as a regular playlist row).
-    var isSelected: Bool = false
     /// A playlist that left this Mac with the library (Sync Library off, #1016): the row says so
     /// like a pin whose item is gone, without saving it as gone, since it comes back with the library.
     var isAwayFromThisMac = false
@@ -80,7 +77,7 @@ struct PinnedRowView: View {
     private var artwork: some View {
         switch item.kind {
         case .likedSongs:
-            LikedSongsArtwork(size: artworkSize, isEmphasized: isSelected, cornerRadius: SpotiglassDesign.cornerXS)
+            SidebarSymbolTile(systemImage: LikedSongsArtwork.systemImage, color: LikedSongsArtwork.tileColor)
         case .artist:
             ZStack {
                 Circle().fill(.secondary.opacity(0.16))

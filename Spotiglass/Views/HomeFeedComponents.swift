@@ -85,7 +85,7 @@ struct HomeQuickAccessTile: View {
             // values, so it ignored light mode, the accent color and increased
             // contrast while the sidebar and header versions honored all three.
             // Square: the card's corners round it.
-            LikedSongsArtwork(size: SpotiglassDesign.Layout.quickAccessTileHeight, isEmphasized: true, cornerRadius: 0)
+            LikedSongsArtwork(size: SpotiglassDesign.Layout.quickAccessTileHeight, cornerRadius: 0)
         default:
             ArtworkView(url: card.artworkURL, size: SpotiglassDesign.Layout.quickAccessTileHeight, cornerRadius: 0)
         }

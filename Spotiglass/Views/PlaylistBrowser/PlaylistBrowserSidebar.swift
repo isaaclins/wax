@@ -174,7 +174,6 @@ struct PlaylistBrowserSidebar: View {
         case .pinned(let item):
             PinnedSidebarLibraryRow(
                 item: item,
-                isSelected: navigation.sidebarSelection == .pinnedItem(item.id),
                 isAwayFromThisMac: item.kind == .playlist
                     && item.spotifyID.map(viewModel.isPlaylistAwayFromThisMac) == true
             )
