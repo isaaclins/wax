@@ -814,6 +814,77 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertNil(browser.knownSongLinks(for: uri), "a read from before the sign-out was kept")
     }
 
+    /// A song in an Apple Music playlist names its album by the Music app's own number, which only
+    /// opens an album saved in the library. Go to Album on a song whose album isn't saved opened a
+    /// page that said "Not found" (#1089): it now finds the album by its title and artist.
+    func testAnAlbumNamedByTheMusicAppsNumberOpensWhenItIsNotSaved() async {
+        let persistentID = "8561469311626951383"
+        let song = MusicTrack(
+            id: "1500", name: "Track", artists: ["Kraftwerk"], albumArtworkURL: nil, durationMilliseconds: 1_000,
+            isExplicit: false, isPlayable: true, linkedFromID: nil, uri: "applemusic:song:1500")
+        let api = MockBrowsingAPI(
+            playlistResults: [], trackResults: [:],
+            searchHandler: { _, _ in
+                MusicSearchResults(
+                    tracks: [], artists: [],
+                    albums: [
+                        MusicAlbum(
+                            id: "1440", name: "Computer World", artists: ["Kraftwerk"], imageURL: nil,
+                            uri: "applemusic:album:1440")
+                    ],
+                    playlists: [])
+            },
+            albumTracksHandler: { id, _, _ in
+                guard id == "1440" else { throw AppleMusicBrowsingError.notFound }
+                return [song]
+            })
+        let browser = browser(api)
+        await browser.selectAlbum(
+            id: persistentID, displayTitle: "Computer World", displaySubtitle: "Kraftwerk", artworkURL: nil)
+
+        XCTAssertEqual(PlaylistBrowsingTestFixtures.playlistTracks(browser.detailState).map(\.title), ["Track"])
+        guard case .playlist(let detail)? = browser.detailState.currentValue else {
+            return XCTFail("the album didn't open: \(browser.detailState)")
+        }
+        XCTAssertEqual(detail.playlist.id, "1440", "the page plays the album it found")
+    }
+
+    /// An album that opens by its ID (one saved in the library) opens as it did: one read, no search.
+    func testAnAlbumThatOpensByItsIDIsNotLookedUpByName() async {
+        let song = MusicTrack(
+            id: "1500", name: "Track", artists: ["Kraftwerk"], albumArtworkURL: nil, durationMilliseconds: 1_000,
+            isExplicit: false, isPlayable: true, linkedFromID: nil, uri: "applemusic:song:1500")
+        let searches = SearchLog()
+        let api = MockBrowsingAPI(
+            playlistResults: [], trackResults: [:],
+            searchHandler: { query, _ in
+                searches.queries.append(query)
+                return MusicSearchResults(tracks: [], artists: [], albums: [], playlists: [])
+            },
+            albumTracksHandler: { _, _, _ in [song] })
+        let browser = browser(api)
+        await browser.selectAlbum(
+            id: "8561469311626951383", displayTitle: "Computer World", displaySubtitle: "Kraftwerk", artworkURL: nil)
+        XCTAssertEqual(PlaylistBrowsingTestFixtures.playlistTracks(browser.detailState).map(\.title), ["Track"])
+        XCTAssertEqual(api.albumTracksCallCount, 1)
+        XCTAssertEqual(searches.queries, [])
+    }
+
+    /// An album that isn't there under any name still says so.
+    func testAnAlbumFoundNeitherByIDNorByNameStillSaysNotFound() async {
+        let api = MockBrowsingAPI(
+            playlistResults: [], trackResults: [:],
+            searchHandler: { _, _ in MusicSearchResults(tracks: [], artists: [], albums: [], playlists: []) },
+            albumTracksHandler: { _, _, _ in throw AppleMusicBrowsingError.notFound })
+        let browser = browser(api)
+        await browser.selectAlbum(
+            id: "8561469311626951383", displayTitle: "Computer World", displaySubtitle: "Kraftwerk", artworkURL: nil)
+        guard case .error = browser.detailState else { return XCTFail("expected Not found: \(browser.detailState)") }
+        XCTAssertEqual(api.albumTracksCallCount, 1)
+    }
+
+    private final class SearchLog { var queries: [String] = [] }
+
     func testGoToAlbumIsLeftOutWhereItDoesNotApply() throws {
         let log = NavigationLog()
         let browser = browser()

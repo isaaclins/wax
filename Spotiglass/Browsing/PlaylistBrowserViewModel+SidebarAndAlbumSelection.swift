@@ -118,7 +118,9 @@ extension PlaylistBrowserViewModel {
         do {
             let profile = try? await api.currentUserProfile()
             let market = profile?.country
-            let tracks = try await api.albumTracks(albumID: id, market: market, limit: 50).map { track in
+            let (shownID, albumTracks) = try await albumTracksOrNamesake(
+                id: id, title: displayTitle, artists: displaySubtitle, market: market)
+            let tracks = albumTracks.map { track in
                 guard track.albumArtworkURL == nil, let artworkURL else {
                     return track
                 }
@@ -145,7 +147,7 @@ extension PlaylistBrowserViewModel {
                 artistsDisplay: displaySubtitle,
                 totalTrackCount: tracks.count,
                 artworkURL: artworkURL,
-                albumID: id,
+                albumID: shownID,
                 artistCredits: AlbumLine.artistCredits(for: displaySubtitle, tracks: tracks)
             )
             let trackRows = TrackRowViewModel.numberedTopTracks(tracks)
@@ -160,5 +162,35 @@ extension PlaylistBrowserViewModel {
             guard session == detailSession else { return }
             detailState = .error(Self.reportedError(error, while: "loading an album", context: [.private("album", id)]))
         }
+    }
+
+    /// The album's songs, and the ID they were read by. A song in an Apple Music playlist names its
+    /// album by the Music app's own number, which only opens an album saved in the library: for any
+    /// other album that read finds nothing, and the page said "Not found" (#1089). Then the album is
+    /// looked up by its title and artist, as a row that names its album by title alone is. An album
+    /// that opens by its ID is read once, as before.
+    private func albumTracksOrNamesake(
+        id: String, title: String, artists: String, market: String?
+    ) async throws -> (id: String, tracks: [MusicTrack]) {
+        do {
+            return (id, try await api.albumTracks(albumID: id, market: market, limit: 50))
+        } catch  where Self.isNotFound(error) && !title.isEmpty {
+            let api = self.api
+            // try?: a lookup that fails leaves the page with the album's own answer, Not found.
+            let namesake = try? await PlaylistBrowserTapTargetResolver.resolveAlbumID(
+                name: title, artistHint: artists
+            ) { query, limit in
+                try await api.search(query: query, limit: limit)
+            }
+            guard let namesake, namesake != id else { throw error }
+            return (namesake, try await api.albumTracks(albumID: namesake, market: market, limit: 50))
+        }
+    }
+
+    /// Whether the service answered that the item isn't there, as opposed to a failed read.
+    static func isNotFound(_ error: Error) -> Bool {
+        if case .notFound? = error as? AppleMusicBrowsingError { return true }
+        if case .notFound? = error as? SpotifyAPIError { return true }
+        return false
     }
 }
