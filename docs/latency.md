@@ -218,6 +218,10 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `popOut.holdRelease` | Letting go in the pop-out | 38-45 → 36-41 | 43-50 → 38-44 | #879 ¶ |
 | `popOut.strip.holdLine` | The same drag in the pop-out's one-line strip | 22-34 | 25-36 | |
 | `popOut.strip.holdRelease` | Letting go in the strip | 39-49 → 32-34 | 52-62 → 36-38 | fixed in #867 ¶ |
+| `dock.toggle` | Choose Play/Pause in the Dock menu, timed from building the menu (the Dock asks for it when it opens) to the bar showing the change | 24 | 24 | #1057 ◊ |
+| `dock.next` | Choose Next Track in the Dock menu (the bar names another song) | 32 | 35 | #1057 ◊ |
+
+◊ From one Release run of 0.8.209 on the Mac mini under load 15-24 on 2026-12-09. The Dock draws its menu and takes the click itself, out of the app's reach, so the probe builds the menu the way the Dock asks for it and runs the chosen item; the Dock's own open animation isn't timed.
 
 `service.switch` and `queue.remove` (#805) run on screenshot mode's Apple Music stand-in, which
 answers from memory, next to the Spotify one, and come last, since they leave Apple Music on
