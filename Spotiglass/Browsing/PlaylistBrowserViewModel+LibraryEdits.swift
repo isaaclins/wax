@@ -7,6 +7,12 @@ enum PendingLibraryRemoval {
     case album(id: String, name: String)
 }
 
+/// What Delete removes the selected songs from (#1066).
+enum TrackDeleteKeyRemoval {
+    case fromPlaylist([TrackRowViewModel], playlistID: String)
+    case fromLikedSongs([TrackRowViewModel])
+}
+
 /// Library edits only some providers offer (`MusicLibraryEdits`): removing songs from a
 /// playlist, deleting a playlist and saving albums. The menus offer them only when
 /// `supportedLibraryEdits` says so, so Spotify's menus stay as they are.
@@ -80,6 +86,36 @@ extension PlaylistBrowserViewModel {
     }
 
     // MARK: - Remove from playlist
+
+    /// What the Delete key does with the selected songs of the page showing `playlistID` (#1066):
+    /// what the songs' menu offers as Remove there, so it asks and fails the same way.
+    /// `nil` where the menu has no Remove (an album, someone else's playlist, a provider that
+    /// can't remove songs): Delete then does nothing.
+    func deleteKeyRemoval(of rows: [TrackRowViewModel], onPage playlistID: String?) -> TrackDeleteKeyRemoval? {
+        guard let playlistID, !rows.isEmpty else { return nil }
+        if playlistID == SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID {
+            let liked = likedSongsMutationRows(for: rows)
+            guard !liked.isEmpty, likedSongsMenuState(for: liked, sourcePlaylistID: playlistID) == .remove else {
+                return nil
+            }
+            return .fromLikedSongs(liked)
+        }
+        guard canRemoveRows(fromPlaylist: playlistID) else { return nil }
+        let playlistRows = playlistMutationRows(for: rows)
+        guard !playlistRows.isEmpty else { return nil }
+        return .fromPlaylist(playlistRows, playlistID: playlistID)
+    }
+
+    /// Runs a Delete key removal as the songs' menu runs its Remove.
+    func perform(_ removal: TrackDeleteKeyRemoval) async {
+        switch removal {
+        case .fromPlaylist(let rows, let playlistID):
+            await removeRowsFromPlaylist(
+                rows, playlistID: playlistID, playlistName: playlistsByID[playlistID]?.name ?? "")
+        case .fromLikedSongs(let rows):
+            await unfavoriteRows(rows)
+        }
+    }
 
     func removeRowsFromPlaylist(_ rows: [TrackRowViewModel], playlistID: String, playlistName: String) async {
         let removals = playlistTrackRemovals(for: rows)
