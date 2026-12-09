@@ -1,3 +1,4 @@
+import AppKit
 import CoreTransferable
 import Foundation
 import UniformTypeIdentifiers
@@ -35,5 +36,14 @@ struct SongDragTransfer: Codable, Equatable, Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         CodableRepresentation(contentType: .spotiglassSong)
+    }
+
+    /// The songs a drag carries on `pasteboard`, one per dragged row, as the drag wrote them.
+    static func songs(on pasteboard: NSPasteboard) -> [SongDragTransfer] {
+        let type = NSPasteboard.PasteboardType(UTType.spotiglassSong.identifier)
+        return (pasteboard.pasteboardItems ?? []).compactMap { item in
+            // try?: an item that isn't one of our songs is just not a song to add.
+            item.data(forType: type).flatMap { try? JSONDecoder().decode(SongDragTransfer.self, from: $0) }
+        }
     }
 }
