@@ -1238,6 +1238,97 @@ final class LyricsPopOutTests: XCTestCase {
         XCTAssertTrue(LyricsPopOutTransport.canRun(CommandPaletteCommandID.previousTrack, on: playback))
     }
 
+    // MARK: The Dock menu (#1057)
+
+    /// Right-clicking Wax in the Dock showed only the window items: no song, no Play/Pause, Next
+    /// or Previous. Now the song you hear and the three items lead the menu, and each does what
+    /// the bar's button does.
+    func testTheDockMenuShowsTheSongAndRunsTheBarsTransport() async throws {
+        let (spotify, commander) = playingSpotify()
+        let hosts = SpotiglassPlaybackHosts(spotify: spotify) {
+            SpotiglassPlaybackHost(provider: AppleMusicPlaybackProvider(player: ScriptedAppleMusicPlayer()))
+        }
+        let player = try XCTUnwrap(DockPlaybackMenu.player(service: .spotify, hosts: hosts))
+        XCTAssertTrue(player === spotify.playbackViewModel)
+
+        SpotiglassApplicationDelegate.dockPlayer = { player }
+        defer { SpotiglassApplicationDelegate.dockPlayer = { nil } }
+        let menu = try XCTUnwrap(SpotiglassApplicationDelegate().applicationDockMenu(NSApplication.shared))
+        let song = try XCTUnwrap(player.connectionState.currentTrack)
+        XCTAssertEqual(
+            menu.items.map { $0.isSeparatorItem ? "-" : $0.title },
+            [song.name, song.artistText, "-", "Pause", "Next Track", "Previous Track"])
+        XCTAssertFalse(menu.autoenablesItems, "AppKit would turn the song rows on")
+        XCTAssertEqual(menu.items.map(\.isEnabled), [false, false, false, true, true, true])
+
+        // Pause does what the bar's Pause does: it pauses Spotify, it doesn't toggle it.
+        let pause = menu.items[3]
+        NSApplication.shared.sendAction(try XCTUnwrap(pause.action), to: pause.target, from: pause)
+        let paused = await AppKitTestSupport.settle(until: { self.pauses(commander) > 0 })
+        XCTAssertTrue(paused, "Pause in the Dock menu never reached the player")
+    }
+
+    /// Next and Previous from the Dock reach the player, like the bar's buttons.
+    func testTheDockMenusNextAndPreviousReachThePlayer() async throws {
+        let (playback, api, _, _) = playingWithLyrics()
+        let next = DockPlaybackMenu.make(player: playback).items[4]
+        NSApplication.shared.sendAction(try XCTUnwrap(next.action), to: next.target, from: next)
+        await waitUntil("Next sent", changes: api.changes) { api.actions.contains { $0.hasPrefix("next") } }
+        XCTAssertTrue(api.actions.contains { $0.hasPrefix("next") }, "\(api.actions)")
+
+        let (fresh, freshAPI, _, _) = playingWithLyrics()
+        let previous = DockPlaybackMenu.make(player: fresh).items[5]
+        NSApplication.shared.sendAction(try XCTUnwrap(previous.action), to: previous.target, from: previous)
+        await waitUntil("Previous sent", changes: freshAPI.changes) {
+            freshAPI.actions.contains { $0.hasPrefix("previous") }
+        }
+        XCTAssertTrue(freshAPI.actions.contains { $0.hasPrefix("previous") }, "\(freshAPI.actions)")
+    }
+
+    /// Paused, Play/Pause reads "Play". With nothing loaded there is no song and Next and Previous
+    /// are off; with no player at all (no service, Apple Music's player not made yet) everything is.
+    func testTheDockMenuSaysWhatPlayPauseWillDoAndTurnsOffWhatCantRun() throws {
+        let (playback, _, _, _) = playingWithLyrics()
+        let song = try XCTUnwrap(playback.connectionState.currentTrack)
+        playback.setConnectionState(.paused(song))
+        XCTAssertEqual(DockPlaybackMenu.make(player: playback).items[3].title, "Play")
+
+        playback.setConnectionState(.ready(deviceID: "device-1"))
+        let ready = DockPlaybackMenu.make(player: playback)
+        XCTAssertEqual(ready.items.map(\.title), ["Play", "Next Track", "Previous Track"])
+        XCTAssertEqual(
+            ready.items.map(\.isEnabled), [playback.isPlaybackToggleReady, false, false])
+
+        let (spotify, _) = playingSpotify()
+        let hosts = SpotiglassPlaybackHosts(spotify: spotify) {
+            SpotiglassPlaybackHost(provider: AppleMusicPlaybackProvider(player: ScriptedAppleMusicPlayer()))
+        }
+        XCTAssertNil(DockPlaybackMenu.player(service: nil, hosts: hosts))
+        XCTAssertNil(DockPlaybackMenu.player(service: .appleMusic, hosts: hosts))
+        XCTAssertNil(hosts.appleMusicIfCreated, "the Dock menu never makes Apple Music's player")
+        let none = DockPlaybackMenu.make(player: nil)
+        XCTAssertEqual(none.items.map(\.title), ["Play", "Next Track", "Previous Track"])
+        XCTAssertEqual(none.items.map(\.isEnabled), [false, false, false])
+    }
+
+    /// The items follow the language set in Wax, not the Mac's.
+    func testTheDockMenuFollowsWaxsLanguage() throws {
+        let store = try ViewTestHost.makeSettingsStore()
+        SpotiglassL10n.settingsStore = store
+        defer { SpotiglassL10n.settingsStore = nil }
+        let (playback, _, _, _) = playingWithLyrics()
+        let expected: [AppLanguage: [String]] = [
+            .english: ["Pause", "Next Track", "Previous Track"],
+            .german: ["Pause", "Nächster Titel", "Vorheriger Titel"],
+            .spanish: ["Pausa", "Canción siguiente", "Canción anterior"],
+        ]
+        for (language, titles) in expected {
+            try store.mutate { $0.appearance.language = language }
+            XCTAssertEqual(
+                DockPlaybackMenu.make(player: playback).items.suffix(3).map(\.title), titles, "\(language)")
+        }
+    }
+
     /// Paused, or between progress anchors, the lyrics hold the player's last known position.
     func testTheLyricsPositionHoldsStillWhenThereIsNoProgressToFollow() {
         let song = PlaybackNowPlaying(
