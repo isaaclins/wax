@@ -440,23 +440,30 @@ struct TrackArtistLinks: View {
 
 /// The artists of a song listed with only its credit text (an Apple Music saved song, a catalog
 /// song from search or Home), each a link while the pointer is on the row, as with
-/// ``TrackArtistLinks`` (#1060). The song's own artists are read once the pointer comes onto the
-/// row, unless the list already read them for its menus, and each one's artist page is looked
-/// up: a name with no page, or a song whose artists can't be read, stays plain text.
+/// ``TrackArtistLinks`` (#1060). The artists the list already read for its menus show at once;
+/// once the pointer rests on the row, the song's own artists are read and each one's artist page
+/// is looked up: a name with no page, or a song whose artists can't be read, stays plain text.
 struct SongCreditLinks: View {
     let track: TrackRowViewModel
     /// Whether the names are link buttons: the pointer is on the row.
     let areLinks: Bool
 
+    /// How long the pointer stays on a row before its artists are read: a row it only crosses
+    /// (scrolling with the pointer on the list, passing over it) looks nothing up.
+    var restBeforeReading: Duration = .milliseconds(150)
+
     @Environment(\.songNavigation) private var songNavigation
     @State private var artists: [SongCreditArtist]?
-    @State private var hasRead = false
+    @State private var reading: Task<Void, Never>?
 
     var body: some View {
         content
             .onChange(of: areLinks, initial: true) { _, areLinks in
+                reading?.cancel()
+                reading = nil
                 if areLinks { readArtists() }
             }
+            .onDisappear { reading?.cancel() }
     }
 
     @ViewBuilder
@@ -504,12 +511,18 @@ struct SongCreditLinks: View {
         }
     }
 
-    /// The song's artists as far as they are known now, then read once with their artist pages.
+    /// The song's artists as far as they are known now, then read with their artist pages once
+    /// the pointer has rested on the row. Read on every visit: what was read is remembered, so
+    /// that costs nothing, and a read or lookup that failed (offline) is tried again.
     private func readArtists() {
-        guard !hasRead, let songNavigation else { return }
-        hasRead = true
+        guard let songNavigation else { return }
         if artists == nil { artists = songNavigation.knownCreditArtists(track) }
-        Task { artists = await songNavigation.readCreditArtists(track) }
+        reading = Task {
+            // try?: a cancelled wait is the pointer leaving; the check below ends the read.
+            try? await Task.sleep(for: restBeforeReading)
+            guard !Task.isCancelled else { return }
+            artists = await songNavigation.readCreditArtists(track)
+        }
     }
 }
 

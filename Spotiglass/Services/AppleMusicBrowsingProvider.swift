@@ -461,6 +461,8 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     func songLinks(uri: String) async throws -> MusicSongLinks? {
         guard let song = AppleMusicPlayableRegistry.shared.song(for: uri) else { return nil }
         let links = Self.links(of: try await songDetails(song))
+        // A catalog read that failed (offline, say) fails the read, so it is read again later:
+        // an answer without the artists would be kept for the session.
         guard links.artists.isEmpty, let catalogID = try await catalogID(of: song),
             let release = try await source.catalogSongs(ids: [catalogID]).first
         else { return links }

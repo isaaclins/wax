@@ -103,7 +103,7 @@ enum PlaylistBrowserTapTargetNavigation {
 
     /// Where `name` stands in `credit` as whole words, ignoring case and accents, outside the
     /// `taken` ranges.
-    private static func wordRange(
+    static func wordRange(
         of name: String, in credit: String, avoiding taken: [Range<String.Index>]
     ) -> Range<String.Index>? {
         guard !name.isEmpty else { return nil }

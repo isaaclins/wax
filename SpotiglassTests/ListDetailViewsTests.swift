@@ -989,6 +989,40 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertEqual(log.artists.map(\.1), [song.id])
     }
 
+    /// Every row the pointer crossed (scrolling Liked Songs with the pointer on the list) started
+    /// its artist page lookups at once, and they went on after the pointer left. A row is read
+    /// only once the pointer rests on it now; one it leaves before then reads nothing.
+    func testARowThePointerOnlyCrossesLooksNothingUp() async throws {
+        final class Pointer: ObservableObject { @Published var isOnRow = false }
+        final class Reads { var count = 0 }
+        let pointer = Pointer()
+        let reads = Reads()
+        struct Row: View {
+            @ObservedObject var pointer: Pointer
+            let track: TrackRowViewModel
+            var body: some View {
+                SongCreditLinks(track: track, areLinks: pointer.isOnRow, restBeforeReading: .seconds(3_600))
+            }
+        }
+        let song = savedAppleMusicSong(artists: ["Bad Bunny"])
+        let row = Row(pointer: pointer, track: song)
+            .environment(
+                \.songNavigation,
+                SongNavigation(
+                    openArtist: { _, _ in }, openAlbum: { _, _ in },
+                    readCreditArtists: { _ in
+                        reads.count += 1
+                        return []
+                    }))
+        let controller = ViewTestHost.host(row, size: CGSize(width: 320, height: 40))
+        controller.view.window?.makeKeyAndOrderFront(nil)
+        pointer.isOnRow = true
+        await AppKitTestSupport.settle()
+        pointer.isOnRow = false
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(reads.count, 0, "a row the pointer left before resting on it looked its artists up")
+    }
+
     /// The clickable parts of a song row in `view`: its play button and its artist links.
     private func buttonAreas(in view: NSView) -> Int {
         (view is TrackRowButtonArea.Marker ? 1 : 0) + view.subviews.reduce(0) { $0 + buttonAreas(in: $1) }
@@ -1065,6 +1099,19 @@ final class ListDetailViewsTests: XCTestCase {
             song.subtitle, artists: artists, separator: ", ")
         XCTAssertEqual(segments.map(\.text), ["Bad Bunny", " & ", "Daddy Yankee", " feat. ", "Nobody Known"])
         XCTAssertEqual(segments.map(\.artist?.id), ["1126808565", nil, "1171421", nil, nil])
+
+        // Names are told apart by whole words: "Siamés" isn't the listed "Sia", while "Tyler" and
+        // "The Creator" are the listed "Tyler, The Creator".
+        func targets(_ credit: String, listing names: [String]) -> [String] {
+            PlaylistBrowserViewModel.creditTargets(
+                of: savedAppleMusicSong(artists: [credit]),
+                links: MusicSongLinks(artists: names.map { ArtistTapTarget(id: "x", name: $0) }, album: nil)
+            ).map(\.name)
+        }
+        XCTAssertEqual(targets("Sia & Siamés", listing: ["Sia"]), ["Sia", "Siamés"])
+        XCTAssertEqual(
+            targets("Tyler, The Creator & Kali Uchis", listing: ["Tyler, The Creator"]),
+            ["Tyler, The Creator", "Kali Uchis"])
 
         // A song whose artists can't be read links nothing, not even by its credit.
         api.songLinksHandler = { _ in nil }

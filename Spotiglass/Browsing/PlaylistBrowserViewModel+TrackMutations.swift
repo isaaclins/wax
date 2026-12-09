@@ -276,13 +276,13 @@ extension PlaylistBrowserViewModel {
     /// which opens only an artist of exactly that name. None for a song whose artists can't be read.
     static func creditTargets(of row: TrackRowViewModel, links: MusicSongLinks) -> [ArtistTapTarget] {
         guard !links.artists.isEmpty else { return [] }
-        let fold = { (name: String) in
-            name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        // "Tyler" and "The Creator" are pieces of the listed "Tyler, The Creator"; an artist "Ye"
+        // isn't in "Kanye". Whole words, ignoring case and accents.
+        let names = { (name: String, other: String) in
+            PlaylistBrowserTapTargetNavigation.wordRange(of: name, in: other, avoiding: []) != nil
         }
-        let listed = links.artists.map { fold($0.name) }
         let unlisted = PlaylistBrowserTapTargetResolver.creditPieceNames(row.subtitle).filter { piece in
-            let name = fold(piece)
-            return !listed.contains { $0.contains(name) || name.contains($0) }
+            !links.artists.contains { names(piece, $0.name) || names($0.name, piece) }
         }
         return links.artists + unlisted.map { ArtistTapTarget(id: nil, name: $0) }
     }
