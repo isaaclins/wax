@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 import XCTest
 
 @testable import Spotiglass
@@ -369,6 +370,66 @@ final class FullLogTests: XCTestCase {
         XCTAssertTrue(written().first?.contains("scroll (mouse wheel)") == true)
         log.handle(try Self.scroll())
         XCTAssertEqual(written(), [], "A wheel still turning is the same scroll")
+    }
+
+    /// A click on a player bar button names the button. Those buttons are SwiftUI's own
+    /// accessibility elements (#1053), which answer the accessibility questions without declaring
+    /// the protocol, so a lookup that only took declared ones named nothing for them.
+    func testAClickOnAPlayerBarButtonNamesIt() async throws {
+        AppKitTestSupport.activateAppIfNeeded()
+        let window = KeyOffscreenTestWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 120, height: 80), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        window.title = "Bar"
+        let label = SpotiglassL10n.string("playback.controls.next")
+        window.contentView = NSHostingView(
+            rootView: PlaybackTransportButton(accessibilityLabel: label, accessibilityHint: label, action: {}) {
+                Image(systemName: "forward.fill")
+            }
+            .frame(width: 120, height: 80))
+        window.orderFrontRegardless()
+        defer { window.close() }
+        await AppKitTestSupport.settle()
+        var lines: [String] = []
+        let log = InteractionLog(lookupBudget: 60) { lines.append($0) }
+        defer { CallLog.noteInteraction(CallLog.Interaction(id: 0, label: "none", at: 0)) }
+        let content = try XCTUnwrap(window.contentView)
+        let center = content.convert(NSPoint(x: content.bounds.midX, y: content.bounds.midY), to: nil)
+        guard Self.readAccessibilityTree(of: window) else {
+            throw XCTSkip("The test host has no accessibility API in this environment.")
+        }
+
+        let named = await AppKitTestSupport.settle(until: {
+            lines = []
+            _ = Self.readAccessibilityTree(of: window)
+            guard
+                let click = NSEvent.mouseEvent(
+                    with: .leftMouseDown, location: center, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            else { return false }
+            log.handle(click)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            return lines.first?.contains("on button “\(label)”") == true
+        })
+        XCTAssertTrue(named, "\(lines)")
+    }
+
+    /// Reads the window's whole accessibility tree through the API VoiceOver uses, so SwiftUI has
+    /// built its elements, as it has in the app. `false` where the test host has no such API.
+    private static func readAccessibilityTree(of window: NSWindow) -> Bool {
+        func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+            var value: CFTypeRef?
+            return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+        }
+        let application = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+        guard let windows = attribute(application, kAXWindowsAttribute) as? [AXUIElement] else { return false }
+        var queue = windows.filter { attribute($0, kAXTitleAttribute) as? String == window.title }
+        while !queue.isEmpty {
+            queue += attribute(queue.removeFirst(), kAXChildrenAttribute) as? [AXUIElement] ?? []
+        }
+        return true
     }
 
     /// Once looking up the control has gone over its budget three times, it stops for the
