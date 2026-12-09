@@ -39,7 +39,9 @@ extension PlaylistBrowserView {
             case .none:
                 break
             case .activatePinned(let item):
-                await activatePinnedItem(item, previousSelection: clicked)
+                // No previous selection: a pin found gone falls back to the last regular row,
+                // as a first click on it does, instead of staying on the dead pin.
+                await activatePinnedItem(item, previousSelection: nil)
             case .selectSidebar(let selection):
                 await viewModel.selectSidebar(selection)
             }
