@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.211] - 2026-12-09
+
+### New
+
+- On an album page, the artist name under the title (like "Bonobo • 1 track") was plain text. Clicking it did nothing in Spotify or Apple Music mode, so the only way to the artist was through one of the album's songs. The artist name under an album title is a link that opens the artist's page, and an album with several artists links each one. ([#1061](https://github.com/isaaclins/wax/issues/1061), [#1079](https://github.com/isaaclins/wax/pull/1079))
+
 ## [0.8.210] - 2026-12-09
 
 ### New
