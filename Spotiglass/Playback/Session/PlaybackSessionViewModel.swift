@@ -559,6 +559,10 @@ final class PlaybackSessionViewModel: ObservableObject {
         let kind: Kind
         let deadline: ContinuousClock.Instant
         var firstContextURI: String?
+        /// The page already reported the context playing, so the play has its answer. The
+        /// transition stays open until its deadline to hold back stale songs, but a later
+        /// "playing" (a media-key resume) is the player's own again (#1039).
+        var hasReportedPlaying = false
 
         var supersededURIs: Set<String> {
             switch kind {

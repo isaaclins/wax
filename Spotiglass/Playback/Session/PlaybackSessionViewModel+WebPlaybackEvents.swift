@@ -164,8 +164,10 @@ extension PlaybackSessionViewModel {
                 handOverFollowUpReadTask = nil
             }
             // A song the app started through Spotify's API: the page's "playing" is its answer,
-            // not the player changing by itself. Read before the check below ends the wait.
-            let answersAPlay = !isPaused && pendingPlayTransition != nil
+            // not the player changing by itself. Read before the check below ends the wait. A
+            // context play stays open until its deadline, but only its first "playing" answers
+            // it: a resume after that is a media key's (#1039).
+            let answersAPlay = !isPaused && pendingPlayTransition.map { !$0.hasReportedPlaying } == true
             let suppressed = shouldSuppressStaleStateChange(nowPlaying: nowPlaying, isPlaying: !isPaused)
             SpotiglassLog.info(
                 .playback,

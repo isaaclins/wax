@@ -443,8 +443,12 @@ extension PlaybackSessionViewModel {
             }
             if transition.firstContextURI == nil {
                 transition.firstContextURI = eventURI
-                pendingPlayTransition = transition
             }
+            // Its first "playing" answers the play; later ones are the player's own (#1039).
+            if isPlaying {
+                transition.hasReportedPlaying = true
+            }
+            pendingPlayTransition = transition
             return false
         }
     }
