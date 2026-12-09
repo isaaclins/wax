@@ -163,9 +163,16 @@ struct CollectionContextMenuModifier: ViewModifier {
             )
             .background {
                 if opensBeforeTheTable {
-                    CollectionMenuAnchor { appKitMenu(for: target) }
+                    CollectionMenuAnchor(id: target.pinnedItem.id) { appKitMenu(for: target) }
                 }
             }
+            // Without SwiftUI's menu the card lost VoiceOver's Show Menu (VO-Shift-M); it opens
+            // the same menu a right-click does.
+            .modifier(
+                OptionalShowMenuAction(isEnabled: opensBeforeTheTable) {
+                    CollectionMenuAnchorView.showMenu(id: target.pinnedItem.id)
+                }
+            )
             .accessibilityActions {
                 if parts.contains(.accessibilityActions) {
                     ForEach(menu.entries, id: \.self) { entry in
@@ -274,22 +281,39 @@ private final class CollectionMenuAppKitItem: NSMenuItem {
 
 /// Marks where a card is, behind it, so a right-click there opens the card's own menu.
 private struct CollectionMenuAnchor: NSViewRepresentable {
+    let id: String
     let makeMenu: () -> NSMenu
 
     func makeNSView(context: Context) -> CollectionMenuAnchorView {
         let view = CollectionMenuAnchorView()
+        view.id = id
         view.makeMenu = makeMenu
         return view
     }
 
     func updateNSView(_ view: CollectionMenuAnchorView, context: Context) {
+        view.id = id
         view.makeMenu = makeMenu
+    }
+}
+
+private struct OptionalShowMenuAction: ViewModifier {
+    let isEnabled: Bool
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.accessibilityAction(.showMenu, action)
+        } else {
+            content
+        }
     }
 }
 
 /// A card's place on screen. It never takes a click itself: a right-click (or control-click)
 /// over it is caught as the app receives it, before the table under it builds a menu.
 final class CollectionMenuAnchorView: NSView {
+    fileprivate var id: String?
     fileprivate var makeMenu: (() -> NSMenu)?
 
     private static let anchors = NSHashTable<CollectionMenuAnchorView>.weakObjects()
@@ -328,6 +352,25 @@ final class CollectionMenuAnchorView: NSView {
         else { return event }
         present(makeMenu(), event, anchor)
         return nil
+    }
+
+    /// VoiceOver's Show Menu on a card: its menu opens at the card's lower edge. The same item may
+    /// show twice (a playlist in quick access and in Recently played); both have the same menu.
+    @discardableResult
+    static func showMenu(id: String) -> Bool {
+        let shown = anchors.allObjects.filter {
+            $0.id == id && $0.window != nil && !$0.isHiddenOrHasHiddenAncestor && !$0.shownRect.isEmpty
+        }
+        guard let anchor = shown.first(where: { $0.window?.isKeyWindow == true }) ?? shown.first,
+            let makeMenu = anchor.makeMenu
+        else { return false }
+        presentAt(makeMenu(), NSPoint(x: anchor.shownRect.minX, y: anchor.shownRect.minY), anchor)
+        return true
+    }
+
+    /// Shows the menu for Show Menu, where no click says where. Swapped by tests like ``present``.
+    static var presentAt: (NSMenu, NSPoint, NSView) -> Void = { menu, point, view in
+        menu.popUp(positioning: nil, at: point, in: view)
     }
 
     /// The card under `point` (window coordinates), when nothing covers it there: the view the

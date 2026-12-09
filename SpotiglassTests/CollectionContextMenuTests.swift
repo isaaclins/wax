@@ -465,8 +465,8 @@ final class CollectionContextMenuTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         await AppKitTestSupport.settle()
 
-        /// Where an element with this VoiceOver label sits, in the window's coordinates.
-        func center(of label: String) throws -> NSPoint {
+        /// The VoiceOver element with this label.
+        func element(labelled label: String) throws -> AXUIElement {
             var found: AXUIElement?
             func find(_ element: AXUIElement, depth: Int) -> AXUIElement? {
                 guard depth < 80 else { return nil }
@@ -483,7 +483,11 @@ final class CollectionContextMenuTests: XCTestCase {
                     found = (try? AppKitTestSupport.hostedWindowElement(window)).flatMap { find($0, depth: 0) }
                     return found != nil
                 }), "\(label) never reached the accessibility tree")
-            let element = try XCTUnwrap(found)
+            return try XCTUnwrap(found)
+        }
+        /// Where an element with this VoiceOver label sits, in the window's coordinates.
+        func center(of label: String) throws -> NSPoint {
+            let element = try element(labelled: label)
             var position = CGPoint.zero
             var size = CGSize.zero
             let positionValue = try XCTUnwrap(AppKitTestSupport.axAttribute(element, kAXPositionAttribute))
@@ -561,6 +565,36 @@ final class CollectionContextMenuTests: XCTestCase {
         }
 
         try await checkEveryCard("at first", albums: albums)
+
+        // VoiceOver's Show Menu (VO-Shift-M) opens the same menu: the card lost SwiftUI's menu,
+        // which used to answer it.
+        func showMenu(on label: String) throws -> NSMenu? {
+            var shown: NSMenu?
+            let presentAt = CollectionMenuAnchorView.presentAt
+            CollectionMenuAnchorView.presentAt = { menu, _, _ in shown = menu }
+            defer { CollectionMenuAnchorView.presentAt = presentAt }
+            let card = try element(labelled: label)
+            var names: CFArray?
+            XCTAssertEqual(AXUIElementCopyActionNames(card, &names), .success)
+            XCTAssertTrue(
+                (names as? [String] ?? []).contains(kAXShowMenuAction), "\(label) has no Show Menu: \(names as Any)")
+            XCTAssertEqual(AXUIElementPerformAction(card, kAXShowMenuAction as CFString), .success)
+            return shown
+        }
+        for track in albums {
+            let card = try XCTUnwrap(HomeMediaCard(recentlyPlayed: track))
+            let label = "\(card.title), \(card.subtitle)"
+            let titles = try XCTUnwrap(try showMenu(on: label), "Show Menu opened nothing on \(label)").items.map(
+                \.title)
+            XCTAssertTrue(titles.contains(pinTitle), "Show Menu on \(label) offers \(titles)")
+            XCTAssertFalse(titles.contains(editTitle), "Show Menu on \(label) offers \(titles)")
+        }
+        for playlist in playlists {
+            let titles = try XCTUnwrap(try showMenu(on: playlist.name), "Show Menu opened nothing on \(playlist.name)")
+                .items.map(\.title)
+            XCTAssertTrue(titles.contains(editTitle), "Show Menu on \(playlist.name) offers \(titles)")
+        }
+
         // Narrower: the quick-access grid goes from three columns to two, so every tile moves.
         window.setContentSize(NSSize(width: 760, height: 800))
         await AppKitTestSupport.settle()
