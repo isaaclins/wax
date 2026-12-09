@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.210] - 2026-12-09
+
+### New
+
+- Right-clicking Wax in the Dock showed only the standard window items. There was no way to play, pause or skip from the Dock, even while music was playing. The song you hear leads the Dock menu, followed by Play/Pause, Next Track and Previous Track, and they work the same as the buttons in the player bar. ([#1057](https://github.com/isaaclins/wax/issues/1057), [#1075](https://github.com/isaaclins/wax/pull/1075))
+
 ## [0.8.209] - 2026-12-09
 
 ### Fixed
