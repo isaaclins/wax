@@ -134,7 +134,8 @@ struct PlaylistsSidebarSectionContent: View {
             content: { pinned in pinnablePlaylistRow(playlist: playlist, pinned: pinned) }
         )
         .tag(SidebarSelection.playlist(playlist.id))
-        .sidebarRowClick(.playlist(playlist.id), onRowClick)
+        // Not while its name is being edited: a click in the field is not a click on the row.
+        .sidebarRowClick(.playlist(playlist.id), editingPlaylistID == playlist.id ? { _ in } : onRowClick)
         .id(playlist.id)
     }
 

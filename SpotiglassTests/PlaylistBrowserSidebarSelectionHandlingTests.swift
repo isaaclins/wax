@@ -150,6 +150,30 @@ final class PlaylistBrowserSidebarSelectionHandlingTests: XCTestCase {
         XCTAssertEqual(sidebar, .home)
     }
 
+    /// #1056: a repeat click on a highlighted pinned album passes no previous selection, so an
+    /// album found gone moves the highlight to the last regular row, not back onto the dead pin.
+    func testRepeatClickOnPinnedAlbumFoundGoneFallsBackToLastRegularRow() async {
+        let item = PinnedItem(
+            id: PinnedItem.id(forKind: .album, spotifyID: "a1"), kind: .album, title: "Album", subtitle: "Artist",
+            artworkURL: nil, spotifyURI: "spotify:album:a1", isStale: false)
+        var selections: [SidebarSelection?] = []
+        var markedStale: (String, Bool)?
+        await PlaylistBrowserSidebarSelectionHandling.activatePinnedItem(
+            item,
+            previousSelection: nil,
+            lastNonPinnedSelection: .home,
+            callbacks: makeCallbacks(
+                setSidebarSelection: { selections.append($0) },
+                markStale: { id, stale in markedStale = (id, stale) },
+                detailState: .error(
+                    DisplayError.reported(ErrorMessage(title: "Not Found", message: "x", canRetry: false)))
+            )
+        )
+        XCTAssertEqual(markedStale?.0, item.id)
+        XCTAssertEqual(markedStale?.1, true)
+        XCTAssertEqual(selections, [.home])
+    }
+
     private func makeCallbacks(
         setSidebarSelection: @escaping (SidebarSelection?) -> Void = { _ in },
         selectSidebarPlaylist: @escaping (MusicPlaylistSummary) async -> Void = { _ in },
