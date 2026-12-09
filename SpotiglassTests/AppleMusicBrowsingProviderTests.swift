@@ -4506,7 +4506,12 @@ final class AppleMusicSavedSongRatingTests: XCTestCase {
             id: "1060901", title: "QLOO*", artist: "Young Cister & Kreamly",
             artistRefs: [("1060801", "Young Cister"), ("1060802", "Kreamly")], albumRefs: [("1060701", "QLOO*")])
         source.catalogRatings = ["1060901": false]
-        var provider = Self.provider(source)
+        // The library knows no entry for either row until later: MusicKit's own library isn't
+        // read here (CI's runner has no access to it).
+        let lookup = MockLibraryLookup()
+        var provider = AppleMusicBrowsingProvider(
+            source: source, editor: AppleMusicLibraryEditor(lookup: lookup, pending: AppleMusicPendingLibraryEdits()))
+        provider.ratingsDeadline = { try? await Task.sleep(for: .seconds(3_600)) }
         provider.songDetails = { $0 }
 
         let rows = try await provider.playlistTracks(playlistID: "p.1060", limit: 100, maxPages: 1)
@@ -4531,15 +4536,11 @@ final class AppleMusicSavedSongRatingTests: XCTestCase {
 
         // Read before the ratings lookup knew its release: the library entry names it.
         AppleMusicContentRatings.shared.resetSharedStateForTesting()
-        let lookup = MockLibraryLookup()
         lookup.libraryIdentitiesByPersistentID["-1060000000000000001"] = AppleMusicSongIdentity(
             catalogID: "1060901", cloudLibraryID: "i.1060001", musicKitPersistentID: "-1060000000000000001")
-        var early = AppleMusicBrowsingProvider(
-            source: source, editor: AppleMusicLibraryEditor(lookup: lookup, pending: AppleMusicPendingLibraryEdits()))
-        early.songDetails = { $0 }
         let row = try XCTUnwrap(AppleMusicPlayableRegistry.shared.song(for: uris[0]))
         XCTAssertNil(AppleMusicContentRatings.shared.catalogID(of: row))
-        let found = try await early.songLinks(uri: uris[0])
+        let found = try await provider.songLinks(uri: uris[0])
         XCTAssertEqual(found?.artists.map(\.id), ["1060801", "1060802"])
     }
 
