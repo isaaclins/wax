@@ -37,6 +37,61 @@ final class PlaylistBrowserSidebarSelectionHandlingTests: XCTestCase {
         )
     }
 
+    // MARK: Clicking the highlighted row (#1056)
+
+    func testClickOnHighlightedRowGoesBackToItsPageFromAnyDrillIn() {
+        let album = BrowserNavigationTarget.album(id: "a1", title: "A", subtitle: "B", artworkURL: nil)
+        for row: SidebarSelection in [.home, .search, .likedSongs, .playlist("p1")] {
+            XCTAssertEqual(
+                PlaylistBrowserSidebarSelectionHandling.clickAction(
+                    clicked: row, currentSelection: row, currentTarget: album, pinnedItems: []),
+                .selectSidebar(row), "\(row) from an album")
+            XCTAssertEqual(
+                PlaylistBrowserSidebarSelectionHandling.clickAction(
+                    clicked: row, currentSelection: row, currentTarget: .artist("x"), pinnedItems: []),
+                .selectSidebar(row), "\(row) from an artist")
+            XCTAssertEqual(
+                PlaylistBrowserSidebarSelectionHandling.clickAction(
+                    clicked: row, currentSelection: row, currentTarget: .sidebar(row), pinnedItems: []),
+                .none, "\(row) already showing")
+        }
+    }
+
+    func testClickThatMovesTheHighlightIsLeftToTheSelectionChange() {
+        XCTAssertEqual(
+            PlaylistBrowserSidebarSelectionHandling.clickAction(
+                clicked: .home, currentSelection: .playlist("p1"), currentTarget: .artist("x"), pinnedItems: []),
+            .none)
+    }
+
+    func testClickOnHighlightedPinnedAlbumReopensItFromItsArtist() {
+        let item = PinnedItem(
+            id: PinnedItem.id(forKind: .album, spotifyID: "a1"), kind: .album, title: "Album", subtitle: "Artist",
+            artworkURL: nil, spotifyURI: "spotify:album:a1", isStale: false)
+        let pinned = SidebarSelection.pinnedItem(item.id)
+        XCTAssertEqual(
+            PlaylistBrowserSidebarSelectionHandling.clickAction(
+                clicked: pinned, currentSelection: pinned, currentTarget: .artist("artist"), pinnedItems: [item]),
+            .activatePinned(item))
+        XCTAssertEqual(
+            PlaylistBrowserSidebarSelectionHandling.clickAction(
+                clicked: pinned, currentSelection: pinned,
+                currentTarget: .album(id: "a1", title: "Album", subtitle: "Artist", artworkURL: nil),
+                pinnedItems: [item]),
+            .none)
+    }
+
+    func testClickOnHighlightedPinnedSongDoesNotPlayItAgain() {
+        let item = PinnedItem(
+            id: PinnedItem.id(forKind: .track, spotifyID: "t1"), kind: .track, title: "Song", subtitle: "Artist",
+            artworkURL: nil, spotifyURI: "spotify:track:t1", isStale: false)
+        let pinned = SidebarSelection.pinnedItem(item.id)
+        XCTAssertEqual(
+            PlaylistBrowserSidebarSelectionHandling.clickAction(
+                clicked: pinned, currentSelection: pinned, currentTarget: .artist("x"), pinnedItems: [item]),
+            .none)
+    }
+
     func testActivatePinnedPlaylistSelectsSidebar() async {
         var selectedPlaylist: String?
         var selectedSummary: MusicPlaylistSummary?

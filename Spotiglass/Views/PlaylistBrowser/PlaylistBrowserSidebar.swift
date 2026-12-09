@@ -24,6 +24,8 @@ struct PlaylistBrowserSidebar: View {
 
     let onLibraryAppear: () -> Void
     let onSidebarListSelectionChange: (SidebarSelection?, SidebarSelection?) -> Void
+    /// Every click on a row, the highlighted one too: that one goes back to its own page (#1056).
+    var onSidebarRowClick: (SidebarSelection) -> Void = { _ in }
     /// Native `List.onMove` reorder of the Library section rows.
     let moveLibraryRows: (IndexSet, Int) -> Void
     /// Drag-to-pin: a `PinnedItemTransfer` dropped anywhere on the sidebar
@@ -47,6 +49,7 @@ struct PlaylistBrowserSidebar: View {
                     // top and never joins the drag-to-reorder group.
                     SearchSidebarRow(keymapStore: keymapStore)
                         .tag(SidebarSelection.search)
+                        .sidebarRowClick(.search, onSidebarRowClick)
                     PinnedItemsReader { store in
                         libraryRows(store)
                     }
@@ -60,7 +63,8 @@ struct PlaylistBrowserSidebar: View {
                         viewModel: viewModel,
                         navigation: navigation,
                         playbackViewModel: playbackViewModel,
-                        playlistSummaryFromRow: playlistSummaryFromRow
+                        playlistSummaryFromRow: playlistSummaryFromRow,
+                        onRowClick: onSidebarRowClick
                     )
                 } header: {
                     PlaylistsSidebarSectionHeader(playlistState: viewModel.playlistState)
@@ -129,6 +133,7 @@ struct PlaylistBrowserSidebar: View {
         ForEach(PlaylistBrowserLibraryActions.libraryRows(order: libraryRowOrder, pinnedItems: store.items)) { row in
             libraryRow(row)
                 .tag(row.sidebarSelectionTag)
+                .sidebarRowClick(row.sidebarSelectionTag, onSidebarRowClick)
         }
         .onMove { source, destination in
             moveLibraryRows(source, destination)
@@ -178,5 +183,13 @@ struct PlaylistBrowserSidebar: View {
                     && item.spotifyID.map(viewModel.isPlaylistAwayFromThisMac) == true
             )
         }
+    }
+}
+
+extension View {
+    /// Reports a click on a sidebar row alongside the list's own selection, which says nothing
+    /// when the row clicked is the one already highlighted (#1056).
+    func sidebarRowClick(_ tag: SidebarSelection, _ action: @escaping (SidebarSelection) -> Void) -> some View {
+        simultaneousGesture(TapGesture().onEnded { action(tag) })
     }
 }

@@ -188,6 +188,7 @@ struct PlaylistBrowserView: View {
                 onSidebarListSelectionChange: { oldValue, newValue in
                     handleSidebarSelectionChange(oldValue: oldValue, newValue: newValue)
                 },
+                onSidebarRowClick: { handleSidebarRowClick($0) },
                 moveLibraryRows: { source, destination in
                     moveLibraryRows(fromOffsets: source, toOffset: destination)
                 },

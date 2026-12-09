@@ -26,6 +26,26 @@ extension PlaylistBrowserView {
         }
     }
 
+    /// Any click on a sidebar row. Queued behind the list's own selection change, so a click
+    /// that moves the highlight has already opened its page and this does nothing (#1056).
+    func handleSidebarRowClick(_ clicked: SidebarSelection) {
+        Task { @MainActor in
+            switch PlaylistBrowserSidebarSelectionHandling.clickAction(
+                clicked: clicked,
+                currentSelection: viewModel.sidebarSelection,
+                currentTarget: viewModel.currentNavigationTarget,
+                pinnedItems: pinnedStore.items
+            ) {
+            case .none:
+                break
+            case .activatePinned(let item):
+                await activatePinnedItem(item, previousSelection: clicked)
+            case .selectSidebar(let selection):
+                await viewModel.selectSidebar(selection)
+            }
+        }
+    }
+
     @MainActor
     func activatePinnedItem(_ item: PinnedItem, previousSelection: SidebarSelection?) async {
         let browserVM = viewModel
