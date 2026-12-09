@@ -81,6 +81,101 @@ final class NowPlayingLikeButtonTests: XCTestCase {
         XCTAssertTrue(liked, "the heart filled and the save went out")
     }
 
+    /// The heart as VoiceOver and the accessibility interface reach it (#1053): the elements in
+    /// the window's published accessibility tree with the heart's label, read through the same
+    /// API VoiceOver uses. `nil` where the test host has no accessibility API at all.
+    private func accessibleHearts(in window: NSWindow) -> [AXUIElement]? {
+        func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+            var value: CFTypeRef?
+            return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+        }
+        let application = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+        guard let windows = attribute(application, kAXWindowsAttribute) as? [AXUIElement] else { return nil }
+        guard let root = windows.first(where: { attribute($0, kAXTitleAttribute) as? String == window.title })
+        else { return [] }
+        let labels = [true, false].map { NowPlayingLikeButton.accessibilityLabel(isLiked: $0) }
+        var found: [AXUIElement] = []
+        var queue = [root]
+        while !queue.isEmpty {
+            let element = queue.removeFirst()
+            if let label = attribute(element, kAXDescriptionAttribute) as? String, labels.contains(label) {
+                found.append(element)
+            }
+            queue += attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        }
+        return found
+    }
+
+    private func axLabel(_ element: AXUIElement?) -> String? {
+        var value: CFTypeRef?
+        guard let element,
+            AXUIElementCopyAttributeValue(element, kAXDescriptionAttribute as CFString, &value) == .success
+        else { return nil }
+        return value as? String
+    }
+
+    /// VoiceOver reaches the heart as one button with a press action, and pressing it there likes
+    /// and unlikes the song, in Spotify and in Apple Music (#1053: the element had the label and
+    /// the button role but no action, so VoiceOver couldn't activate it).
+    func testVoiceOverCanPressTheHeart() async throws {
+        for service in [MusicService.spotify, .appleMusic] {
+            let api = MockBrowsingAPI(
+                playlistResults: [], trackResults: [:], savedTrackStatusesHandler: { ids in ids.map { _ in false } })
+            let hub = LikedSongsHub { $0 == service ? api : nil }
+            let uri = service == .spotify ? "spotify:track:t1" : "applemusic:song:t1"
+            let window = show(uri, service: service, hub: hub)
+            window.title = "AXTestHeart-\(service)"
+            await AppKitTestSupport.settle()
+            guard accessibleHearts(in: window) != nil else {
+                throw XCTSkip("The test host has no accessibility API in this environment.")
+            }
+            let ready = await AppKitTestSupport.settle(until: {
+                self.heart(in: window)?.isEnabled == true
+                    && self.accessibleHearts(in: window).map { $0.map(self.axLabel) } == [self.label(isLiked: false)]
+            })
+            XCTAssertTrue(
+                ready, "\(service): VoiceOver finds one heart, ready to like; got \(accessibleHearts(in: window) ?? [])"
+            )
+
+            let heart = try XCTUnwrap(accessibleHearts(in: window)?.first)
+            var role: CFTypeRef?
+            AXUIElementCopyAttributeValue(heart, kAXRoleAttribute as CFString, &role)
+            XCTAssertEqual(role as? String, kAXButtonRole, "\(service): it reads as a button")
+            var actions: CFArray?
+            AXUIElementCopyActionNames(heart, &actions)
+            XCTAssertEqual(
+                (actions as? [String])?.contains(kAXPressAction), true, "\(service): it offers the press action")
+
+            XCTAssertEqual(AXUIElementPerformAction(heart, kAXPressAction as CFString), .success)
+            let liked = await AppKitTestSupport.settle(until: {
+                api.saveTracksCalls == [["t1"]]
+                    && self.accessibleHearts(in: window).map { $0.map(self.axLabel) } == [self.label(isLiked: true)]
+            })
+            XCTAssertTrue(liked, "\(service): the press liked the song and the heart now says Remove")
+
+            let again = try XCTUnwrap(accessibleHearts(in: window)?.first)
+            XCTAssertEqual(AXUIElementPerformAction(again, kAXPressAction as CFString), .success)
+            let unliked = await AppKitTestSupport.settle(until: {
+                api.removeSavedTracksCalls == [["t1"]]
+                    && self.accessibleHearts(in: window).map { $0.map(self.axLabel) } == [self.label(isLiked: false)]
+            })
+            XCTAssertTrue(unliked, "\(service): a second press unliked it")
+        }
+    }
+
+    /// After a click went through VoiceOver hears the new state; a click that changed nothing
+    /// (it failed, or the state is unknown) says nothing here, its note at the heart does.
+    func testTheHeartAnnouncesTheNewState() {
+        XCTAssertEqual(
+            NowPlayingLikeButton.announcement(wasLiked: false, isLiked: true),
+            SpotiglassL10n.string("nowPlaying.like.announce.added"))
+        XCTAssertEqual(
+            NowPlayingLikeButton.announcement(wasLiked: true, isLiked: false),
+            SpotiglassL10n.string("nowPlaying.like.announce.removed"))
+        XCTAssertNil(NowPlayingLikeButton.announcement(wasLiked: false, isLiked: false))
+        XCTAssertNil(NowPlayingLikeButton.announcement(wasLiked: nil, isLiked: true))
+    }
+
     /// In the pop-out, on the dimmed artwork, the heart works the same.
     func testThePopOutsHeartUnlikes() async throws {
         let api = MockBrowsingAPI(

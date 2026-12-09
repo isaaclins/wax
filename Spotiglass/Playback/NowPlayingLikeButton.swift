@@ -65,6 +65,13 @@ struct NowPlayingLikeButton: View {
     static func accessibilityLabel(isLiked: Bool?) -> String {
         SpotiglassL10n.string(isLiked == true ? "nowPlaying.unlike" : "nowPlaying.like")
     }
+
+    /// What VoiceOver says once a click from the heart went through: the song's new state, or
+    /// nothing when it didn't change (a failure shows its own note, #1053).
+    static func announcement(wasLiked: Bool?, isLiked: Bool?) -> String? {
+        guard let isLiked, let wasLiked, isLiked != wasLiked else { return nil }
+        return SpotiglassL10n.string(isLiked ? "nowPlaying.like.announce.added" : "nowPlaying.like.announce.removed")
+    }
 }
 
 /// The heart itself, as the bar or the pop-out draws it.
@@ -164,7 +171,7 @@ private struct NowPlayingLikeHeart: View {
             Button(SpotiglassL10n.string("libraryRemoval.confirm.remove"), role: .destructive) {
                 // A removal, not a toggle: the song may have left Liked Songs from another
                 // window's heart while this box was open (#1003).
-                Task { await hub.set(key, isSaved: false, shown: shown, from: id) }
+                edit { await hub.set(key, isSaved: false, shown: shown, from: id) }
             }
             Button(SpotiglassL10n.string("playlist.detail.newPlaylist.cancel"), role: .cancel) {}
         } message: {
@@ -180,7 +187,19 @@ private struct NowPlayingLikeHeart: View {
             confirmsRemoval = true
             return
         }
-        Task { await hub.toggle(key, shown: shown, from: id) }
+        edit { await hub.toggle(key, shown: shown, from: id) }
+    }
+
+    /// Runs a like or unlike from this heart and tells VoiceOver how it ended (#1053): the label
+    /// changes too, but VoiceOver doesn't read a changed label of the element it is on.
+    private func edit(_ change: @escaping @MainActor () async -> Void) {
+        let wasLiked = hub.isLiked(key)
+        Task {
+            await change()
+            if let message = NowPlayingLikeButton.announcement(wasLiked: wasLiked, isLiked: hub.isLiked(key)) {
+                AccessibilityNotification.Announcement(message).post()
+            }
+        }
     }
 }
 
