@@ -227,31 +227,21 @@ struct PlaylistsSidebarSectionContent: View {
     }
 }
 
-/// Takes songs dropped on a playlist row and lights the row up while they're over it, the way
-/// Music and Finder mark where a drop goes (#1058). Off for playlists the account can't edit:
-/// nothing lights up there, and a drop pins as anywhere else on the sidebar.
+/// Takes songs dropped on a playlist row (#1058). While songs are over it, the sidebar marks the
+/// row with the system's drop highlight, as Music and Finder do; a highlight of our own drew
+/// under it and never showed. Off for playlists the account can't edit: nothing lights up there,
+/// and a drop pins as anywhere else on the sidebar.
 private struct PlaylistRowSongDrop: ViewModifier {
     let isOn: Bool
     let add: ([SongDragTransfer]) -> Void
-    @State private var isTargeted = false
 
     func body(content: Content) -> some View {
         if isOn {
             content
-                .background {
-                    if isTargeted {
-                        RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
-                            .fill(SpotiglassDesign.controlAccent.opacity(0.18))
-                            .strokeBorder(SpotiglassDesign.controlAccent, lineWidth: 2)
-                            .padding(.horizontal, -SpotiglassDesign.spacingXS)
-                    }
-                }
                 .dropDestination(for: SongDragTransfer.self) { songs, _ in
                     guard !songs.isEmpty else { return false }
                     add(songs)
                     return true
-                } isTargeted: {
-                    isTargeted = $0
                 }
         } else {
             content
