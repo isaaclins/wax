@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.215] - 2026-12-09
+
+### Fixed
+
+- After opening an album or another page from Home, Home stayed highlighted in the sidebar. Clicking Home did nothing, so the only way back was the back button. This happened in both Apple Music and Spotify mode. Clicking the highlighted sidebar item, such as Home, Search, Liked Songs or a playlist, takes you back to that item's own page. ([#1056](https://github.com/isaaclins/wax/issues/1056), [#1073](https://github.com/isaaclins/wax/pull/1073))
+
 ## [0.8.214] - 2026-12-09
 
 ### Fixed
