@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.213] - 2026-12-09
+
+### Fixed
+
+- Right-clicking an album in Recently played showed the menu of a playlist from the quick-access grid above it, so Delete playlist… or Edit playlist name acted on that playlist. Album cards on the artist page had the same problem. Right-clicking an album or artist card now opens that item's own menu, and Pin to Sidebar pins the item you clicked. ([#1055](https://github.com/isaaclins/wax/issues/1055), [#1074](https://github.com/isaaclins/wax/pull/1074))
+
 ## [0.8.212] - 2026-12-09
 
 ### New
