@@ -67,7 +67,7 @@ struct HomeMediaCard: Equatable, Identifiable {
             destination: .album(id: albumID, title: "", subtitle: "", artworkURL: track.albumArtworkURL),
             artistNames: track.artists,
             artistRefs: track.artistRefs,
-            menuTarget: .pinnable(
+            menuTarget: .album(
                 .album(
                     MusicAlbum(
                         id: albumID,
@@ -75,7 +75,9 @@ struct HomeMediaCard: Equatable, Identifiable {
                         artists: track.artists,
                         imageURL: track.albumArtworkURL,
                         uri: Self.albumURI(id: albumID, siblingURI: track.uri)
-                    )))
+                    )),
+                artists: track.artistRefs
+            )
         )
     }
 
@@ -90,7 +92,7 @@ struct HomeMediaCard: Equatable, Identifiable {
             destination: .album(id: album.id, title: album.name, subtitle: subtitle, artworkURL: album.imageURL),
             artistNames: album.artists,
             artistRefs: album.artistRefs,
-            menuTarget: .pinnable(.album(album))
+            menuTarget: .album(.album(album), artists: album.artistRefs)
         )
     }
 

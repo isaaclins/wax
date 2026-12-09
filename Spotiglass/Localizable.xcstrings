@@ -1959,6 +1959,236 @@
         }
       }
     },
+    "browser.collection.goToArtist": {
+      "comment": "Right-click menu item on an album: opens the album's artist.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Künstler"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go to Artist"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ir al artista"
+          }
+        }
+      }
+    },
+    "browser.collection.goToArtist.failed": {
+      "comment": "Toast when Go to Artist on an album can't find the album's artist.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Künstler dieses Albums wurde nicht gefunden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't find this album's artist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontró el artista de este álbum."
+          }
+        }
+      }
+    },
+    "browser.collection.queue.adding": {
+      "comment": "Toast shown at once after Add to Queue on a playlist or album, while its songs load. %@ is its name.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ wird zur Warteschlange hinzugefügt …"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adding “%@” to the queue…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadiendo «%@» a la cola…"
+          }
+        }
+      }
+    },
+    "browser.collection.queue.added": {
+      "comment": "Toast after Add to Queue on a playlist or album. First is the number of songs, %@ the playlist or album name.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Titel aus „%@“ zur Warteschlange hinzugefügt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added %lld songs from “%@” to the queue."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se añadieron %lld canciones de «%@» a la cola."
+          }
+        }
+      }
+    },
+    "browser.collection.queue.added.one": {
+      "comment": "Toast after Add to Queue on a playlist or album with one song. %@ is its name.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Titel aus „%@“ zur Warteschlange hinzugefügt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added 1 song from “%@” to the queue."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se añadió 1 canción de «%@» a la cola."
+          }
+        }
+      }
+    },
+    "browser.collection.queue.firstOnly": {
+      "comment": "Toast when a long playlist or album was added only up to the limit: songs added, its name, how many songs it has.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die ersten %1$lld Titel aus „%2$@“ zur Warteschlange hinzugefügt (insgesamt %3$lld)."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added the first %1$lld songs of “%2$@” to the queue (it has %3$lld)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se añadieron a la cola las primeras %1$lld canciones de «%2$@» (tiene %3$lld)."
+          }
+        }
+      }
+    },
+    "browser.collection.queue.failed": {
+      "comment": "Toast when the queue took none of a playlist's or album's songs and gave no reason. %@ is its name.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ konnte nicht zur Warteschlange hinzugefügt werden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't add “%@” to the queue."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo añadir «%@» a la cola."
+          }
+        }
+      }
+    },
+    "browser.collection.queue.partial": {
+      "comment": "Toast when only part of a playlist or album could be added to the queue: added count, total count, name.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld von %lld Titeln aus „%@“ zur Warteschlange hinzugefügt. Der Rest konnte nicht hinzugefügt werden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added %lld of %lld songs from “%@” to the queue. The rest couldn't be added."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canciones de «%3$@» añadidas a la cola: %1$lld de %2$lld. El resto no se pudo añadir."
+          }
+        }
+      }
+    },
+    "browser.collection.queue.loadFailed": {
+      "comment": "Toast when the songs of a playlist or album couldn't be loaded for Add to Queue. %@ is its name.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Titel von „%@“ konnten nicht geladen werden, die Warteschlange bleibt gleich."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't load the songs of “%@”, so nothing was added to the queue."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron cargar las canciones de «%@»; no se añadió nada a la cola."
+          }
+        }
+      }
+    },
+    "browser.collection.queue.nothing": {
+      "comment": "Toast when a playlist or album has no song that can play, so Add to Queue added nothing. %@ is its name.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ hat keine Titel, die hier abgespielt werden können."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” has no songs that can play here."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» no tiene canciones que se puedan reproducir aquí."
+          }
+        }
+      }
+    },
     "browser.albums": {
       "extractionState": "stale",
       "localizations": {

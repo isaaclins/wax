@@ -429,20 +429,27 @@ struct ArtistDetailContent: View {
 
     private func albumCardButton(_ album: ArtistAlbumRowViewModel, group: MusicArtistAlbumGroup) -> some View {
         let pinnedItem = album.pinnedAlbum(group: group)
+        // The page's artist made its albums and singles; Go to Artist on one of the others (a
+        // compilation, an album it appears on) looks up the album's own artist (#1068).
+        let artists =
+            group == .album || group == .single
+            ? [MusicArtistRef(id: detail.artist.id, name: detail.artist.name)] : []
+        let target = CollectionMenuTarget.album(pinnedItem, artists: artists)
         // Only this card reads whether its release is pinned, so a pin renders the card it
         // changed and leaves the page and the other cards alone (#852).
         return PinnedValueReader(
             fallback: false,
             value: { [id = pinnedItem.id] in $0.isPinned(id: id) },
-            content: { pinned in albumCardButton(album, pinnedItem: pinnedItem, pinned: pinned) }
+            content: { pinned in albumCardButton(album, menuTarget: target, pinned: pinned) }
         )
     }
 
     private func albumCardButton(
         _ album: ArtistAlbumRowViewModel,
-        pinnedItem: PinnedItem,
+        menuTarget: CollectionMenuTarget,
         pinned: Bool
     ) -> some View {
+        let pinnedItem = menuTarget.pinnedItem
         #if DEBUG
             let _ = ViewBodyTally.record("ArtistAlbumCard:\(album.id):\(pinned ? "pinned" : "not pinned")")
         #endif
@@ -473,7 +480,7 @@ struct ArtistDetailContent: View {
         .draggable(PinnedItemTransfer(item: pinnedItem)) {
             PinnedItemDragPill(item: pinnedItem)
         }
-        .collectionContextMenu(.pinnable(pinnedItem), browserViewModel: browserViewModel)
+        .collectionContextMenu(menuTarget, browserViewModel: browserViewModel)
     }
 
     /// One sentence per card. VoiceOver used to walk the artwork, title, year and

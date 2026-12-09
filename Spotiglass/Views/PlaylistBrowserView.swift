@@ -80,6 +80,8 @@ struct PlaylistBrowserView: View {
     /// their lines clear of it (#474).
     @State private var playerBarHeight: CGFloat = 0
     @State private var signInWaitHold = SignInWaitHold()
+    /// Made once, so handing it down never redraws the cards whose menus read it (#1068).
+    @State private var collectionPlaybackActions: CollectionPlaybackActions
     /// Only written to, so not observed (#422).
     let commandPaletteManager: CommandPaletteManager
     /// Catalog search and profile lookups for the command palette, Search view
@@ -152,6 +154,17 @@ struct PlaylistBrowserView: View {
         self.signInResumptions = signInResumptions
         self.signInPaused = signInPaused
         _browserWidthSampler = State(initialValue: widthSampler)
+        _collectionPlaybackActions = State(
+            initialValue: CollectionPlaybackActions(
+                browser: viewModel, playback: playbackViewModel, queue: queueViewModel))
+    }
+
+    /// The menus' playback entries, only where something can play: without a subscription they
+    /// would all fail (#1068).
+    static func collectionPlaybackActions(
+        _ actions: CollectionPlaybackActions, in mode: BrowserPlaybackMode
+    ) -> CollectionPlaybackActions? {
+        mode == .live ? actions : nil
     }
 
     /// Disconnect only removes Spotify when another service is added; the window then shows that
@@ -509,6 +522,12 @@ struct PlaylistBrowserView: View {
             let _ = ViewBodyTally.record("PlaylistBrowserView")
         #endif
         browserCommandBindings
+            // Play, Shuffle and Add to Queue in every playlist's and album's menu (#1068), only
+            // where something can play.
+            .environment(
+                \.collectionPlaybackActions,
+                Self.collectionPlaybackActions(collectionPlaybackActions, in: playbackMode)
+            )
             .onReceive(queuePanel.didChange) { visible in
                 queueViewModel.setPanelVisible(visible)
                 browserWidthSampler.commitLatestWidth()

@@ -6,18 +6,82 @@ import SwiftUI
 /// the same playlist offer the same entries in the same order (#478).
 enum CollectionMenuTarget: Equatable {
     case playlist(MusicPlaylistSummary)
-    /// An album or artist: the pin it makes is all its menu needs.
+    /// An artist, or a pinned playlist or album in the sidebar: the pin is all it knows.
     case pinnable(PinnedItem)
+    /// An album card, with the artists the card already names by ID, so Go to Artist opens
+    /// one at once. A pin knows none; Go to Artist looks them up then (#1068).
+    case album(PinnedItem, artists: [MusicArtistRef])
 
     var pinnedItem: PinnedItem {
         switch self {
         case .playlist(let summary): .playlist(summary)
-        case .pinnable(let item): item
+        case .pinnable(let item), .album(let item, _): item
+        }
+    }
+
+    /// What Play, Shuffle and Add to Queue act on: a playlist or an album, never an artist,
+    /// a song or Liked Songs (#1068).
+    var playableCollection: PlayableCollection? {
+        switch self {
+        case .playlist(let summary):
+            return PlayableCollection(kind: .playlist, id: summary.id, title: summary.name, artists: [])
+        case .album(let item, let artists):
+            return PlayableCollection(pin: item, artists: artists)
+        case .pinnable(let item):
+            return PlayableCollection(pin: item, artists: [])
         }
     }
 }
 
+/// A playlist or an album as a whole, for the menu's Play, Shuffle, Add to Queue and (albums)
+/// Go to Artist (#1068).
+struct PlayableCollection: Equatable {
+    enum Kind: Equatable {
+        case playlist
+        case album
+    }
+
+    let kind: Kind
+    /// The service's own ID, as the playlist or album page is opened with.
+    let id: String
+    let title: String
+    /// The album's artists by ID when the card knew them; empty means look them up.
+    let artists: [MusicArtistRef]
+
+    init(kind: Kind, id: String, title: String, artists: [MusicArtistRef]) {
+        self.kind = kind
+        self.id = id
+        self.title = title
+        self.artists = artists
+    }
+
+    /// A pinned playlist or album; `nil` for every other kind of pin.
+    init?(pin: PinnedItem, artists: [MusicArtistRef]) {
+        let kind: Kind
+        switch pin.kind {
+        case .playlist: kind = .playlist
+        case .album: kind = .album
+        case .artist, .track, .likedSongs: return nil
+        }
+        guard let id = PinnedItem.itemID(ofPinID: pin.id) else { return nil }
+        self.init(kind: kind, id: id, title: pin.title, artists: kind == .album ? artists : [])
+    }
+
+    /// What Play starts, as the page's own Play does: the URI names the service that owns the
+    /// ID (an Apple Music album ID means nothing to Spotify), and `playlistID` marks the
+    /// sidebar row that shows the playing badge.
+    func playbackTarget(service: MusicService = MusicServiceSelection.current) -> DetailHeaderPlaybackTarget {
+        let scheme = service == .appleMusic ? AppleMusicItemMapping.uriScheme : "spotify"
+        let kindName = kind == .album ? "album" : "playlist"
+        return .context(uri: "\(scheme):\(kindName):\(id)", playlistID: id)
+    }
+}
+
 enum CollectionMenuEntry: Equatable {
+    case play
+    case shuffle
+    case addToQueue
+    case goToArtist
     case editPlaylistName
     case deletePlaylist
     case pin
@@ -36,29 +100,101 @@ struct CollectionMenu: Equatable {
 
     var entries: [CollectionMenuEntry] { sections.flatMap { $0 } }
 
+    /// `canPlay` is false where nothing can play (Apple Music without a subscription, or a menu
+    /// outside the browser): the playlist or album then offers only what it did before #1068.
     static func menu(
         for target: CollectionMenuTarget,
         isPinned: Bool,
         canRename: Bool,
-        canDelete: Bool
+        canDelete: Bool,
+        canPlay: Bool = false
     ) -> CollectionMenu {
-        let pinSection: [CollectionMenuEntry] = [isPinned ? .unpin : .pin]
-        guard case .playlist = target, canRename else {
-            return CollectionMenu(sections: [pinSection])
+        var sections: [[CollectionMenuEntry]] = []
+        // Play, Shuffle and Add to Queue come first, as in Spotify's and the Music app's menus.
+        if canPlay, let collection = target.playableCollection {
+            sections.append([.play, .shuffle, .addToQueue])
+            if collection.kind == .album {
+                sections.append([.goToArtist])
+            }
         }
         // Delete only shows for a playlist the user may also rename, as in the sidebar.
-        let editSection: [CollectionMenuEntry] = canDelete ? [.editPlaylistName, .deletePlaylist] : [.editPlaylistName]
-        return CollectionMenu(sections: [editSection, pinSection])
+        if case .playlist = target, canRename {
+            sections.append(canDelete ? [.editPlaylistName, .deletePlaylist] : [.editPlaylistName])
+        }
+        sections.append([isPinned ? .unpin : .pin])
+        return CollectionMenu(sections: sections)
     }
 
-    static func title(for entry: CollectionMenuEntry, placement: Placement) -> String {
-        switch entry {
-        case .editPlaylistName: SpotiglassL10n.string("browser.editPlaylistName")
-        case .deletePlaylist: SpotiglassL10n.string("browser.deletePlaylist")
-        case .pin: SpotiglassL10n.string("browser.pin")
-        case .unpin: SpotiglassL10n.string(placement == .sidebar ? "browser.unpin.short" : "browser.unpin")
-        }
+    /// `locale` is for views that follow a language switch on their own (the pinned rows).
+    static func title(for entry: CollectionMenuEntry, placement: Placement, locale: Locale? = nil) -> String {
+        let key =
+            switch entry {
+            case .play: "playback.play"
+            case .shuffle: "menu.playback.shuffle"
+            case .addToQueue: "browser.addToQueue"
+            case .goToArtist: "browser.collection.goToArtist"
+            case .editPlaylistName: "browser.editPlaylistName"
+            case .deletePlaylist: "browser.deletePlaylist"
+            case .pin: "browser.pin"
+            case .unpin: placement == .sidebar ? "browser.unpin.short" : "browser.unpin"
+            }
+        guard let locale else { return SpotiglassL10n.string(key) }
+        return SpotiglassL10n.string(key, locale: locale)
     }
+}
+
+/// Play, Shuffle, Add to Queue and Go to Artist for a whole playlist or album (#1068). The
+/// browser makes one, as it owns the player and the queue, and hands it down; without one
+/// (nothing can play here) the menus leave those entries out. A class, made once, so handing
+/// it down never redraws the cards that read it.
+@MainActor
+final class CollectionPlaybackActions {
+    private let browser: PlaylistBrowserViewModel
+    private let playback: PlaybackSessionViewModel
+    private weak var queue: QueueViewModel?
+    /// The Add to Queue that is running. A new one stops it, so two never feed the queue at once
+    /// and a long one can be replaced.
+    private var queueTask: Task<Void, Never>?
+
+    init(browser: PlaylistBrowserViewModel, playback: PlaybackSessionViewModel, queue: QueueViewModel) {
+        self.browser = browser
+        self.playback = playback
+        self.queue = queue
+    }
+
+    /// Runs `entry` when it is one of the playback entries; false for every other entry.
+    @discardableResult
+    func perform(_ entry: CollectionMenuEntry, on collection: PlayableCollection) -> Bool {
+        let playback = playback
+        let browser = browser
+        let queue = queue
+        switch entry {
+        case .play:
+            Task { await DetailHeaderPlayback.play(target: collection.playbackTarget(), using: playback) }
+        case .shuffle:
+            Task { await DetailHeaderPlayback.shuffleAndPlay(target: collection.playbackTarget(), using: playback) }
+        case .addToQueue:
+            queueTask?.cancel()
+            queueTask = Task {
+                await browser.enqueueCollection(
+                    collection,
+                    enqueue: { uris in
+                        await queue?.addToQueue(uris: uris) ?? QueueEnqueueResult(requested: uris.count, enqueued: 0)
+                    },
+                    queueRefusal: { queue?.lastError?.message }
+                )
+            }
+        case .goToArtist:
+            Task { await browser.openArtist(ofAlbum: collection) }
+        case .editPlaylistName, .deletePlaylist, .pin, .unpin:
+            return false
+        }
+        return true
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var collectionPlaybackActions: CollectionPlaybackActions? = nil
 }
 
 /// The menu's buttons. The same list backs the right-click menu and the VoiceOver actions.
@@ -131,6 +267,7 @@ struct CollectionContextMenuModifier: ViewModifier {
     /// this menu alone; observing the store ran every card's menu on each pin (#852).
     @Environment(\.pinnedItemsStoreReference) private var pinnedStore
     @Environment(\.collectionMenusInNativeTable) private var inNativeTable
+    @Environment(\.collectionPlaybackActions) private var playbackActions
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -201,12 +338,18 @@ struct CollectionContextMenuModifier: ViewModifier {
             for: target,
             isPinned: isPinned,
             canRename: canRename,
-            canDelete: canDelete
+            canDelete: canDelete,
+            canPlay: playbackActions != nil
         )
     }
 
     func perform(_ entry: CollectionMenuEntry, on target: CollectionMenuTarget) {
+        if let collection = target.playableCollection, playbackActions?.perform(entry, on: collection) == true {
+            return
+        }
         switch entry {
+        case .play, .shuffle, .addToQueue, .goToArtist:
+            return
         case .editPlaylistName:
             guard case .playlist(let summary) = target else { return }
             Task { await browserViewModel.openPlaylistForNameEditing(summary) }

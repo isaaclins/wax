@@ -45,6 +45,7 @@
 		SRC000000000000000000001C /* CatalogSearchViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC000000000000000008001C /* CatalogSearchViewModel.swift */; };
 		BB10000000000000000000003 /* MusicBrowsingProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB10000000000000000000013 /* MusicBrowsingProvider.swift */; };
 		SRC0000000000000000000021 /* PlaylistBrowserViewModel+LibraryContinuation.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC0000000000000000080021 /* PlaylistBrowserViewModel+LibraryContinuation.swift */; };
+		F10680000000000000000001 /* PlaylistBrowserViewModel+CollectionPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10680000000000000000002 /* PlaylistBrowserViewModel+CollectionPlayback.swift */; };
 		SRC0000000000000000000020 /* LibraryContinuation.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC0000000000000000080020 /* LibraryContinuation.swift */; };
 		BB10000000000000000000004 /* MusicBrowsingCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB10000000000000000000014 /* MusicBrowsingCache.swift */; };
 		BB10000000000000000000005 /* BrowsingLoadState.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB10000000000000000000015 /* BrowsingLoadState.swift */; };
@@ -605,6 +606,7 @@
 		SRC000000000000000008001C /* CatalogSearchViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogSearchViewModel.swift; sourceTree = "<group>"; };
 		BB10000000000000000000013 /* MusicBrowsingProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicBrowsingProvider.swift; sourceTree = "<group>"; };
 		SRC0000000000000000080021 /* PlaylistBrowserViewModel+LibraryContinuation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaylistBrowserViewModel+LibraryContinuation.swift"; sourceTree = "<group>"; };
+		F10680000000000000000002 /* PlaylistBrowserViewModel+CollectionPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaylistBrowserViewModel+CollectionPlayback.swift"; sourceTree = "<group>"; };
 		SRC0000000000000000080020 /* LibraryContinuation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryContinuation.swift; sourceTree = "<group>"; };
 		BB10000000000000000000014 /* MusicBrowsingCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicBrowsingCache.swift; sourceTree = "<group>"; };
 		BB10000000000000000000015 /* BrowsingLoadState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowsingLoadState.swift; sourceTree = "<group>"; };
@@ -1594,6 +1596,7 @@
 				BB10000000000000000000013 /* MusicBrowsingProvider.swift */,
 				0ACA3642465E0A081CFDE5F3 /* MusicServiceErrors.swift */,
 				SRC0000000000000000080021 /* PlaylistBrowserViewModel+LibraryContinuation.swift */,
+				F10680000000000000000002 /* PlaylistBrowserViewModel+CollectionPlayback.swift */,
 				SRC0000000000000000080020 /* LibraryContinuation.swift */,
 				BB10000000000000000000014 /* MusicBrowsingCache.swift */,
 				BB10000000000000000000015 /* BrowsingLoadState.swift */,
@@ -2071,6 +2074,7 @@
 				SRC000000000000000000001C /* CatalogSearchViewModel.swift in Sources */,
 				BB10000000000000000000003 /* MusicBrowsingProvider.swift in Sources */,
 				SRC0000000000000000000021 /* PlaylistBrowserViewModel+LibraryContinuation.swift in Sources */,
+				F10680000000000000000001 /* PlaylistBrowserViewModel+CollectionPlayback.swift in Sources */,
 				SRC0000000000000000000020 /* LibraryContinuation.swift in Sources */,
 				BB10000000000000000000004 /* MusicBrowsingCache.swift in Sources */,
 				BB10000000000000000000005 /* BrowsingLoadState.swift in Sources */,
