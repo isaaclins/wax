@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.214] - 2026-12-09
+
+### Fixed
+
+- Dragging songs onto a playlist in the sidebar only pinned them to the sidebar. The playlist did not change, and nothing lit up while the songs were held over it. Dropping one song or several selected songs on a playlist you can edit adds them to that playlist, and the playlist highlights while you hold songs over it. ([#1058](https://github.com/isaaclins/wax/issues/1058), [#1078](https://github.com/isaaclins/wax/pull/1078))
+
 ## [0.8.213] - 2026-12-09
 
 ### Fixed
