@@ -1434,6 +1434,33 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertEqual(log.albums.map(\.1), [song.id])
     }
 
+    /// VoiceOver reads a row as one label. Where the row shows the album, the label names it too,
+    /// so the row's Go to Album action isn't the only sign of which album the song is on; where
+    /// the row doesn't show it (an album's own page), the label stays as it was.
+    func testVoiceOverHearsTheAlbumWhereTheRowShowsIt() throws {
+        let log = NavigationLog()
+        let song = savedAppleMusicSong(album: "Days Before Rodeo")
+        func label(showsAlbum: Bool) throws -> String {
+            let row = TrackListRow(
+                trackNumber: 1, track: song, playURI: { _ in }, togglePlayPause: {}, isCurrent: false,
+                isPlaying: false, openArtist: { _ in }
+            )
+            .pinnedItemsStore(pinnedStore())
+            .environment(\.trackRowShowsAlbum, showsAlbum)
+            .environment(\.songNavigation, log.navigation)
+            ViewTestHost.host(row)
+            // The row's whole label starts with its number and title.
+            let whole = try row.inspect().find(where: {
+                (try? $0.accessibilityLabel().string())?.hasPrefix("1. Burn This Down") == true
+            })
+            return try whole.accessibilityLabel().string()
+        }
+        let shown = try label(showsAlbum: true)
+        let hidden = try label(showsAlbum: false)
+        XCTAssertTrue(shown.contains("Days Before Rodeo"), shown)
+        XCTAssertFalse(hidden.contains("Days Before Rodeo"), hidden)
+    }
+
     /// A song on no album (an episode, a local file) has no album name to show or click.
     func testASongOnNoAlbumShowsNoAlbumColumn() throws {
         let log = NavigationLog()
