@@ -312,7 +312,8 @@ struct TrackListRow: View {
                 format: SpotiglassL10n.string("browser.trackRow.accessibility"),
                 "\(trackNumber)",
                 track.title,
-                // The album too where the row shows it (#1065), so VoiceOver hears what Go to Album opens.
+                // The album too in a list that shows albums (#1065), so VoiceOver hears what Go to
+                // Album opens; also when a narrow window has made room by hiding the column.
                 albumColumn.map { "\(track.subtitle), \($0.name)" } ?? track.subtitle,
                 track.durationText,
                 accessibilityStatusSuffix(isPinned: isPinned)

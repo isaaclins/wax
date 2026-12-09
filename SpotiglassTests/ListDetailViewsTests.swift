@@ -1434,10 +1434,10 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertEqual(log.albums.map(\.1), [song.id])
     }
 
-    /// VoiceOver reads a row as one label. Where the row shows the album, the label names it too,
-    /// so the row's Go to Album action isn't the only sign of which album the song is on; where
-    /// the row doesn't show it (an album's own page), the label stays as it was.
-    func testVoiceOverHearsTheAlbumWhereTheRowShowsIt() throws {
+    /// VoiceOver reads a row as one label. In a list that shows albums, the label names it too, so
+    /// the row's Go to Album action isn't the only sign of which album the song is on; on an
+    /// album's own page, the label stays as it was.
+    func testVoiceOverHearsTheAlbumInAListThatShowsAlbums() throws {
         let log = NavigationLog()
         let song = savedAppleMusicSong(album: "Days Before Rodeo")
         func label(showsAlbum: Bool) throws -> String {
