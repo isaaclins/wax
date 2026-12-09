@@ -330,6 +330,7 @@ final class CollectionMenuAnchorView: NSView {
         super.viewDidMoveToWindow()
         if window == nil {
             Self.anchors.remove(self)
+            Self.stopMonitoringWhenNoCardIsLeft()
         } else {
             Self.anchors.add(self)
             Self.startMonitoring()
@@ -341,6 +342,12 @@ final class CollectionMenuAnchorView: NSView {
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { event in
             MainActor.assumeIsolated { handle(event) }
         }
+    }
+
+    private static func stopMonitoringWhenNoCardIsLeft() {
+        guard let monitor, anchors.allObjects.isEmpty else { return }
+        NSEvent.removeMonitor(monitor)
+        self.monitor = nil
     }
 
     /// Opens the menu of the card under a right-click and swallows the click, or lets it through.
@@ -377,7 +384,10 @@ final class CollectionMenuAnchorView: NSView {
     /// click lands on must be in the same track table as the card, so a right-click on the
     /// player bar floating over Home stays the player bar's.
     static func anchor(at point: NSPoint, in window: NSWindow) -> CollectionMenuAnchorView? {
-        guard let hit = window.contentView?.hitTest(point) else { return nil }
+        // A sheet or alert in front (Delete playlist…) keeps the cards behind it out of reach.
+        guard window.attachedSheet == nil, NSApp.modalWindow == nil,
+            let hit = window.contentView?.hitTest(point)
+        else { return nil }
         return anchors.allObjects
             .filter { anchor in
                 guard anchor.window === window, !anchor.isHiddenOrHasHiddenAncestor,

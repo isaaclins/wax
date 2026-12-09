@@ -566,6 +566,21 @@ final class CollectionContextMenuTests: XCTestCase {
 
         try await checkEveryCard("at first", albums: albums)
 
+        // A sheet in front (the Delete playlist… alert) keeps the cards behind it out of reach: a
+        // right-click there used to open a card's menu under the open alert.
+        let coverBehindSheet = try center(of: "Awake, Tycho")
+        let sheet = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 300, height: 120), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        window.beginSheet(sheet) { _ in }
+        await AppKitTestSupport.settle()
+        XCTAssertNil(
+            CollectionMenuAnchorView.anchor(at: coverBehindSheet, in: window),
+            "a right-click behind a sheet opened a card's menu")
+        window.endSheet(sheet)
+        await AppKitTestSupport.settle()
+        XCTAssertNotNil(CollectionMenuAnchorView.anchor(at: coverBehindSheet, in: window))
+
         // VoiceOver's Show Menu (VO-Shift-M) opens the same menu: the card lost SwiftUI's menu,
         // which used to answer it.
         func showMenu(on label: String) throws -> NSMenu? {
