@@ -130,6 +130,32 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
             SpotiglassL10n.format("playlist.mutation.removedFromPlaylist", Int64(2), "Spotiglass test"))
     }
 
+    /// Delete pressed again while the first removal still waits for the service sends nothing: on
+    /// Apple Music the same songs again would take out a second copy or report them missing.
+    func testASecondDeleteBeforeTheServiceAnswersRemovesNothingMore() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.playlists = [playlist("-1", "Spotiglass test")]
+        let gate = LibraryEditsGate()
+        api.removeGate = gate
+        let viewModel = await makeViewModel(api)
+        let removal = try XCTUnwrap(viewModel.deleteKeyRemoval(of: [row("-30", position: 1)], onPage: "-1"))
+
+        let first = Task { await viewModel.perform(removal) }
+        let started = await AppKitTestSupport.settle(until: { viewModel.isRunningDeleteKeyRemoval })
+        XCTAssertTrue(started, "the first removal never started")
+        await viewModel.perform(removal)
+        gate.open()
+        await first.value
+
+        XCTAssertEqual(api.calls.filter { $0.hasPrefix("removeTracks") }, ["removeTracks(-1)"])
+        XCTAssertEqual(api.removals.count, 1)
+        XCTAssertFalse(viewModel.isRunningDeleteKeyRemoval)
+
+        // Once it answered, the next Delete removes again.
+        await viewModel.perform(removal)
+        XCTAssertEqual(api.removals.count, 2)
+    }
+
     /// An album page has no Remove, so its list has no Delete: the key does nothing there.
     func testAnAlbumPageHasNoDelete() async throws {
         let viewModel = await makeViewModel(LibraryEditsMockAPI(edits: .all))
@@ -966,6 +992,7 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
         async throws -> String?
     {
         if let error = error ?? removeError { throw error }
+        await removeGate?.wait()
         removals += items
         calls.append("removeTracks(\(playlistID))")
         return nil
@@ -992,6 +1019,8 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
 
     /// Holds Save to Library until `open()`.
     var saveGate: LibraryEditsGate?
+    /// Holds a playlist removal until opened.
+    var removeGate: LibraryEditsGate?
 
     /// What the next saves do, in turn, before `error`: a failure, or `nil` to go through.
     var saveOutcomes: [Error?] = []

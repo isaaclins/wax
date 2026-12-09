@@ -103,6 +103,10 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// ("Added 4 tracks to My Workout"). Read+set by views; auto-clears. Looked up when shown,
     /// so a toast on screen follows a language switch (#571).
     @Published var trackMutationToast: ToastMessage?
+    /// A Delete key removal still waiting for the service (#1066). Another Delete meanwhile would
+    /// send the same songs again: Apple Music then takes out a second copy of a song or reports it
+    /// missing. Nothing on screen reads it.
+    var isRunningDeleteKeyRemoval = false
     /// Where the browser is. Kept in ``navigation`` rather than published here: everything that
     /// observes the browser (the window, Home, the page, the queue column, the toolbar) ran again
     /// on each page change before the sidebar could show the new row, and a sidebar click or a

@@ -106,8 +106,12 @@ extension PlaylistBrowserViewModel {
         return .fromPlaylist(playlistRows, playlistID: playlistID)
     }
 
-    /// Runs a Delete key removal as the songs' menu runs its Remove.
+    /// Runs a Delete key removal as the songs' menu runs its Remove. A Delete pressed again before
+    /// the service answered does nothing: the songs are still selected until then.
     func perform(_ removal: TrackDeleteKeyRemoval) async {
+        guard !isRunningDeleteKeyRemoval else { return }
+        isRunningDeleteKeyRemoval = true
+        defer { isRunningDeleteKeyRemoval = false }
         switch removal {
         case .fromPlaylist(let rows, let playlistID):
             await removeRowsFromPlaylist(
