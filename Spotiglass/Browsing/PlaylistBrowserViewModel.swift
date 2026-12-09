@@ -83,6 +83,9 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// the save is done: a second order sent meanwhile would count positions from one the
     /// service doesn't have yet, and one save runs at a time.
     @Published internal(set) var reorderingPlaylistID: String?
+    /// How each playlist page lists its songs, by playlist ID (#1052). A playlist without an
+    /// entry lists them in its saved order. Kept for the session, like the page's scroll spot.
+    @Published var playlistTrackSorts: [String: PlaylistTrackSort] = [:]
     /// Counts the new orders the service took per playlist, as each save ends (#543): a read of the
     /// playlist that started before one of them ended lists the old order and isn't shown. A save
     /// that changed nothing doesn't count, so a read it crossed (maybe with changes made

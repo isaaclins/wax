@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F10520000000000000000005 /* PlaylistTrackSortTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10520000000000000000006 /* PlaylistTrackSortTests.swift */; };
+		F10520000000000000000003 /* PlaylistTrackSortMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10520000000000000000004 /* PlaylistTrackSortMenu.swift */; };
+		F10520000000000000000001 /* PlaylistTrackSort.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10520000000000000000002 /* PlaylistTrackSort.swift */; };
 		F982000000000000000000B4 /* LikedSongsHubTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F982000000000000000000A4 /* LikedSongsHubTests.swift */; };
 		F982000000000000000000B5 /* NowPlayingLikeButtonTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F982000000000000000000A5 /* NowPlayingLikeButtonTests.swift */; };
 		F982000000000000000000B3 /* NowPlayingLikeButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = F982000000000000000000A3 /* NowPlayingLikeButton.swift */; };
@@ -559,6 +562,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		F10520000000000000000006 /* PlaylistTrackSortTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistTrackSortTests.swift; sourceTree = "<group>"; };
+		F10520000000000000000004 /* PlaylistTrackSortMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistTrackSortMenu.swift; sourceTree = "<group>"; };
+		F10520000000000000000002 /* PlaylistTrackSort.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistTrackSort.swift; sourceTree = "<group>"; };
 		F982000000000000000000A4 /* LikedSongsHubTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LikedSongsHubTests.swift; sourceTree = "<group>"; };
 		F982000000000000000000A5 /* NowPlayingLikeButtonTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingLikeButtonTests.swift; sourceTree = "<group>"; };
 		F982000000000000000000A3 /* NowPlayingLikeButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingLikeButton.swift; sourceTree = "<group>"; };
@@ -1346,6 +1352,7 @@
 				35406AC7882550669DD4911F /* PageChangeRenderScopeTests.swift */,
 				TST00000000000000000101B1 /* PlaylistBrowserLibraryEditsTests.swift */,
 				F54300000000000000000004 /* PlaylistTrackReorderTests.swift */,
+				F10520000000000000000006 /* PlaylistTrackSortTests.swift */,
 				F59600000000000000000002 /* PartialLibraryEditTests.swift */,
 				TST00000000000000000101B0 /* AppleMusicLibraryEditorTests.swift */,
 				TST00000000000000000100A0 /* AppleMusicPlaybackProviderTests.swift */,
@@ -1611,6 +1618,7 @@
 				F982000000000000000000A2 /* PlaylistBrowserViewModel+LikedSongsHub.swift */,
 				SRC00000000000000000800B6 /* PlaylistBrowserViewModel+LibraryEdits.swift */,
 				F54300000000000000000002 /* PlaylistTrackReorder.swift */,
+				F10520000000000000000002 /* PlaylistTrackSort.swift */,
 				D40000000000000000000030 /* PlaylistBrowserViewModel+SidebarAndAlbumSelection.swift */,
 				D40000000000000000000031 /* PlaylistBrowserViewModel+MainSurfaceRefresh.swift */,
 				D40000000000000000000032 /* PlaylistBrowserViewModel+AdjacentPlaylistNavigation.swift */,
@@ -1688,6 +1696,7 @@
 				E60000000000000000000054 /* PlaylistListRow.swift */,
 				E60000000000000000000055 /* PlaylistDetailContent.swift */,
 				SRC0000000000000000080022 /* DetailHeaderActions.swift */,
+				F10520000000000000000004 /* PlaylistTrackSortMenu.swift */,
 				SRC000000000000000008001D /* CatalogSearchView.swift */,
 				E60000000000000000000056 /* PlaylistsSidebarSection.swift */,
 				E60000000000000000000057 /* LibrarySidebarRowViews.swift */,
@@ -2089,6 +2098,7 @@
 				F982000000000000000000B2 /* PlaylistBrowserViewModel+LikedSongsHub.swift in Sources */,
 				SRC00000000000000000000B6 /* PlaylistBrowserViewModel+LibraryEdits.swift in Sources */,
 				F54300000000000000000001 /* PlaylistTrackReorder.swift in Sources */,
+				F10520000000000000000001 /* PlaylistTrackSort.swift in Sources */,
 				D40000000000000000000073 /* PlaylistBrowserViewModel+SidebarAndAlbumSelection.swift in Sources */,
 				D40000000000000000000074 /* PlaylistBrowserViewModel+MainSurfaceRefresh.swift in Sources */,
 				D40000000000000000000075 /* PlaylistBrowserViewModel+AdjacentPlaylistNavigation.swift in Sources */,
@@ -2106,6 +2116,7 @@
 				E60000000000000000000004 /* PlaylistListRow.swift in Sources */,
 				E60000000000000000000005 /* PlaylistDetailContent.swift in Sources */,
 				SRC0000000000000000000022 /* DetailHeaderActions.swift in Sources */,
+				F10520000000000000000003 /* PlaylistTrackSortMenu.swift in Sources */,
 				SRC000000000000000000001D /* CatalogSearchView.swift in Sources */,
 				E60000000000000000000006 /* PlaylistsSidebarSection.swift in Sources */,
 				E60000000000000000000007 /* LibrarySidebarRowViews.swift in Sources */,
@@ -2289,6 +2300,7 @@
 				9E4547F812BDD58FD9621E1F /* PageChangeRenderScopeTests.swift in Sources */,
 				TST00000000000000000001B1 /* PlaylistBrowserLibraryEditsTests.swift in Sources */,
 				F54300000000000000000003 /* PlaylistTrackReorderTests.swift in Sources */,
+				F10520000000000000000005 /* PlaylistTrackSortTests.swift in Sources */,
 				F59600000000000000000001 /* PartialLibraryEditTests.swift in Sources */,
 				TST00000000000000000001B0 /* AppleMusicLibraryEditorTests.swift in Sources */,
 				TST00000000000000000000A0 /* AppleMusicPlaybackProviderTests.swift in Sources */,
