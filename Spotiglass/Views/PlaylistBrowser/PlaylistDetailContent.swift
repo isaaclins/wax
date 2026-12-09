@@ -262,7 +262,8 @@ struct PlaylistDetailContent: View {
                             },
                             prepareMenus: prepareTrackMenus
                         ),
-                        rowContentKey: rowContentKey
+                        rowContentKey: rowContentKey,
+                        reveal: browserViewModel.detailTrackSelection.reveal
                     )
                 }
                 // A new sort lists the songs in a new list: the list worked out a move for each of

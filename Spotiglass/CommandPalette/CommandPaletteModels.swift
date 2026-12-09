@@ -46,6 +46,9 @@ enum CommandPaletteCommandID {
     /// Opens an album result through the browser's existing album-detail path.
     /// This is an internal palette-result action, not an editable keymap command.
     static let openAlbum = "navigation.album.open"
+    /// Opens the list the song in the player bar plays from and selects its row, or the song's
+    /// album (#1062). Default ⌘L, the Music app's chord.
+    static let goToCurrentSong = "navigation.currentSong.reveal"
     /// Opens the dedicated full-window catalog Search view. Default ⌘F.
     static let openSearch = "navigation.search.open"
     /// Pin the currently-selected palette result. Default ⌘↩ in `.paletteOpen`.

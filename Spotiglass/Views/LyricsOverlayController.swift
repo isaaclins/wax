@@ -60,6 +60,8 @@ private enum LyricsOverlayGlobalCommands {
         CommandPaletteCommandID.previousTrack,
         CommandPaletteCommandID.toggleQueue,
         CommandPaletteCommandID.toggleSidebar,
+        // Closes the lyrics on its way to the song's list (#1062).
+        CommandPaletteCommandID.goToCurrentSong,
         CommandPaletteCommandID.openPalette,
         CommandPaletteCommandID.openSettings,
         // Switching service is app-wide (`.always`) and clears the lyrics on its way (#399).

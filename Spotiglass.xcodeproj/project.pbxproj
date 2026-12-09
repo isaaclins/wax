@@ -118,6 +118,7 @@
 		D4000000000000000000003D /* PlaylistBrowserViewModel+ErrorMapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4000000000000000000002D /* PlaylistBrowserViewModel+ErrorMapping.swift */; };
 		D40000000000000000000071 /* PlaylistBrowserViewModel+PlaylistLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4000000000000000000002E /* PlaylistBrowserViewModel+PlaylistLibrary.swift */; };
 		D40000000000000000000072 /* PlaylistBrowserViewModel+DetailSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4000000000000000000002F /* PlaylistBrowserViewModel+DetailSession.swift */; };
+		F10620000000000000000002 /* PlaylistBrowserViewModel+GoToCurrentSong.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10620000000000000000001 /* PlaylistBrowserViewModel+GoToCurrentSong.swift */; };
 		D40000000000000000000073 /* PlaylistBrowserViewModel+SidebarAndAlbumSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000030 /* PlaylistBrowserViewModel+SidebarAndAlbumSelection.swift */; };
 		D40000000000000000000074 /* PlaylistBrowserViewModel+MainSurfaceRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000031 /* PlaylistBrowserViewModel+MainSurfaceRefresh.swift */; };
 		D40000000000000000000075 /* PlaylistBrowserViewModel+AdjacentPlaylistNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000032 /* PlaylistBrowserViewModel+AdjacentPlaylistNavigation.swift */; };
@@ -393,6 +394,7 @@
 		TST0000000000000000000102 /* LyricsOverlayControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000010102 /* LyricsOverlayControllerTests.swift */; };
 		TST0000000000000000000103 /* CommandPaletteManagerKeyEventTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000010103 /* CommandPaletteManagerKeyEventTests.swift */; };
 		LPO439000000000000000013 /* LyricsPopOutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = LPO439000000000000000003 /* LyricsPopOutTests.swift */; };
+		F10620000000000000000004 /* GoToCurrentSongTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10620000000000000000003 /* GoToCurrentSongTests.swift */; };
 		TST0000000000000000000104 /* CommandPaletteShortcutCoverageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000010104 /* CommandPaletteShortcutCoverageTests.swift */; };
 		TST0000000000000000000105 /* CommandPaletteEventMonitorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000010105 /* CommandPaletteEventMonitorTests.swift */; };
 		TST0000000000000000000106 /* RootViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000010106 /* RootViewTests.swift */; };
@@ -678,6 +680,7 @@
 		D4000000000000000000002D /* PlaylistBrowserViewModel+ErrorMapping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaylistBrowserViewModel+ErrorMapping.swift"; sourceTree = "<group>"; };
 		D4000000000000000000002E /* PlaylistBrowserViewModel+PlaylistLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaylistBrowserViewModel+PlaylistLibrary.swift"; sourceTree = "<group>"; };
 		D4000000000000000000002F /* PlaylistBrowserViewModel+DetailSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaylistBrowserViewModel+DetailSession.swift"; sourceTree = "<group>"; };
+		F10620000000000000000001 /* PlaylistBrowserViewModel+GoToCurrentSong.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaylistBrowserViewModel+GoToCurrentSong.swift"; sourceTree = "<group>"; };
 		D40000000000000000000030 /* PlaylistBrowserViewModel+SidebarAndAlbumSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaylistBrowserViewModel+SidebarAndAlbumSelection.swift"; sourceTree = "<group>"; };
 		D40000000000000000000031 /* PlaylistBrowserViewModel+MainSurfaceRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaylistBrowserViewModel+MainSurfaceRefresh.swift"; sourceTree = "<group>"; };
 		D40000000000000000000032 /* PlaylistBrowserViewModel+AdjacentPlaylistNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaylistBrowserViewModel+AdjacentPlaylistNavigation.swift"; sourceTree = "<group>"; };
@@ -1017,6 +1020,7 @@
 		TST0000000000000000010102 /* LyricsOverlayControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsOverlayControllerTests.swift; sourceTree = "<group>"; };
 		TST0000000000000000010103 /* CommandPaletteManagerKeyEventTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteManagerKeyEventTests.swift; sourceTree = "<group>"; };
 		LPO439000000000000000003 /* LyricsPopOutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsPopOutTests.swift; sourceTree = "<group>"; };
+		F10620000000000000000003 /* GoToCurrentSongTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoToCurrentSongTests.swift; sourceTree = "<group>"; };
 		TST0000000000000000010104 /* CommandPaletteShortcutCoverageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteShortcutCoverageTests.swift; sourceTree = "<group>"; };
 		TST0000000000000000010105 /* CommandPaletteEventMonitorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteEventMonitorTests.swift; sourceTree = "<group>"; };
 		TST0000000000000000010106 /* RootViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootViewTests.swift; sourceTree = "<group>"; };
@@ -1429,6 +1433,7 @@
 				F982000000000000000000A4 /* LikedSongsHubTests.swift */,
 				F982000000000000000000A5 /* NowPlayingLikeButtonTests.swift */,
 				LPO439000000000000000003 /* LyricsPopOutTests.swift */,
+				F10620000000000000000003 /* GoToCurrentSongTests.swift */,
 				ACEC7C74993E8046CCBBAEF2 /* LyricsTimingHoldTests.swift */,
 				229A9559D6BDA3D94DA53A79 /* MainWindowLanguageSwitchTests.swift */,
 				F57600000000000000000002 /* CommandPaletteRateLimitLanguageSwitchTests.swift */,
@@ -1616,6 +1621,7 @@
 				D4000000000000000000002A /* PlaylistBrowserViewModel+Navigation.swift */,
 				D4000000000000000000002E /* PlaylistBrowserViewModel+PlaylistLibrary.swift */,
 				D4000000000000000000002F /* PlaylistBrowserViewModel+DetailSession.swift */,
+				F10620000000000000000001 /* PlaylistBrowserViewModel+GoToCurrentSong.swift */,
 				D40000000000000000000041 /* PlaylistBrowserViewModel+TrackMutations.swift */,
 				F982000000000000000000A1 /* LikedSongsHub.swift */,
 				F982000000000000000000A2 /* PlaylistBrowserViewModel+LikedSongsHub.swift */,
@@ -2096,6 +2102,7 @@
 				D4000000000000000000003A /* PlaylistBrowserViewModel+Navigation.swift in Sources */,
 				D40000000000000000000071 /* PlaylistBrowserViewModel+PlaylistLibrary.swift in Sources */,
 				D40000000000000000000072 /* PlaylistBrowserViewModel+DetailSession.swift in Sources */,
+				F10620000000000000000002 /* PlaylistBrowserViewModel+GoToCurrentSong.swift in Sources */,
 				D40000000000000000000091 /* PlaylistBrowserViewModel+TrackMutations.swift in Sources */,
 				F982000000000000000000B1 /* LikedSongsHub.swift in Sources */,
 				F982000000000000000000B2 /* PlaylistBrowserViewModel+LikedSongsHub.swift in Sources */,
@@ -2378,6 +2385,7 @@
 				F982000000000000000000B4 /* LikedSongsHubTests.swift in Sources */,
 				F982000000000000000000B5 /* NowPlayingLikeButtonTests.swift in Sources */,
 				LPO439000000000000000013 /* LyricsPopOutTests.swift in Sources */,
+				F10620000000000000000004 /* GoToCurrentSongTests.swift in Sources */,
 				29BA3B9754F245C2663FE20E /* LyricsTimingHoldTests.swift in Sources */,
 				401E4AC78673A0C53DDD9B0E /* MainWindowLanguageSwitchTests.swift in Sources */,
 				F57600000000000000000001 /* CommandPaletteRateLimitLanguageSwitchTests.swift in Sources */,

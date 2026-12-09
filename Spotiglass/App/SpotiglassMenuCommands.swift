@@ -88,6 +88,11 @@ struct SpotiglassMenuCommands: Commands {
         isAvailable && hasPlayback && (activeCommandPaletteManager?.canSkipTrack ?? false)
     }
 
+    /// Dims with nothing in the player bar (#1062).
+    var isGoToCurrentSongEnabled: Bool {
+        isAvailable && (activeCommandPaletteManager?.canGoToCurrentSong ?? false)
+    }
+
     var isPlaybackToggleEnabled: Bool {
         isAvailable && (activeCommandPaletteManager?.canTogglePlayback ?? false)
     }
@@ -261,6 +266,14 @@ struct SpotiglassMenuCommands: Commands {
             }
             .keyboardShortcut(keymapShortcut(for: CommandPaletteCommandID.previousTrack))
             .disabled(!isSkipEnabled)
+
+            // The Music app's Controls › Go to Current Song, on its ⌘L (#1062).
+            Button(SpotiglassL10n.string("palette.command.navigation.currentSong.reveal.title", locale: currentLocale))
+            {
+                run(CommandPaletteCommandID.goToCurrentSong)
+            }
+            .keyboardShortcut(keymapShortcut(for: CommandPaletteCommandID.goToCurrentSong))
+            .disabled(!isGoToCurrentSongEnabled)
 
             Divider()
 

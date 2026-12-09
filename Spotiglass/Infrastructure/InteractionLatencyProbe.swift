@@ -362,6 +362,17 @@ final class InteractionLatencyProbe {
                 }
             ),
             Step(
+                id: "page.currentSong",
+                title: "⌘L goes to the song that's playing",
+                // The sample song plays from no list in Wax, so its album opens (#1062).
+                prepare: { await $0.showPage(.home) },
+                start: { probe in
+                    guard let browser = probe.browser else { return nil }
+                    probe.press(.l, [.command])
+                    return { browser.detailState != .loaded(.home) }
+                }
+            ),
+            Step(
                 id: "page.sidebarClick",
                 title: "Click a playlist in the sidebar",
                 prepare: { probe in
