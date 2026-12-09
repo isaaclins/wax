@@ -439,7 +439,7 @@ private struct LyricsPopOutChrome<Body: View, StripLine: View>: View {
         // Dragging the glass anywhere but on a control or the lyrics moves the window. AppKit's own
         // dragging only works on the hidden title bar's strip, which now lies over the clear room
         // above the glass (#993).
-        .gesture(WindowDragGesture())
+        .gesture(LyricsPopOutWindow.drag)
         .allowsWindowActivationEvents(true)
         .overlay(alignment: .top) {
             LyricsPopOutGlassImage(.rim)

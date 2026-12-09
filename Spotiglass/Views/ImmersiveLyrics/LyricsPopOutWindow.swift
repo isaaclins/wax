@@ -123,6 +123,40 @@ enum LyricsPopOutWindow {
         window.setFrame(frame, display: true)
     }
 
+    /// Where the window and the pointer were when the drag began, and where in the window it
+    /// began: a new start point is a new drag, also after one that was cancelled.
+    private static var dragStart: (origin: NSPoint, pointer: NSPoint, at: CGPoint)?
+
+    /// Dragging the glass moves the window with the pointer. SwiftUI's window drag held the
+    /// window's top 17 pt under the menu bar, and with the clear room above the glass that kept
+    /// the glass 41 pt short of it (#993); moved by the app, the window's top goes up to the menu
+    /// bar like any titled window's, so only that room is left between them.
+    static var drag: some Gesture {
+        DragGesture(minimumDistance: 1)
+            .onChanged { value in followPointer(value) }
+            .onEnded { value in
+                followPointer(value)
+                dragStart = nil
+            }
+    }
+
+    private static func followPointer(_ value: DragGesture.Value) {
+        guard let window else { return }
+        let pointer = NSEvent.mouseLocation
+        if dragStart?.at != value.startLocation {
+            // The first change comes after the pointer moved a little, before the window did: the
+            // drag began that far back. The translation is y-down, the screen's points y-up.
+            dragStart = (
+                window.frame.origin,
+                NSPoint(x: pointer.x - value.translation.width, y: pointer.y + value.translation.height),
+                value.startLocation
+            )
+        }
+        guard let start = dragStart else { return }
+        window.setFrameOrigin(
+            NSPoint(x: start.origin.x + pointer.x - start.pointer.x, y: start.origin.y + pointer.y - start.pointer.y))
+    }
+
     /// Menu commands that act right where you are when the pop-out has focus: they control the
     /// music it shows. Every other menu command belongs to a main window, so that window comes
     /// forward first instead of changing out of sight behind the pop-out.
