@@ -64,6 +64,79 @@ final class SidebarSongDropTests: XCTestCase {
         XCTAssertEqual(SongDragTransfer.songs(on: pasteboard), [])
     }
 
+    /// A song dragged out of a track list and dropped on the sidebar (not on a playlist I can
+    /// edit) pins (#1081). The drop is read the way a real drag delivers it: the item providers
+    /// SwiftUI hands the drop carry no types, and the drag pasteboard holds the pin and the song.
+    /// Before, the sidebar read only the providers, got nothing, and the song never pinned.
+    func testASongDroppedFromATrackListPins() async throws {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("SidebarPinDropTests-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        let song = PinnedItemTransfer(item: .track(try Self.song("song-1")))
+        let songItem = try await Self.dragItem(song)
+        XCTAssertTrue(pasteboard.writeObjects([songItem]))
+        let typelessProviders = [NSItemProvider()]
+        XCTAssertFalse(
+            typelessProviders[0].hasItemConformingToTypeIdentifier(UTType.spotiglassPinnedItem.identifier),
+            "what SwiftUI hands the drop for a track list's drag")
+
+        var pinned: [PinnedItemTransfer] = []
+        let took = SidebarPinDrop.take(typelessProviders, pasteboard: pasteboard) { transfers in
+            pinned.append(contentsOf: transfers)
+            return true
+        }
+
+        XCTAssertTrue(took)
+        XCTAssertEqual(pinned, [song])
+    }
+
+    /// Albums, artists and playlists dragged onto the sidebar still pin, whether the drag left
+    /// them on the pasteboard or only in the drop's item providers.
+    func testAlbumsArtistsAndPlaylistsStillPin() async throws {
+        let album = PinnedItemTransfer(
+            item: PinnedItem(
+                id: "album-1", kind: .album, title: "Album", subtitle: "Artist", artworkURL: nil,
+                spotifyURI: "spotify:album:album-1", isStale: false))
+        let artist = PinnedItemTransfer(
+            item: .artist(MusicArtist(id: "artist-1", name: "M83", imageURL: nil, uri: "spotify:artist:artist-1")))
+        let playlist = PinnedItemTransfer(
+            item: .playlist(PlaylistBrowsingTestFixtures.playlist(id: "X", name: "Road Trip")))
+
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("SidebarPinDropTests-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        for transfer in [album, artist, playlist] {
+            pasteboard.clearContents()
+            let item = try await Self.dragItem(transfer)
+            XCTAssertTrue(pasteboard.writeObjects([item]))
+            var pinned: [PinnedItemTransfer] = []
+            XCTAssertTrue(
+                SidebarPinDrop.take([], pasteboard: pasteboard) {
+                    pinned += $0
+                    return true
+                })
+            XCTAssertEqual(pinned, [transfer], "from the pasteboard: \(transfer.item.kind)")
+        }
+
+        pasteboard.clearContents()
+        for transfer in [album, artist, playlist] {
+            let provider = NSItemProvider()
+            provider.register(transfer)
+            let loaded = expectation(description: "pinned from the item provider")
+            var pinned: [PinnedItemTransfer] = []
+            XCTAssertTrue(
+                SidebarPinDrop.take([provider], pasteboard: pasteboard) {
+                    pinned += $0
+                    loaded.fulfill()
+                    return true
+                })
+            await fulfillment(of: [loaded], timeout: 5)
+            XCTAssertEqual(pinned, [transfer], "from the item provider: \(transfer.item.kind)")
+        }
+
+        // A drop that holds nothing to pin isn't taken.
+        XCTAssertFalse(SidebarPinDrop.take([NSItemProvider()], pasteboard: pasteboard) { _ in true })
+    }
+
     /// Only playlists Add to Playlist lists take a drop: mine, not someone else's I follow.
     func testOnlyMyPlaylistsTakeADrop() {
         let mine = PlaylistBrowsingTestFixtures.playlist(id: "mine", name: "Road Trip")
@@ -168,6 +241,19 @@ final class SidebarSongDropTests: XCTestCase {
             throw XCTSkip("the fixture is not a song")
         }
         return track
+    }
+
+    /// One dragged row as the drag pasteboard holds it: every type the row's drag exports, with
+    /// the bytes it exports for each.
+    private static func dragItem(_ transfer: PinnedItemTransfer) async throws -> NSPasteboardItem {
+        let provider = NSItemProvider()
+        provider.register(transfer)
+        let item = NSPasteboardItem()
+        for type in [UTType.spotiglassPinnedItem, .spotiglassSong]
+        where provider.hasItemConformingToTypeIdentifier(type.identifier) {
+            item.setData(try await data(type, from: provider), forType: NSPasteboard.PasteboardType(type.identifier))
+        }
+        return item
     }
 
     private static func data(_ type: UTType, from provider: NSItemProvider) async throws -> Data {

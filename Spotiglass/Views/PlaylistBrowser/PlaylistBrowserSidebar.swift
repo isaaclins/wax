@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PlaylistBrowserSidebar: View {
     @ObservedObject var viewModel: PlaylistBrowserViewModel
@@ -29,8 +30,8 @@ struct PlaylistBrowserSidebar: View {
     var onSidebarRowClick: (SidebarSelection?) -> Void = { _ in }
     /// Native `List.onMove` reorder of the Library section rows.
     let moveLibraryRows: (IndexSet, Int) -> Void
-    /// Drag-to-pin: a `PinnedItemTransfer` dropped anywhere on the sidebar
-    /// pins the item (appended to the end of the pins group).
+    /// Drag-to-pin: a `PinnedItemTransfer` dropped on a sidebar row pins the item (appended to
+    /// the end of the pins group).
     let pinDroppedTransfers: ([PinnedItemTransfer]) -> Bool
     /// Pinned above the list, under the window buttons: the service switcher (#373).
     var header: AnyView? = nil
@@ -50,6 +51,7 @@ struct PlaylistBrowserSidebar: View {
                     // top and never joins the drag-to-reorder group.
                     SearchSidebarRow(keymapStore: keymapStore)
                         .tag(SidebarSelection.search)
+                        .modifier(SidebarPinDropTarget())
                     PinnedItemsReader { store in
                         libraryRows(store)
                     }
@@ -69,9 +71,9 @@ struct PlaylistBrowserSidebar: View {
                     PlaylistsSidebarSectionHeader(playlistState: viewModel.playlistState)
                 }
             }
-            .dropDestination(for: PinnedItemTransfer.self) { transfers, _ in
-                pinDroppedTransfers(transfers)
-            }
+            // Every row takes the pin drop itself: a drop on the list as a whole never reached a
+            // handler, since the list's rows are what the drag lands on (#1081).
+            .environment(\.sidebarPinDrop, pinDroppedTransfers)
             .onChange(of: navigation.sidebarSelection) { oldValue, newValue in
                 onSidebarListSelectionChange(oldValue, newValue)
             }
@@ -133,6 +135,7 @@ struct PlaylistBrowserSidebar: View {
         ForEach(PlaylistBrowserLibraryActions.libraryRows(order: libraryRowOrder, pinnedItems: store.items)) { row in
             libraryRow(row)
                 .tag(row.sidebarSelectionTag)
+                .modifier(SidebarPinDropTarget())
         }
         .onMove { source, destination in
             moveLibraryRows(source, destination)
@@ -256,6 +259,64 @@ private struct SidebarRepeatClickWatcher: NSViewRepresentable {
             if let table, table.window === anchor?.window { return table }
             table = anchor.flatMap(TrackListTableFocus.table(around:))
             return table
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Pins what is dropped on a sidebar row; set by the sidebar for its rows (#1081).
+    @Entry var sidebarPinDrop: (([PinnedItemTransfer]) -> Bool)? = nil
+}
+
+/// Drag-to-pin on one sidebar row: an album, artist, playlist or song dropped there is
+/// pinned to the Library (#1081). It sits on each row, not on the list: the list's rows are what a
+/// drag lands on, and a drop on the list as a whole never reached its handler.
+struct SidebarPinDropTarget: ViewModifier {
+    @Environment(\.sidebarPinDrop) private var pin
+
+    func body(content: Content) -> some View {
+        if let pin {
+            content
+                .onDrop(of: [.spotiglassPinnedItem], isTargeted: nil) { providers in
+                    SidebarPinDrop.take(providers, pasteboard: NSPasteboard(name: .drag), pin: pin)
+                }
+        } else {
+            content
+        }
+    }
+}
+
+/// What a drop on the sidebar pins (#1081).
+enum SidebarPinDrop {
+    /// Pins what the drag carries on `pasteboard`; when the drag left nothing there, what the
+    /// drop's `providers` hold, once they load. False when the drop holds nothing to pin.
+    @MainActor
+    static func take(
+        _ providers: [NSItemProvider], pasteboard: NSPasteboard, pin: @escaping ([PinnedItemTransfer]) -> Bool
+    ) -> Bool {
+        let dropped = PinnedItemTransfer.items(on: pasteboard)
+        if !dropped.isEmpty { return pin(dropped) }
+        let pinProviders = providers.filter {
+            $0.hasItemConformingToTypeIdentifier(UTType.spotiglassPinnedItem.identifier)
+        }
+        guard !pinProviders.isEmpty else { return false }
+        Task { @MainActor in
+            var transfers: [PinnedItemTransfer] = []
+            for provider in pinProviders {
+                if let transfer = await provider.loadPinnedItemTransfer() { transfers.append(transfer) }
+            }
+            _ = pin(transfers)
+        }
+        return true
+    }
+}
+
+extension NSItemProvider {
+    /// The pin this provider holds; nil when it holds none or it can't be read.
+    fileprivate func loadPinnedItemTransfer() async -> PinnedItemTransfer? {
+        await withCheckedContinuation { continuation in
+            // try?: a provider whose pin can't be read just has nothing to pin.
+            _ = loadTransferable(type: PinnedItemTransfer.self) { continuation.resume(returning: try? $0.get()) }
         }
     }
 }
