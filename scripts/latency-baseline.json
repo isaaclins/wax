@@ -25,6 +25,10 @@
       "issue": 837,
       "measuredMs": 46
     },
+    "list.sort": {
+      "issue": 1077,
+      "measuredMs": 58
+    },
     "page.artistFromSong": {
       "issue": 798,
       "measuredMs": 64
@@ -136,6 +140,7 @@
     "list.click": 50,
     "list.shiftClick": 69,
     "list.selectAll": 98,
+    "list.sort": null,
     "list.shiftDown": 74,
     "list.down": 77,
     "list.clickAfterRange": 60,

@@ -71,6 +71,17 @@ extension PlaylistBrowserViewModel {
         return tracks.filter { selection.contains($0.id) }
     }
 
+    /// ``selectedTrackRows`` in the order the page lists them (#1052): the menu bar's Add to Queue
+    /// and Pin take a selection on a sorted playlist page in the order on screen, as the row's own
+    /// menu does. Only what acts on the songs one after another needs it; the menu bar's state
+    /// doesn't, and is worked out on every click.
+    var selectedTrackRowsInShownOrder: [TrackRowViewModel] {
+        let rows = selectedTrackRows
+        guard rows.count > 1, case .playlist(let detail)? = detailState.currentValue, !detail.playlist.isAlbumDetail
+        else { return rows }
+        return trackSort(forPlaylist: detail.playlist.id).apply(to: rows)
+    }
+
     /// Track URIs (`spotify:track:...`, `applemusic:song:...`) for playlist-mutation calls. Skips
     /// rows without a playable catalog URI (episodes, local files, unavailable).
     func playableURIs(for rows: [TrackRowViewModel]) -> [String] {

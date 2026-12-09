@@ -20,6 +20,9 @@ struct TrackRowViewModel: Equatable, Identifiable {
     /// Carried as a number so nothing has to read the length back out of its own
     /// display text (#159).
     let durationMilliseconds: Int
+    /// The album the song is on, for sorting a playlist by album (#1052). `nil` for an episode,
+    /// a local file or a row the service sent without one.
+    let albumName: String?
     let isUnavailable: Bool
     /// Tracked alongside ``badgeText`` so pin/queue paths can recognise explicit
     /// tracks after the badge string is localized.
@@ -87,6 +90,7 @@ struct TrackRowViewModel: Equatable, Identifiable {
             self.artworkURL = track.albumArtworkURL
             self.durationText = TrackDuration.text(milliseconds: track.durationMilliseconds)
             self.durationMilliseconds = max(0, track.durationMilliseconds)
+            self.albumName = track.albumName
             self.badge =
                 track.isPlayable == false
                 ? LocalizedText(
@@ -111,6 +115,7 @@ struct TrackRowViewModel: Equatable, Identifiable {
             self.artworkURL = episode.artworkURL
             self.durationText = TrackDuration.text(milliseconds: episode.durationMilliseconds)
             self.durationMilliseconds = max(0, episode.durationMilliseconds)
+            self.albumName = nil
             self.badge =
                 episode.isPlayable == false
                 ? LocalizedText(
@@ -134,6 +139,7 @@ struct TrackRowViewModel: Equatable, Identifiable {
             self.artworkURL = nil
             self.durationText = TrackDuration.text(milliseconds: track.durationMilliseconds)
             self.durationMilliseconds = max(0, track.durationMilliseconds)
+            self.albumName = nil
             self.badge = LocalizedText(
                 SpotiglassL10n.string("browser.trackBadge.local"), comparedByKey: "browser.trackBadge.local")
             self.isUnavailable = false
@@ -149,6 +155,7 @@ struct TrackRowViewModel: Equatable, Identifiable {
             self.artworkURL = nil
             self.durationText = TrackDuration.unknownText
             self.durationMilliseconds = 0
+            self.albumName = nil
             self.badge = LocalizedText(
                 SpotiglassL10n.string("browser.trackBadge.unavailable"), comparedByKey: "browser.trackBadge.unavailable"
             )
@@ -168,6 +175,7 @@ struct TrackRowViewModel: Equatable, Identifiable {
         self.artworkURL = track.albumArtworkURL
         self.durationText = TrackDuration.text(milliseconds: track.durationMilliseconds)
         self.durationMilliseconds = max(0, track.durationMilliseconds)
+        self.albumName = track.albumName
         self.badge =
             track.isPlayable == false
             ? LocalizedText(
@@ -202,6 +210,7 @@ struct TrackRowViewModel: Equatable, Identifiable {
         self.artworkURL = item.albumArtURL
         self.durationText = TrackDuration.text(milliseconds: item.durationMilliseconds)
         self.durationMilliseconds = max(0, item.durationMilliseconds)
+        self.albumName = item.albumName
         self.badge =
             uri?.hasPrefix("spotify:episode:") == true
             ? LocalizedText(

@@ -102,6 +102,12 @@ test's arrow keys do (#718); the click lands below the range. The test's right-c
 shows the list moved. The test holds every frame of a whole flick to 50 ms; the probe holds the
 first one.
 
+`list.sort` makes the pick the playlist's sort menu makes (#1052), each try another column or the
+playlist's own order: a menu runs its own loop, in which the probe doesn't run. It ends at the
+first frame that lists the songs in the new order. A new sort is shown in a new list, with the
+first 100 songs in that frame and the rest right after it: 55-58 ms on 2026-12-09, listed with
+#1077.
+
 Measured on 2026-12-02, Release build of 0.8.118, Mac mini M4 with other builds running, two runs
 (a range where they differ). Median and checked time in ms:
 

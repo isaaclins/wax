@@ -69,6 +69,10 @@ struct PlaylistDetailContent: View {
     @Environment(\.spotiglassLocale) private var spotiglassLocale
     /// One marks per list for the rows the table keeps (#683).
     @State private var marksCache = TrackListPlaybackMarksCache()
+    /// The rows in the page's sort, kept while the rows and the sort stay the same (#1052).
+    @State private var sortCache = PlaylistTrackSortCache()
+    /// Counts up once the songs past the first screen of a new sort are listed (#1052).
+    @State private var sortListedInFull = 0
     @State private var isPromptingNewPlaylist = false
     @State private var newPlaylistName = ""
     @State private var newPlaylistInitialRows: [TrackRowViewModel] = []
@@ -125,11 +129,18 @@ struct PlaylistDetailContent: View {
         return detail.playlist.ownerID == currentUserID
     }
 
-    /// Drag-to-reorder for a playlist the user may edit (#543); `nil` (no dragging) for the rest
-    /// and while an earlier order is still saving.
+    /// How the page lists its songs (#1052). An album lists them as the album does.
+    private var trackSort: PlaylistTrackSort {
+        detail.playlist.isAlbumDetail ? .playlistOrder : browserViewModel.trackSort(forPlaylist: detail.playlist.id)
+    }
+
+    /// Drag-to-reorder for a playlist the user may edit (#543); `nil` (no dragging) for the rest,
+    /// while an earlier order is still saving, and while the page is sorted by a column (#1052):
+    /// a drop there has no spot in the playlist's own order, like in the Music app.
     private var moveRows: ((IndexSet, Int) -> Void)? {
         let playlistID = detail.playlist.id
         guard !detail.playlist.isAlbumDetail,
+            trackSort.isPlaylistOrder,
             browserViewModel.reorderingPlaylistID == nil,
             browserViewModel.canReorderTracks(inPlaylist: playlistID)
         else { return nil }
@@ -169,10 +180,16 @@ struct PlaylistDetailContent: View {
     }
 
     var body: some View {
+        // The sorts in their own object, read only here (#1052): as the browser's, a pick ran
+        // everything that watches the browser again, the window and the sidebar with it.
+        PlaylistTrackSortReader(sorts: browserViewModel.trackSorts) { _ in page }
+    }
+
+    private var page: some View {
         #if DEBUG
             let _ = ViewBodyTally.record("PlaylistDetailContent")
         #endif
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             headerBlock
 
             Divider()
@@ -182,10 +199,14 @@ struct PlaylistDetailContent: View {
                     title: SpotiglassL10n.string("browser.noTracks.title"),
                     message: SpotiglassL10n.string("browser.noTracks.emptyPlaylist"))
             } else {
-                let marks = marksCache.marks(in: detail.tracks, from: playback)
+                let _ = sortListedInFull
+                let shownTracks = sortCache.rows(
+                    detail.tracks, sortedBy: trackSort, inPlaylist: detail.playlist.id,
+                    listInFull: { [listed = $sortListedInFull] in listed.wrappedValue &+= 1 })
+                let marks = marksCache.marks(in: shownTracks, from: playback)
                 DetailTrackSelectionReader(selection: browserViewModel.detailTrackSelection) { selection in
                     TrackListView(
-                        tracks: detail.tracks,
+                        tracks: shownTracks,
                         selection: selection,
                         rowBuilder: { track in
                             marks.row(for: track) { mark in
@@ -207,7 +228,7 @@ struct PlaylistDetailContent: View {
                         playSelection: { selectedIDs in
                             // Play the first selected row in list order, so a
                             // multi-row selection has a defined result.
-                            guard let track = detail.tracks.first(where: { selectedIDs.contains($0.id) }),
+                            guard let track = shownTracks.first(where: { selectedIDs.contains($0.id) }),
                                 let uri = track.playableURI
                             else { return }
                             playURI(uri)
@@ -244,6 +265,9 @@ struct PlaylistDetailContent: View {
                         rowContentKey: rowContentKey
                     )
                 }
+                // A new sort lists the songs in a new list: the list worked out a move for each of
+                // a 1,000-song playlist's rows and took 700 ms to show the new order (#1052).
+                .id(trackSort)
             }
         }
         .alert(SpotiglassL10n.string("playlist.detail.newPlaylist.title"), isPresented: $isPromptingNewPlaylist) {
@@ -320,12 +344,22 @@ struct PlaylistDetailContent: View {
                     )
                 }
 
-                DetailHeaderActions(
-                    play: playHeaderAction,
-                    shuffle: shuffleHeaderAction,
-                    hasPlaybackDevice: hasPlaybackDevice,
-                    isAvailable: areHeaderActionsAvailable
-                )
+                HStack(spacing: SpotiglassDesign.spacingS) {
+                    DetailHeaderActions(
+                        play: playHeaderAction,
+                        shuffle: shuffleHeaderAction,
+                        hasPlaybackDevice: hasPlaybackDevice,
+                        isAvailable: areHeaderActionsAvailable
+                    )
+                    if !detail.playlist.isAlbumDetail, !detail.tracks.isEmpty {
+                        PlaylistTrackSortMenu(
+                            sort: trackSort,
+                            setSort: { [browserViewModel, playlistID = detail.playlist.id] sort in
+                                browserViewModel.setTrackSort(sort, forPlaylist: playlistID)
+                            }
+                        )
+                    }
+                }
             }
 
             Spacer()

@@ -239,9 +239,10 @@ struct PlaylistBrowserMainDetailColumn: View {
                             playbackCommands: { playbackViewModel.playbackCommandCount }
                         )
                     else { return }
+                    // On through the songs in the order the page shows them (#1052).
                     await playbackViewModel.playFromPlaylist(
                         clickedURI: uri,
-                        playableURIs: playing.tracks.compactMap(\.playableURI),
+                        playableURIs: viewModel.shownOrder(of: playing).tracks.compactMap(\.playableURI),
                         playlistID: playing.playlist.id
                     )
                 }
@@ -265,8 +266,12 @@ struct PlaylistBrowserMainDetailColumn: View {
                         playbackCommands: { playbackViewModel.playbackCommandCount }
                     )
                 else { return }
+                // A sorted page plays in the order it shows (#1052). Shuffle doesn't need it.
                 await DetailHeaderPlayback.play(
-                    target: DetailHeaderPlayback.target(for: playing),
+                    target: DetailHeaderPlayback.target(
+                        for: viewModel.shownOrder(of: playing),
+                        inShownOrder: !viewModel.trackSort(forPlaylist: playing.playlist.id).isPlaylistOrder
+                    ),
                     using: playbackViewModel
                 )
             },
