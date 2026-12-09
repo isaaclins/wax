@@ -241,11 +241,14 @@ private struct SidebarRepeatClickWatcher: NSViewRepresentable {
             else { return }
             let row = table.row(at: table.convert(event.locationInWindow, from: nil))
             guard row >= 0, table.selectedRowIndexes.contains(row) else { return }
-            // After the list has had the click, so a click that moved the highlight is already
-            // known and this one is told apart from it.
-            DispatchQueue.main.async { [weak self, weak table] in
-                guard let self, let table, table.selectedRowIndexes.contains(row) else { return }
-                self.onRepeatClick()
+            // Once the list is done with the click (the default mode comes back only after its
+            // mouse tracking ends): the page changes after the button is up, and a click that
+            // moved the highlight is already told apart from this one.
+            RunLoop.main.perform(inModes: [.default]) { [weak self, weak table] in
+                MainActor.assumeIsolated {
+                    guard let self, let table, table.selectedRowIndexes.contains(row) else { return }
+                    self.onRepeatClick()
+                }
             }
         }
 
