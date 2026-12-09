@@ -258,8 +258,9 @@ changed size. The pop-out is now laid out once at the biggest size, and the glas
 shadow and tint, the lyrics' visible part and the controls' place change as drawn: as stretched
 bitmaps, masks and a scale. The window is dragged by its glass, the app moving it with the pointer, since the hidden title
 bar's strip, the only part AppKit drags by, now lies over the clear room above it (SwiftUI's window
-drag held the window 17 pt under the menu bar; macOS holds its top at the menu bar either way, so
-the glass stops 24 pt under it, #1045). The probe now steps through every size both ways (lyrics, medium,
+drag held the window 17 pt under the menu bar; macOS holds a titled window's top at the menu bar
+either way, so the pop-out applies that rule to the glass's top instead and the glass parks flush
+under it, #1045). The probe now steps through every size both ways (lyrics, medium,
 slim, medium, lyrics). Release runs on 2026-12-09 at a load average of 4-10, the first two taking
 turns with main: medians 15.6, 15.2, 17.6 and 15.4 ms, checked 23.9, 25.3, 26.4 and 22.4 (main,
 lyrics and medium only: medians 25.0 and 23.9, checked 26.7 and 24.8). Most frames of a resize now take 7-12 ms; what is

@@ -139,7 +139,8 @@ enum LyricsPopOutWindow {
             guard let method = class_getInstanceMethod(NSWindow.self, selector) else { return }
             let appKit = unsafeBitCast(method_getImplementation(method), to: Constrain.self)
             let replacement: @convention(block) (NSWindow, NSRect, NSScreen?) -> NSRect = { window, rect, screen in
-                let isPopOut = MainActor.assumeIsolated { LyricsPopOutWindow.isPopOut(window) }
+                // Every window comes through here: one off the main thread is never the pop-out.
+                let isPopOut = Thread.isMainThread && MainActor.assumeIsolated { LyricsPopOutWindow.isPopOut(window) }
                 guard isPopOut else { return appKit(window, selector, rect, screen) }
                 return LyricsPopOutWindow.constrained(rect, on: screen) { appKit(window, selector, $0, $1) }
             }
