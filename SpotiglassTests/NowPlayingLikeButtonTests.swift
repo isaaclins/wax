@@ -25,11 +25,13 @@ final class NowPlayingLikeButtonTests: XCTestCase {
     /// The heart in a window of its own, as the player bar (or the pop-out) shows it.
     private func show(
         _ uri: String, service: MusicService = .spotify, hub: LikedSongsHub?,
-        placement: NowPlayingLikeButton.Placement = .playerBar
+        placement: NowPlayingLikeButton.Placement = .playerBar,
+        announce: @escaping @MainActor (String) -> Void = { _ in }
     ) -> NSWindow {
         host(
             NowPlayingLikeButton(service: service, playing: playing(uri), placement: placement)
-                .environment(\.likedSongsHub, hub),
+                .environment(\.likedSongsHub, hub)
+                .environment(\.likedSongsAnnouncer, announce),
             size: CGSize(width: 120, height: 80))
     }
 
@@ -123,7 +125,8 @@ final class NowPlayingLikeButtonTests: XCTestCase {
                 playlistResults: [], trackResults: [:], savedTrackStatusesHandler: { ids in ids.map { _ in false } })
             let hub = LikedSongsHub { $0 == service ? api : nil }
             let uri = service == .spotify ? "spotify:track:t1" : "applemusic:song:t1"
-            let window = show(uri, service: service, hub: hub)
+            var said: [String] = []
+            let window = show(uri, service: service, hub: hub, announce: { said.append($0) })
             window.title = "AXTestHeart-\(service)"
             await AppKitTestSupport.settle()
             guard accessibleHearts(in: window) != nil else {
@@ -152,6 +155,10 @@ final class NowPlayingLikeButtonTests: XCTestCase {
                     && self.accessibleHearts(in: window).map { $0.map(self.axLabel) } == [self.label(isLiked: true)]
             })
             XCTAssertTrue(liked, "\(service): the press liked the song and the heart now says Remove")
+            let heardAdded = await AppKitTestSupport.settle(until: {
+                said == [SpotiglassL10n.string("nowPlaying.like.announce.added")]
+            })
+            XCTAssertTrue(heardAdded, "\(service): VoiceOver hears it was added; heard \(said)")
 
             let again = try XCTUnwrap(accessibleHearts(in: window)?.first)
             XCTAssertEqual(AXUIElementPerformAction(again, kAXPressAction as CFString), .success)
@@ -160,7 +167,53 @@ final class NowPlayingLikeButtonTests: XCTestCase {
                     && self.accessibleHearts(in: window).map { $0.map(self.axLabel) } == [self.label(isLiked: false)]
             })
             XCTAssertTrue(unliked, "\(service): a second press unliked it")
+            let heardRemoved = await AppKitTestSupport.settle(until: {
+                said.last == SpotiglassL10n.string("nowPlaying.like.announce.removed")
+            })
+            XCTAssertTrue(heardRemoved, "\(service): VoiceOver hears it was removed; heard \(said)")
         }
+    }
+
+    /// Apple Music asks before a removal: a press from VoiceOver opens the question, nothing is
+    /// removed or said until Remove, and then VoiceOver hears it was removed (#1053).
+    func testVoiceOverRemovesAnAppleMusicSongAfterTheQuestion() async throws {
+        let api = MockBrowsingAPI(
+            playlistResults: [], trackResults: [:], savedTrackStatusesHandler: { ids in ids.map { _ in true } },
+            supportedLibraryEdits: [.confirmLibraryRemoval])
+        let hub = LikedSongsHub { _ in api }
+        var said: [String] = []
+        let window = show("applemusic:song:1440", service: .appleMusic, hub: hub, announce: { said.append($0) })
+        window.title = "AXTestHeart-confirm"
+        await AppKitTestSupport.settle()
+        guard accessibleHearts(in: window) != nil else {
+            throw XCTSkip("The test host has no accessibility API in this environment.")
+        }
+        let ready = await AppKitTestSupport.settle(until: {
+            self.accessibleHearts(in: window).map { $0.map(self.axLabel) } == [self.label(isLiked: true)]
+        })
+        XCTAssertTrue(ready, "VoiceOver finds the full heart")
+
+        let heart = try XCTUnwrap(accessibleHearts(in: window)?.first)
+        XCTAssertEqual(AXUIElementPerformAction(heart, kAXPressAction as CFString), .success)
+        let asked = await AppKitTestSupport.settle(until: { window.attachedSheet != nil })
+        XCTAssertTrue(asked, "the press asks first")
+        XCTAssertEqual(api.removeSavedTracksCalls, [], "nothing removed before Remove")
+        XCTAssertEqual(said, [], "nothing said before Remove")
+
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        func buttons(in view: NSView) -> [NSButton] {
+            ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons(in:))
+        }
+        let remove = try XCTUnwrap(
+            sheet.contentView.flatMap { buttons(in: $0) }?.first {
+                $0.title == SpotiglassL10n.string("libraryRemoval.confirm.remove")
+            })
+        remove.performClick(nil)
+        let removed = await AppKitTestSupport.settle(until: {
+            api.removeSavedTracksCalls == [["1440"]]
+                && said == [SpotiglassL10n.string("nowPlaying.like.announce.removed")]
+        })
+        XCTAssertTrue(removed, "Remove removes it and VoiceOver hears so; heard \(said)")
     }
 
     /// After a click went through VoiceOver hears the new state; a click that changed nothing

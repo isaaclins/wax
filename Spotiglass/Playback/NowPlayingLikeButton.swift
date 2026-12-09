@@ -4,6 +4,8 @@ extension EnvironmentValues {
     /// The app-wide Liked Songs state the hearts show (#982). `nil` in previews and tests that
     /// don't hand one in: the hearts then don't show.
     @Entry var likedSongsHub: LikedSongsHub? = nil
+    /// Where the heart's "Added to Liked Songs" goes (#1053): VoiceOver, or what a test hands in.
+    @Entry var likedSongsAnnouncer: @MainActor (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
 }
 
 /// The heart beside the playing song, in the player bar beside Next (#976) and in the pop-out
@@ -114,6 +116,7 @@ private struct NowPlayingLikeHeart: View {
     let shown: MusicTrack?
     let placement: NowPlayingLikeButton.Placement
     @State private var confirmsRemoval = false
+    @Environment(\.likedSongsAnnouncer) private var announce
     /// Which heart this is, so a failed click's note shows here and not at the same song's heart
     /// in another window.
     @State private var id = UUID()
@@ -136,7 +139,7 @@ private struct NowPlayingLikeHeart: View {
         let label = NowPlayingLikeButton.accessibilityLabel(isLiked: isLiked)
         PlaybackTransportButton(
             accessibilityLabel: label,
-            // Also the native button's tooltip on hover.
+            // Also the tooltip on hover.
             accessibilityHint: label,
             size: SpotiglassDesign.Layout.iconButtonFrame,
             // Until the first answer is in, a click wouldn't know which way to go.
@@ -150,7 +153,6 @@ private struct NowPlayingLikeHeart: View {
         }
         .frame(width: SpotiglassDesign.Layout.iconButtonSize, height: SpotiglassDesign.Layout.iconButtonSize)
         .accessibilityAddTraits(isLiked == true ? .isSelected : [])
-        .help(label)
         .task(id: [AnyHashable(key), AnyHashable(hub.generation)]) {
             await hub.refresh(key)
         }
@@ -197,7 +199,7 @@ private struct NowPlayingLikeHeart: View {
         Task {
             await change()
             if let message = NowPlayingLikeButton.announcement(wasLiked: wasLiked, isLiked: hub.isLiked(key)) {
-                AccessibilityNotification.Announcement(message).post()
+                announce(message)
             }
         }
     }

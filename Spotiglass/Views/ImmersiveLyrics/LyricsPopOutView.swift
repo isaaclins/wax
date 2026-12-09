@@ -804,15 +804,16 @@ private struct LyricsPopOutTransportRules {
         return PlaybackTransportButton(
             accessibilityLabel: label,
             accessibilityHint: hint,
+            tooltip: help,
             isEnabled: enabled,
-            action: { run(commandID) }
-        ) {
-            Image(systemName: icon)
-                .font(font)
-                .contentTransition(.symbolEffect(.replace))
-                .opacity(enabled ? 1 : 0.45)
-        }
-        .help(help)
+            action: { run(commandID) },
+            content: {
+                Image(systemName: icon)
+                    .font(font)
+                    .contentTransition(.symbolEffect(.replace))
+                    .opacity(enabled ? 1 : 0.45)
+            }
+        )
     }
 }
 
@@ -870,17 +871,18 @@ private struct LyricsPopOutControlsSection<Heart: View>: View {
         PlaybackTransportButton(
             accessibilityLabel: PlaybackControlsView.repeatAccessibilityLabel(playbackViewModel.repeatMode),
             accessibilityHint: SpotiglassL10n.string("playback.controls.repeat.hint"),
+            tooltip: PlaybackTransportTooltips.repeatTooltip(currentMode: playbackViewModel.repeatMode),
             isEnabled: playbackViewModel.isTransportMutationReady,
-            action: { Task { await playbackViewModel.cycleRepeat() } }
-        ) {
-            Image(systemName: PlaybackControlsView.repeatIcon(playbackViewModel.repeatMode))
-                .font(.body.weight(.medium))
-                .foregroundStyle(
-                    playbackViewModel.repeatMode == .off
-                        ? AnyShapeStyle(.white.opacity(0.6)) : AnyShapeStyle(SpotiglassAccentStyle())
-                )
-        }
-        .help(PlaybackTransportTooltips.repeatTooltip(currentMode: playbackViewModel.repeatMode))
+            action: { Task { await playbackViewModel.cycleRepeat() } },
+            content: {
+                Image(systemName: PlaybackControlsView.repeatIcon(playbackViewModel.repeatMode))
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(
+                        playbackViewModel.repeatMode == .off
+                            ? AnyShapeStyle(.white.opacity(0.6)) : AnyShapeStyle(SpotiglassAccentStyle())
+                    )
+            }
+        )
     }
 }
 

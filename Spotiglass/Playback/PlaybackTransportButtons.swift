@@ -12,6 +12,9 @@ import SwiftUI
 struct PlaybackTransportButton<Content: View>: View {
     let accessibilityLabel: String
     let accessibilityHint: String
+    /// What hovering shows; the hint when there is none. VoiceOver says the hint either way: a
+    /// `.help` on the call site would replace it, since this is the element VoiceOver reads (#1053).
+    let tooltip: String?
     let size: CGSize
     let isEnabled: Bool
     let action: () -> Void
@@ -20,6 +23,7 @@ struct PlaybackTransportButton<Content: View>: View {
     init(
         accessibilityLabel: String,
         accessibilityHint: String,
+        tooltip: String? = nil,
         size: CGSize = SpotiglassDesign.Layout.iconButtonFrame,
         isEnabled: Bool = true,
         action: @escaping () -> Void,
@@ -27,6 +31,7 @@ struct PlaybackTransportButton<Content: View>: View {
     ) {
         self.accessibilityLabel = accessibilityLabel
         self.accessibilityHint = accessibilityHint
+        self.tooltip = tooltip
         self.size = size
         self.isEnabled = isEnabled
         self.action = action
@@ -42,7 +47,7 @@ struct PlaybackTransportButton<Content: View>: View {
             // AppKit bridge swallow mouse events before they reach the button.
             PlaybackNativeButton(
                 accessibilityLabel: accessibilityLabel,
-                accessibilityHint: accessibilityHint,
+                tooltip: tooltip ?? accessibilityHint,
                 isEnabled: isEnabled,
                 action: action
             )
@@ -51,6 +56,7 @@ struct PlaybackTransportButton<Content: View>: View {
         .frame(width: size.width, height: size.height)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
+        .help(tooltip ?? accessibilityHint)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint(accessibilityHint)
         .accessibilityAddTraits(.isButton)
@@ -65,7 +71,7 @@ struct PlaybackTransportButton<Content: View>: View {
 /// label so code that looks for the button by its label (the latency probe, tests) finds it.
 private struct PlaybackNativeButton: NSViewRepresentable {
     let accessibilityLabel: String
-    let accessibilityHint: String
+    let tooltip: String
     let isEnabled: Bool
     let action: () -> Void
 
@@ -105,6 +111,6 @@ private struct PlaybackNativeButton: NSViewRepresentable {
         button.action = #selector(Coordinator.performAction(_:))
         button.isEnabled = isEnabled
         button.setAccessibilityLabel(accessibilityLabel)
-        button.toolTip = accessibilityHint
+        button.toolTip = tooltip
     }
 }
