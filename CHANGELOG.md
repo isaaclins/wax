@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.209] - 2026-12-09
+
+### Fixed
+
+- The Search and Home tiles were smaller than the Liked Songs tile and the playlist covers under it, and sat 4 pt in from that column, so the sidebar tiles never lined up in one straight column. Search, Home, Liked Songs and pinned Liked Songs tiles are now the same size as the covers and sit in one straight column. ([#1047](https://github.com/isaaclins/wax/issues/1047), [#1048](https://github.com/isaaclins/wax/pull/1048))
+
+### Improved
+
+- The Liked Songs heart was outlined when its row wasn't selected and only filled when it was, while Home's house was always filled, so the icons changed style from row to row. The Liked Songs heart is always filled like Home's house, and only the row highlight changes when a row is selected. ([#1047](https://github.com/isaaclins/wax/issues/1047), [#1048](https://github.com/isaaclins/wax/pull/1048))
+
 ## [0.8.208] - 2026-12-09
 
 ### Fixed
