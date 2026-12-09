@@ -178,8 +178,12 @@ struct TrackListView<Row: View>: View {
             if !selection.isEmpty { tableFocus.focusTable() }
             selectionFeed.announce()
         }
-        // A request made before this list was on screen (another page was) waits for it.
+        // A request made before this list was on screen (another page was) waits for it. It is
+        // made as the page's songs change, before this list shows them: a list still showing the
+        // last page's songs leaves it for the one that shows the new songs, as this list once its
+        // songs change, or the new list a new sort makes as it appears.
         .onAppear { revealRequestedRow() }
+        .onChange(of: tracksGeneration) { revealRequestedRow() }
         .onReceive(reveal?.requested.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) {
             revealRequestedRow()
         }
@@ -205,7 +209,8 @@ struct TrackListView<Row: View>: View {
     }
 
     private func revealRequestedRow() {
-        guard let id = reveal?.take() else { return }
+        let tracks = tracks
+        guard let id = reveal?.take(where: { id in tracks.contains { $0.id == id } }) else { return }
         tableFocus.reveal(trackID: id)
     }
 
@@ -1191,8 +1196,10 @@ final class TrackListReveal {
         requested.send()
     }
 
-    func take() -> String? {
-        defer { pendingID = nil }
-        return pendingID
+    /// The row asked for, when `holdsRow` says this list has it; otherwise the request waits.
+    func take(where holdsRow: (String) -> Bool) -> String? {
+        guard let id = pendingID, holdsRow(id) else { return nil }
+        pendingID = nil
+        return id
     }
 }
