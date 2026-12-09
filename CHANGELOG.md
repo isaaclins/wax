@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.217] - 2026-12-10
+
+### New
+
+- There was no way to jump to the song that is playing. After browsing away, you had to remember which playlist or album it came from and scroll to it yourself. Go to Current Song (⌘L) opens the playlist, album or Liked Songs the song is playing from and selects its row. ([#1062](https://github.com/isaaclins/wax/issues/1062), [#1085](https://github.com/isaaclins/wax/pull/1085))
+
 ## [0.8.216] - 2026-12-10
 
 ### Fixed
