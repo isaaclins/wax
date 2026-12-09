@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.208] - 2026-12-09
+
+### Fixed
+
+- Dragging the pop-out up to the top of the screen left its glass stopped about 24 pt below the menu bar, with a visible gap that wasn't there before. The glass parks flush under the menu bar again, for every size, as it did before the last change. ([#1045](https://github.com/isaaclins/wax/issues/1045), [#1046](https://github.com/isaaclins/wax/pull/1046))
+
 ## [0.8.207] - 2026-12-09
 
 ### Fixed
