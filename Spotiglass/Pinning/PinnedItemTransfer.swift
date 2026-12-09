@@ -7,6 +7,10 @@ extension UTType {
     /// `Info.plist`: only Spotiglass advertises and accepts it, so cross-app
     /// drops never see this type.
     static let spotiglassPinnedItem = UTType(exportedAs: "com.spotiglass.pinned-item")
+    /// The same in-app drag when it carries a song: what a playlist row in the sidebar takes to
+    /// add the song (#1058). An album, artist or playlist never offers it, so a playlist row
+    /// doesn't light up for them and they still pin.
+    static let spotiglassSong = UTType(exportedAs: "com.spotiglass.song")
 }
 
 /// Drag payload for drag-to-pin: any pin-capable surface (track row, album
@@ -17,5 +21,19 @@ struct PinnedItemTransfer: Codable, Equatable, Hashable, Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         CodableRepresentation(contentType: .spotiglassPinnedItem)
+        // Export only: the sidebar's pin drop keeps reading songs as pins, and a playlist row
+        // reads them as ``SongDragTransfer``.
+        ProxyRepresentation(exporting: { SongDragTransfer(uri: $0.item.spotifyURI ?? "") })
+            .exportingCondition { $0.item.kind == .track && $0.item.spotifyURI != nil }
+    }
+}
+
+/// A dragged song as a playlist row in the sidebar takes it: drop it there to add it (#1058).
+struct SongDragTransfer: Codable, Equatable, Transferable {
+    /// The song's playable URI (`spotify:track:…`, `applemusic:song:…`).
+    let uri: String
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: .spotiglassSong)
     }
 }

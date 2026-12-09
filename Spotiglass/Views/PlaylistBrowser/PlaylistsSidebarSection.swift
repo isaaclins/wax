@@ -152,6 +152,15 @@ struct PlaylistsSidebarSectionContent: View {
         .draggable(PinnedItemTransfer(item: .playlist(summary))) {
             PinnedItemDragPill(item: .playlist(summary))
         }
+        // Songs dropped on a playlist the account can edit go into it, as with Add to Playlist
+        // (#1058); anything else dropped here pins, like a drop anywhere else on the sidebar.
+        .modifier(
+            PlaylistRowSongDrop(isOn: viewModel.acceptsSongDrops(playlistID: playlist.id)) { [viewModel] songs in
+                Task {
+                    await viewModel.addDroppedSongs(songs, playlistID: summary.id, playlistName: summary.name)
+                }
+            }
+        )
         .contextMenu {
             CollectionMenuItems(
                 menu: CollectionMenu.menu(
@@ -215,6 +224,38 @@ struct PlaylistsSidebarSectionContent: View {
         editingPlaylistID = nil
         isPlaylistNameFocused = false
         editedPlaylistName = ""
+    }
+}
+
+/// Takes songs dropped on a playlist row and lights the row up while they're over it, the way
+/// Music and Finder mark where a drop goes (#1058). Off for playlists the account can't edit:
+/// nothing lights up there, and a drop pins as anywhere else on the sidebar.
+private struct PlaylistRowSongDrop: ViewModifier {
+    let isOn: Bool
+    let add: ([SongDragTransfer]) -> Void
+    @State private var isTargeted = false
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content
+                .background {
+                    if isTargeted {
+                        RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
+                            .fill(SpotiglassDesign.controlAccent.opacity(0.18))
+                            .strokeBorder(SpotiglassDesign.controlAccent, lineWidth: 2)
+                            .padding(.horizontal, -SpotiglassDesign.spacingXS)
+                    }
+                }
+                .dropDestination(for: SongDragTransfer.self) { songs, _ in
+                    guard !songs.isEmpty else { return false }
+                    add(songs)
+                    return true
+                } isTargeted: {
+                    isTargeted = $0
+                }
+        } else {
+            content
+        }
     }
 }
 
