@@ -248,6 +248,12 @@ struct QueuePanelView: View {
         Task { await queueViewModel.undoRemoval(receipt) }
     }
 
+    /// The rows a drag moved: the list hands over the dragged row, or the selection it is part of.
+    private func moveRows(from offsets: IndexSet, to destination: Int) {
+        guard let move = queueViewModel.startMove(fromOffsets: offsets, toOffset: destination) else { return }
+        QueueMoveUndo.run(on: windowUndoManager, queue: queueViewModel, move)
+    }
+
     /// Remove for the queue's own rows: the item when the service can, else a line saying it
     /// can't, so there's no Remove that does nothing (Spotify, #628).
     @ViewBuilder
@@ -339,6 +345,9 @@ struct QueuePanelView: View {
                         )
                     )
                 }
+                // Drag one row, or the selection, to another place, with the list's insertion
+                // line (#1059). Spotify's Web API can't reorder its queue: no drag there.
+                .onMove(perform: queueViewModel.canEditQueue ? moveRows : nil)
             }
         }
         .animation(.spring(response: 0.36, dampingFraction: 0.86), value: queueViewModel.upcomingItems.map(\.id))
@@ -610,6 +619,40 @@ final class QueueRemovalUndo {
 
     private static func forget(_ undo: QueueRemovalUndo) {
         registered.removeAll { $0 === undo }
+    }
+}
+
+/// A move's ⌘Z (#1059), registered inside the drop like a removal's, so the Edit menu has it
+/// at once; pressed before the player answered, it waits for the move. A move that moved
+/// nothing takes its ⌘Z off again.
+@MainActor
+final class QueueMoveUndo {
+    private weak var manager: UndoManager?
+
+    private init(manager: UndoManager?) {
+        self.manager = manager
+    }
+
+    @discardableResult
+    static func run(
+        on manager: UndoManager?,
+        queue: QueueViewModel,
+        _ move: @escaping () async -> QueueMoveReceipt?
+    ) -> Task<Void, Never> {
+        let undo = QueueMoveUndo(manager: manager)
+        let result = Task { await move() }
+        // The handler holds the target itself: the undo manager doesn't keep it alive.
+        manager?.registerUndo(withTarget: undo) { [queue, undo] _ in
+            _ = undo
+            Task { @MainActor in
+                guard let receipt = await result.value else { return }
+                await queue.undoMove(receipt)
+            }
+        }
+        manager?.setActionName(SpotiglassL10n.string("queue.move.undoName"))
+        return Task {
+            if await result.value == nil { undo.manager?.removeAllActions(withTarget: undo) }
+        }
     }
 }
 

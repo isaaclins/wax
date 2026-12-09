@@ -309,6 +309,20 @@ final class ScreenshotAppleMusicPlayer: AppleMusicPlayerControlling {
         }
     }
 
+    func moveUpcoming(from sources: [Int], to targets: [Int], isCurrent: @escaping @MainActor () -> Bool)
+        async throws
+    {
+        guard queue.indices.contains(index), sources.count == targets.count else { return }
+        let upcoming = queue.count - index - 1
+        guard sources.allSatisfy({ (0..<upcoming).contains($0) }) else { return }
+        let uris = sources.map { queue[index + 1 + $0] }
+        for position in sources.reversed() { queue.remove(at: index + 1 + position) }
+        for (target, uri) in zip(targets, uris) {
+            guard isCurrent() else { return }
+            queue.insert(uri, at: min(index + 1 + target, queue.count))
+        }
+    }
+
     private func position() -> Double {
         playing ? positionBase + now().timeIntervalSince(positionAnchor) : positionBase
     }

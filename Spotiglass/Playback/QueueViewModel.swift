@@ -36,6 +36,10 @@ final class QueueViewModel: ObservableObject {
     let autoplay: QueueAutoplay
     private var autoplayAdds: AnyCancellable?
     var lastFetchedQueue: MusicPlaybackQueue?
+    /// Moves in the queue still on their way (#1059): while one runs, reads keep the moved order.
+    var queueMovesInFlight = 0
+    /// Changes when a move starts or ends, so a read that started before keeps out of the list.
+    var queueEditSerial: UInt64 = 0
     /// Immediate queue projection used while waiting for Spotify queue
     /// reconciliation (e.g. optimistic shuffle UX).
     var optimisticUpcomingItems: [QueueItem]?

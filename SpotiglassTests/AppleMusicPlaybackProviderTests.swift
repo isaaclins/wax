@@ -3468,6 +3468,33 @@ final class ScriptedAppleMusicPlayer: AppleMusicPlayerControlling {
         }
     }
 
+    /// Each song of a move goes back in only once this is called for it (#1059), so a test can look
+    /// at the panel while the player still has the songs out. Nil: they go straight back in.
+    var moveGate: AsyncStream<Void>?
+
+    /// The live player's move, on this queue: out at once, back in one at a time.
+    func moveUpcoming(from sources: [Int], to targets: [Int], isCurrent: @escaping @MainActor () -> Bool)
+        async throws
+    {
+        guard queue.indices.contains(index), sources.count == targets.count else { return }
+        let upcomingCount = queue.count - index - 1
+        guard sources.allSatisfy({ (0..<upcomingCount).contains($0) }) else { return }
+        let indices = sources.map { index + 1 + $0 }
+        let uris = indices.map { queue[$0] }
+        commands.append("move \(uris.joined(separator: ",")) to \(targets.map(String.init).joined(separator: ","))")
+        let entryCount = queue.count
+        for absolute in indices.reversed() { queue.remove(at: absolute) }
+        let taken = book.remove(at: indices, entryCount: entryCount)
+        var gate = moveGate?.makeAsyncIterator()
+        for (offset, (target, uri)) in zip(targets, uris).enumerated() {
+            if gate != nil { _ = await gate?.next() }
+            guard isCurrent() else { throw CancellationError() }
+            let absolute = min(index + 1 + target, queue.count)
+            book.restore(taken.song(offset), at: [absolute], entryCount: queue.count)
+            queue.insert(uri, at: absolute)
+        }
+    }
+
     /// What the player reads back for a song, by URI: a song set here reads with its own title,
     /// artists and length, as MusicKit's does; any other is named after its URI.
     var songs: [String: MusicTrack] = [:]

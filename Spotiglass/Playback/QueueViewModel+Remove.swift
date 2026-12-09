@@ -96,7 +96,7 @@ extension QueueViewModel {
     }
 
     /// Every window's queue panel reads the queue again, this one included.
-    private func queueEdited() async {
+    func queueEdited() async {
         autoplay.queueChanged.send()
         await requestQueueRefresh(trigger: .event, allowsHiddenPanel: true)
     }
