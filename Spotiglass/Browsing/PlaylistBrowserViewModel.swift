@@ -219,7 +219,7 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// opens. Bounded: a long scroll through a large library reads many songs.
     var songLinks = LRUDictionary<String, MusicSongLinks>(capacity: 2_000)
     /// Song URIs a ``MusicBrowsingProvider/songLinks(uri:)`` read is on its way for.
-    var songLinkReadsInFlight: [String: Task<MusicSongLinks, Never>] = [:]
+    var songLinkReadsInFlight: [String: Task<MusicSongLinks?, Never>] = [:]
     /// The next read of a library that is still arriving (#654).
     var libraryArrivalTask: Task<Void, Never>?
     /// Reads made since the library was first seen still arriving; bounded by
@@ -429,6 +429,7 @@ final class PlaylistBrowserViewModel: ObservableObject {
         for task in menuPreparationTasks.values { task.cancel() }
         menuPreparationTasks = [:]
         songLinks = LRUDictionary(capacity: songLinks.capacity)
+        songLinkReadsInFlight = [:]
         forgetSavedTrackStates()
         savedAlbumStates = [:]
         playlistPendingDeletion = nil

@@ -764,6 +764,56 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertNoThrow(try menu.inspect().find(button: "Bad Bunny"))
     }
 
+    /// A read that failed (offline, say) used to be remembered as "nothing to say" until the cache
+    /// dropped it, so the song's menu kept offering only its whole credit. It's read again now;
+    /// an answer of none is still remembered, so such a song is asked for once.
+    func testAFailedSongReadIsReadAgainAndAnEmptyAnswerIsNot() async {
+        struct Offline: Error {}
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        final class Network { var isOffline = true }
+        let network = Network()
+        api.songLinksHandler = { _ in
+            if network.isOffline { throw Offline() }
+            return MusicSongLinks(artists: [ArtistTapTarget(id: "r.rai", name: "RaiNao")], album: nil)
+        }
+        let browser = browser(api)
+        let uri = "applemusic:song:i.saved1"
+
+        let failed = await browser.songLinks(for: uri)
+        XCTAssertEqual(failed, MusicSongLinks.none)
+        XCTAssertNil(browser.knownSongLinks(for: uri), "a failed read was remembered")
+        network.isOffline = false
+        let read = await browser.songLinks(for: uri)
+        XCTAssertEqual(read.artists.map(\.name), ["RaiNao"])
+        XCTAssertEqual(api.songLinksRequestedURIs, [uri, uri])
+
+        let empty = "applemusic:song:i.empty"
+        api.songLinksHandler = { _ in nil }
+        _ = await browser.songLinks(for: empty)
+        _ = await browser.songLinks(for: empty)
+        XCTAssertEqual(api.songLinksRequestedURIs.filter { $0 == empty }.count, 1, "an empty answer is asked for once")
+    }
+
+    /// A read still on its way when the account is signed out answers for the account that was:
+    /// it must not land in the next one's menus.
+    func testASongReadFromBeforeASignOutIsNotKept() async {
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        let release = AsyncStream<Void>.makeStream()
+        api.songLinksHandler = { _ in
+            for await _ in release.stream { break }
+            return MusicSongLinks(artists: [ArtistTapTarget(id: "r.old", name: "Old")], album: nil)
+        }
+        let browser = browser(api)
+        let uri = "applemusic:song:i.saved1"
+        let reading = Task { await browser.songLinks(for: uri) }
+        let started = await AppKitTestSupport.settle(until: { api.songLinksRequestedURIs.count == 1 })
+        XCTAssertTrue(started)
+        browser.clearForSignOut()
+        release.continuation.yield()
+        _ = await reading.value
+        XCTAssertNil(browser.knownSongLinks(for: uri), "a read from before the sign-out was kept")
+    }
+
     func testGoToAlbumIsLeftOutWhereItDoesNotApply() throws {
         let log = NavigationLog()
         let browser = browser()
@@ -825,6 +875,14 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertEqual(
             PlaylistBrowserTapTargetNavigation.songArtist(ArtistTapTarget(id: nil, name: "raináo"), in: links),
             ArtistTapTarget(id: "r.rai", name: "RaiNao"))
+        // A short name inside another artist's name isn't named by the credit.
+        let short = MusicSongLinks(
+            artists: [ArtistTapTarget(id: "r.a", name: "A"), ArtistTapTarget(id: "r.bad", name: "Bad Bunny")],
+            album: nil)
+        XCTAssertEqual(
+            PlaylistBrowserTapTargetNavigation.songArtist(
+                ArtistTapTarget(id: nil, name: "Bad Bunny & A"), in: short),
+            ArtistTapTarget(id: "r.bad", name: "Bad Bunny"))
         let stranger = ArtistTapTarget(id: nil, name: "Someone Else")
         XCTAssertEqual(PlaylistBrowserTapTargetNavigation.songArtist(stranger, in: links), stranger)
         XCTAssertEqual(PlaylistBrowserTapTargetNavigation.songArtist(stranger, in: .none), stranger)

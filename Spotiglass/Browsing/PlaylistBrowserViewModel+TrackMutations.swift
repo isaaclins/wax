@@ -216,27 +216,31 @@ extension PlaylistBrowserViewModel {
         return songLinks.value(forKey: uri)
     }
 
-    /// The song's own artists and album, read once per song; a read that fails or finds nothing
-    /// is remembered as none, so a song is asked for once (#1049).
+    /// The song's own artists and album, read once per song. An answer of none is remembered, so
+    /// such a song is asked for once; a read that failed (offline, say) is not, so the song is read
+    /// again the next time its row settles or its menu is used (#1049).
     func songLinks(for uri: String) async -> MusicSongLinks {
         if let known = songLinks.value(forKey: uri) { return known }
-        if let reading = songLinkReadsInFlight[uri] { return await reading.value }
+        if let reading = songLinkReadsInFlight[uri] { return await reading.value ?? MusicSongLinks.none }
         let api = self.api
-        let read = Task { @MainActor () -> MusicSongLinks in
+        let read = Task { @MainActor () -> MusicSongLinks? in
             do {
-                return try await api.songLinks(uri: uri) ?? .none
+                return try await api.songLinks(uri: uri) ?? MusicSongLinks.none
             } catch {
                 if !(error is CancellationError) {
                     SpotiglassLog.error(.api, "song links read failed: \(SpotiglassLog.describe(error))")
                 }
-                return .none
+                return nil
             }
         }
         songLinkReadsInFlight[uri] = read
         let links = await read.value
+        // A sign-out or a service switch meanwhile forgot the reads on their way: this answer is
+        // for what was.
+        guard songLinkReadsInFlight[uri] == read else { return links ?? MusicSongLinks.none }
         songLinkReadsInFlight[uri] = nil
-        songLinks.setValue(links, forKey: uri)
-        return links
+        if let links { songLinks.setValue(links, forKey: uri) }
+        return links ?? MusicSongLinks.none
     }
 
     /// Resolves the missing saved states for a menu's catalog rows. The Liked
