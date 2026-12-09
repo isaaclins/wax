@@ -1764,9 +1764,10 @@ final class InteractionLatencyProbe {
     ///
     /// The press goes to a card's own menu first, as a real one does (#1055), and otherwise
     /// straight to the list under the point (every page, the sidebar and Home are lists), which
-    /// asks the clicked row for its menu and opens it, as for a real right-click. Posted to the window, it reaches the row, but SwiftUI's rows and cards open
-    /// their menu only for the real mouse button (a Control-click opens an empty one), so a
-    /// posted press opened nothing on a song or a Home card (#680).
+    /// asks the clicked row for its menu and opens it, as for a real right-click. Posted to the
+    /// window, it reaches the row, but SwiftUI's rows open their menu only for the real mouse
+    /// button (a Control-click opens an empty one), so a posted press opened nothing on a song
+    /// (#680).
     private func rightClick(at point: NSPoint) -> (() -> Bool)? {
         guard let window,
             let list = Self.ancestor(of: window.contentView?.superview?.hitTest(point), as: NSTableView.self),
