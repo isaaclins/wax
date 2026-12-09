@@ -26,6 +26,28 @@ extension PlaylistBrowserView {
         }
     }
 
+    /// A click on the sidebar row that is highlighted already (#1056).
+    func handleSidebarRowClick(_ clicked: SidebarSelection?) {
+        guard let clicked else { return }
+        Task { @MainActor in
+            switch PlaylistBrowserSidebarSelectionHandling.clickAction(
+                clicked: clicked,
+                currentSelection: viewModel.sidebarSelection,
+                currentTarget: viewModel.currentNavigationTarget,
+                pinnedItems: pinnedStore.items
+            ) {
+            case .none:
+                break
+            case .activatePinned(let item):
+                // No previous selection: a pin found gone falls back to the last regular row,
+                // as a first click on it does, instead of staying on the dead pin.
+                await activatePinnedItem(item, previousSelection: nil)
+            case .selectSidebar(let selection):
+                await viewModel.selectSidebar(selection)
+            }
+        }
+    }
+
     @MainActor
     func activatePinnedItem(_ item: PinnedItem, previousSelection: SidebarSelection?) async {
         let browserVM = viewModel

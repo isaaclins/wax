@@ -24,6 +24,9 @@ struct PlaylistBrowserSidebar: View {
 
     let onLibraryAppear: () -> Void
     let onSidebarListSelectionChange: (SidebarSelection?, SidebarSelection?) -> Void
+    /// A click on the row that is highlighted already, which the list reports as no change: it
+    /// goes back to that row's own page (#1056).
+    var onSidebarRowClick: (SidebarSelection?) -> Void = { _ in }
     /// Native `List.onMove` reorder of the Library section rows.
     let moveLibraryRows: (IndexSet, Int) -> Void
     /// Drag-to-pin: a `PinnedItemTransfer` dropped anywhere on the sidebar
@@ -104,6 +107,7 @@ struct PlaylistBrowserSidebar: View {
                         .padding(SpotiglassDesign.spacingM)
                 }
             }
+            .background(SidebarRepeatClickWatcher { onSidebarRowClick(navigation.sidebarSelection) })
             .listStyle(.sidebar)
             .tint(SpotiglassDesign.controlAccent)
             // The window's glass, a touch lighter, in place of the system's sidebar material (#976).
@@ -177,6 +181,81 @@ struct PlaylistBrowserSidebar: View {
                 isAwayFromThisMac: item.kind == .playlist
                     && item.spotifyID.map(viewModel.isPlaylistAwayFromThisMac) == true
             )
+        }
+    }
+}
+
+/// Watches the sidebar list's mouse-downs for a click on the row that is highlighted already. The
+/// list reports no selection change for it, so a page opened from that row (an album from Home)
+/// stayed on screen (#1056). The click is left to the list as it is: a gesture on the rows took
+/// the click away from the list, and a posted click then selected nothing.
+private struct SidebarRepeatClickWatcher: NSViewRepresentable {
+    let onRepeatClick: () -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        context.coordinator.anchor = view
+        context.coordinator.onRepeatClick = onRepeatClick
+        context.coordinator.start()
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.anchor = nsView
+        context.coordinator.onRepeatClick = onRepeatClick
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        coordinator.stop()
+    }
+
+    @MainActor
+    final class Coordinator {
+        weak var anchor: NSView?
+        var onRepeatClick: () -> Void = {}
+        private weak var table: NSTableView?
+        private var monitor: Any?
+
+        func start() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+                self?.handle(event)
+                return event
+            }
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+
+        private func handle(_ event: NSEvent) {
+            guard let window = anchor?.window, event.window === window,
+                event.modifierFlags.isDisjoint(with: [.command, .shift, .control]),
+                let table = currentTable(),
+                let hit = window.contentView?.hitTest(event.locationInWindow), hit.isDescendant(of: table),
+                // A click in a playlist's name field while it is renamed is not a click on the row.
+                !(hit is NSText), (hit as? NSTextField)?.isEditable != true
+            else { return }
+            let row = table.row(at: table.convert(event.locationInWindow, from: nil))
+            guard row >= 0, table.selectedRowIndexes.contains(row) else { return }
+            // Once the list is done with the click (the default mode comes back only after its
+            // mouse tracking ends): the page changes after the button is up, and a click that
+            // moved the highlight is already told apart from this one.
+            RunLoop.main.perform(inModes: [.default]) { [weak self, weak table] in
+                MainActor.assumeIsolated {
+                    guard let self, let table, table.selectedRowIndexes.contains(row) else { return }
+                    self.onRepeatClick()
+                }
+            }
+        }
+
+        private func currentTable() -> NSTableView? {
+            if let table, table.window === anchor?.window { return table }
+            table = anchor.flatMap(TrackListTableFocus.table(around:))
+            return table
         }
     }
 }

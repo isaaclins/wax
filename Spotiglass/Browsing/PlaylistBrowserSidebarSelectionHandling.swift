@@ -26,6 +26,54 @@ enum PlaylistBrowserSidebarSelectionHandling {
         return .selectSidebar(newValue)
     }
 
+    /// A click on a sidebar row that is already highlighted. The list reports no change then, so
+    /// a page opened from that row (an album from Home, an artist from a playlist) stayed on
+    /// screen. Like Spotify's Home, the click goes back to the row's own page (#1056). A click
+    /// that changes the highlight goes through ``selectionChangeAction(oldValue:newValue:pinnedItems:)``
+    /// instead, and a row whose page is already showing does nothing.
+    static func clickAction(
+        clicked: SidebarSelection,
+        currentSelection: SidebarSelection?,
+        currentTarget: BrowserNavigationTarget?,
+        pinnedItems: [PinnedItem]
+    ) -> SelectionChangeAction {
+        guard clicked == currentSelection else { return .none }
+        guard case .pinnedItem(let id) = clicked else {
+            return currentTarget == .sidebar(clicked) ? .none : .selectSidebar(clicked)
+        }
+        guard let item = pinnedItems.first(where: { $0.id == id }), !item.isStale,
+            let page = pinnedPage(of: item)
+        else { return .none }
+        return page.matches(currentTarget) ? .none : .activatePinned(item)
+    }
+
+    /// The page a pin opens, or nil for a pinned song (a click plays it; clicking again must not
+    /// start it over).
+    private static func pinnedPage(of item: PinnedItem) -> PinnedPage? {
+        switch item.kind {
+        case .playlist: return item.spotifyID.map { .sidebar(.playlist($0)) }
+        case .likedSongs: return .sidebar(.likedSongs)
+        case .artist: return item.spotifyID.map(PinnedPage.artist)
+        case .album: return item.spotifyID.map(PinnedPage.album)
+        case .track: return nil
+        }
+    }
+
+    private enum PinnedPage {
+        case sidebar(SidebarSelection)
+        case artist(String)
+        case album(String)
+
+        func matches(_ target: BrowserNavigationTarget?) -> Bool {
+            switch (self, target) {
+            case (.sidebar(let selection), .sidebar(let current)): return selection == current
+            case (.artist(let id), .artist(let current)): return id == current
+            case (.album(let id), .album(let current, _, _, _)): return id == current
+            default: return false
+            }
+        }
+    }
+
     static func lastNonPinnedSelection(
         afterSelecting newValue: SidebarSelection?
     ) -> SidebarSelection? {

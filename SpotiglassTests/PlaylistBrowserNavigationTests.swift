@@ -169,6 +169,79 @@ final class PlaylistBrowserNavigationTests: XCTestCase {
         XCTAssertTrue(viewModel.selectedTrackRows.isEmpty)
     }
 
+    /// #1056: Home -> an album from Recently played -> Home in the sidebar, which is still
+    /// highlighted. The list reports no change for that click; the row's click has to go Home.
+    func testClickingHighlightedHomeAfterOpeningAnAlbumGoesHomeAndBackReturnsToTheAlbum() async {
+        let albumTrack = MusicTrack(
+            id: "alb-track-1",
+            name: "Album Track 1",
+            artists: ["Artist Name"],
+            albumArtworkURL: nil,
+            durationMilliseconds: 180_000,
+            isExplicit: false,
+            isPlayable: true,
+            linkedFromID: nil,
+            uri: "spotify:track:alb-track-1"
+        )
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([PlaylistBrowsingTestFixtures.playlist(id: "one", name: "One")])],
+            trackResults: ["one": [.success([PlaylistBrowsingTestFixtures.track(id: "track-one")])]],
+            albumTracksHandler: { _, _, _ in [albumTrack] }
+        )
+        let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
+        let album = BrowserNavigationTarget.album(
+            id: "album-123", title: "Migration", subtitle: "Artist Name", artworkURL: nil)
+
+        await viewModel.load()
+        await viewModel.selectSidebar(.home)
+        await viewModel.selectAlbum(
+            id: "album-123", displayTitle: "Migration", displaySubtitle: "Artist Name", artworkURL: nil)
+        XCTAssertEqual(viewModel.sidebarSelection, .home, "Home stays highlighted under the album")
+        XCTAssertEqual(viewModel.currentNavigationTarget, album)
+
+        // The list's own selection change is none: Home was highlighted before and after.
+        XCTAssertEqual(
+            PlaylistBrowserSidebarSelectionHandling.selectionChangeAction(
+                oldValue: viewModel.sidebarSelection, newValue: .home, pinnedItems: []),
+            .none)
+        let click = PlaylistBrowserSidebarSelectionHandling.clickAction(
+            clicked: .home,
+            currentSelection: viewModel.sidebarSelection,
+            currentTarget: viewModel.currentNavigationTarget,
+            pinnedItems: []
+        )
+        XCTAssertEqual(click, .selectSidebar(.home))
+        guard case .selectSidebar(let selection) = click else { return }
+        await viewModel.selectSidebar(selection)
+
+        XCTAssertEqual(viewModel.currentNavigationTarget, .sidebar(.home))
+        guard case .loaded(.home) = viewModel.detailState else {
+            return XCTFail("Expected Home after clicking Home, got \(viewModel.detailState)")
+        }
+        // A second click on Home, now showing, does nothing.
+        XCTAssertEqual(
+            PlaylistBrowserSidebarSelectionHandling.clickAction(
+                clicked: .home,
+                currentSelection: viewModel.sidebarSelection,
+                currentTarget: viewModel.currentNavigationTarget,
+                pinnedItems: []
+            ),
+            .none)
+
+        // Back goes to the album once, then Home, and never to Home twice in a row.
+        XCTAssertEqual(viewModel.backDestination, album)
+        await viewModel.navigateBack()
+        XCTAssertEqual(viewModel.currentNavigationTarget, album)
+        guard case .loaded(.playlist(let detail)) = viewModel.detailState else {
+            return XCTFail("Expected the album after Back")
+        }
+        XCTAssertEqual(detail.playlist.id, "album-123")
+        XCTAssertEqual(viewModel.backDestination, .sidebar(.home))
+        await viewModel.navigateBack()
+        XCTAssertEqual(viewModel.currentNavigationTarget, .sidebar(.home))
+        XCTAssertFalse(viewModel.canNavigateBack)
+    }
+
     func testBackNavigationReturnsFromAlbumToArtist() async {
         let albumTrack = MusicTrack(
             id: "alb-track-1",

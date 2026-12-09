@@ -3,7 +3,6 @@
     "Spotiglass/App/SpotiglassApp.swift",
     "Spotiglass/Browsing/MusicBrowsingProvider.swift",
     "Spotiglass/Browsing/PlaylistBrowserCommandPaletteConfiguration.swift",
-    "Spotiglass/Browsing/PlaylistBrowserSidebarSelectionHandling.swift",
     "Spotiglass/Browsing/PlaylistBrowserViewModel+ArtistSelection.swift",
     "Spotiglass/CommandPalette/HotkeyRecorderField.swift",
     "Spotiglass/Infrastructure/InteractionLatencyProbe.swift",
