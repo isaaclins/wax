@@ -1098,6 +1098,82 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertEqual(lookups.count, 1, "Mazzy Star's page was looked up again")
     }
 
+    /// A page lookup that failed (offline, say) isn't remembered: the name stays a link that looks
+    /// it up on a click, and the next read looks it up again. A lookup that found no page is
+    /// remembered, so that name is looked up once.
+    func testAFailedArtistPageLookupIsTriedAgainAndANoPageAnswerIsNot() async {
+        struct Offline: Error {}
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        api.songLinksHandler = { _ in
+            MusicSongLinks(
+                artists: [
+                    ArtistTapTarget(id: nil, name: "Mazzy Star"), ArtistTapTarget(id: nil, name: "Nobody Known"),
+                ],
+                album: nil)
+        }
+        let browser = browser(api)
+        final class Network {
+            var isOffline = true
+            var names: [String] = []
+        }
+        let network = Network()
+        let pages: @MainActor (String) async throws -> String? = { name in
+            network.names.append(name)
+            if network.isOffline { throw Offline() }
+            return name == "Mazzy Star" ? "56887" : nil
+        }
+        let song = savedAppleMusicSong(id: "i.fade", artists: ["Mazzy Star & Nobody Known"])
+
+        let offline = await browser.creditArtists(for: song, resolveArtistID: pages)
+        XCTAssertEqual(
+            offline,
+            [
+                SongCreditArtist(target: ArtistTapTarget(id: nil, name: "Mazzy Star"), isLinked: true),
+                SongCreditArtist(target: ArtistTapTarget(id: nil, name: "Nobody Known"), isLinked: true),
+            ], "a failed lookup turned a name into plain text")
+
+        network.isOffline = false
+        let online = await browser.creditArtists(for: song, resolveArtistID: pages)
+        XCTAssertEqual(
+            online,
+            [
+                SongCreditArtist(target: ArtistTapTarget(id: "56887", name: "Mazzy Star"), isLinked: true),
+                SongCreditArtist(target: ArtistTapTarget(id: nil, name: "Nobody Known"), isLinked: false),
+            ])
+        _ = await browser.creditArtists(for: song, resolveArtistID: pages)
+        XCTAssertEqual(
+            network.names, ["Mazzy Star", "Nobody Known", "Mazzy Star", "Nobody Known"],
+            "a failed lookup wasn't tried again, or an answer was looked up again")
+    }
+
+    /// A page lookup still on its way when the account is signed out answers for the account that
+    /// was: it must not link names for the next one.
+    func testAnArtistPageLookupFromBeforeASignOutIsNotKept() async {
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        api.songLinksHandler = { _ in
+            MusicSongLinks(artists: [ArtistTapTarget(id: nil, name: "Mazzy Star")], album: nil)
+        }
+        let browser = browser(api)
+        let release = AsyncStream<Void>.makeStream()
+        final class Lookups { var count = 0 }
+        let lookups = Lookups()
+        let pages: @MainActor (String) async throws -> String? = { _ in
+            lookups.count += 1
+            for await _ in release.stream { break }
+            return "56887"
+        }
+        let song = savedAppleMusicSong(id: "i.fade", artists: ["Mazzy Star"])
+        let reading = Task { await browser.creditArtists(for: song, resolveArtistID: pages) }
+        let started = await AppKitTestSupport.settle(until: { lookups.count == 1 })
+        XCTAssertTrue(started)
+        browser.clearForSignOut()
+        release.continuation.yield()
+        _ = await reading.value
+        XCTAssertNil(browser.artistPages.value(forKey: ArtistTapTarget(id: nil, name: "Mazzy Star").stableID))
+        XCTAssertEqual(
+            browser.knownCreditArtists(for: song), nil, "the song read from before the sign-out was kept")
+    }
+
     func testGoToAlbumIsLeftOutWhereItDoesNotApply() throws {
         let log = NavigationLog()
         let browser = browser()
