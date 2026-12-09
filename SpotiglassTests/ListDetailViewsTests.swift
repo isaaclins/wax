@@ -1374,6 +1374,96 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertEqual(PlaylistBrowserTapTargetNavigation.songArtist(stranger, in: .none), stranger)
     }
 
+    // MARK: - Album column (#1065)
+
+    private func songPage(
+        _ playlist: PlaylistRowViewModel, songs: [TrackRowViewModel], log: NavigationLog
+    ) -> some View {
+        PlaylistDetailContent(
+            detail: PlaylistDetailViewModel(playlist: playlist, tracks: songs),
+            playURI: { _ in },
+            playback: .nothingPlaying,
+            togglePlayPause: {},
+            hasPlaybackDevice: true,
+            addToQueue: { _ in },
+            openArtist: { _ in },
+            browserViewModel: browser()
+        )
+        .pinnedItemsStore(pinnedStore())
+        .environment(\.songNavigation, log.navigation)
+    }
+
+    /// Liked Songs listed only a song's title, artists and length, even in a wide window, so two
+    /// versions of a song looked the same. Its rows now show the album; the album's own page,
+    /// where every song is on that album, doesn't.
+    func testLikedSongsShowsEachSongsAlbumAndTheAlbumsOwnPageDoesNot() throws {
+        let log = NavigationLog()
+        let song = savedAppleMusicSong(album: "Days Before Rodeo")
+        let liked = PlaylistRowViewModel(likedSongsOwnerDisplay: "You", totalTrackCount: 1, artworkURL: nil)
+        let likedPage = songPage(liked, songs: [song], log: log)
+        ViewTestHost.host(likedPage, size: CGSize(width: 900, height: 520))
+        XCTAssertNoThrow(try likedPage.inspect().find(text: "Days Before Rodeo"), "Liked Songs shows no album")
+
+        let album = PlaylistRowViewModel(
+            albumDisplayName: "Days Before Rodeo", artistsDisplay: "Travis Scott", totalTrackCount: 1,
+            artworkURL: nil, albumID: "l.rodeo")
+        let albumPage = songPage(album, songs: [song], log: log)
+        ViewTestHost.host(albumPage, size: CGSize(width: 900, height: 520))
+        XCTAssertNoThrow(try albumPage.inspect().find(text: "Burn This Down"))
+        XCTAssertEqual(
+            try albumPage.inspect().findAll(ViewType.Text.self, where: { try $0.string() == "Days Before Rodeo" })
+                .count, 1, "the album's own page shows its name beside each song, not only in its header")
+    }
+
+    /// Clicking the album name opens the album the same way Go to Album does, with the song it
+    /// was clicked on, so a saved song listed by album title only is looked up on the song.
+    func testClickingASongsAlbumOpensItLikeGoToAlbum() throws {
+        let log = NavigationLog()
+        let song = savedAppleMusicSong(album: "Days Before Rodeo")
+        let row = TrackListRow(
+            trackNumber: 1, track: song, playURI: { _ in }, togglePlayPause: {}, isCurrent: false,
+            isPlaying: false, openArtist: { _ in }, showsHoverControls: true
+        )
+        .pinnedItemsStore(pinnedStore())
+        .environment(\.trackRowShowsAlbum, true)
+        .environment(\.songNavigation, log.navigation)
+        ViewTestHost.host(row)
+
+        try row.inspect().find(button: "Days Before Rodeo").tap()
+        XCTAssertEqual(log.albums.map(\.0), [AlbumTapTarget(id: nil, name: "Days Before Rodeo")])
+        XCTAssertEqual(log.albums.map(\.1), [song.id])
+    }
+
+    /// A song on no album (an episode, a local file) has no album name to show or click.
+    func testASongOnNoAlbumShowsNoAlbumColumn() throws {
+        let log = NavigationLog()
+        let row = TrackListRow(
+            trackNumber: 1, track: savedAppleMusicSong(album: nil), playURI: { _ in }, togglePlayPause: {},
+            isCurrent: false, isPlaying: false, openArtist: { _ in }, showsHoverControls: true
+        )
+        .pinnedItemsStore(pinnedStore())
+        .environment(\.trackRowShowsAlbum, true)
+        .environment(\.songNavigation, log.navigation)
+        ViewTestHost.host(row)
+        XCTAssertThrowsError(try row.inspect().find(TrackAlbumLink.self))
+    }
+
+    /// As the window narrows, the album column goes away as a whole while the title column still
+    /// has its room, instead of squeezing the title and artists until they're cut.
+    func testTheAlbumColumnGoesAwayBeforeTheTitleIsSqueezed() {
+        let spacing = TrackRowColumnsLayout.spacing
+        for width in stride(from: CGFloat(200), through: 1_600, by: 10) {
+            guard let album = TrackRowColumnsLayout.albumWidth(in: width) else { continue }
+            XCTAssertGreaterThanOrEqual(
+                width - album - spacing, TrackRowColumnsLayout.titleMinimumWidth,
+                "at \(width) pt the title column was squeezed to keep the album")
+        }
+        // The middle of a song row in a narrow window (the sidebar open, 900 pt): no album.
+        XCTAssertNil(TrackRowColumnsLayout.albumWidth(in: 340))
+        // A wide window shows it.
+        XCTAssertNotNil(TrackRowColumnsLayout.albumWidth(in: 700))
+    }
+
     // MARK: - Native track list
 
     func testTrackListViewMountsRows() throws {

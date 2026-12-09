@@ -142,6 +142,8 @@ struct ArtistDetailContent: View {
                 footerContent: hasFooterContent ? AnyView(listFooter) : nil,
                 trailingSection: librarySection
             )
+            // Each song's album beside it (#1065): an artist's songs come from many albums.
+            .environment(\.trackRowShowsAlbum, true)
         }
     }
 

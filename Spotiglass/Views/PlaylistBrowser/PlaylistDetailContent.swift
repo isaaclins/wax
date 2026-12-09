@@ -276,6 +276,8 @@ struct PlaylistDetailContent: View {
                         rowContentKey: rowContentKey,
                         reveal: browserViewModel.detailTrackSelection.reveal
                     )
+                    // Each song's album beside it (#1065), except on the album's own page.
+                    .environment(\.trackRowShowsAlbum, !detail.playlist.isAlbumDetail)
                 }
                 // A new sort lists the songs in a new list: the list worked out a move for each of
                 // a 1,000-song playlist's rows and took 700 ms to show the new order (#1052).
