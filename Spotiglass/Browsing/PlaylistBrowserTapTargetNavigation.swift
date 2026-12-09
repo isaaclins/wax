@@ -51,15 +51,14 @@ enum PlaylistBrowserTapTargetNavigation {
         }
         let wanted = fold(target.name)
         if let exact = links.artists.first(where: { fold($0.name) == wanted }) {
-            return ArtistTapTarget(id: exact.id, name: exact.name)
+            return exact
         }
-        let named = links.artists.compactMap { artist -> (artist: MusicArtistRef, at: String.Index)? in
+        let named = links.artists.compactMap { artist -> (artist: ArtistTapTarget, at: String.Index)? in
             let name = fold(artist.name)
             guard !name.isEmpty, let range = wanted.range(of: name) else { return nil }
             return (artist, range.lowerBound)
         }
-        guard let first = named.min(by: { $0.at < $1.at })?.artist else { return target }
-        return ArtistTapTarget(id: first.id, name: first.name)
+        return named.min(by: { $0.at < $1.at })?.artist ?? target
     }
 
     /// A lookup that failed used to leave the tap doing nothing at all (#595): now it says so.

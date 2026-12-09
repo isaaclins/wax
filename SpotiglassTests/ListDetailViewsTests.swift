@@ -689,7 +689,9 @@ final class ListDetailViewsTests: XCTestCase {
         let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
         api.songLinksHandler = { _ in
             MusicSongLinks(
-                artists: [MusicArtistRef(id: "r.bad", name: "Bad Bunny"), MusicArtistRef(id: "r.rai", name: "RaiNao")],
+                artists: [
+                    ArtistTapTarget(id: "1126808565", name: "Bad Bunny"), ArtistTapTarget(id: nil, name: "RaiNao"),
+                ],
                 album: AlbumTapTarget(id: "l.album", name: "DtMF"))
         }
         let browser = browser(api)
@@ -704,7 +706,7 @@ final class ListDetailViewsTests: XCTestCase {
         ViewTestHost.host(menu)
         XCTAssertNoThrow(try menu.inspect().find(text: SpotiglassL10n.string("browser.track.openArtist")))
         try menu.inspect().find(button: "RaiNao").tap()
-        XCTAssertEqual(log.artists.map(\.0), [ArtistTapTarget(id: "r.rai", name: "RaiNao")])
+        XCTAssertEqual(log.artists.map(\.0), [ArtistTapTarget(id: nil, name: "RaiNao")])
         XCTAssertNoThrow(try menu.inspect().find(button: "Bad Bunny"))
 
         try menu.inspect().find(button: SpotiglassL10n.string("browser.track.goToAlbum")).tap()
@@ -763,7 +765,7 @@ final class ListDetailViewsTests: XCTestCase {
     /// opens the artist it names first among the song's own.
     func testACreditOpensTheSongsOwnArtistItNamesFirst() {
         let links = MusicSongLinks(
-            artists: [MusicArtistRef(id: "r.rai", name: "RaiNao"), MusicArtistRef(id: "r.bad", name: "Bad Bunny")],
+            artists: [ArtistTapTarget(id: "r.rai", name: "RaiNao"), ArtistTapTarget(id: "r.bad", name: "Bad Bunny")],
             album: nil)
         XCTAssertEqual(
             PlaylistBrowserTapTargetNavigation.songArtist(

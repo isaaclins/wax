@@ -363,7 +363,9 @@ extension MusicBrowsingProvider {
 
 /// A song's own artists and album, as ``MusicBrowsingProvider/songLinks(uri:)`` reads them (#1049).
 struct MusicSongLinks: Equatable {
-    let artists: [MusicArtistRef]
+    /// One per artist; an artist the provider can't open by its ID comes by name alone, to be
+    /// looked up as the player bar's links are (#637).
+    let artists: [ArtistTapTarget]
     let album: AlbumTapTarget?
 
     static let none = MusicSongLinks(artists: [], album: nil)

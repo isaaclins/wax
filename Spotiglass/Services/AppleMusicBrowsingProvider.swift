@@ -454,7 +454,12 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     func songLinks(uri: String) async throws -> MusicSongLinks? {
         guard let song = AppleMusicPlayableRegistry.shared.song(for: uri) else { return nil }
         let detailed = try await song.with([.artists, .albums])
-        let artists = (detailed.artists ?? []).map { MusicArtistRef(id: $0.id.rawValue, name: $0.name) }
+        // A saved song names its artists by IDs an artist page can't read ("Not found"): those go
+        // by name, which finds the catalog's artist. Its album's ID opens the album as it is.
+        let artists = (detailed.artists ?? []).map { artist in
+            let id = artist.id.rawValue
+            return ArtistTapTarget(id: MusicKitLibraryLookup.isCatalogID(id) ? id : nil, name: artist.name)
+        }
         let album = detailed.albums?.first.map { AlbumTapTarget(id: $0.id.rawValue, name: $0.title) }
         return MusicSongLinks(artists: artists, album: album)
     }

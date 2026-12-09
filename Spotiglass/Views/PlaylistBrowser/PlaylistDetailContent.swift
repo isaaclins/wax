@@ -692,7 +692,7 @@ struct TrackOpsMenuItems: View {
     /// The song's artists: with their IDs as listed, else as read from the song, else its names.
     static func artists(of row: TrackRowViewModel, links: MusicSongLinks?) -> [ArtistTapTarget] {
         if row.artistRefs.isEmpty, let links, !links.artists.isEmpty {
-            return links.artists.map { ArtistTapTarget(id: $0.id, name: $0.name) }
+            return links.artists
         }
         return row.artistTargets
     }
