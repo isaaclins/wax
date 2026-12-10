@@ -583,6 +583,28 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertEqual(api.reorders.count, 1)
     }
 
+    /// Delete on one song, and on another before Spotify has answered the first: the rows still
+    /// list the first song, so the second's positions would count past it. Like a drop, it does
+    /// nothing until the first is answered and the playlist read again.
+    func testASecondRemovalWhileTheFirstWaitsDoesNothing() async {
+        let api = ReorderMockAPI()
+        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
+        let gate = LibraryEditsGate()
+        api.removalGate = gate
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+
+        let first = Task {
+            await viewModel.removeRowsFromPlaylist([rows[0]], playlistID: "pl1", playlistName: "Spotiglass test")
+        }
+        while viewModel.songRemovalsInFlight.isEmpty { await Task.yield() }
+        await viewModel.removeRowsFromPlaylist([rows[2]], playlistID: "pl1", playlistName: "Spotiglass test")
+        gate.open()
+        await first.value
+
+        XCTAssertEqual(api.removals.map { $0.flatMap(\.positions) }, [[0]])
+    }
+
     /// The account check before a removal waits (Spotify's scopes are read first), and meanwhile
     /// the open playlist is read again under a newer snapshot. The removal's positions come from
     /// the rows it was given, so it names the snapshot those had, taken before that wait.

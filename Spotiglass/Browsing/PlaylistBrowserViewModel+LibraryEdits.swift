@@ -132,8 +132,11 @@ extension PlaylistBrowserViewModel {
         // one in the sidebar meanwhile.
         let rowsSnapshotID =
             shownPlaylistDetail(playlistID)?.playlist.snapshotID ?? playlistsByID[playlistID]?.snapshotID
-        // A removal of any of these songs that is still waiting for the service: this one would
-        // send them again (#1066). From here until it is answered, the playlist takes no drop.
+        // A removal from this playlist that is still waiting for the service, or for the read of
+        // the playlist after it: these rows still list its songs, so this one would send them
+        // again (#1066) or count positions past them. Like a drop during a save, it does nothing.
+        // From here until this one is answered and read, the playlist takes no drop or removal.
+        guard !songRemovalsInFlight.contains(where: { $0.hasPrefix("\(playlistID)/") }) else { return }
         guard let inFlight = startSongRemoval(rows.map { "\(playlistID)/\($0.id)" }) else { return }
         defer { songRemovalsInFlight.subtract(inFlight) }
         guard await ensureEditAllowed(.removeFromPlaylist) else { return }
@@ -176,7 +179,18 @@ extension PlaylistBrowserViewModel {
                     Self.describeFailure(partial.underlying, operation: .removeFromPlaylist)
                 ))
         } catch {
-            trackMutationToast = Self.failureToast(error, operation: .removeFromPlaylist)
+            // The playlist changed elsewhere since its rows were read, and Spotify doesn't list
+            // the songs at their positions anymore (#1138): nothing was sent. The rows are read
+            // again, so the next try counts in the playlist as it is now.
+            if let changed = error as? MusicPlaylistChangedElsewhere {
+                trackMutationToast = Self.failureToast(
+                    changed, while: "removing songs from a playlist",
+                    SpotiglassL10n.string("playlist.mutation.reorderChangedElsewhere"))
+                invalidateTracksCache(playlistID: playlistID)
+                await refreshCurrentPlaylistMutationDetail(for: [playlistID])
+            } else {
+                trackMutationToast = Self.failureToast(error, operation: .removeFromPlaylist)
+            }
         }
     }
 

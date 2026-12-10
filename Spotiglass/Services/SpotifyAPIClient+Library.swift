@@ -140,8 +140,9 @@ extension SpotifyAPIClient {
 
     /// Removes the exact playlist positions supplied for each URI, batched into
     /// requests of at most 100 positions. A snapshot protects the mutation from
-    /// deleting the wrong occurrence after the playlist changes. Each request names the snapshot
-    /// the one before it returned, and the last one Spotify returned comes back, so the next edit
+    /// deleting the wrong occurrence after the playlist changes: the first request names one the
+    /// positions hold in (`snapshotHolding`). Each request after it names the snapshot the one
+    /// before it returned, and the last one Spotify returned comes back, so the next edit
     /// counts positions in the playlist as it is now (#893); nil when Spotify returned none.
     @discardableResult
     func removeTracksFromPlaylist(
@@ -151,7 +152,7 @@ extension SpotifyAPIClient {
     ) async throws -> String? {
         let removals = normalisedTrackRemovals(items)
         guard !removals.isEmpty, !playlistID.isEmpty else { return nil }
-        var currentSnapshotID = snapshotID
+        var currentSnapshotID = try await snapshotHolding(removals, playlistID: playlistID, shownAt: snapshotID)
         var returnedSnapshotID: String?
         let batches = removals.chunkedByPositionCount(maximum: Self.playlistTracksMutationBatchSize)
         let removedRows: ([MusicPlaylistTrackRemoval]) -> Int = { $0.reduce(0) { $0 + $1.positions.count } }
@@ -262,6 +263,31 @@ extension SpotifyAPIClient {
         guard count <= trackIDs.count, listed.count >= count,
             listed.prefix(count) == trackIDs.prefix(count), before == after
         else { throw MusicPlaylistChangedElsewhere() }
+        return after
+    }
+
+    /// A snapshot the positions of `removals` hold in. `snapshotID` is the one the rows they were
+    /// counted in came with; when Spotify's playlist still has it, that's the one. Otherwise the
+    /// rows may have been read under a newer one than they came with (a playlist opened after it
+    /// changed elsewhere, #1138), or the playlist changed after they were read: it is read up to
+    /// the last position, and when each position still lists its song and the snapshot didn't
+    /// change meanwhile, the current snapshot is named. If not, nothing is sent and
+    /// `MusicPlaylistChangedElsewhere` is thrown, as for a reorder.
+    private func snapshotHolding(
+        _ removals: [MusicPlaylistTrackRemoval], playlistID: String, shownAt snapshotID: String?
+    ) async throws -> String? {
+        let before = try await playlistSnapshotID(playlistID)
+        if let snapshotID, !snapshotID.isEmpty, snapshotID == before { return before }
+        let pageSize = 50
+        let count = (removals.flatMap(\.positions).max() ?? 0) + 1
+        let items = try await playlistTracks(
+            playlistID: playlistID, limit: pageSize, maxPages: max(1, (count + pageSize - 1) / pageSize))
+        let listed = TrackRowViewModel.numberedPlaylistRows(items).map(\.playableURI)
+        let after = try await playlistSnapshotID(playlistID)
+        let stillListed = removals.allSatisfy { removal in
+            removal.positions.allSatisfy { $0 < listed.count && listed[$0] == removal.uri }
+        }
+        guard stillListed, before == after else { throw MusicPlaylistChangedElsewhere() }
         return after
     }
 

@@ -129,7 +129,7 @@ final class PartialLibraryEditTests: XCTestCase {
                 snapshots[currentSnapshot] = named.enumerated().filter { !positions.contains($0.offset) }.map(\.element)
                 return .json(#"{"snapshot_id": "\#(currentSnapshot)"}"#)
             default:
-                return Self.listing(request, ids: sourceSongs)
+                return Self.listing(request, ids: sourceSongs, snapshot: currentSnapshot)
             }
         }
         let client = SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: http)
@@ -281,10 +281,11 @@ final class PartialLibraryEditTests: XCTestCase {
                     ? .json(#"{"snapshot_id": "s2"}"#)
                     : .json(#"{"error":{"status":503,"message":"Service unavailable"}}"#, statusCode: 503)
             }
-            return Self.listing(request, ids: ["t100"])
+            return Self.listing(request, ids: ["t100"], snapshot: "s1")
         }
         let client = SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: http)
-        let playlist = PlaylistBrowsingTestFixtures.playlist(id: "X", name: "Road Trip").with(trackCount: 101)
+        let playlist = PlaylistBrowsingTestFixtures.playlist(id: "X", name: "Road Trip", snapshotID: "s1").with(
+            trackCount: 101)
         let viewModel = PlaylistBrowserViewModel(api: client, cache: DisabledBrowsingCache())
         viewModel.playlistsByID = [playlist.id: playlist]
         viewModel.playlistState = .loaded([PlaylistRowViewModel(playlist)])
@@ -1211,10 +1212,10 @@ final class PartialLibraryEditTests: XCTestCase {
         XCTAssertEqual(requests().map(\.snapshotID), ["x-1", "x-2"], "the first request, then the next removal")
     }
 
-    /// Adding a song makes a new snapshot, but the open playlist isn't read again after an add:
-    /// its rows are the ones read at `x-1`, so a removal right after it names that one. A
-    /// collaborator's song put in above them meanwhile would shift their positions in `x-2`.
-    func testARemovalAfterAnAddNamesTheSnapshotOfTheRowsOnScreen() async {
+    /// Adding a song makes a new snapshot, and the open playlist isn't read again after an add:
+    /// its rows came with `x-1`. Spotify still lists the song at its position in `x-2`, so the
+    /// removal names that one.
+    func testARemovalAfterAnAddNamesTheSnapshotTheAddReturned() async {
         let (viewModel, requests) = Self.openedPlaylistAnsweringSnapshots()
 
         await viewModel.addRowsToPlaylist(
@@ -1223,23 +1224,27 @@ final class PartialLibraryEditTests: XCTestCase {
         await viewModel.removeRowsFromPlaylist(
             [viewModel.selectableDetailTracks![0]], playlistID: "X", playlistName: "Road Trip")
 
-        XCTAssertEqual(requests().map(\.snapshotID), ["x-1"])
+        XCTAssertEqual(requests().map(\.snapshotID), ["x-2"])
         XCTAssertEqual(viewModel.playlistsByID["X"]?.snapshotID, "x-3", "the sidebar has the playlist as it is now")
     }
 
-    /// The rows on screen still list the song a removal took out (the read after it was left out):
-    /// the next removal counts its positions in those rows, so it names the snapshot they were
-    /// read at, not the one the first removal returned.
-    func testARemovalBeforeTheRowsAreReadAgainNamesTheirSnapshot() async {
+    /// The rows on screen still list the song a removal took out (the read after it was left out),
+    /// so the next removal counts positions that no longer hold: Spotify's playlist doesn't list
+    /// its song there anymore. Nothing is sent, the note says the playlist changed, and it's read
+    /// again so the next try counts in it as it is.
+    func testARemovalCountedInRowsThatNoLongerMatchSendsNothing() async {
         let (viewModel, requests) = Self.openedPlaylistAnsweringSnapshots(songs: 3)
         let rows = viewModel.selectableDetailTracks!
         viewModel.sidebarSelection = .home
 
         await viewModel.removeRowsFromPlaylist([rows[0]], playlistID: "X", playlistName: "Road Trip")
+        viewModel.sidebarSelection = .playlist("X")
         await viewModel.removeRowsFromPlaylist([rows[2]], playlistID: "X", playlistName: "Road Trip")
 
-        XCTAssertEqual(requests().map(\.snapshotID), ["x-1", "x-1"])
-        XCTAssertEqual(requests().last?.items.map(\.positions), [[2]])
+        XCTAssertEqual(requests().map(\.snapshotID), ["x-1"])
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text, SpotiglassL10n.string("playlist.mutation.reorderChangedElsewhere"))
+        XCTAssertEqual(viewModel.selectableDetailTracks?.map(\.playableURI), ["spotify:track:s1", "spotify:track:s2"])
     }
 
     /// Playlist X (snapshot `x-1`, songs `s0`, `s1`, ...) open, on a stand-in for Spotify where
@@ -1273,7 +1278,7 @@ final class PartialLibraryEditTests: XCTestCase {
                 snapshot += 1
                 return .json(#"{"snapshot_id": "x-\#(snapshot)"}"#)
             default:
-                return listing(request, ids: songs)
+                return listing(request, ids: songs, snapshot: "x-\(snapshot)")
             }
         }
         let client = SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: http)
@@ -1322,10 +1327,14 @@ final class PartialLibraryEditTests: XCTestCase {
     }
 
     /// A Spotify playlist items page with these track IDs, or the playlist itself.
-    private static func listing(_ request: URLRequest, ids: [String]) -> QueueHTTPClient.Response {
+    /// `snapshot` is the one Spotify has for the playlist now, as a read of the playlist (a
+    /// removal's `fields=snapshot_id` check, #1138) answers it.
+    private static func listing(_ request: URLRequest, ids: [String], snapshot: String = "s2")
+        -> QueueHTTPClient.Response
+    {
         guard request.url?.path.hasSuffix("/items") == true else {
             return .json(
-                #"{"id": "X", "name": "Road Trip", "owner": {"id": "user-1"}, "images": [], "items": {"total": \#(ids.count)}, "snapshot_id": "s2"}"#
+                #"{"id": "X", "name": "Road Trip", "owner": {"id": "user-1"}, "images": [], "items": {"total": \#(ids.count)}, "snapshot_id": "\#(snapshot)"}"#
             )
         }
         let items = ids.map { id in

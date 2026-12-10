@@ -135,7 +135,8 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
 
     /// Delete pressed again while the first removal still waits for the service sends nothing: on
     /// Apple Music the same songs again would take out a second copy or report them missing. The
-    /// menu's Remove and Delete share the guard, and other songs can still go meanwhile.
+    /// menu's Remove and Delete share the guard. Other songs of the playlist wait too: the rows
+    /// still list the first ones, so their positions would count past them (#1119).
     func testASecondRemovalOfTheSameSongsBeforeTheServiceAnswersSendsNothing() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         api.playlists = [playlist("-1", "Spotiglass test")]
@@ -150,21 +151,18 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertTrue(started, "the first removal never started")
         await viewModel.perform(removal)
         await viewModel.removeRowsFromPlaylist([song], playlistID: "-1", playlistName: "Spotiglass test")
+        await viewModel.removeRowsFromPlaylist(
+            [row("-40", position: 2)], playlistID: "-1", playlistName: "Spotiglass test")
         XCTAssertTrue(api.removals.isEmpty, "a second removal went out before the first was answered")
-        let other = Task {
-            await viewModel.removeRowsFromPlaylist(
-                [row("-40", position: 2)], playlistID: "-1", playlistName: "Spotiglass test")
-        }
         gate.open()
         await first.value
-        await other.value
 
-        XCTAssertEqual(Set(api.removals.map(\.uri)), ["applemusic:song:-30", "applemusic:song:-40"])
+        XCTAssertEqual(api.removals.map(\.uri), ["applemusic:song:-30"])
         XCTAssertTrue(viewModel.songRemovalsInFlight.isEmpty)
 
         // Once it answered, the next Delete removes again.
         await viewModel.perform(removal)
-        XCTAssertEqual(api.removals.count, 3)
+        XCTAssertEqual(api.removals.count, 2)
     }
 
     /// In Apple Music's Liked Songs the removal runs after the question: Delete during it asks
@@ -358,7 +356,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
     /// and the song menu had no Remove. Delete now sends the removal to Spotify, by position and
     /// with the playlist's snapshot, and says so with the same message as Apple Music.
     func testDeleteOnSelectedSongsOfMySpotifyPlaylistRemovesThem() async throws {
-        let http = QueueHTTPClient([.json(#"{"snapshot_id":"snapshot-2"}"#)])
+        let http = QueueHTTPClient([.json(#"{"snapshot_id":"snapshot-1"}"#), .json(#"{"snapshot_id":"snapshot-2"}"#)])
         let mine = spotifyPlaylist("pl-mine", owner: "spotify-me")
         let viewModel = spotifyViewModel(http, playlists: [mine])
         let rows = TrackRowViewModel.numberedPlaylistRows(
@@ -371,8 +369,8 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
 
         let happened = await AppKitTestSupport.settle(until: { viewModel.trackMutationToast != nil })
         XCTAssertTrue(happened, "Delete removed nothing from my Spotify playlist")
-        let request = try XCTUnwrap(http.requests.first)
-        XCTAssertEqual(http.requests.count, 1)
+        XCTAssertEqual(http.requests.count, 2, "the playlist's snapshot, then the removal")
+        let request = try XCTUnwrap(http.requests.last)
         XCTAssertEqual(request.httpMethod, "DELETE")
         XCTAssertEqual(request.url?.absoluteString, "https://api.spotify.com/v1/playlists/pl-mine/items")
         let body = try XCTUnwrap(
@@ -389,9 +387,9 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
 
     /// The rows on screen were read at one snapshot and a library refresh put a newer one in the
     /// sidebar: their positions only hold at the first, so the removal names that one, as a
-    /// reorder does.
+    /// reorder does (Spotify still has it).
     func testASpotifyRemovalNamesTheSnapshotOfTheRowsOnScreen() async throws {
-        let http = QueueHTTPClient([.json(#"{"snapshot_id":"snapshot-3"}"#)])
+        let http = QueueHTTPClient([.json(#"{"snapshot_id":"snapshot-1"}"#), .json(#"{"snapshot_id":"snapshot-3"}"#)])
         let shown = spotifyPlaylist("pl-mine", owner: "spotify-me")
         let viewModel = spotifyViewModel(http, playlists: [shown.with(snapshotID: "snapshot-newer")])
         let rows = TrackRowViewModel.numberedPlaylistRows(
@@ -401,7 +399,8 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
 
         await viewModel.removeRowsFromPlaylist([rows[1]], playlistID: "pl-mine", playlistName: "Road trip")
 
-        let request = try XCTUnwrap(http.requests.first, "nothing was sent to Spotify")
+        let request = try XCTUnwrap(http.requests.last, "nothing was sent to Spotify")
+        XCTAssertEqual(request.httpMethod, "DELETE")
         let body = try XCTUnwrap(
             JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any])
         XCTAssertEqual(body["snapshot_id"] as? String, "snapshot-1")

@@ -58,6 +58,7 @@ final class SpotifyAPIClientPlaylistSummaryDecodingTests: XCTestCase {
 
     func testRemoveTracksFromPlaylistUsesPositionsAndPreservesOrderInBatches() async throws {
         let httpClient = QueueHTTPClient([
+            .json(#"{"snapshot_id": "snapshot-1"}"#),
             .data(Data(), statusCode: 200),
             .data(Data(), statusCode: 200),
         ])
@@ -70,14 +71,14 @@ final class SpotifyAPIClientPlaylistSummaryDecodingTests: XCTestCase {
         try await client.removeTracksFromPlaylist(
             playlistID: "playlist-1",
             items: removals,
-            snapshotID: nil
+            snapshotID: "snapshot-1"
         )
 
-        XCTAssertEqual(httpClient.requests.count, 2)
-        XCTAssertEqual(httpClient.requests[0].httpMethod, "DELETE")
+        XCTAssertEqual(httpClient.requests.count, 3)
+        XCTAssertEqual(httpClient.requests[1].httpMethod, "DELETE")
         XCTAssertEqual(
-            httpClient.requests[0].url?.absoluteString, "https://api.spotify.com/v1/playlists/playlist-1/items")
-        let firstBody = try XCTUnwrap(httpClient.requests[0].httpBody)
+            httpClient.requests[1].url?.absoluteString, "https://api.spotify.com/v1/playlists/playlist-1/items")
+        let firstBody = try XCTUnwrap(httpClient.requests[1].httpBody)
         let firstObject = try XCTUnwrap(JSONSerialization.jsonObject(with: firstBody) as? [String: Any])
         let firstItems = try XCTUnwrap(firstObject["items"] as? [[String: Any]])
         // Batches run from the end of the playlist backwards so that deleting
@@ -90,7 +91,7 @@ final class SpotifyAPIClientPlaylistSummaryDecodingTests: XCTestCase {
             firstItems.compactMap { $0["positions"] as? [Int] },
             (1...100).reversed().map { [$0] }
         )
-        let secondBody = try XCTUnwrap(httpClient.requests[1].httpBody)
+        let secondBody = try XCTUnwrap(httpClient.requests[2].httpBody)
         let secondObject = try XCTUnwrap(JSONSerialization.jsonObject(with: secondBody) as? [String: Any])
         let secondItems = try XCTUnwrap(secondObject["items"] as? [[String: Any]])
         XCTAssertEqual(secondItems.compactMap { $0["uri"] as? String }, ["spotify:track:track-0"])
@@ -117,7 +118,8 @@ final class SpotifyAPIClientPlaylistSummaryDecodingTests: XCTestCase {
 
     func testRemoveTracksFromPlaylistUsesPositionsAndSnapshotID() async throws {
         let httpClient = QueueHTTPClient([
-            .data(Data(), statusCode: 200)
+            .json(#"{"snapshot_id": "snapshot-1"}"#),
+            .data(Data(), statusCode: 200),
         ])
         let client = SpotifyAPIClient(
             tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: httpClient)
@@ -132,7 +134,8 @@ final class SpotifyAPIClientPlaylistSummaryDecodingTests: XCTestCase {
             snapshotID: "snapshot-1"
         )
 
-        let request = try XCTUnwrap(httpClient.requests.first)
+        XCTAssertEqual(httpClient.requests.count, 2, "Spotify still has snapshot-1: nothing else is read")
+        let request = try XCTUnwrap(httpClient.requests.last)
         let body = try XCTUnwrap(request.httpBody)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
         let items = try XCTUnwrap(object["items"] as? [[String: Any]])
@@ -144,6 +147,64 @@ final class SpotifyAPIClientPlaylistSummaryDecodingTests: XCTestCase {
         XCTAssertEqual(items[1]["uri"] as? String, "spotify:track:duplicate")
         XCTAssertEqual(items[1]["positions"] as? [Int], [2, 0])
         XCTAssertEqual(object["snapshot_id"] as? String, "snapshot-1")
+    }
+
+    /// The rows were read after the playlist changed elsewhere, but came with the snapshot of the
+    /// library listing before that (#1138). Spotify has a newer one: the songs are still at their
+    /// positions in it, so the removal names it.
+    func testARemovalUnderANewerSnapshotNamesItOnceTheSongsAreStillThere() async throws {
+        let httpClient = QueueHTTPClient([
+            .json(#"{"snapshot_id": "snapshot-2"}"#),
+            .json(Self.itemsPage(["a", "b", "c"])),
+            .json(#"{"snapshot_id": "snapshot-2"}"#),
+            .json(#"{"snapshot_id": "snapshot-3"}"#),
+        ])
+        let client = SpotifyAPIClient(
+            tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: httpClient)
+
+        let returned = try await client.removeTracksFromPlaylist(
+            playlistID: "playlist-1",
+            items: [MusicPlaylistTrackRemoval(uri: "spotify:track:b", positions: [1])],
+            snapshotID: "snapshot-1"
+        )
+
+        XCTAssertEqual(httpClient.requests.map(\.httpMethod), ["GET", "GET", "GET", "DELETE"])
+        let body = try XCTUnwrap(httpClient.requests.last?.httpBody)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(object["snapshot_id"] as? String, "snapshot-2")
+        XCTAssertEqual(returned, "snapshot-3")
+    }
+
+    /// The same, but the song isn't at that position anymore: Spotify would count it in a
+    /// snapshot it doesn't hold in, so nothing is sent.
+    func testARemovalWhoseSongMovedSendsNothing() async throws {
+        let httpClient = QueueHTTPClient([
+            .json(#"{"snapshot_id": "snapshot-2"}"#),
+            .json(Self.itemsPage(["b", "a", "c"])),
+            .json(#"{"snapshot_id": "snapshot-2"}"#),
+        ])
+        let client = SpotifyAPIClient(
+            tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: httpClient)
+
+        do {
+            try await client.removeTracksFromPlaylist(
+                playlistID: "playlist-1",
+                items: [MusicPlaylistTrackRemoval(uri: "spotify:track:b", positions: [1])],
+                snapshotID: "snapshot-1"
+            )
+            XCTFail("the removal went out")
+        } catch {
+            XCTAssertEqual(error as? MusicPlaylistChangedElsewhere, MusicPlaylistChangedElsewhere())
+        }
+        XCTAssertFalse(httpClient.requests.contains { $0.httpMethod == "DELETE" })
+    }
+
+    private static func itemsPage(_ ids: [String]) -> String {
+        let items = ids.map { id in
+            #"{"is_local": false, "item": {"type": "track", "id": "\#(id)", "name": "\#(id)", "artists": [{"name": "Artist"}], "album": {"name": "Album", "images": []}, "duration_ms": 1000, "explicit": false, "is_playable": true, "uri": "spotify:track:\#(id)"}}"#
+        }
+        return
+            #"{"limit": 50, "next": null, "offset": 0, "total": \#(ids.count), "items": [\#(items.joined(separator: ","))]}"#
     }
 
     func testCreatePlaylistUsesCurrentUserRouteAndPreservesBody() async throws {
