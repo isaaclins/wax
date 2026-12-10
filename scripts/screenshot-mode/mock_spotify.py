@@ -465,8 +465,22 @@ def make_handler(lib):
             return self.send(204)
 
         def do_DELETE(self):
-            self.discard_body()
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             url = urllib.parse.urlparse(self.path)
+            parts = url.path.rstrip("/").split("/")
+            playlist = next((p for p in lib.playlists if len(parts) == 5 and parts[4] == "items" and p["id"] == parts[3]), None)
+            if playlist is not None:
+                # Remove from this playlist, or Delete on its songs (#1121): the songs at those
+                # positions go, as Spotify does.
+                try:
+                    items = json.loads(body or b"{}").get("items", [])
+                except ValueError:
+                    items = []
+                gone = {i for item in items for i in item.get("positions", [])}
+                playlist["_tracks"][:] = [t for i, t in enumerate(playlist["_tracks"]) if i not in gone]
+                for key in ("tracks", "items"):
+                    playlist[key]["total"] = len(playlist["_tracks"])
+                return self.send(200, {"snapshot_id": "s1"})
             if url.path == "/v1/me/tracks":
                 return self.send(404, {"error": {"status": 404, "message": "not in the screenshot mock"}})
             if url.path == "/v1/me/library":

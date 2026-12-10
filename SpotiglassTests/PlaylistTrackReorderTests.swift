@@ -508,6 +508,288 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertNotNil(viewModel.trackMutationToast?.text)
     }
 
+    // MARK: - Removing songs (#1121)
+
+    /// The report: Remove (or Delete) on songs of my playlist changed nothing on screen until the
+    /// service had answered and the playlist was read again, seconds on a long playlist. The rows
+    /// now leave the list before the service answers, and the playlist takes no drop or second
+    /// removal until it has.
+    func testRemovedSongsLeaveTheListBeforeTheServiceAnswers() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
+        let gate = LibraryEditsGate()
+        api.removeGate = gate
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        viewModel.selectedDetailTrackIDs = [rows[1].id]
+
+        // Gone when the call returns, before any task ran.
+        let removal = viewModel.startRemovingRowsFromPlaylist(
+            [rows[1]], playlistID: "pl1", playlistName: "Spotiglass test")
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Three", "Four"])
+        XCTAssertEqual(viewModel.selectedDetailTrackIDs, [])
+        XCTAssertEqual(viewModel.playlistsSavingRemoval, ["pl1"])
+        // Numbered anew in the frame after the one that took the row out.
+        let numbered = await AppKitTestSupport.settle(until: {
+            self.shownRows(viewModel).map(\.listPosition) == [1, 2, 3]
+        })
+        XCTAssertTrue(numbered, "the rows after the removed one kept their old numbers")
+        XCTAssertTrue(api.removals.isEmpty, "shown before the service was asked to answer")
+        // Positions on screen don't match the service's yet: nothing else is sent meanwhile, not
+        // a second removal, a drop or a Move to another playlist.
+        let shown = shownRows(viewModel)
+        await viewModel.removeRowsFromPlaylist([shown[0]], playlistID: "pl1", playlistName: "Spotiglass test")
+        await viewModel.moveTracks(rowIDs: [shown[2].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.moveRowsBetweenPlaylists([shown[0]], from: "pl1", to: "pl2", destinationName: "Other")
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Three", "Four"])
+        XCTAssertNil(viewModel.trackMutationToast)
+
+        gate.open()
+        await removal.value
+
+        XCTAssertEqual(api.removals.map(\.positions), [[1]])
+        XCTAssertTrue(api.reorders.isEmpty)
+        XCTAssertEqual(api.names, ["One", "Three", "Four"])
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Three", "Four"])
+        XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            SpotiglassL10n.format("playlist.mutation.removedFromPlaylist", Int64(1), "Spotiglass test"))
+        // The header counts the songs as the sidebar does now, in Spotify too, where the page
+        // isn't loaded again.
+        guard case .playlist(let detail)? = viewModel.detailState.currentValue else { return XCTFail("no playlist") }
+        XCTAssertEqual(detail.playlist.trackCount, 3)
+
+        // The next removal counts from the service's positions.
+        await viewModel.removeRowsFromPlaylist(
+            [shownRows(viewModel)[2]], playlistID: "pl1", playlistName: "Spotiglass test")
+        XCTAssertEqual(api.removals.map(\.positions), [[1], [2]])
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Three"])
+    }
+
+    func testARefusedRemovalPutsTheSongsBackWithTheSameMessage() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist]
+        let gate = LibraryEditsGate()
+        api.removeGate = gate
+        api.removeError = AppleMusicLibraryEditError.musicControlDenied
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        viewModel.selectedDetailTrackIDs = [rows[0].id, rows[3].id]
+
+        let removal = viewModel.startRemovingRowsFromPlaylist(
+            [rows[0], rows[3]], playlistID: "pl1", playlistName: "Spotiglass test")
+        XCTAssertEqual(shownTitles(viewModel), ["Two", "Three"])
+        gate.open()
+        await removal.value
+
+        XCTAssertEqual(shownRows(viewModel), rows)
+        XCTAssertEqual(viewModel.selectedDetailTrackIDs, [rows[0].id, rows[3].id])
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text, SpotiglassL10n.string("appleMusic.edit.error.musicControlDenied"))
+        XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
+    }
+
+    /// Removing every song shows the empty playlist at once, and a refusal brings the songs back.
+    /// A load of the page that overlaps the save leaves the empty page alone.
+    func testRemovingEverySongShowsTheEmptyPlaylistAndARefusalBringsThemBack() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist]
+        let gate = LibraryEditsGate()
+        api.removeGate = gate
+        api.removeError = AppleMusicLibraryEditError.musicControlDenied
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+
+        // A read of the page already running, holding the songs as they were.
+        api.lastRead = try await api.playlistTracks(playlistID: "pl1", limit: 50, maxPages: 1)
+        let read = LibraryEditsGate()
+        api.readGate = read
+        let refresh = Task { await viewModel.refreshCurrentPlaylistMutationDetail(for: ["pl1"]) }
+        let reading = await AppKitTestSupport.settle(until: { api.readGate == nil })
+        XCTAssertTrue(reading, "the page was never read")
+
+        let removal = viewModel.startRemovingRowsFromPlaylist(rows, playlistID: "pl1", playlistName: "Spotiglass test")
+        guard case .empty = viewModel.detailState else { return XCTFail("the songs are still shown") }
+        read.open()
+        await refresh.value
+        guard case .empty = viewModel.detailState else {
+            return XCTFail("a read that crossed the save brought the removed songs back")
+        }
+        gate.open()
+        await removal.value
+
+        XCTAssertEqual(shownRows(viewModel), rows)
+        guard case .loaded = viewModel.detailState else { return XCTFail("the page isn't plainly loaded") }
+    }
+
+    /// Music took some of the songs out and then stopped: the list shows what the playlist has now.
+    /// Until it does, the rows on screen aren't the service's, so nothing else is sent.
+    func testAPartialRemovalShowsWhatThePlaylistHasNow() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist, .reorderPlaylistTracks]
+        api.removeError = MusicLibraryPartialEditError(
+            step: "remove from playlist", completed: 1, total: 2,
+            underlying: AppleMusicLibraryEditError.musicControlDenied)
+        api.namesAfterFailure = ["Two", "Three", "Four"]
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        let read = LibraryEditsGate()
+        api.readGate = read
+
+        let removal = viewModel.startRemovingRowsFromPlaylist(
+            [rows[0], rows[3]], playlistID: "pl1", playlistName: "Spotiglass test")
+        let reading = await AppKitTestSupport.settle(until: { api.readGate == nil })
+        XCTAssertTrue(reading, "the playlist was never read again")
+        let shown = shownRows(viewModel)
+        await viewModel.removeRowsFromPlaylist([shown[0]], playlistID: "pl1", playlistName: "Spotiglass test")
+        await viewModel.moveTracks(rowIDs: [shown[1].id], toOffset: 0, inPlaylist: "pl1")
+        read.open()
+        await removal.value
+
+        XCTAssertEqual(shownTitles(viewModel), ["Two", "Three", "Four"])
+        XCTAssertTrue(api.removals.isEmpty, "a removal went out before the playlist was read again")
+        XCTAssertTrue(api.reorders.isEmpty, "a drop went out before the playlist was read again")
+        XCTAssertNotNil(viewModel.trackMutationToast?.text)
+        XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
+    }
+
+    /// After a partial removal the rows on screen aren't what the service has. When it can't be
+    /// read in place, the page loads again, as before #1121, instead of letting the next edit
+    /// count from the rows on screen.
+    func testAPartialRemovalWhoseReadFailsLoadsThePageAgain() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist, .reorderPlaylistTracks]
+        api.removeError = MusicLibraryPartialEditError(
+            step: "remove from playlist", completed: 1, total: 2,
+            underlying: AppleMusicLibraryEditError.musicControlDenied)
+        api.namesAfterFailure = ["Two", "Three", "Four"]
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        api.failingReads = 1
+
+        await viewModel.removeRowsFromPlaylist([rows[0], rows[3]], playlistID: "pl1", playlistName: "Spotiglass test")
+
+        XCTAssertEqual(shownTitles(viewModel), ["Two", "Three", "Four"])
+        XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
+    }
+
+    /// While the page loads again after a failed read, the guessed rows are off the screen: the
+    /// page shows its loading state, not rows a removal or drop could count from.
+    func testAPartialRemovalWhoseReadFailsTakesTheGuessedRowsOffBeforeEditsComeBack() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist, .reorderPlaylistTracks]
+        api.removeError = MusicLibraryPartialEditError(
+            step: "remove from playlist", completed: 1, total: 2,
+            underlying: AppleMusicLibraryEditError.musicControlDenied)
+        api.namesAfterFailure = ["Two", "Three", "Four"]
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        api.failingReads = 1
+        let reload = LibraryEditsGate()
+        api.lastReadGate = reload
+
+        let removal = viewModel.startRemovingRowsFromPlaylist(
+            [rows[0], rows[3]], playlistID: "pl1", playlistName: "Spotiglass test")
+        let reloading = await AppKitTestSupport.settle(until: { api.lastReadGate == nil })
+        XCTAssertTrue(reloading, "the page was never loaded again")
+        XCTAssertTrue(shownRows(viewModel).isEmpty, "the guessed rows are still on screen while the page loads")
+        reload.open()
+        await removal.value
+
+        XCTAssertEqual(shownTitles(viewModel), ["Two", "Three", "Four"])
+    }
+
+    /// One song removed, and meanwhile the rest went on another device: the service has none left,
+    /// so the page shows the empty playlist instead of the songs that are gone.
+    func testARemovalShowsTheEmptyPlaylistWhenTheRestWentElsewhere() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist]
+        let gate = LibraryEditsGate()
+        api.removeGate = gate
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+
+        let removal = viewModel.startRemovingRowsFromPlaylist(
+            [rows[0]], playlistID: "pl1", playlistName: "Spotiglass test")
+        XCTAssertEqual(shownTitles(viewModel), ["Two", "Three", "Four"])
+        api.names = ["One"]
+        gate.open()
+        await removal.value
+
+        guard case .empty = viewModel.detailState else {
+            return XCTFail("the page still shows songs the playlist no longer has: \(shownTitles(viewModel))")
+        }
+        XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
+    }
+
+    /// The read after a removal answers with an empty playlist, but meanwhile the page was opened
+    /// again and shows newer rows: the older answer leaves them alone.
+    func testAnEmptyReadThatNewerRowsOvertookLeavesThem() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist]
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        api.names = ["One"]
+        let read = LibraryEditsGate()
+        api.readGate = read
+
+        let removal = viewModel.startRemovingRowsFromPlaylist(
+            [rows[0]], playlistID: "pl1", playlistName: "Spotiglass test")
+        let reading = await AppKitTestSupport.settle(until: { api.readGate == nil })
+        XCTAssertTrue(reading, "the playlist wasn't read again")
+        guard case .playlist(let detail)? = viewModel.detailState.currentValue else { return XCTFail("no playlist") }
+        viewModel.detailState = .loaded(.playlist(PlaylistDetailViewModel(playlist: detail.playlist, tracks: rows)))
+        read.open()
+        await removal.value
+
+        XCTAssertEqual(shownRows(viewModel), rows)
+        XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
+    }
+
+    /// Every song removed and the service took them all: the empty page stays while the playlist
+    /// is read once more, without the loading state in between.
+    func testRemovingEverySongKeepsTheEmptyPageWithoutLoadingAgain() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist]
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        let read = LibraryEditsGate()
+        api.readGate = read
+
+        let removal = viewModel.startRemovingRowsFromPlaylist(rows, playlistID: "pl1", playlistName: "Spotiglass test")
+        let reading = await AppKitTestSupport.settle(until: { api.readGate == nil })
+        XCTAssertTrue(reading, "the emptied playlist wasn't read again")
+        guard case .empty = viewModel.detailState else { return XCTFail("the page left its empty state while reading") }
+        read.open()
+        await removal.value
+
+        guard case .empty = viewModel.detailState else { return XCTFail("the empty page didn't stay") }
+        XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
+    }
+
+    /// Every song removed, and meanwhile a song was added elsewhere: the service still has it, so
+    /// the page shows it instead of staying empty.
+    func testRemovingEverySongShowsASongAddedElsewhereMeanwhile() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist]
+        let gate = LibraryEditsGate()
+        api.removeGate = gate
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+
+        let removal = viewModel.startRemovingRowsFromPlaylist(rows, playlistID: "pl1", playlistName: "Spotiglass test")
+        guard case .empty = viewModel.detailState else { return XCTFail("the songs are still shown") }
+        api.names.append("Five")
+        let reads = api.reads
+        gate.open()
+        await removal.value
+
+        XCTAssertEqual(shownTitles(viewModel), ["Five"])
+        XCTAssertEqual(api.reads, reads + 1, "the page loaded again after the read that found the song")
+        XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
+    }
+
     func testASaveSpotifyTookPartOfShowsThePlaylistAsItIsNow() async {
         let api = ReorderMockAPI()
         // Of [One, Four, Two, Three] only the move of Four went through.
@@ -564,17 +846,16 @@ final class PlaylistTrackReorderTests: XCTestCase {
         let api = ReorderMockAPI()
         api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
         let gate = LibraryEditsGate()
-        api.removalGate = gate
+        api.removeGate = gate
         let viewModel = await makeViewModel(api)
         let before = shownRows(viewModel)
 
-        let removal = Task {
-            await viewModel.removeRowsFromPlaylist([before[0]], playlistID: "pl1", playlistName: "Spotiglass test")
-        }
-        while viewModel.songRemovalsInFlight.isEmpty { await Task.yield() }
+        let removal = viewModel.startRemovingRowsFromPlaylist(
+            [before[0]], playlistID: "pl1", playlistName: "Spotiglass test")
         await viewModel.moveTracks(rowIDs: [before[3].id], toOffset: 1, inPlaylist: "pl1")
         XCTAssertTrue(api.reorders.isEmpty)
-        XCTAssertEqual(shownTitles(viewModel), ["One", "Two", "Three", "Four"])
+        // The song left the list at once (#1121); the drop changed nothing.
+        XCTAssertEqual(shownTitles(viewModel), ["Two", "Three", "Four"])
         gate.open()
         await removal.value
 
@@ -590,19 +871,17 @@ final class PlaylistTrackReorderTests: XCTestCase {
         let api = ReorderMockAPI()
         api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
         let gate = LibraryEditsGate()
-        api.removalGate = gate
+        api.removeGate = gate
         let viewModel = await makeViewModel(api)
         let rows = shownRows(viewModel)
 
-        let first = Task {
-            await viewModel.removeRowsFromPlaylist([rows[0]], playlistID: "pl1", playlistName: "Spotiglass test")
-        }
-        while viewModel.songRemovalsInFlight.isEmpty { await Task.yield() }
+        let first = viewModel.startRemovingRowsFromPlaylist(
+            [rows[0]], playlistID: "pl1", playlistName: "Spotiglass test")
         await viewModel.removeRowsFromPlaylist([rows[2]], playlistID: "pl1", playlistName: "Spotiglass test")
         gate.open()
         await first.value
 
-        XCTAssertEqual(api.removals.map { $0.flatMap(\.positions) }, [[0]])
+        XCTAssertEqual(api.removals.map(\.positions), [[0]])
     }
 
     /// The account check before a removal waits (Spotify's scopes are read first), and meanwhile
@@ -618,10 +897,8 @@ final class PlaylistTrackReorderTests: XCTestCase {
         await viewModel.selectPlaylist(id: "pl1")
         let rows = shownRows(viewModel)
 
-        let removal = Task {
-            await viewModel.removeRowsFromPlaylist([rows[0]], playlistID: "pl1", playlistName: "Spotiglass test")
-        }
-        while viewModel.songRemovalsInFlight.isEmpty { await Task.yield() }
+        let removal = viewModel.startRemovingRowsFromPlaylist(
+            [rows[0]], playlistID: "pl1", playlistName: "Spotiglass test")
         guard case .playlist(let detail)? = viewModel.detailState.currentValue else {
             return XCTFail("the playlist isn't open")
         }
@@ -631,6 +908,31 @@ final class PlaylistTrackReorderTests: XCTestCase {
         await removal.value
 
         XCTAssertEqual(api.removalSnapshots, ["snap-1"])
+    }
+
+    /// The account may not edit playlists: the rows that left at once come back with the selection,
+    /// nothing is sent, and the playlist takes edits again (#1119's check, after the rows left).
+    func testARemovalTheAccountMayNotMakePutsTheRowsBack() async {
+        let api = ReorderMockAPI()
+        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
+        let viewModel = PlaylistBrowserViewModel(
+            api: api, cache: DisabledBrowsingCache(), editPermissions: DeniedEditPermissions())
+        await viewModel.load()
+        await viewModel.selectPlaylist(id: "pl1")
+        let rows = shownRows(viewModel)
+        viewModel.selectedDetailTrackIDs = [rows[1].id]
+
+        let removal = viewModel.startRemovingRowsFromPlaylist(
+            [rows[1]], playlistID: "pl1", playlistName: "Spotiglass test")
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Three", "Four"])
+        await removal.value
+
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Two", "Three", "Four"])
+        XCTAssertEqual(viewModel.selectedDetailTrackIDs, [rows[1].id])
+        XCTAssertTrue(api.removals.isEmpty)
+        XCTAssertTrue(api.removalSnapshots.isEmpty, "the service was asked")
+        XCTAssertNotNil(viewModel.trackMutationToast)
+        XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
     }
 
     func testADropNamesTheSnapshotOfTheRowsOnScreen() async {
@@ -891,11 +1193,30 @@ private final class ReorderMockAPI: MusicBrowsingProvider, @unchecked Sendable {
     var lastRead: [MusicPlaylistTrackItem]?
     private(set) var reorders: [MusicPlaylistReorder] = []
     private(set) var reorderSnapshots: [String?] = []
-    private(set) var removals: [[MusicPlaylistTrackRemoval]] = []
+    var removeGate: LibraryEditsGate?
+    var removeError: Error?
+    /// How many of the next reads of the tracks fail, as offline.
+    var failingReads = 0
+    private(set) var reads = 0
+    private(set) var removals: [MusicPlaylistTrackRemoval] = []
     private(set) var removalSnapshots: [String?] = []
-    var removalGate: LibraryEditsGate?
 
     var supportedLibraryEdits: MusicLibraryEdits { edits }
+
+    func removeTracksFromPlaylist(playlistID: String, items: [MusicPlaylistTrackRemoval], snapshotID: String?)
+        async throws -> String?
+    {
+        await removeGate?.wait()
+        removalSnapshots.append(snapshotID)
+        if let removeError {
+            if let namesAfterFailure { names = namesAfterFailure }
+            throw removeError
+        }
+        removals += items
+        let gone = Set(items.flatMap(\.positions))
+        names = names.enumerated().filter { !gone.contains($0.offset) }.map(\.element)
+        return nil
+    }
 
     func reorderPlaylistTracks(playlistID: String, reorder: MusicPlaylistReorder, snapshotID: String?) async throws
         -> String?
@@ -911,18 +1232,22 @@ private final class ReorderMockAPI: MusicBrowsingProvider, @unchecked Sendable {
         return "snap-\(reorders.count + 1)"
     }
 
-    func removeTracksFromPlaylist(
-        playlistID: String, items: [MusicPlaylistTrackRemoval], snapshotID: String?
-    ) async throws -> String? {
-        await removalGate?.wait()
-        removals.append(items)
-        removalSnapshots.append(snapshotID)
-        return nil
-    }
-
     func currentUserPlaylists(limit: Int) async throws -> [MusicPlaylistSummary] { playlists }
-    func lastReadPlaylistTracks(playlistID: String) async -> [MusicPlaylistTrackItem]? { lastRead }
+    /// When set, the next ask for the tracks read last waits for it.
+    var lastReadGate: LibraryEditsGate?
+    func lastReadPlaylistTracks(playlistID: String) async -> [MusicPlaylistTrackItem]? {
+        if let gate = lastReadGate {
+            lastReadGate = nil
+            await gate.wait()
+        }
+        return lastRead
+    }
     func playlistTracks(playlistID: String, limit: Int, maxPages: Int) async throws -> [MusicPlaylistTrackItem] {
+        reads += 1
+        if failingReads > 0 {
+            failingReads -= 1
+            throw URLError(.notConnectedToInternet)
+        }
         let names = names
         if let gate = readGate {
             readGate = nil
@@ -972,6 +1297,13 @@ private final class ReorderMockAPI: MusicBrowsingProvider, @unchecked Sendable {
         MusicSearchResults(tracks: [], artists: [], albums: [], playlists: [])
     }
     func albumTracks(albumID: String, market: String?, limit: Int) async throws -> [MusicTrack] { [] }
+}
+
+/// Account checks that refuse every edit, as an account that never granted the scope.
+private struct DeniedEditPermissions: MusicLibraryEditPermissions {
+    func missingPermission(for operation: PlaylistMutationOperation) async -> Error? {
+        AppleMusicLibraryEditError.musicControlDenied
+    }
 }
 
 /// Account checks that wait for `gate` before letting every edit go ahead.

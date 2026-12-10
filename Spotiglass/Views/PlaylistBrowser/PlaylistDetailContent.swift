@@ -135,13 +135,15 @@ struct PlaylistDetailContent: View {
     }
 
     /// Drag-to-reorder for a playlist the user may edit (#543); `nil` (no dragging) for the rest,
-    /// while an earlier order is still saving, and while the page is sorted by a column (#1052):
+    /// while an earlier order or a removal from it is still saving (#1121), and while the page is
+    /// sorted by a column (#1052):
     /// a drop there has no spot in the playlist's own order, like in the Music app.
     private var moveRows: ((IndexSet, Int) -> Void)? {
         let playlistID = detail.playlist.id
         guard !detail.playlist.isAlbumDetail,
             trackSort.isPlaylistOrder,
             browserViewModel.reorderingPlaylistID == nil,
+            !browserViewModel.playlistsSavingRemoval.contains(playlistID),
             browserViewModel.canReorderTracks(inPlaylist: playlistID)
         else { return nil }
         let tracks = detail.tracks
@@ -161,7 +163,7 @@ struct PlaylistDetailContent: View {
         return { ids, withoutAsking in
             let rows = shownTracks.filter { ids.contains($0.id) }
             guard let removal = browserViewModel.deleteKeyRemoval(of: rows, onPage: playlistID) else { return }
-            Task { await browserViewModel.perform(removal, withoutAsking: withoutAsking) }
+            browserViewModel.start(removal, withoutAsking: withoutAsking)
         }
     }
 
@@ -941,13 +943,11 @@ struct TrackOpsMenuItems: View {
         if actions.contains(.removeFromPlaylist), let sourcePlaylistID = sourcePlaylistForMove {
             let playlistName = browserViewModel.playlistsByID[sourcePlaylistID]?.name ?? ""
             Button(SpotiglassL10n.string("browser.removeFromPlaylist")) {
-                Task {
-                    await browserViewModel.removeRowsFromPlaylist(
-                        playlistTargets,
-                        playlistID: sourcePlaylistID,
-                        playlistName: playlistName
-                    )
-                }
+                browserViewModel.startRemovingRowsFromPlaylist(
+                    playlistTargets,
+                    playlistID: sourcePlaylistID,
+                    playlistName: playlistName
+                )
             }
             .disabled(playlistTargets.isEmpty)
         }

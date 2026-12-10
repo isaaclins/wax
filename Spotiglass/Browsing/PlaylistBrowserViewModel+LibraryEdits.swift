@@ -104,54 +104,94 @@ extension PlaylistBrowserViewModel {
         return .fromPlaylist(playlistRows, playlistID: playlistID)
     }
 
-    /// Runs a Delete key removal as the songs' menu runs its Remove. `withoutAsking` is ⌘Delete:
-    /// songs leave Liked Songs without the question, as in the Music app (#1092). Playlists
-    /// don't ask either way.
-    func perform(_ removal: TrackDeleteKeyRemoval, withoutAsking: Bool = false) async {
+    /// Runs a Delete key removal as the songs' menu runs its Remove, started from the key itself:
+    /// songs leaving a playlist are off the list before this returns (#1121). The task is the rest
+    /// of it. `withoutAsking` is ⌘Delete: songs leave Liked Songs without the question, as in the
+    /// Music app (#1092). Playlists don't ask either way.
+    @discardableResult
+    func start(_ removal: TrackDeleteKeyRemoval, withoutAsking: Bool = false) -> Task<Void, Never> {
         switch removal {
         case .fromPlaylist(let rows, let playlistID):
-            await removeRowsFromPlaylist(
+            startRemovingRowsFromPlaylist(
                 rows, playlistID: playlistID, playlistName: playlistsByID[playlistID]?.name ?? "")
         case .fromLikedSongs(let rows):
-            await unfavoriteRows(rows, confirmed: withoutAsking)
+            Task { await self.unfavoriteRows(rows, confirmed: withoutAsking) }
         }
     }
 
-    func removeRowsFromPlaylist(_ rows: [TrackRowViewModel], playlistID: String, playlistName: String) async {
+    /// Takes `rows` out of `playlistID`. Like a reorder, the open playlist shows it at once: the
+    /// rows leave the list before the service is asked (#1121), and a refusal puts them back with
+    /// a one-line message. While the service saves, the playlist takes no other removal or drop:
+    /// the positions on screen are counted from an order the service doesn't have yet.
+    /// The rows are off the list before this returns, without waiting for a task to start; the
+    /// task asks the service and shows its answer.
+    @discardableResult
+    func startRemovingRowsFromPlaylist(_ rows: [TrackRowViewModel], playlistID: String, playlistName: String)
+        -> Task<Void, Never>
+    {
         let removals = playlistTrackRemovals(for: rows)
         guard !removals.isEmpty else {
             trackMutationToast = .done(LocalizedText(SpotiglassL10n.string("playlist.mutation.noEligibleTracks")))
-            return
+            return Task {}
         }
-        // A new order of this playlist is still saving: the rows show it, but the playlist's
-        // snapshot still has the old one, so their positions would point at other songs. Like a
-        // drop during a save, the removal does nothing.
-        guard reorderingPlaylistID != playlistID else { return }
+        // An edit still saving: a removal now would send positions of a playlist the service
+        // doesn't have yet, or the same songs again (#1066).
+        guard !isSavingEdit(of: playlistID) else { return Task {} }
         // Positions count in the rows on screen, so the snapshot is the one they were read at, as
-        // for a reorder, taken with them before anything waits: a library refresh may put a newer
-        // one in the sidebar meanwhile.
+        // for a reorder, taken with them before anything changes: a library refresh may put a
+        // newer one in the sidebar meanwhile (#1091).
         let rowsSnapshotID =
             shownPlaylistDetail(playlistID)?.playlist.snapshotID ?? playlistsByID[playlistID]?.snapshotID
-        // A removal from this playlist that is still waiting for the service, or for the read of
-        // the playlist after it: these rows still list its songs, so this one would send them
-        // again (#1066) or count positions past them. Like a drop during a save, it does nothing.
-        // From here until this one is answered and read, the playlist takes no drop or removal.
-        guard !songRemovalsInFlight.contains(where: { $0.hasPrefix("\(playlistID)/") }) else { return }
-        guard let inFlight = startSongRemoval(rows.map { "\(playlistID)/\($0.id)" }) else { return }
-        defer { songRemovalsInFlight.subtract(inFlight) }
-        guard await ensureEditAllowed(.removeFromPlaylist) else { return }
+        let selection = selectedDetailTrackIDs
+        let shown = showRemoval(of: rows, playlistID: playlistID)
+        // The selection goes with the rows. A page that doesn't show them leaves it to the answer.
+        if shown != nil { selectedDetailTrackIDs = [] }
+        playlistsSavingRemoval.insert(playlistID)
+        return Task {
+            await self.saveRemoval(
+                removals, playlistID: playlistID, playlistName: playlistName, snapshotID: rowsSnapshotID,
+                shown: shown, selection: selection)
+        }
+    }
+
+    private func saveRemoval(
+        _ removals: [MusicPlaylistTrackRemoval], playlistID: String, playlistName: String,
+        snapshotID rowsSnapshotID: String?,
+        shown: ShownRemoval?, selection: Set<String>
+    ) async {
+        // Asked after the rows left the list, as for a drop: the question doesn't hold them up.
+        guard await ensureEditAllowed(.removeFromPlaylist) else {
+            if let shown, stillShows(shown, playlistID: playlistID) {
+                putBack(shown, playlistID: playlistID)
+                if selectedDetailTrackIDs.isEmpty { selectedDetailTrackIDs = selection }
+            }
+            playlistsSavingRemoval.remove(playlistID)
+            return
+        }
         let count = removals.reduce(0) { $0 + $1.positions.count }
+        let outcome: Result<String?, Error>
         do {
-            let snapshotID = try await api.removeTracksFromPlaylist(
-                playlistID: playlistID,
-                items: removals,
-                snapshotID: rowsSnapshotID
-            )
+            outcome = .success(
+                try await api.removeTracksFromPlaylist(
+                    playlistID: playlistID,
+                    items: removals,
+                    snapshotID: rowsSnapshotID
+                ))
+        } catch {
+            outcome = .failure(error)
+        }
+        // A read that started before the service answered lists the songs as they were. The
+        // playlist keeps taking no other edit until it has been read again below: after a partial
+        // removal the rows on screen are not what the service has.
+        reorderGenerationByPlaylistID[playlistID, default: 0] += 1
+        playlistsWithReadLeftOut.remove(playlistID)
+        switch outcome {
+        case .success(let snapshotID):
             rememberSnapshotID(snapshotID, playlistID: playlistID)
             invalidateTracksCache(playlistID: playlistID)
-            selectedDetailTrackIDs = []
+            if shown == nil { selectedDetailTrackIDs = [] }
             adjustSidebarTrackCountAfterEdit(playlistID: playlistID, by: -count)
-            await refreshCurrentPlaylistMutationDetail(for: [playlistID])
+            await showPlaylistAfterRemoval(playlistID: playlistID, shown: shown)
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
             trackMutationToast = .done(
                 LocalizedText(
@@ -160,14 +200,14 @@ extension PlaylistBrowserViewModel {
                         Int64(count),
                         name.string
                     )))
-        } catch let partial as MusicLibraryPartialEditError {
+        case .failure(let partial as MusicLibraryPartialEditError):
             // The songs that went stay gone; the playlist shows what it has now (#596).
             logPartialEdit(partial, playlistID: playlistID)
             rememberSnapshotID(partial.snapshotID, playlistID: playlistID)
             invalidateTracksCache(playlistID: playlistID)
-            selectedDetailTrackIDs = []
+            if shown == nil { selectedDetailTrackIDs = [] }
             adjustSidebarTrackCountAfterEdit(playlistID: playlistID, by: -partial.completed)
-            await refreshCurrentPlaylistMutationDetail(for: [playlistID])
+            await showPlaylistAfterRemoval(playlistID: playlistID, shown: shown, partly: true)
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
             trackMutationToast = Self.failureToast(
                 partial, while: "removing songs from a playlist",
@@ -178,22 +218,164 @@ extension PlaylistBrowserViewModel {
                     name.string,
                     Self.describeFailure(partial.underlying, operation: .removeFromPlaylist)
                 ))
-        } catch {
-            // The playlist changed elsewhere since its rows were read, and Spotify doesn't list
-            // the songs at their positions anymore (#1138): nothing was sent. The rows are read
-            // again, so the next try counts in the playlist as it is now.
+        case .failure(let error):
+            if let shown, stillShows(shown, playlistID: playlistID) {
+                putBack(shown, playlistID: playlistID)
+                if selectedDetailTrackIDs.isEmpty { selectedDetailTrackIDs = selection }
+            }
             if let changed = error as? MusicPlaylistChangedElsewhere {
+                // The playlist changed elsewhere since its rows were read, and Spotify doesn't list
+                // the songs at their positions anymore (#1138): nothing was sent.
                 trackMutationToast = Self.failureToast(
                     changed, while: "removing songs from a playlist",
                     SpotiglassL10n.format(
                         "playlist.mutation.removeFailed",
                         SpotiglassL10n.string("playlist.mutation.reorderChangedElsewhere")))
                 invalidateTracksCache(playlistID: playlistID)
-                await refreshCurrentPlaylistMutationDetail(for: [playlistID])
             } else {
                 trackMutationToast = Self.failureToast(error, operation: .removeFromPlaylist)
             }
+            // A refusal may still have changed the playlist (a reply lost after the service took
+            // it), the playlist may have changed elsewhere, and a read left out during the save may
+            // have found changes: the list is read again, in place, as after a failed reorder, so
+            // the next try counts in the playlist as it is now. Offline the read fails and the rows
+            // stay; a page that didn't show the rows loads again when the playlist changed elsewhere.
+            if await showServiceOrder(playlistID: playlistID) != .shown, error is MusicPlaylistChangedElsewhere {
+                playlistsSavingRemoval.remove(playlistID)
+                await refreshCurrentPlaylistMutationDetail(for: [playlistID])
+                return
+            }
+            playlistsSavingRemoval.remove(playlistID)
         }
+    }
+
+    /// The rows `shown` took out, back where they were, in whatever state the page is in now: a
+    /// refresh that finished during the save must not come back as running.
+    private func putBack(_ shown: ShownRemoval, playlistID: String) {
+        guard shown.remainingIDs.isEmpty else {
+            showReorderedTracks(shown.rows, playlistID: playlistID)
+            return
+        }
+        switch shown.before {
+        case .refreshing(let content): detailState = .loaded(content)
+        default: detailState = shown.before
+        }
+        if completeRowsOnScreen?.playlistID == playlistID { completeRowsOnScreen?.tracks = shown.rows }
+    }
+
+    /// What the open playlist showed before a removal took its rows out, and the rows it kept.
+    struct ShownRemoval {
+        let before: BrowsingLoadState<BrowsingDetailContent>
+        let rows: [TrackRowViewModel]
+        let remainingIDs: [String]
+    }
+
+    /// Whether the open playlist still shows what `shown` left of it: nothing else replaced the rows.
+    private func stillShows(_ shown: ShownRemoval, playlistID: String) -> Bool {
+        guard sidebarSelection == .playlist(playlistID) else { return false }
+        if shown.remainingIDs.isEmpty {
+            if case .empty = detailState { return true }
+            return false
+        }
+        return shownPlaylistTracks(playlistID)?.map(\.id) == shown.remainingIDs
+    }
+
+    /// The open playlist without `rows`, shown before the service answers. Returns what the page
+    /// showed before, or `nil` when `playlistID` isn't on screen (or not all of its rows are yet: a
+    /// list counted from its first screen would lose the rest).
+    /// The rows after the removed ones are numbered anew in the frame after the one that takes
+    /// them out: every row whose number changes costs the list time, about 25 ms for a removal in
+    /// the middle of 1000 songs, which put the first frame over 50 ms (#1121).
+    private func showRemoval(of rows: [TrackRowViewModel], playlistID: String) -> ShownRemoval? {
+        guard let detail = shownPlaylistDetail(playlistID) else { return nil }
+        if let complete = completeRowsOnScreen, complete.playlistID == playlistID,
+            complete.tracks.count > detail.tracks.count
+        {
+            return nil
+        }
+        let before = detailState
+        let gone = Set(rows.map(\.id))
+        let remaining = detail.tracks.filter { !gone.contains($0.id) }
+        guard remaining.count < detail.tracks.count else { return nil }
+        let shown = ShownRemoval(before: before, rows: detail.tracks, remainingIDs: remaining.map(\.id))
+        guard !remaining.isEmpty else {
+            detailState = .empty(LocalizedText(SpotiglassL10n.string("browser.noTracks.emptyPlaylist")))
+            return shown
+        }
+        showReorderedTracks(remaining, playlistID: playlistID)
+        MainRunLoop.afterThisFrame { [weak self] in self?.numberRows(shown, playlistID: playlistID) }
+        return shown
+    }
+
+    /// The rows `shown` left, numbered from 1 again, unless something else replaced them.
+    private func numberRows(_ shown: ShownRemoval, playlistID: String) {
+        guard stillShows(shown, playlistID: playlistID), let now = shownPlaylistTracks(playlistID) else { return }
+        let numbered = now.enumerated().map { $0.element.at(listPosition: $0.offset + 1) }
+        if numbered != now { showReorderedTracks(numbered, playlistID: playlistID) }
+    }
+
+    /// After the service took the removal (or part of it): the open playlist is read again, in
+    /// place, so later edits count from the service's positions. A page that was emptied, or
+    /// wasn't showing the removal, loads as before. Ends the save: the playlist takes edits again
+    /// once its rows are the service's. After a removal the service took only `partly`, the rows
+    /// on screen are not what it has: when it can't be read in place, the page loads again as it
+    /// did before #1121.
+    private func showPlaylistAfterRemoval(playlistID: String, shown: ShownRemoval?, partly: Bool = false) async {
+        if let shown, stillShows(shown, playlistID: playlistID), shownPlaylistDetail(playlistID) != nil {
+            // Numbered now if the frame after hasn't come yet: numbering during the read below
+            // would make it drop what the service has.
+            numberRows(shown, playlistID: playlistID)
+            let read = await showServiceOrder(playlistID: playlistID)
+            if read == .empty, shownPlaylistDetail(playlistID) != nil {
+                // The service has no songs left: the rest went elsewhere meanwhile.
+                detailState = .empty(LocalizedText(SpotiglassL10n.string("browser.noTracks.emptyPlaylist")))
+                playlistsSavingRemoval.remove(playlistID)
+                return
+            }
+            if read == .failed, partly {
+                // The guessed rows leave the screen before edits are taken again, so nothing is
+                // sent from them while the page loads.
+                if shownPlaylistDetail(playlistID) != nil { detailState = .loading }
+                playlistsSavingRemoval.remove(playlistID)
+                await refreshCurrentPlaylistMutationDetail(for: [playlistID])
+                return
+            }
+            // The header's song count, as the sidebar counts it now, for both services: the page
+            // isn't loaded again, which is where the header took the count before (#1121).
+            if let detail = shownPlaylistDetail(playlistID), let summary = playlistsByID[playlistID],
+                summary.trackCount != detail.playlist.trackCount
+            {
+                showReorderedTracks(detail.tracks, playlistID: playlistID, playlist: PlaylistRowViewModel(summary))
+            }
+            playlistsSavingRemoval.remove(playlistID)
+        } else if let shown, shown.remainingIDs.isEmpty, !partly, stillShows(shown, playlistID: playlistID) {
+            // Every song went and the service took them all: the empty page already shows it. The
+            // playlist is still read once, quietly, for songs added elsewhere meanwhile; only then
+            // does the page load again, so an empty playlist doesn't flash the loading state.
+            // try?: a failed read keeps the empty page the service already confirmed.
+            let items = try? await api.playlistTracks(playlistID: playlistID, limit: 50, maxPages: 200)
+            playlistsSavingRemoval.remove(playlistID)
+            if let items, !items.isEmpty, stillShows(shown, playlistID: playlistID),
+                case .playlist(let before)? = shown.before.currentValue
+            {
+                // Songs added elsewhere meanwhile: they show from this read, in place.
+                invalidateTracksCache(playlistID: playlistID)
+                let header = playlistsByID[playlistID].map(PlaylistRowViewModel.init) ?? before.playlist
+                let rows = TrackRowViewModel.numberedPlaylistRows(items)
+                detailState = .loaded(.playlist(PlaylistDetailViewModel(playlist: header, tracks: rows)))
+                if completeRowsOnScreen?.playlistID == playlistID { completeRowsOnScreen?.tracks = rows }
+            }
+        } else {
+            // A load while the save is still marked would keep the rows on screen as they are.
+            playlistsSavingRemoval.remove(playlistID)
+            await refreshCurrentPlaylistMutationDetail(for: [playlistID])
+        }
+    }
+
+    /// Whether `playlistID` has a new order or a removal of songs still saving: its rows on screen
+    /// count from an order the service doesn't have yet, so it takes no other edit (#1121).
+    func isSavingEdit(of playlistID: String) -> Bool {
+        reorderingPlaylistID == playlistID || playlistsSavingRemoval.contains(playlistID)
     }
 
     /// Marks songs as being removed, or `nil` when a removal of any of them is still running.
@@ -222,12 +404,11 @@ extension PlaylistBrowserViewModel {
     /// Drops the rows `rowIDs` of the open playlist before the row at `offset` (a position in
     /// the list as shown; the row count drops them at the end), like the Spotify and Music
     /// apps: the list shows the new order at once, the service saves it, and a failed save puts
-    /// the rows back with a one-line message. A drop while an earlier order is still saving, or
-    /// while a removal from this playlist waits for the service, does nothing: the rows would
-    /// still list the songs it takes out, and the order would count them.
+    /// the rows back with a one-line message. A drop while an earlier order or a removal of songs
+    /// is still saving does nothing: the positions on screen count from an order the service
+    /// doesn't have yet (#1121).
     func moveTracks(rowIDs: [String], toOffset offset: Int, inPlaylist playlistID: String) async {
-        guard reorderingPlaylistID == nil,
-            !songRemovalsInFlight.contains(where: { $0.hasPrefix("\(playlistID)/") }),
+        guard reorderingPlaylistID == nil, !playlistsSavingRemoval.contains(playlistID),
             canReorderTracks(inPlaylist: playlistID),
             let detail = shownPlaylistDetail(playlistID)
         else { return }
@@ -345,9 +526,12 @@ extension PlaylistBrowserViewModel {
         shownPlaylistDetail(playlistID)?.tracks
     }
 
-    private func showReorderedTracks(_ tracks: [TrackRowViewModel], playlistID: String, snapshotID: String? = nil) {
+    private func showReorderedTracks(
+        _ tracks: [TrackRowViewModel], playlistID: String, snapshotID: String? = nil,
+        playlist header: PlaylistRowViewModel? = nil
+    ) {
         guard let detail = shownPlaylistDetail(playlistID) else { return }
-        let playlist = snapshotID.map { detail.playlist.at(snapshotID: $0) } ?? detail.playlist
+        let playlist = snapshotID.map { detail.playlist.at(snapshotID: $0) } ?? header ?? detail.playlist
         let content = BrowsingDetailContent.playlist(PlaylistDetailViewModel(playlist: playlist, tracks: tracks))
         switch detailState {
         case .loaded: detailState = .loaded(content)
@@ -376,16 +560,28 @@ extension PlaylistBrowserViewModel {
     /// Reads the playlist again and shows the service's order in place of the rows on screen,
     /// without a loading state in between (the list doesn't blank or lose its scroll spot): rows
     /// the service still lists the same way keep their identity. Rows that changed on screen while
-    /// it read are left as they are.
-    private func showServiceOrder(playlistID: String) async {
+    /// it read are left as they are. Says whether the service's songs are shown (or something
+    /// else replaced the rows meanwhile), the service has no songs left, or the read failed.
+    @discardableResult
+    private func showServiceOrder(playlistID: String) async -> ServiceOrderRead {
         guard let shown = shownPlaylistTracks(playlistID),
-            let items = try? await api.playlistTracks(playlistID: playlistID, limit: 50, maxPages: 200),
-            !items.isEmpty,
-            shownPlaylistTracks(playlistID) == shown
-        else { return }
+            // try?: a failed read is the `.failed` answer; the caller decides what the rows do.
+            let items = try? await api.playlistTracks(playlistID: playlistID, limit: 50, maxPages: 200)
+        else { return .failed }
+        // Rows something else put there while this read ran are newer than its answer, empty or not.
+        guard shownPlaylistTracks(playlistID) == shown else { return .shown }
+        guard !items.isEmpty else { return .empty }
         invalidateTracksCache(playlistID: playlistID)
         let rows = TrackRowViewModel.numberedPlaylistRows(items)
         if rows != shown { showReorderedTracks(rows, playlistID: playlistID) }
+        return .shown
+    }
+
+    /// What reading the open playlist again in place came to (`showServiceOrder`).
+    enum ServiceOrderRead {
+        case shown
+        case empty
+        case failed
     }
 
     /// Spotify's new snapshot after a reorder, so the next edit and the track cache name the

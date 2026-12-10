@@ -117,11 +117,6 @@
   {
     "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+LibraryEdits.swift",
     "rule": "try-reason",
-    "code": "let items = try? await api.playlistTracks(playlistID: playlistID, limit: 50, maxPages: 200),"
-  },
-  {
-    "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+LibraryEdits.swift",
-    "rule": "try-reason",
     "code": "try? cache.savePlaylists(playlistsInSidebarOrder(), cachedAt: now())",
     "count": 3
   },
