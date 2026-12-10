@@ -562,7 +562,8 @@ final class CommandPaletteManager: ObservableObject {
         // palette has its own field handling above, so this only guards the global
         // dispatch path. Only ⌘/⌃/⌥ count as modifiers here — a Shift-only combo is
         // treated as bare so shifted typing still reaches the field — but shortcuts
-        // carrying ⌘/⌃/⌥ continue to fire inside text fields.
+        // carrying ⌘ or ⌃ continue to fire inside text fields (⌥ alone went to the
+        // field above).
         if !viewModel.isPresented, Self.eventTargetsTextInput(event) {
             let modifiers = event.modifierFlags.intersection([.command, .control, .option])
             if modifiers.isEmpty {
