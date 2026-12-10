@@ -64,6 +64,8 @@ final class PlaylistBrowserViewModel: ObservableObject {
     @Published internal(set) var savedAlbumStates: [String: Bool] = [:]
     /// Each album's saves and removals still going out, one after another (#1069).
     var albumLibraryEdits: [String: AlbumLibraryEditQueue] = [:]
+    /// Albums whose saved state couldn't be found out, after the tries again too (#1115).
+    @Published internal(set) var albumStateCheckFailures: Set<String> = []
     /// The playlist whose header should start editing its name when it shows
     /// (``openPlaylistForNameEditing(_:)``). The header clears it once it has.
     @Published var playlistNameEditRequestID: String?
@@ -217,6 +219,8 @@ final class PlaylistBrowserViewModel: ObservableObject {
     let libraryArrivalClock: any PlaybackClock
     /// Menu preparation waits on this clock for the rows on screen to settle (a test steps it).
     let menuPreparationClock: any PlaybackClock
+    /// A failed check whether an album is saved is tried again on this clock (a test steps it).
+    let albumStateRetryClock: any PlaybackClock
     /// The lookup for the rows on screen of each list, waiting for them to settle (#689). One per
     /// list: the queue beside a playlist scrolls on its own, and its rows mustn't call off the
     /// playlist's lookup (#728).
@@ -368,12 +372,14 @@ final class PlaylistBrowserViewModel: ObservableObject {
         initialArtistAlbumPageCount: Int = 2,
         adjacentPlaylistClock: any PlaybackClock = ContinuousClock(),
         libraryArrivalClock: any PlaybackClock = ContinuousClock(),
-        menuPreparationClock: any PlaybackClock = ContinuousClock()
+        menuPreparationClock: any PlaybackClock = ContinuousClock(),
+        albumStateRetryClock: any PlaybackClock = ContinuousClock()
     ) {
         self.api = api
         self.adjacentPlaylistClock = adjacentPlaylistClock
         self.libraryArrivalClock = libraryArrivalClock
         self.menuPreparationClock = menuPreparationClock
+        self.albumStateRetryClock = albumStateRetryClock
         self.cache = cache
         self.editPermissions = editPermissions
         self.now = now
@@ -451,6 +457,7 @@ final class PlaylistBrowserViewModel: ObservableObject {
         artistPageLookupsInFlight = [:]
         forgetSavedTrackStates()
         savedAlbumStates = [:]
+        albumStateCheckFailures = []
         playlistPendingDeletion = nil
         pendingLibraryRemoval = nil
         sidebarSelection = nil

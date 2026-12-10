@@ -364,7 +364,11 @@ struct PlaylistDetailContent: View {
                         isAvailable: areHeaderActionsAvailable
                     )
                     if let albumLibraryState {
-                        AlbumLibraryHeaderButton(state: albumLibraryState, toggle: toggleAlbumLibrary)
+                        AlbumLibraryHeaderButton(
+                            state: albumLibraryState,
+                            checkFailed: browserViewModel.albumStateCheckFailed(for: detail.playlist.id),
+                            toggle: toggleAlbumLibrary
+                        )
                     }
                     if !detail.playlist.isAlbumDetail, !detail.tracks.isEmpty {
                         PlaylistTrackSortMenu(

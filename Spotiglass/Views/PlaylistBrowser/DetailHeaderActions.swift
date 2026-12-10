@@ -132,6 +132,8 @@ struct DetailHeaderActions: View {
 /// right-click menu, so each follows the other. Pressing it when saved removes the album.
 struct AlbumLibraryHeaderButton: View {
     let state: TrackSelectionLikedState
+    /// The album's saved state couldn't be found out (#1115): the button stays off and says so.
+    var checkFailed = false
     let toggle: () -> Void
 
     var body: some View {
@@ -144,7 +146,7 @@ struct AlbumLibraryHeaderButton: View {
         .buttonStyle(.bordered)
         .controlSize(.regular)
         .disabled(state == .unavailable)
-        .help(actionTitle)
+        .help(checkFailed ? SpotiglassL10n.string("browser.album.libraryCheckFailed") : actionTitle)
         .accessibilityLabel(actionTitle)
     }
 
