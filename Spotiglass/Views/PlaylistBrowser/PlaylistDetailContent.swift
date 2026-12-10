@@ -235,7 +235,6 @@ struct PlaylistDetailContent: View {
                                     isCurrent: mark.isCurrent,
                                     isPlaying: mark.isPlaying,
                                     openArtist: openArtist,
-                                    tracksSurfaceID: tracksSurfaceKey,
                                     drawsRowHighlights: false,
                                     isKeyboardFocusable: false,
                                     handlesClicks: false
@@ -277,7 +276,8 @@ struct PlaylistDetailContent: View {
                             prepareMenus: prepareTrackMenus
                         ),
                         rowContentKey: rowContentKey,
-                        reveal: browserViewModel.detailTrackSelection.reveal
+                        reveal: browserViewModel.detailTrackSelection.reveal,
+                        draggableRows: true
                     )
                     // Each song's album beside it (#1065), except on the album's own page.
                     .environment(\.trackRowShowsAlbum, !detail.playlist.isAlbumDetail)

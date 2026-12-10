@@ -108,8 +108,6 @@ struct TrackListRow: View {
     let isPlaying: Bool
     /// The artist that was clicked, with the name this row shows for it.
     let openArtist: (MusicArtistRef) -> Void
-    /// When set, the row participates in drag-to-pin for this surface (e.g. `pl:<playlistId>` or `ar:<artistID>`).
-    var tracksSurfaceID: String? = nil
     /// Selection is normally painted by the enclosing native `List`. The value
     /// is also used for a small accent rail so selection cannot be mistaken for
     /// the current-track waveform. A row of a ``TrackListView`` reads it from the list instead
@@ -279,12 +277,6 @@ struct TrackListRow: View {
         .onHover { hovering in
             isHovering = hovering
         }
-        .modifier(
-            TrackListPinningModifier(
-                track: track,
-                tracksSurfaceID: tracksSurfaceID
-            )
-        )
         .modifier(
             TrackListRowClickHandling(
                 isOn: handlesClicks,
@@ -740,23 +732,6 @@ private struct TrackListRowKeyboardFocus: ViewModifier {
                 // is the global play/pause binding, and swallowing it here would change
                 // what that key does depending on which row happens to hold focus.
                 .onKeyPress(.return) { activate() ? .handled : .ignored }
-        } else {
-            content
-        }
-    }
-}
-
-/// Keeps `TrackListRow` itself a plain `View` for type-checker performance; pinning is optional via `tracksSurfaceID`.
-private struct TrackListPinningModifier: ViewModifier {
-    let track: TrackRowViewModel
-    let tracksSurfaceID: String?
-
-    func body(content: Content) -> some View {
-        if tracksSurfaceID != nil, let pinned = track.pinnedTrackItem() {
-            content
-                .draggable(PinnedItemTransfer(item: pinned)) {
-                    PinnedItemDragPill(item: pinned)
-                }
         } else {
             content
         }

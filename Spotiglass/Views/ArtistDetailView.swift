@@ -66,7 +66,6 @@ struct ArtistDetailContent: View {
     @State private var libraryMarksCache = TrackListPlaybackMarksCache()
 
     private var artistID: String { detail.artist.id }
-    private var tracksSurfaceID: String { "ar:\(artistID)" }
 
     private var hasNothingToShow: Bool {
         detail.tracks.isEmpty
@@ -140,7 +139,8 @@ struct ArtistDetailContent: View {
                 ),
                 headerContent: AnyView(listHeader),
                 footerContent: hasFooterContent ? AnyView(listFooter) : nil,
-                trailingSection: librarySection
+                trailingSection: librarySection,
+                draggableRows: true
             )
             // Each song's album beside it (#1065): an artist's songs come from many albums.
             .environment(\.trackRowShowsAlbum, true)
@@ -225,7 +225,8 @@ struct ArtistDetailContent: View {
                 marks.row(for: track) { mark in libraryTrackRow(for: track, mark: mark) }
             },
             rowContentKey: libraryRowContentKey,
-            footer: detail.libraryAlbums.isEmpty && !detail.canShowMoreLibrary ? nil : AnyView(libraryFooter)
+            footer: detail.libraryAlbums.isEmpty && !detail.canShowMoreLibrary ? nil : AnyView(libraryFooter),
+            draggableRows: true
         )
     }
 
@@ -343,7 +344,6 @@ struct ArtistDetailContent: View {
             isCurrent: mark.isCurrent,
             isPlaying: mark.isPlaying,
             openArtist: openArtist,
-            tracksSurfaceID: tracksSurfaceID,
             drawsRowHighlights: false,
             isKeyboardFocusable: false,
             handlesClicks: false
@@ -365,7 +365,6 @@ struct ArtistDetailContent: View {
             isCurrent: mark.isCurrent,
             isPlaying: mark.isPlaying,
             openArtist: openArtist,
-            tracksSurfaceID: tracksSurfaceID,
             drawsRowHighlights: false,
             isKeyboardFocusable: false,
             trackOpsMenuItems: {

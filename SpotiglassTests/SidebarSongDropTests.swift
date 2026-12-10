@@ -1,5 +1,6 @@
 import AppKit
 import CoreTransferable
+import SwiftUI
 import UniformTypeIdentifiers
 import XCTest
 
@@ -200,9 +201,9 @@ final class SidebarSongDropTests: XCTestCase {
         XCTAssertEqual(viewModel.trackMutationToast?.text, "Added 2 tracks to Road Trip")
     }
 
-    /// The track table drags only the row under the pointer. Dragged from one of two selected
-    /// songs, the drop adds both, in list order, as Add to Playlist on that row would; a song
-    /// outside the selection goes in alone.
+    /// Dragged from one of two selected songs, the drop adds both, in list order, as Add to
+    /// Playlist on that row would, whether the drag carries both rows or only the one it started
+    /// on; a song outside the selection goes in alone.
     func testADragFromASelectedSongAddsTheWholeSelection() async throws {
         let http = RoutedHTTPClient()
         var posted: [[String]] = []
@@ -425,6 +426,92 @@ final class SidebarSongDropTests: XCTestCase {
     private static let album = PinnedItem.album(
         MusicAlbum(id: "album-1", name: "Album", artists: ["Artist"], imageURL: nil, uri: "spotify:album:album-1"))
 
+    /// Songs dragged out of a playlist one after another, each to a sidebar playlist (#1134). Each
+    /// drag is the table's own: when the table starts a drag it asks each dragged row for what goes
+    /// on the drag pasteboard, and each row hands it its song. Selected songs go together, and the
+    /// rows under the artist's "In your library" title drag the same way.
+    ///
+    /// Before, the drag was inside the row, and SwiftUI ran it next to the table's: the row gave
+    /// the table nothing but a placeholder for its reorder. The table got the mouse-down after
+    /// SwiftUI's drag had started, so a drop left it waiting for a mouse-up the drop had taken,
+    /// and the next press finished that drag instead of starting its own: the next drag went
+    /// nowhere, and a later one moved or added the song of the drag before.
+    func testEachDragOutOfATrackListIsTheTablesOwnAndCarriesItsSongs() throws {
+        let songs = (1...6).map { Self.row("song-\($0)", position: $0) }
+        let library = (1...2).map { Self.row("saved-\($0)", position: $0) }
+        let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
+        store.bind(userID: "sidebar-song-drop-tests")
+        let controller = ViewTestHost.host(
+            DragTestList(songs: songs, library: library).frame(width: 640, height: 600).pinnedItemsStore(store),
+            size: CGSize(width: 640, height: 600))
+        // The six songs, the library title and its two songs.
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { Self.table(in: controller.view)?.numberOfRows == 9 }))
+        let outline = try XCTUnwrap(Self.table(in: controller.view) as? NSOutlineView)
+        let source = try XCTUnwrap(outline.dataSource)
+
+        // Rows of the table, dragged one drag after another: one song, another, three selected
+        // songs, a saved song from the library section, and the first song again. What each row
+        // hands the table is read the way the drag pasteboard reads it, type by type.
+        for rows in [[2], [4], [0, 1, 3], [8], [0]] {
+            let writers = rows.compactMap { row in
+                outline.item(atRow: row).flatMap { source.outlineView?(outline, pasteboardWriterForItem: $0) }
+            }
+            XCTAssertEqual(writers.count, rows.count, "rows \(rows) put nothing on the drag")
+            let expected = rows.map { $0 < 6 ? "spotify:track:song-\($0 + 1)" : "spotify:track:saved-\($0 - 6)" }
+            // The table's drag of these rows offers a song and a pin for each, which is what makes a
+            // sidebar playlist light up and take the drop. Before, each row offered only SwiftUI's
+            // reorder placeholder.
+            for writer in writers {
+                let types = Set(writer.writableTypes(for: NSPasteboard(name: .drag)).map(\.rawValue))
+                XCTAssertTrue(
+                    types.isSuperset(of: [UTType.spotiglassSong.identifier, UTType.spotiglassPinnedItem.identifier]),
+                    "rows \(rows) don't offer a song and a pin: \(Self.describe(writer))")
+            }
+            // macOS 27 hands each row's bytes out when asked; macOS 26 only to a running drag
+            // session, so there the types above are what can be checked.
+            guard
+                ProcessInfo.processInfo.isOperatingSystemAtLeast(
+                    OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0))
+            else { continue }
+            XCTAssertEqual(
+                writers.map { Self.dragged(SongDragTransfer.self, as: .spotiglassSong, by: $0)?.uri }, expected,
+                "the drag of rows \(rows) doesn't carry their songs: \(writers.map(Self.describe))")
+            XCTAssertEqual(
+                writers.map {
+                    Self.dragged(PinnedItemTransfer.self, as: .spotiglassPinnedItem, by: $0)?.item.spotifyURI
+                },
+                expected, "dropped anywhere else on the sidebar, they pin")
+        }
+    }
+
+    /// What a row handed the table, for a failure: what it is and the types it offers.
+    private static func describe(_ writer: NSPasteboardWriting) -> String {
+        let types = writer.writableTypes(for: NSPasteboard(name: .drag)).map(\.rawValue)
+        return "\(type(of: writer)) offering \(types)"
+    }
+
+    /// What a dragged row puts on the drag pasteboard for `type`, as the drop decodes it.
+    private static func dragged<T: Decodable>(_: T.Type, as type: UTType, by writer: NSPasteboardWriting) -> T? {
+        let data = writer.pasteboardPropertyList(forType: NSPasteboard.PasteboardType(type.identifier)) as? Data
+        // try?: a row that doesn't carry it reads as nil, which the test reports.
+        return data.flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+    }
+
+    private static func row(_ id: String, position: Int) -> TrackRowViewModel {
+        TrackRowViewModel(
+            topTrack: MusicTrack(
+                id: id, name: "Song \(id)", artists: ["Artist"],
+                artistRefs: [MusicArtistRef(id: "ar1", name: "Artist")], albumArtworkURL: nil,
+                durationMilliseconds: 180_000, isExplicit: false, isPlayable: true, linkedFromID: nil,
+                uri: "spotify:track:\(id)"),
+            listPosition: position)
+    }
+
+    private static func table(in view: NSView) -> NSTableView? {
+        if let table = view as? NSTableView { return table }
+        return view.subviews.lazy.compactMap { table(in: $0) }.first
+    }
+
     private static func song(_ id: String) throws -> MusicTrack {
         guard case .track(let track) = PlaylistBrowsingTestFixtures.track(id: id).content else {
             throw XCTSkip("the fixture is not a song")
@@ -463,5 +550,30 @@ final class SidebarSongDropTests: XCTestCase {
         try await withCheckedThrowingContinuation { continuation in
             _ = provider.loadTransferable(type: type) { continuation.resume(with: $0) }
         }
+    }
+}
+
+/// A playlist's songs as ``PlaylistDetailContent`` lists them, with songs under a title as an
+/// artist page's "In your library" (``ArtistDetailView``).
+private struct DragTestList: View {
+    let songs: [TrackRowViewModel]
+    let library: [TrackRowViewModel]
+    @State private var selection: Set<String> = []
+
+    var body: some View {
+        TrackListView(
+            tracks: songs,
+            selection: $selection,
+            rowBuilder: { TrackListTestRows.row(for: $0) },
+            moveRows: { _, _ in },
+            trailingSection: TrackListTrailingSection(
+                header: AnyView(Text(verbatim: "In your library")),
+                tracks: library,
+                rowBuilder: { TrackListTestRows.row(for: $0) },
+                rowContentKey: "library",
+                draggableRows: true
+            ),
+            draggableRows: true
+        )
     }
 }

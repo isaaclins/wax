@@ -1006,6 +1006,9 @@ final class LongListScrollCostTests: XCTestCase {
     }
 
     /// Posts a click at `point` (in `window`) and hands the app's queue out as its event loop does.
+    /// Both halves are queued before either is handed out, as a click arrives: a song row can be
+    /// dragged, so the table waits in the mouse-down for the mouse to move or come up (#1134), and
+    /// a mouse-up posted only after that would never come.
     private func post(click point: NSPoint, in window: NSWindow, modifiers: NSEvent.ModifierFlags = []) {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             guard
@@ -1017,9 +1020,9 @@ final class LongListScrollCostTests: XCTestCase {
                 )
             else { return XCTFail("no \(type) event") }
             NSApp.postEvent(event, atStart: false)
-            while let next = NSApp.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) {
-                NSApp.sendEvent(next)
-            }
+        }
+        while let next = NSApp.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) {
+            NSApp.sendEvent(next)
         }
     }
 

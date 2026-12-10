@@ -5,6 +5,7 @@
 #   scripts/screenshots.sh start [--light] [--now-playing "Title"] [--with-apple-music] [--release]
 #                                [--long-playlist N]                  build, start mock, launch app
 #   scripts/screenshots.sh resize [rounds] [steps] [max-ms-per-step]  time resizes like a window manager
+#   scripts/screenshots.sh drags                                      real drags onto sidebar playlists, checked
 #   scripts/screenshots.sh shot <name> [window-title]                 capture a window to $SHOTS_DIR/<name>.png
 #   scripts/screenshots.sh key <keycode> [cmd] [shift] [alt] [ctrl]    press a shortcut, e.g. `key 40 cmd` = ⌘K
 #   scripts/screenshots.sh appearance <light|dark>                    switch the macOS appearance live
@@ -290,6 +291,18 @@ resize() {
     "$WORK/resize_timing" "$pid" "$@"
 }
 
+# Drags songs from Night Drive onto sidebar playlists with the real pointer, several in a row
+# without a click in between, and checks what each drop added (#1134). Needs a fresh `start` (the
+# sample library as it ships) and moves the pointer: leave the mouse alone while it runs.
+drags() {
+    local pid; pid="$(app_pid)"
+    [ -n "$pid" ] || { echo "screenshots: not running; run 'start' first" >&2; exit 1; }
+    if [ ! -x "$WORK/drag_check" ] || [ scripts/screenshot-mode/drag_check.swift -nt "$WORK/drag_check" ]; then
+        swiftc -O scripts/screenshot-mode/drag_check.swift -o "$WORK/drag_check"
+    fi
+    "$WORK/drag_check" "$pid" "http://127.0.0.1:$PORT"
+}
+
 # Switches the macOS appearance while the app runs, the way System Settings does, to check a live
 # theme change (the app follows it with Settings > Appearance > System). The first switch remembers
 # the appearance from before, and `stop` puts it back.
@@ -394,7 +407,7 @@ stop() {
         release_state_if_unused
     fi
     rm -rf "$FAKE_HOME" "$APP" "$WORK/windows.swift" "$WORK/key.swift" "$WORK/key" \
-        "$WORK/appearance.swift" "$WORK/appearance" "$WORK/resize_timing"
+        "$WORK/appearance.swift" "$WORK/appearance" "$WORK/resize_timing" "$WORK/drag_check"
     [ "$restore_failed" = 0 ] || exit 1
     echo "stopped; screenshots stay in $SHOTS_DIR"
 }
@@ -405,6 +418,7 @@ case "${1:-}" in
     windows) windows ;;
     key) shift; key "$@" ;;
     resize) shift; resize "$@" ;;
+    drags) drags ;;
     appearance) shift; appearance "$@" ;;
     stop) stop ;;
     *) usage ;;

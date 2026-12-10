@@ -66,6 +66,9 @@ struct TrackListView<Row: View>: View {
     var trailingSection: TrackListTrailingSection<Row>? = nil
     /// Scrolls to a row on request (Go to Current Song, #1062). `nil` never scrolls by itself.
     var reveal: TrackListReveal? = nil
+    /// Whether a song can be dragged out of the list: onto a sidebar playlist to add it (#1058), or
+    /// onto the sidebar to pin it (#1081). See ``TrackListRowDrag``.
+    var draggableRows = false
 
     init(
         tracks: [TrackRowViewModel],
@@ -79,7 +82,8 @@ struct TrackListView<Row: View>: View {
         headerContent: AnyView? = nil,
         footerContent: AnyView? = nil,
         trailingSection: TrackListTrailingSection<Row>? = nil,
-        reveal: TrackListReveal? = nil
+        reveal: TrackListReveal? = nil,
+        draggableRows: Bool = false
     ) {
         self.tracks = tracks
         self.selection = selection.wrappedValue
@@ -94,6 +98,7 @@ struct TrackListView<Row: View>: View {
         self.rowContentKey = rowContentKey
         self.trailingSection = trailingSection
         self.reveal = reveal
+        self.draggableRows = draggableRows
     }
 
     /// A reference type rather than state: the counter moves on as the body runs, and the rows
@@ -143,6 +148,7 @@ struct TrackListView<Row: View>: View {
                 rowContentKey: rowContentKey,
                 rowBuilder: rowBuilder,
                 moveRows: moveRows,
+                draggableRows: draggableRows,
                 setRowRealized: { setRowRealized($0, track: $1) }
             )
 
@@ -608,6 +614,7 @@ private struct TrackListRows<Row: View>: View, Equatable {
     let rowContentKey: AnyHashable?
     let rowBuilder: (TrackRowViewModel) -> Row
     let moveRows: ((IndexSet, Int) -> Void)?
+    let draggableRows: Bool
     let setRowRealized: (Bool, TrackRowViewModel) -> Void
 
     var body: some View {
@@ -641,6 +648,7 @@ private struct TrackListRows<Row: View>: View, Equatable {
                     trailing: SpotiglassDesign.Layout.insetListContentInset
                 )
             )
+            .modifier(TrackListRowDrag(track: track, isOn: draggableRows))
             .tag(track.id)
             // The table's realized rows, which run one row wide of the visible ones: their menus
             // get what they show from the network before one opens (#689).
@@ -657,6 +665,7 @@ private struct TrackListRows<Row: View>: View, Equatable {
             && lhs.rowContentKey == rhs.rowContentKey
             && lhs.tracksGeneration == rhs.tracksGeneration
             && (lhs.moveRows == nil) == (rhs.moveRows == nil)
+            && lhs.draggableRows == rhs.draggableRows
     }
 }
 
@@ -675,6 +684,8 @@ struct TrackListTrailingSection<Row: View> {
     let rowContentKey: AnyHashable
     /// The row under the songs, if any.
     var footer: AnyView? = nil
+    /// Whether its songs can be dragged out of the list, like ``TrackListView/draggableRows``.
+    var draggableRows = false
 }
 
 /// The songs of a ``TrackListTrailingSection``, a row of the list each. The `ForEach` over the
@@ -706,11 +717,39 @@ private struct TrackListTrailingRows<Row: View>: View, Equatable {
                     trailing: SpotiglassDesign.Layout.insetListContentInset
                 )
             )
+            .modifier(TrackListRowDrag(track: track, isOn: section.draggableRows))
         }
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.section.rowContentKey == rhs.section.rowContentKey && lhs.tracksGeneration == rhs.tracksGeneration
+            && lhs.section.draggableRows == rhs.section.draggableRows
+    }
+
+}
+
+/// A song dragged out of a ``TrackListView``: onto a sidebar playlist to add it (#1058), onto the
+/// sidebar to pin it (#1081). It sits on the list's row itself, not inside the row's content, so the
+/// table runs the drag: it takes every selected row along, and its own reorder (#543) keeps working.
+///
+/// Inside the content it was a drag of SwiftUI's own, next to the table's. The table got the
+/// mouse-down only once SwiftUI's drag had begun, waited in it for the mouse to move or come up,
+/// and SwiftUI's drag ran and dropped inside that wait. The drop took the mouse-up, so the table
+/// went on waiting: the next press didn't start a new drag but ended that one, dragging or
+/// range-selecting from the row of the last drag (#1134).
+struct TrackListRowDrag: ViewModifier {
+    let track: TrackRowViewModel
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn, let pinned = track.pinnedTrackItem() {
+            content
+                .draggable(PinnedItemTransfer(item: pinned)) {
+                    PinnedItemDragPill(item: pinned)
+                }
+        } else {
+            content
+        }
     }
 }
 

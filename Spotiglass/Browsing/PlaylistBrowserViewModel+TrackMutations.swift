@@ -504,9 +504,10 @@ extension PlaylistBrowserViewModel {
         ) { _ in false }
     }
 
-    /// What a drop adds. The track table puts only the row under the pointer on the drag, so a
-    /// drag that starts on one of several selected songs stands for all of them, in list order,
-    /// as the row's Add to Playlist does (``effectiveTrackTargets(for:selectedRows:)``).
+    /// What a drop adds. A drag that holds one of several selected songs stands for all of them,
+    /// in list order and each once, as the row's Add to Playlist does
+    /// (``effectiveTrackTargets(for:selectedRows:)``). The track table's drag carries every
+    /// selected row (#1134); a drag that carries only the row it started on adds the same.
     func droppedSongURIs(_ songs: [SongDragTransfer]) -> [String] {
         let dropped = Set(songs.map(\.uri))
         let selected = selectedRowsForMenus
