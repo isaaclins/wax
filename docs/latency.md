@@ -287,8 +287,9 @@ left over one refresh is single frames, mostly the first one of a step into or o
 with lyrics (the lyrics starting or stopping to follow the song, and the new size's layout), so it
 stays listed under `known` for #993. The glass's width (#1131) works the same way: the window keeps
 room for the widest glass and only the glass gets wider or narrower inside it. While the window
-itself followed the pointer, the drag's slowest frames took 25-30 ms. What a drag's frame still costs is laying the pop-out out at the new width, which the lyrics
-need to wrap to it, so `popOut.widen` and `popOut.widen.frames` are listed for #1148.
+itself followed the pointer, the drag's slowest frames took 25-30 ms. What a drag's frame still
+costs is laying the pop-out out at the new width, which the lyrics need to wrap to it, so
+`popOut.widen` and `popOut.widen.frames` are listed for #1148.
 
 ¶ Letting go saves the song's timing in the shared store. Until #867 every view that read the store
 was built again when it changed: the whole pop-out (its header, controls and background, not only

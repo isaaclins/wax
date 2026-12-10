@@ -679,6 +679,37 @@ struct LyricsPopOutResizeEdges: OptionSet, Hashable {
     }
 }
 
+/// Where the pop-out's window is on its way up or down with new sizes from the glass's top edge
+/// (#1131): one part per size step, each running the glass's resize curve from when it was asked
+/// for, added up as SwiftUI adds up the glass's own height animations.
+struct LyricsPopOutVerticalMove {
+    private let from: CGFloat
+    private var steps: [(by: CGFloat, startedAt: CFTimeInterval)] = []
+
+    init(from: CGFloat) {
+        self.from = from
+    }
+
+    /// Where the window ends up once every step has run.
+    var end: CGFloat { from + steps.reduce(0) { $0 + $1.by } }
+
+    /// Heads for `target` from where the steps so far end, starting `now`.
+    mutating func add(to target: CGFloat, at now: CFTimeInterval) {
+        guard target != end else { return }
+        steps.append((target - end, now))
+    }
+
+    func y(at time: CFTimeInterval) -> CGFloat {
+        steps.reduce(from) { y, step in
+            y + step.by * LyricsPopOutSize.resizeProgress(at: (time - step.startedAt) / LyricsPopOutSize.resizeDuration)
+        }
+    }
+
+    func hasEnded(at time: CFTimeInterval) -> Bool {
+        steps.allSatisfy { time - $0.startedAt >= LyricsPopOutSize.resizeDuration }
+    }
+}
+
 /// Takes drags on the glass's edges and corners and resizes the pop-out with them (#1131), with a
 /// mouse as with a trackpad. It watches the window's presses before any view gets them: the top
 /// edge lies under the hidden title bar's strip, which takes presses there itself, and the glass's
@@ -705,11 +736,13 @@ struct LyricsPopOutResizeHandles: NSViewRepresentable {
         /// reports (a trackpad 120 times a second).
         private var pending: (origin: NSPoint, width: CGFloat, edges: LyricsPopOutResizeEdges)?
         private var shownThisRefresh = false
-        /// The window's move up or down with a new size from the top edge, so the bottom edge stays.
+        /// The window's move up or down with new sizes from the top edge, so the bottom edge stays.
         /// Stepped every refresh on the glass's own curve from the same moment, rather than handed
         /// to a window animation: a side dragged meanwhile (a top corner) then moves the window
-        /// sideways at once without cutting the move short or easing the side along.
-        private var verticalMove: (from: CGFloat, to: CGFloat, startedAt: CFTimeInterval)?
+        /// sideways at once without cutting the move short or easing the side along. One part per
+        /// size step, added up, as SwiftUI adds up the glass's height animations: two quick steps,
+        /// or a step and back, keep the window with the glass.
+        private var verticalMove: LyricsPopOutVerticalMove?
         private var refresh: CADisplayLink?
         private var refreshTimer: Timer?
         private var tracking: NSTrackingArea?
@@ -841,11 +874,13 @@ struct LyricsPopOutResizeHandles: NSViewRepresentable {
                 // places it (down from its top): until the move ends (``settle()``).
                 if fromTop { LyricsPopOutWindow.isPlacedByEdgeDrag = true }
                 sizes.size = next
-                if fromTop, frame.minY != window.frame.minY {
+                if fromTop {
                     if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                         window.setFrameOrigin(NSPoint(x: window.frame.minX, y: frame.minY))
                     } else {
-                        verticalMove = (window.frame.minY, frame.minY, CACurrentMediaTime())
+                        var move = verticalMove ?? LyricsPopOutVerticalMove(from: window.frame.minY)
+                        move.add(to: frame.minY, at: CACurrentMediaTime())
+                        verticalMove = move
                     }
                 }
             }
@@ -898,10 +933,8 @@ struct LyricsPopOutResizeHandles: NSViewRepresentable {
             shownThisRefresh = false
             showPending()
             if let move = verticalMove, let window {
-                let time = (shows - move.startedAt) / LyricsPopOutSize.resizeDuration
-                let y = move.from + (move.to - move.from) * LyricsPopOutSize.resizeProgress(at: time)
-                window.setFrameOrigin(NSPoint(x: window.frame.minX, y: y))
-                if time >= 1 { verticalMove = nil }
+                window.setFrameOrigin(NSPoint(x: window.frame.minX, y: move.y(at: shows)))
+                if move.hasEnded(at: shows) { verticalMove = nil }
             }
             settle()
         }

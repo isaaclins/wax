@@ -780,6 +780,82 @@ final class LyricsPopOutTests: XCTestCase {
         XCTAssertEqual(glass().minX, before.minX - 40)
     }
 
+    /// Size steps from the top edge add up, each on the glass's curve from when it was asked for,
+    /// as SwiftUI adds up the glass's height animations: a step and straight back leaves the window
+    /// where it was all along (an old move used to run on and lift the glass 284 pt), and a second
+    /// step goes on top of the first rather than starting over from where the window is.
+    func testTopEdgeStepsAddUpLikeTheGlasssAnimations() {
+        let duration = LyricsPopOutSize.resizeDuration
+        let progress = { (time: Double) in CGFloat(LyricsPopOutSize.resizeProgress(at: time / duration)) }
+
+        var there = LyricsPopOutVerticalMove(from: 100)
+        there.add(to: 384, at: 0)
+        XCTAssertEqual(there.y(at: duration / 2), 100 + 284 * progress(duration / 2), accuracy: 0.001)
+        XCTAssertFalse(there.hasEnded(at: duration / 2))
+        XCTAssertEqual(there.y(at: duration), 384, accuracy: 0.001)
+        XCTAssertTrue(there.hasEnded(at: duration))
+
+        var andBack = LyricsPopOutVerticalMove(from: 100)
+        andBack.add(to: 384, at: 0)
+        andBack.add(to: 100, at: 0)
+        for time in stride(from: 0, through: duration, by: duration / 8) {
+            XCTAssertEqual(andBack.y(at: time), 100, accuracy: 0.001, "a step and straight back moves nothing")
+        }
+
+        // Slim to medium, and to lyrics a tenth of a second later.
+        var twoSteps = LyricsPopOutVerticalMove(from: 0)
+        twoSteps.add(to: 84, at: 0)
+        twoSteps.add(to: 368, at: 0.1)
+        XCTAssertEqual(twoSteps.end, 368)
+        XCTAssertEqual(twoSteps.y(at: 0.2), 84 * progress(0.2) + 284 * progress(0.1), accuracy: 0.001)
+        XCTAssertFalse(twoSteps.hasEnded(at: duration), "the second step is still on its way")
+        XCTAssertEqual(twoSteps.y(at: duration + 0.1), 368, accuracy: 0.001)
+    }
+
+    /// The top edge dragged past the next size and straight back before the window could move: once
+    /// it settles the glass is the size it was, where it was.
+    func testATopEdgeDraggedToTheNextSizeAndBackLeavesTheGlassWhereItWas() throws {
+        let (_, keymap) = makeManager()
+        defer {
+            ViewTestHost.tearDownAll()
+            LyricsPopOutSizeStore.shared.width = LyricsPopOutSize.width
+        }
+        let (playback, _, _, lyrics) = playingWithLyrics()
+        let window = try hostPopOut(
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
+            size: LyricsPopOutSize.medium.glassSize
+        )
+        window.orderFrontRegardless()
+        let sizes = LyricsPopOutSizeStore.shared
+        let content = try XCTUnwrap(window.contentView)
+        let handles = try XCTUnwrap(
+            Self.subviews(of: content.superview ?? content).compactMap { $0 as? LyricsPopOutResizeHandles.HandleView }
+                .first)
+        func glass() -> NSRect {
+            window.convertToScreen(LyricsPopOutWindow.glassRect(for: sizes.size, in: content.bounds))
+        }
+        let before = glass()
+        let start = before.maxY - 2
+        func send(_ type: NSEvent.EventType, at y: CGFloat) throws {
+            let event = try XCTUnwrap(
+                NSEvent.mouseEvent(
+                    with: type, location: window.convertPoint(fromScreen: NSPoint(x: before.midX, y: y)),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                    pressure: type == .leftMouseUp ? 0 : 1))
+            XCTAssertTrue(handles.handle(event), "the edge handling didn't take the \(type)")
+        }
+        try send(.leftMouseDown, at: start)
+        try send(.leftMouseDragged, at: start + 300)
+        XCTAssertEqual(sizes.size, .lyrics)
+        try send(.leftMouseDragged, at: start)
+        XCTAssertEqual(sizes.size, .medium)
+        try send(.leftMouseUp, at: start)
+        // Longer than any move runs: the glass never leaves its place.
+        let moved = AppKitTestSupport.pumpRunLoop(until: { glass() != before }, timeout: 1)
+        XCTAssertFalse(moved, "the glass moved: \(glass()), was \(before)")
+    }
+
     /// The window's move with a new size from the top edge runs the glass's own curve: from 0 to 1,
     /// never back, fast at first.
     func testTheWindowsMoveFollowsTheGlasssCurve() {
