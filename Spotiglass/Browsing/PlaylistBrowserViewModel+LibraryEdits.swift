@@ -459,6 +459,17 @@ extension PlaylistBrowserViewModel {
         }
     }
 
+    /// After a song was liked or unliked: where saving an album saves its songs (Apple Music), an
+    /// album's saved state may have changed with it, so each is asked again, the album on screen
+    /// at once, so its header button doesn't stay off (#1069). On Spotify albums and Liked Songs
+    /// are apart, and a like changes no album.
+    func forgetSavedAlbumStates() {
+        guard supportedLibraryEdits.contains(.markSavedSongs) else { return }
+        savedAlbumStates = [:]
+        guard let album = shownPlaylistDetail?.playlist, album.isAlbumDetail else { return }
+        Task { await loadSavedAlbumState(for: album.id) }
+    }
+
     func loadSavedAlbumState(for albumID: String) async {
         guard supportedLibraryEdits.contains(.saveAlbums), !albumID.isEmpty, savedAlbumStates[albumID] == nil else {
             return

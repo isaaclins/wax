@@ -691,6 +691,38 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(markedSongs(viewModel), ["Song 101", "Song 102", "Song 103"])
     }
 
+    /// Liking a song on an album page in Apple Music, where it may change the album's saved state
+    /// (#1069): the album is asked again at once, so its header button doesn't stay off.
+    func testLikingASongOnAnAlbumPageAsksTheAlbumsStateAgainInAppleMusic() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.albumSaved = false
+        let viewModel = await openAlbum(api, saved: [])
+        await viewModel.loadSavedAlbumState(for: "1440")
+        XCTAssertEqual(api.albumStatusChecks, 1)
+        api.albumSaved = true
+
+        await viewModel.favoriteRows([try albumRow(viewModel, "Song 102")])
+        await settle { viewModel.albumLibraryState(for: "1440") == .remove }
+
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .remove, "known again, not left off")
+        XCTAssertEqual(api.albumStatusChecks, 2)
+    }
+
+    /// On Spotify a song like changes no album (#1069): the button keeps its state and nothing is
+    /// asked again.
+    func testLikingASongOnAnAlbumPageLeavesTheAlbumButtonAloneOnSpotify() async throws {
+        let api = LibraryEditsMockAPI(edits: [.reorderPlaylistTracks, .saveAlbums])
+        api.albumSaved = false
+        let viewModel = await openAlbum(api, saved: [], uriPrefix: "spotify:track:")
+        await viewModel.loadSavedAlbumState(for: "1440")
+
+        await viewModel.favoriteRows([try albumRow(viewModel, "Song 102")])
+        for _ in 0..<20 { await Task.yield() }
+
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .add)
+        XCTAssertEqual(api.albumStatusChecks, 1)
+    }
+
     func testProvidersThatCantSaveAlbumsShowNoAlbumButton() async {
         let viewModel = await makeViewModel(LibraryEditsMockAPI(edits: [.reorderPlaylistTracks]))
         XCTAssertNil(viewModel.albumLibraryState(for: "1440"))
@@ -1194,8 +1226,12 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
         calls.append("removeSavedAlbums(\(ids.joined(separator: ",")))")
     }
 
+    /// How many times the albums' saved states were asked for.
+    private(set) var albumStatusChecks = 0
+
     func savedAlbumStatuses(ids: [String]) async throws -> [Bool] {
-        ids.map { _ in albumSaved }
+        albumStatusChecks += 1
+        return ids.map { _ in albumSaved }
     }
 
     /// Holds Save to Library until `open()`.
