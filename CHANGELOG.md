@@ -2,6 +2,17 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.221] - 2026-12-10
+
+### Fixed
+
+- In Apple Music mode, the artist under a song was plain text and could not be clicked, so there was no way to get from a song to its artist. Spotify mode already had links. The artist under a song is a link that opens their page in Liked Songs, playlists, album pages, Search and Home. ([#1060](https://github.com/isaaclins/wax/issues/1060), [#1080](https://github.com/isaaclins/wax/pull/1080))
+- Songs in Apple Music playlists came back with no artist at all, so there was nothing to click. Songs in playlists take their artists from the catalog, so their artist names are clickable and open the artist page. ([#1060](https://github.com/isaaclins/wax/issues/1060), [#1080](https://github.com/isaaclins/wax/pull/1080))
+
+### New
+
+- There was no way to reach the other artists on a song credited to several of them, and Apple Music often lists a collaboration under its first artist alone. Each artist in a song's credit gets its own link, and a name with no artist page stays plain text. ([#1060](https://github.com/isaaclins/wax/issues/1060), [#1080](https://github.com/isaaclins/wax/pull/1080))
+
 ## [0.8.220] - 2026-12-10
 
 ### New
