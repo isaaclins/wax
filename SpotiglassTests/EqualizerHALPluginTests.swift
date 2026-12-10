@@ -17,6 +17,8 @@ final class EqualizerHALPluginTests: XCTestCase {
     /// Each test's own target file: the real one in /tmp is shared with every other test run and
     /// with a running Wax, so one run's cleanup used to delete the target another was checking (#1149).
     private var forwardingTargetURL: URL!
+    /// Same for the router's status file, which a switch-off or a driver removal deletes.
+    private var routerStatusURL: URL!
     private var fixtureBundle: URL!
     private var fakeAppBundle: Bundle!
 
@@ -25,7 +27,9 @@ final class EqualizerHALPluginTests: XCTestCase {
         halDirectory = makeTempDirectory()
         defaultOutputBackupURL = makeTempDirectory()
             .appendingPathComponent("eq-default-output.uid")
-        forwardingTargetURL = makeTempDirectory().appendingPathComponent("eq.target")
+        let sharedFiles = makeTempDirectory()
+        forwardingTargetURL = sharedFiles.appendingPathComponent("eq.target")
+        routerStatusURL = sharedFiles.appendingPathComponent("router.status")
         // Build a fake .driver bundle in a sibling temp dir so the controller
         // can locate it via Bundle.bundleURL/Contents/Library/Audio/Plug-Ins/HAL.
         let appDir = makeTempDirectory()
@@ -103,7 +107,8 @@ final class EqualizerHALPluginTests: XCTestCase {
             halDirectory: halDirectory,
             fileManager: .default,
             bundle: fakeAppBundle,
-            forwardingTargetURL: forwardingTargetURL
+            forwardingTargetURL: forwardingTargetURL,
+            routerStatusURL: routerStatusURL
         )
         XCTAssertFalse(controller.isInstalled)
         // Use the pure install() entry point so the test doesn't accidentally
@@ -141,7 +146,8 @@ final class EqualizerHALPluginTests: XCTestCase {
             halDirectory: halDirectory,
             fileManager: .default,
             bundle: fakeAppBundle,
-            forwardingTargetURL: forwardingTargetURL
+            forwardingTargetURL: forwardingTargetURL,
+            routerStatusURL: routerStatusURL
         )
         try controller.install()
         let userFile = controller.installedDriverURL.appendingPathComponent("UserFile.txt")
@@ -174,7 +180,8 @@ final class EqualizerHALPluginTests: XCTestCase {
             halDirectory: halDirectory,
             fileManager: .default,
             bundle: emptyAppBundle,
-            forwardingTargetURL: forwardingTargetURL
+            forwardingTargetURL: forwardingTargetURL,
+            routerStatusURL: routerStatusURL
         )
         XCTAssertThrowsError(try controller.install()) { error in
             guard let driverError = error as? EqualizerHALPluginError else {
@@ -200,7 +207,8 @@ final class EqualizerHALPluginTests: XCTestCase {
             defaultOutputBackupURL: defaultOutputBackupURL,
             forwardingTargetURL: forwardingTargetURL,
             outputDeviceIDForUID: { $0 == uid ? AudioObjectID(42) : nil },
-            defaultOutputSetter: { restoredIDs.append($0) }
+            defaultOutputSetter: { restoredIDs.append($0) },
+            routerStatusURL: routerStatusURL
         )
 
         XCTAssertEqual(controller.previousDefaultOutputUID, uid)
@@ -220,7 +228,8 @@ final class EqualizerHALPluginTests: XCTestCase {
             defaultOutputBackupURL: defaultOutputBackupURL,
             forwardingTargetURL: forwardingTargetURL,
             outputDeviceIDForUID: { $0 == uid ? AudioObjectID(73) : nil },
-            defaultOutputSetter: { restoredIDs.append($0) }
+            defaultOutputSetter: { restoredIDs.append($0) },
+            routerStatusURL: routerStatusURL
         )
 
         try controller.disable()
@@ -240,7 +249,8 @@ final class EqualizerHALPluginTests: XCTestCase {
             defaultOutputBackupURL: defaultOutputBackupURL,
             forwardingTargetURL: forwardingTargetURL,
             outputDeviceIDForUID: { _ in nil },
-            defaultOutputSetter: { _ in XCTFail("setter must not run for a missing device") }
+            defaultOutputSetter: { _ in XCTFail("setter must not run for a missing device") },
+            routerStatusURL: routerStatusURL
         )
 
         XCTAssertThrowsError(try controller.restorePreviousDefaultOutput()) { error in
@@ -264,7 +274,8 @@ final class EqualizerHALPluginTests: XCTestCase {
             outputDeviceIDForUID: { $0 == uid ? AudioObjectID(91) : nil },
             defaultOutputSetter: { _ in
                 throw EqualizerHALPluginError.coreAudioStatus(-1)
-            }
+            },
+            routerStatusURL: routerStatusURL
         )
 
         XCTAssertThrowsError(try controller.restorePreviousDefaultOutput()) { error in
@@ -300,7 +311,8 @@ final class EqualizerHALPluginTests: XCTestCase {
                     throw EqualizerHALPluginError.coreAudioStatus(-1)
                 }
                 restoredIDs.append(deviceID)
-            }
+            },
+            routerStatusURL: routerStatusURL
         )
 
         XCTAssertThrowsError(try controller.disable()) { error in
@@ -625,6 +637,7 @@ final class EqualizerHALPluginTests: XCTestCase {
             defaultOutputDeviceIDProvider: { output.current },
             virtualDeviceIDProvider: { output.virtualID },
             defaultOutputSetter: { _ in throw EqualizerHALPluginError.coreAudioStatus(-1) },
+            routerStatusURL: routerStatusURL,
             routerStatusReader: { nil },
             routerReadinessTimeout: 0,
             activeSampleRateObservationStarter: { _ in }
@@ -771,6 +784,7 @@ final class EqualizerHALPluginTests: XCTestCase {
             defaultOutputDeviceIDProvider: { output.current },
             virtualDeviceIDProvider: { nil },
             defaultOutputSetter: { output.current = $0 },
+            routerStatusURL: routerStatusURL,
             routerStatusReader: { nil },
             driverLoadTimeout: 0,
             activeSampleRateObservationStarter: { _ in }
@@ -805,6 +819,7 @@ final class EqualizerHALPluginTests: XCTestCase {
             defaultOutputDeviceIDProvider: { output.current },
             virtualDeviceIDProvider: { nil },
             defaultOutputSetter: { output.current = $0 },
+            routerStatusURL: routerStatusURL,
             routerStatusReader: { nil },
             driverLoadTimeout: 0,
             activeSampleRateObservationStarter: { _ in }
@@ -1061,7 +1076,8 @@ final class EqualizerHALPluginTests: XCTestCase {
     }
 
     func testControllerPublishesAChangedDeviceSampleRateOnce() {
-        let controller = EqualizerHALPluginController(forwardingTargetURL: forwardingTargetURL)
+        let controller = EqualizerHALPluginController(
+            forwardingTargetURL: forwardingTargetURL, routerStatusURL: routerStatusURL)
         var received: [UInt32] = []
         controller.activeSampleRateDidChange = { received.append($0) }
 
@@ -1132,6 +1148,7 @@ final class EqualizerHALPluginTests: XCTestCase {
             defaultOutputDeviceIDProvider: { originalOutputID },
             virtualDeviceIDProvider: { virtualOutputID },
             defaultOutputSetter: { routedOutputIDs.append($0) },
+            routerStatusURL: routerStatusURL,
             routerStatusReader: {
                 .ready(targetUID: originalOutputUID)
             },
@@ -1191,15 +1208,18 @@ final class EqualizerHALPluginTests: XCTestCase {
     // MARK: - Slow helper or Core Audio (#604)
 
     /// An installer that is still busy (an approved helper that hangs, or coreaudiod coming back
-    /// after the helper restarted it) until the test lets it finish. It gives up after 2 s, so the
-    /// old code, which waited on the main thread, ends instead of hanging the test.
+    /// after the helper restarted it) until the test lets it finish. Only `letItFinish()` lets the
+    /// install succeed: it never goes on by itself, however long the test takes to get there (#1149).
+    /// If the test never lets it finish, the install fails after 10 s instead, so the old code,
+    /// which waited on the main thread, ends with a failed start instead of hanging the test.
     private final class HeldDriverInstaller: EqualizerDriverInstalling, @unchecked Sendable {
+        private struct NeverLetFinish: Error {}
         private let held = DispatchSemaphore(value: 0)
 
         func letItFinish() { held.signal() }
 
         func installDriver(sourceURL: URL, destinationURL: URL) throws {
-            _ = held.wait(timeout: .now() + 2)
+            guard held.wait(timeout: .now() + 10) == .success else { throw NeverLetFinish() }
             try EqualizerFileDriverInstaller(fileManager: .default)
                 .installDriver(sourceURL: sourceURL, destinationURL: destinationURL)
         }
