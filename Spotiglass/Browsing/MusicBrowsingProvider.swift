@@ -176,6 +176,11 @@ protocol MusicBrowsingProvider {
     /// only its library fields are set. The default (Spotify, which has no section) has nothing.
     func moreArtistLibrary(id: String, after continuation: MusicArtistLibraryContinuation) async throws
         -> MusicArtistPageExtras
+    /// The song's own artists and album, with their IDs, for a song listed without them (#1049).
+    /// Apple Music lists saved songs with only the credit text and the album's title, so a
+    /// song's menu could open neither. `nil` (the default, and Spotify, whose songs always come
+    /// with both) when the provider has nothing more to say about the song.
+    func songLinks(uri: String) async throws -> MusicSongLinks?
     // MARK: - Library write ops (mutating)
 
     func updatePlaylist(playlistID: String, name: String) async throws
@@ -238,6 +243,8 @@ extension MusicBrowsingProvider {
     }
 
     func artistPageExtras(id: String) async throws -> MusicArtistPageExtras? { nil }
+
+    func songLinks(uri: String) async throws -> MusicSongLinks? { nil }
 
     func moreArtistLibrary(id: String, after continuation: MusicArtistLibraryContinuation) async throws
         -> MusicArtistPageExtras
@@ -352,4 +359,14 @@ extension MusicBrowsingProvider {
     func savedAlbumStatuses(ids: [String]) async throws -> [Bool] {
         throw MusicBrowsingError(unsupportedOperation: "Saved-album status lookup")
     }
+}
+
+/// A song's own artists and album, as ``MusicBrowsingProvider/songLinks(uri:)`` reads them (#1049).
+struct MusicSongLinks: Equatable {
+    /// One per artist; an artist the provider can't open by its ID comes by name alone, to be
+    /// looked up as the player bar's links are (#637).
+    let artists: [ArtistTapTarget]
+    let album: AlbumTapTarget?
+
+    static let none = MusicSongLinks(artists: [], album: nil)
 }

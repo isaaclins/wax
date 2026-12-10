@@ -272,14 +272,6 @@ struct CatalogSearchView: View {
                                     sourcePlaylistID: nil,
                                     onRequestCreatePlaylist: onRequestCreatePlaylist,
                                     onRequestLibraryContinuation: onRequestLibraryContinuation,
-                                    openArtist: { target in
-                                        if let id = target.id {
-                                            Task {
-                                                await viewModel.selectArtist(
-                                                    id: id, origin: .extend, displayName: target.name)
-                                            }
-                                        }
-                                    },
                                     addToQueue: { uri in
                                         await queueViewModel.addToQueue(uri: uri)
                                     },

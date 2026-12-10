@@ -448,6 +448,22 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
         try await albumTracks(albumID: albumID, upTo: max(1, limit) * Self.albumTrackPages)
     }
 
+    /// A saved song comes from the library with only its credit text and album title (#1049): its
+    /// own artists and album are read from the song itself, as the queue reads its artists (#637).
+    /// Read-only: `with` only reads the song.
+    func songLinks(uri: String) async throws -> MusicSongLinks? {
+        guard let song = AppleMusicPlayableRegistry.shared.song(for: uri) else { return nil }
+        let detailed = try await song.with([.artists, .albums])
+        // A saved song names its artists by IDs an artist page can't read ("Not found"): those go
+        // by name, which finds the catalog's artist. Its album's ID opens the album as it is.
+        let artists = (detailed.artists ?? []).map { artist in
+            let id = artist.id.rawValue
+            return ArtistTapTarget(id: MusicKitLibraryLookup.isCatalogID(id) ? id : nil, name: artist.name)
+        }
+        let album = detailed.albums?.first.map { AlbumTapTarget(id: $0.id.rawValue, name: $0.title) }
+        return MusicSongLinks(artists: artists, album: album)
+    }
+
     /// Only the first page, for the artist fallback that samples many albums.
     func albumTracksFirstPage(albumID: String, market: String?, limit: Int) async throws -> [MusicTrack] {
         try await albumTracks(albumID: albumID, upTo: max(1, limit))

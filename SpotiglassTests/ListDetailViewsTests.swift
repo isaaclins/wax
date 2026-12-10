@@ -568,7 +568,7 @@ final class ListDetailViewsTests: XCTestCase {
             let inspected = try menu.inspect()
             XCTAssertNoThrow(
                 try inspected.find(text: SpotiglassL10n.string("browser.track.openArtist")),
-                "\(surface) menu should offer Open Artist"
+                "\(surface) menu should offer Go to Artist"
             )
             if includesAddToQueue {
                 XCTAssertNoThrow(
@@ -627,6 +627,374 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertThrowsError(
             try tooMany.inspect().find(text: SpotiglassL10n.string("browser.track.openArtist")),
             "a selection of \(most + 1) artists still lists them")
+    }
+
+    // MARK: - Go to Artist / Go to Album (#1049)
+
+    /// An Apple Music saved song as the library lists it: the credit text and the album's title,
+    /// with no artist or album IDs. Its menu used to have no way to its artist or album.
+    private func savedAppleMusicSong(
+        id: String = "i.saved1", artists: [String] = ["Travis Scott"], album: String? = "Days Before Rodeo"
+    ) -> TrackRowViewModel {
+        TrackRowViewModel(
+            topTrack: MusicTrack(
+                id: id, name: "Burn This Down", artists: artists, albumArtworkURL: nil, albumName: album,
+                durationMilliseconds: 180_000, isExplicit: false, isPlayable: true, linkedFromID: nil,
+                uri: "applemusic:song:\(id)"),
+            listPosition: 1)
+    }
+
+    private final class NavigationLog {
+        var artists: [(ArtistTapTarget, String)] = []
+        var albums: [(AlbumTapTarget, String)] = []
+        var navigation: SongNavigation {
+            SongNavigation(
+                openArtist: { [self] target, song in artists.append((target, song.id)) },
+                openAlbum: { [self] album, song in albums.append((album, song.id)) })
+        }
+    }
+
+    private func songMenu(
+        _ targets: [TrackRowViewModel], browser: PlaylistBrowserViewModel, log: NavigationLog,
+        isOnAlbumPage: Bool = false
+    ) -> AnyView {
+        AnyView(
+            TrackOpsMenuItems(targets: targets, browserViewModel: browser, isOnAlbumPage: isOnAlbumPage)
+                .pinnedItemsStore(pinnedStore())
+                .environment(\.songNavigation, log.navigation))
+    }
+
+    private func browser(_ api: MockBrowsingAPI = MockBrowsingAPI(playlistResults: [], trackResults: [:]))
+        -> PlaylistBrowserViewModel
+    {
+        PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
+    }
+
+    func testASavedSongWithoutIDsOffersGoToArtistAndGoToAlbum() throws {
+        let song = savedAppleMusicSong()
+        let log = NavigationLog()
+        let menu = songMenu([song], browser: browser(), log: log)
+        ViewTestHost.host(menu)
+
+        try menu.inspect().find(button: SpotiglassL10n.string("browser.track.openArtist")).tap()
+        XCTAssertEqual(log.artists.map(\.0), [ArtistTapTarget(id: nil, name: "Travis Scott")])
+        XCTAssertEqual(log.artists.map(\.1), [song.id])
+
+        try menu.inspect().find(button: SpotiglassL10n.string("browser.track.goToAlbum")).tap()
+        XCTAssertEqual(log.albums.map(\.0), [AlbumTapTarget(id: nil, name: "Days Before Rodeo")])
+    }
+
+    /// Once the song's own artists are read, the menu lists each of them to pick from, with IDs.
+    func testASongBySeveralArtistsLetsMePickWhichToOpen() async throws {
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        api.songLinksHandler = { _ in
+            MusicSongLinks(
+                artists: [
+                    ArtistTapTarget(id: "1126808565", name: "Bad Bunny"), ArtistTapTarget(id: nil, name: "RaiNao"),
+                ],
+                album: AlbumTapTarget(id: "l.album", name: "DtMF"))
+        }
+        let browser = browser(api)
+        let song = savedAppleMusicSong(artists: ["Bad Bunny & RaiNao"], album: "DtMF")
+        browser.prepareTrackMenus(for: [song])
+        // The menus' reads wait for the rows to settle; the read itself is what the menu needs.
+        _ = await browser.songLinks(for: song.playableURI!)
+        XCTAssertEqual(api.songLinksRequestedURIs, [song.playableURI!], "a song is read once")
+
+        let log = NavigationLog()
+        let menu = songMenu([song], browser: browser, log: log)
+        ViewTestHost.host(menu)
+        XCTAssertNoThrow(try menu.inspect().find(text: SpotiglassL10n.string("browser.track.openArtist")))
+        try menu.inspect().find(button: "RaiNao").tap()
+        XCTAssertEqual(log.artists.map(\.0), [ArtistTapTarget(id: nil, name: "RaiNao")])
+        XCTAssertNoThrow(try menu.inspect().find(button: "Bad Bunny"))
+
+        try menu.inspect().find(button: SpotiglassL10n.string("browser.track.goToAlbum")).tap()
+        XCTAssertEqual(log.albums.map(\.0), [AlbumTapTarget(id: "l.album", name: "DtMF")])
+    }
+
+    /// Liked Songs is where Apple Music lists saved songs without IDs, but it skipped the menus'
+    /// look-ahead, as it knows without asking that its songs are liked. So a song by two artists
+    /// there only ever offered its whole credit, which opened the first artist: the second could
+    /// never be picked. Its rows on screen are now read too, without asking whether they're liked.
+    func testLikedSongsReadsItsSongsArtistsBeforeAMenuOpens() async throws {
+        let menuClock = ManualPlaybackClock()
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        api.songLinksHandler = { _ in
+            MusicSongLinks(
+                artists: [ArtistTapTarget(id: nil, name: "Bad Bunny"), ArtistTapTarget(id: nil, name: "RaiNao")],
+                album: AlbumTapTarget(id: "l.album", name: "DtMF"))
+        }
+        let browser = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache(), menuPreparationClock: menuClock)
+        let song = savedAppleMusicSong(artists: ["Bad Bunny & RaiNao"], album: "DtMF")
+        let liked = PlaylistRowViewModel(likedSongsOwnerDisplay: "You", totalTrackCount: 1, artworkURL: nil)
+        let view = PlaylistDetailContent(
+            detail: PlaylistDetailViewModel(playlist: liked, tracks: [song]),
+            playURI: { _ in },
+            playback: .nothingPlaying,
+            togglePlayPause: {},
+            hasPlaybackDevice: true,
+            addToQueue: { _ in },
+            openArtist: { _ in },
+            browserViewModel: browser
+        )
+        .pinnedItemsStore(pinnedStore())
+        let window = try XCTUnwrap(ViewTestHost.host(view, size: CGSize(width: 720, height: 520)).view.window)
+        // In the window list, as a real window is: rows off it never come on screen.
+        window.orderFrontRegardless()
+        // The window starts at the page's ideal size, which has no rows; a real one has its
+        // height, and the rows come on screen.
+        window.setContentSize(NSSize(width: 720, height: 520))
+        await AppKitTestSupport.settle()
+
+        let armed = await menuClock.waitForSleepers(1)
+        XCTAssertTrue(armed, "Liked Songs' rows on screen never waited to have their menus prepared")
+        menuClock.advance(by: PlaylistBrowserViewModel.menuPreparationSettle)
+        let read = await AppKitTestSupport.settle(until: { browser.knownSongLinks(for: song.playableURI) != nil })
+        XCTAssertTrue(read, "Liked Songs' rows on screen weren't read")
+        XCTAssertEqual(api.songLinksRequestedURIs, [song.playableURI!])
+        XCTAssertEqual(api.savedTrackStatusesCalls, [], "Liked Songs asked whether its own songs are liked")
+
+        // The menu as a first right-click builds it: both artists, to pick from.
+        let log = NavigationLog()
+        let menu = songMenu([song], browser: browser, log: log)
+        ViewTestHost.host(menu)
+        try menu.inspect().find(button: "RaiNao").tap()
+        XCTAssertEqual(log.artists.map(\.0), [ArtistTapTarget(id: nil, name: "RaiNao")])
+        XCTAssertNoThrow(try menu.inspect().find(button: "Bad Bunny"))
+    }
+
+    /// A read that failed (offline, say) used to be remembered as "nothing to say" until the cache
+    /// dropped it, so the song's menu kept offering only its whole credit. It's read again now;
+    /// an answer of none is still remembered, so such a song is asked for once.
+    func testAFailedSongReadIsReadAgainAndAnEmptyAnswerIsNot() async {
+        struct Offline: Error {}
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        final class Network { var isOffline = true }
+        let network = Network()
+        api.songLinksHandler = { _ in
+            if network.isOffline { throw Offline() }
+            return MusicSongLinks(artists: [ArtistTapTarget(id: "r.rai", name: "RaiNao")], album: nil)
+        }
+        let browser = browser(api)
+        let uri = "applemusic:song:i.saved1"
+
+        let failed = await browser.songLinks(for: uri)
+        XCTAssertEqual(failed, MusicSongLinks.none)
+        XCTAssertNil(browser.knownSongLinks(for: uri), "a failed read was remembered")
+        network.isOffline = false
+        let read = await browser.songLinks(for: uri)
+        XCTAssertEqual(read.artists.map(\.name), ["RaiNao"])
+        XCTAssertEqual(api.songLinksRequestedURIs, [uri, uri])
+
+        let empty = "applemusic:song:i.empty"
+        api.songLinksHandler = { _ in nil }
+        _ = await browser.songLinks(for: empty)
+        _ = await browser.songLinks(for: empty)
+        XCTAssertEqual(api.songLinksRequestedURIs.filter { $0 == empty }.count, 1, "an empty answer is asked for once")
+    }
+
+    /// A read still on its way when the account is signed out answers for the account that was:
+    /// it must not land in the next one's menus.
+    func testASongReadFromBeforeASignOutIsNotKept() async {
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        let release = AsyncStream<Void>.makeStream()
+        api.songLinksHandler = { _ in
+            for await _ in release.stream { break }
+            return MusicSongLinks(artists: [ArtistTapTarget(id: "r.old", name: "Old")], album: nil)
+        }
+        let browser = browser(api)
+        let uri = "applemusic:song:i.saved1"
+        let reading = Task { await browser.songLinks(for: uri) }
+        let started = await AppKitTestSupport.settle(until: { api.songLinksRequestedURIs.count == 1 })
+        XCTAssertTrue(started)
+        browser.clearForSignOut()
+        release.continuation.yield()
+        _ = await reading.value
+        XCTAssertNil(browser.knownSongLinks(for: uri), "a read from before the sign-out was kept")
+    }
+
+    /// A song in an Apple Music playlist names its album by the Music app's own number, which only
+    /// opens an album saved in the library. Go to Album on a song whose album isn't saved opened a
+    /// page that said "Not found" (#1089): it now finds the album by its title and artist.
+    func testAnAlbumNamedByTheMusicAppsNumberOpensWhenItIsNotSaved() async {
+        let persistentID = "8561469311626951383"
+        let song = MusicTrack(
+            id: "1500", name: "Track", artists: ["Kraftwerk"], albumArtworkURL: nil, durationMilliseconds: 1_000,
+            isExplicit: false, isPlayable: true, linkedFromID: nil, uri: "applemusic:song:1500")
+        let api = MockBrowsingAPI(
+            playlistResults: [], trackResults: [:],
+            searchHandler: { _, _ in
+                MusicSearchResults(
+                    tracks: [], artists: [],
+                    albums: [
+                        MusicAlbum(
+                            id: "1440", name: "Computer World", artists: ["Kraftwerk"], imageURL: nil,
+                            uri: "applemusic:album:1440")
+                    ],
+                    playlists: [])
+            },
+            albumTracksHandler: { id, _, _ in
+                guard id == "1440" else { throw AppleMusicBrowsingError.notFound }
+                return [song]
+            })
+        let browser = browser(api)
+        await browser.selectAlbum(
+            id: persistentID, displayTitle: "Computer World", displaySubtitle: "Kraftwerk", artworkURL: nil)
+
+        XCTAssertEqual(PlaylistBrowsingTestFixtures.playlistTracks(browser.detailState).map(\.title), ["Track"])
+        guard case .playlist(let detail)? = browser.detailState.currentValue else {
+            return XCTFail("the album didn't open: \(browser.detailState)")
+        }
+        XCTAssertEqual(detail.playlist.id, "1440", "the page plays the album it found")
+    }
+
+    /// An album that opens by its ID (one saved in the library) opens as it did: one read, no search.
+    func testAnAlbumThatOpensByItsIDIsNotLookedUpByName() async {
+        let song = MusicTrack(
+            id: "1500", name: "Track", artists: ["Kraftwerk"], albumArtworkURL: nil, durationMilliseconds: 1_000,
+            isExplicit: false, isPlayable: true, linkedFromID: nil, uri: "applemusic:song:1500")
+        let searches = SearchLog()
+        let api = MockBrowsingAPI(
+            playlistResults: [], trackResults: [:],
+            searchHandler: { query, _ in
+                searches.queries.append(query)
+                return MusicSearchResults(tracks: [], artists: [], albums: [], playlists: [])
+            },
+            albumTracksHandler: { _, _, _ in [song] })
+        let browser = browser(api)
+        await browser.selectAlbum(
+            id: "8561469311626951383", displayTitle: "Computer World", displaySubtitle: "Kraftwerk", artworkURL: nil)
+        XCTAssertEqual(PlaylistBrowsingTestFixtures.playlistTracks(browser.detailState).map(\.title), ["Track"])
+        XCTAssertEqual(api.albumTracksCallCount, 1)
+        XCTAssertEqual(searches.queries, [])
+    }
+
+    /// An album that isn't there under any name still says so.
+    func testAnAlbumFoundNeitherByIDNorByNameStillSaysNotFound() async {
+        let api = MockBrowsingAPI(
+            playlistResults: [], trackResults: [:],
+            searchHandler: { _, _ in MusicSearchResults(tracks: [], artists: [], albums: [], playlists: []) },
+            albumTracksHandler: { _, _, _ in throw AppleMusicBrowsingError.notFound })
+        let browser = browser(api)
+        await browser.selectAlbum(
+            id: "8561469311626951383", displayTitle: "Computer World", displaySubtitle: "Kraftwerk", artworkURL: nil)
+        guard case .error = browser.detailState else { return XCTFail("expected Not found: \(browser.detailState)") }
+        XCTAssertEqual(api.albumTracksCallCount, 1)
+    }
+
+    private final class SearchLog { var queries: [String] = [] }
+
+    /// A page of Apple Music playlist rows names none of its songs' artists, and each song is its
+    /// own read: they used to be sent all at once. A few go at a time now, and all of them are read.
+    func testSongReadsForTheRowsOnScreenGoAFewAtATime() async {
+        final class Reads {
+            var inFlight = 0
+            var most = 0
+            var done: [String] = []
+            var gates: [CheckedContinuation<Void, Never>] = []
+        }
+        let reads = Reads()
+        // Each read says when it has started and waits for the test to let it finish.
+        let (started, readStarted) = AsyncStream<Void>.makeStream()
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        api.songLinksHandler = { @MainActor uri in
+            reads.inFlight += 1
+            reads.most = max(reads.most, reads.inFlight)
+            await withCheckedContinuation { gate in
+                reads.gates.append(gate)
+                readStarted.yield()
+            }
+            reads.inFlight -= 1
+            reads.done.append(uri)
+            return nil
+        }
+        let browser = browser(api)
+        let uris = (0..<10).map { "applemusic:song:i.row\($0)" }
+        let reading = Task { await browser.readSongLinks(uris) }
+        var starts = started.makeAsyncIterator()
+        for _ in uris {
+            await starts.next()
+            XCTAssertLessThanOrEqual(reads.inFlight, PlaylistBrowserViewModel.songLinkReadsAtOnce)
+            reads.gates.removeFirst().resume()
+        }
+        await reading.value
+        XCTAssertEqual(Set(reads.done), Set(uris))
+        XCTAssertLessThanOrEqual(reads.most, PlaylistBrowserViewModel.songLinkReadsAtOnce)
+    }
+
+    func testGoToAlbumIsLeftOutWhereItDoesNotApply() throws {
+        let log = NavigationLog()
+        let browser = browser()
+        let goToAlbum = SpotiglassL10n.string("browser.track.goToAlbum")
+
+        let onItsPage = songMenu([savedAppleMusicSong()], browser: browser, log: log, isOnAlbumPage: true)
+        ViewTestHost.host(onItsPage)
+        XCTAssertThrowsError(try onItsPage.inspect().find(text: goToAlbum), "on the album's own page")
+        XCTAssertNoThrow(try onItsPage.inspect().find(text: SpotiglassL10n.string("browser.track.openArtist")))
+
+        let noAlbum = songMenu([savedAppleMusicSong(album: nil)], browser: browser, log: log)
+        ViewTestHost.host(noAlbum)
+        XCTAssertThrowsError(try noAlbum.inspect().find(text: goToAlbum), "a song on no album")
+
+        let twoAlbums = songMenu(
+            [savedAppleMusicSong(id: "i.a", album: "One"), savedAppleMusicSong(id: "i.b", album: "Two")],
+            browser: browser, log: log)
+        ViewTestHost.host(twoAlbums)
+        XCTAssertThrowsError(try twoAlbums.inspect().find(text: goToAlbum), "songs on two albums")
+
+        let oneAlbum = songMenu(
+            [savedAppleMusicSong(id: "i.a", album: "One"), savedAppleMusicSong(id: "i.b", album: "one")],
+            browser: browser, log: log)
+        ViewTestHost.host(oneAlbum)
+        XCTAssertNoThrow(try oneAlbum.inspect().find(text: goToAlbum), "songs on the same album")
+    }
+
+    /// A Spotify song comes with its artists' and album's IDs: the menu opens them as listed and
+    /// never reads the song.
+    func testASpotifySongOpensItsListedArtistAndAlbum() throws {
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        let browser = browser(api)
+        let song = TrackRowViewModel(
+            topTrack: MusicTrack(
+                id: "sp1", name: "Song", artists: ["A"], artistRefs: [MusicArtistRef(id: "artA", name: "A")],
+                albumArtworkURL: nil, albumName: "Album", albumID: "albX", durationMilliseconds: 1_000,
+                isExplicit: false, isPlayable: true, linkedFromID: nil, uri: "spotify:track:sp1"),
+            listPosition: 1)
+        XCTAssertEqual(browser.songLinkURIs(for: [song]), [])
+        let log = NavigationLog()
+        let menu = songMenu([song], browser: browser, log: log)
+        ViewTestHost.host(menu)
+        try menu.inspect().find(button: SpotiglassL10n.string("browser.track.openArtist")).tap()
+        try menu.inspect().find(button: SpotiglassL10n.string("browser.track.goToAlbum")).tap()
+        XCTAssertEqual(log.artists.map(\.0), [ArtistTapTarget(id: "artA", name: "A")])
+        XCTAssertEqual(log.albums.map(\.0), [AlbumTapTarget(id: "albX", name: "Album")])
+    }
+
+    /// A credit the menu still lists whole ("Bad Bunny & RaiNao", before the song was read)
+    /// opens the artist it names first among the song's own.
+    func testACreditOpensTheSongsOwnArtistItNamesFirst() {
+        let links = MusicSongLinks(
+            artists: [ArtistTapTarget(id: "r.rai", name: "RaiNao"), ArtistTapTarget(id: "r.bad", name: "Bad Bunny")],
+            album: nil)
+        XCTAssertEqual(
+            PlaylistBrowserTapTargetNavigation.songArtist(
+                ArtistTapTarget(id: nil, name: "Bad Bunny & RaiNao"), in: links),
+            ArtistTapTarget(id: "r.bad", name: "Bad Bunny"))
+        XCTAssertEqual(
+            PlaylistBrowserTapTargetNavigation.songArtist(ArtistTapTarget(id: nil, name: "raináo"), in: links),
+            ArtistTapTarget(id: "r.rai", name: "RaiNao"))
+        // A short name inside another artist's name isn't named by the credit.
+        let short = MusicSongLinks(
+            artists: [ArtistTapTarget(id: "r.a", name: "A"), ArtistTapTarget(id: "r.bad", name: "Bad Bunny")],
+            album: nil)
+        XCTAssertEqual(
+            PlaylistBrowserTapTargetNavigation.songArtist(
+                ArtistTapTarget(id: nil, name: "Bad Bunny & A"), in: short),
+            ArtistTapTarget(id: "r.bad", name: "Bad Bunny"))
+        let stranger = ArtistTapTarget(id: nil, name: "Someone Else")
+        XCTAssertEqual(PlaylistBrowserTapTargetNavigation.songArtist(stranger, in: links), stranger)
+        XCTAssertEqual(PlaylistBrowserTapTargetNavigation.songArtist(stranger, in: .none), stranger)
     }
 
     // MARK: - Native track list

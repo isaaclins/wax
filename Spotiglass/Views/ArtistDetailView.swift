@@ -384,9 +384,6 @@ struct ArtistDetailContent: View {
                 sourcePlaylistID: nil,
                 onRequestCreatePlaylist: onRequestCreatePlaylist,
                 onRequestLibraryContinuation: onRequestLibraryContinuation,
-                openArtist: { target in
-                    if let id = target.id { openArtist(MusicArtistRef(id: id, name: target.name)) }
-                },
                 addToQueue: addToQueue,
                 hasPlaybackDevice: hasPlaybackDevice,
                 copyableURI: targets.count == 1 ? targets.first?.playableURI : nil

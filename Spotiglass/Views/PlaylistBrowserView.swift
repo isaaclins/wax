@@ -330,6 +330,8 @@ struct PlaylistBrowserView: View {
 
     private var browserChrome: some View {
         browserSplitLayout
+            // Go to Artist and Go to Album in every song menu of the page and the queue (#1049).
+            .environment(\.songNavigation, songNavigation)
             .modifier(BackButtonAppearance(navigation: viewModel.navigation))
             // Measure the width the window offers, not the split view's own width. Below the
             // sidebar + detail minimums the split view keeps its minimum and overflows the window,
