@@ -18170,19 +18170,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wie das Herz neben dem laufenden Titel"
+            "value": "Speichert den laufenden Titel oder entfernt ihn, wie das Herz in der Wiedergabeleiste"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Like the heart beside the playing song"
+            "value": "Save the playing song or remove it, as the heart in the player bar does"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Como el corazón junto a la canción actual"
+            "value": "Guarda la canción actual o la quita, como el corazón de la barra de reproducción"
           }
         }
       }

@@ -82,6 +82,7 @@ final class LikeCurrentSongCommandTests: XCTestCase {
         let ready = await AppKitTestSupport.settle(until: { manager.currentSongLike == false })
         XCTAssertTrue(ready, "the item knows the song isn't liked yet once the heart does")
         XCTAssertEqual(likeItem(manager)?.title, SpotiglassL10n.string("nowPlaying.like"))
+        XCTAssertEqual(likeItem(manager)?.iconSystemName, "heart")
 
         XCTAssertTrue(manager.handleKeyEvent(optionShiftB()), "⌥⇧B is Like out of the box")
         // As from a mouse click on the heart: it fills before the request goes out.
@@ -93,6 +94,7 @@ final class LikeCurrentSongCommandTests: XCTestCase {
         XCTAssertEqual(
             likeItem(manager)?.title, SpotiglassL10n.string("nowPlaying.unlike"),
             "the item now reads Remove from Liked Songs")
+        XCTAssertEqual(likeItem(manager)?.iconSystemName, "heart.fill", "its heart is filled, as the bar's is")
 
         try await XCTUnwrap(likeItem(manager)).action()
         let unliked = await AppKitTestSupport.settle(until: { api.removeSavedTracksCalls == [["t1"]] })

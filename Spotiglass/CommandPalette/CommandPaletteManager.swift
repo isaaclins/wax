@@ -889,7 +889,7 @@ final class CommandPaletteManager: ObservableObject {
                 id: spec.commandID,
                 title: title(of: spec),
                 subtitle: spec.subtitle,
-                iconSystemName: spec.iconSystemName,
+                iconSystemName: iconSystemName(of: spec),
                 section: .commands,
                 keywords: defaultKeywords(for: spec.commandID),
                 canExecute: canExecute
@@ -905,6 +905,14 @@ final class CommandPaletteManager: ObservableObject {
             return spec.title
         }
         return NowPlayingLikeButton.accessibilityLabel(isLiked: currentSongLike)
+    }
+
+    /// Like's heart is filled while the playing song is liked, as the bar's heart is.
+    private func iconSystemName(of spec: CommandPaletteCommandSpec) -> String {
+        guard spec.commandID == CommandPaletteCommandID.toggleLikeCurrentSong, currentSongLike == true else {
+            return spec.iconSystemName
+        }
+        return "heart.fill"
     }
 
     private func defaultKeywords(for commandID: String) -> [String] {
