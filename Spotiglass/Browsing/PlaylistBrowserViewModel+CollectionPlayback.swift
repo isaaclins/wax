@@ -151,13 +151,19 @@ extension PlaylistBrowserViewModel {
                 let uris = TrackRowViewModel.numberedPlaylistRows(cached).compactMap(\.playableURI)
                 return CollectionSongs(uris: uris, total: uris.count)
             }
-            // The same page size as the playlist page's loader: 100 was refused by Spotify. One
-            // page more than the limit needs, for songs that can't play.
+            // The same page size and most pages as the playlist page's loader: 100 was refused
+            // by Spotify. Pages are read until the limit's worth can play, so songs that can't
+            // (local files, ones gone from the service) don't cut the queue short (#1097). A
+            // service that reads its pages in one go first asks for one page more than the limit
+            // needs, so a usual playlist still takes a single read.
             let pageSize = 50
-            let maxPages = Self.collectionQueueLimit / pageSize + 1
-            let items = try await api.playlistTracks(playlistID: collection.id, limit: pageSize, maxPages: maxPages)
+            let read = try await api.playlistTracks(
+                playlistID: collection.id, limit: pageSize, maxPages: 200,
+                firstPages: Self.collectionQueueLimit / pageSize + 1
+            ) { Self.playableCount(of: $0) >= Self.collectionQueueLimit }
+            let items = read.items
             let uris = TrackRowViewModel.numberedPlaylistRows(items).compactMap(\.playableURI)
-            guard items.count >= pageSize * maxPages else {
+            guard !read.reachedEnd else {
                 // The whole playlist came back: keep it for its page.
                 if let summary {
                     // try?: a cache that can't be written only means the next load asks the service.
@@ -173,6 +179,10 @@ extension PlaylistBrowserViewModel {
                 .first { $0 >= items.count }
             return CollectionSongs(uris: uris, total: total)
         }
+    }
+
+    private static func playableCount(of items: [MusicPlaylistTrackItem]) -> Int {
+        TrackRowViewModel.numberedPlaylistRows(items).lazy.compactMap(\.playableURI).count
     }
 
     /// The rows of the playlist's or album's page when it is the page on screen, in the

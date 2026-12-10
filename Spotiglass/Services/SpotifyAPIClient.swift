@@ -70,6 +70,7 @@ struct SpotifyAPIClient {
         path: String,
         limit: Int,
         maxPages: Int? = nil,
+        until isEnough: ([Domain]) -> Bool = { _ in false },
         transform: (ItemDTO, Int) -> Domain
     ) async throws -> [Domain] {
         var offset = 0
@@ -101,6 +102,7 @@ struct SpotifyAPIClient {
                 })
 
             pagesFetched += 1
+            if isEnough(results) { break }
             if pagesFetched >= pageCap {
                 Self.logPageCapIfMore(page.next, path: path, maxPages: maxPages)
                 break
