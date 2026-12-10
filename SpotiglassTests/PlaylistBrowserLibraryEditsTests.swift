@@ -1,3 +1,6 @@
+import AppKit
+import SwiftUI
+import ViewInspector
 import XCTest
 
 @testable import Spotiglass
@@ -7,6 +10,11 @@ import XCTest
 @MainActor
 final class PlaylistBrowserLibraryEditsTests: XCTestCase {
     private let me = "apple-music-library"
+
+    override func tearDown() {
+        ViewTestHost.tearDownAll()
+        super.tearDown()
+    }
 
     private func playlist(_ id: String, _ name: String, owner: String? = nil) -> MusicPlaylistSummary {
         MusicPlaylistSummary(
@@ -93,6 +101,171 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
 
         XCTAssertEqual(
             viewModel.trackMutationToast?.text, SpotiglassL10n.string("appleMusic.edit.error.musicControlDenied"))
+    }
+
+    // MARK: - The Delete key (#1066)
+
+    /// The report: songs selected in my own playlist, Delete pressed, nothing happened. The
+    /// playlist page's list now has a Delete, and it takes the selected songs out as the menu's
+    /// Remove does: one removal, the same message.
+    func testDeleteOnSelectedSongsOfMyPlaylistRemovesThem() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let mine = playlist("-1", "Spotiglass test")
+        api.playlists = [mine]
+        let viewModel = await makeViewModel(api)
+        let rows = [row("-10", position: 1), row("-20", position: 2), row("-30", position: 3)]
+        let detail = PlaylistDetailViewModel(playlist: PlaylistRowViewModel(mine), tracks: rows)
+
+        let delete = try XCTUnwrap(
+            try listDelete(onPageOf: detail, viewModel: viewModel), "my playlist's list has no Delete")
+        delete([rows[2].id, rows[0].id])
+
+        let happened = await AppKitTestSupport.settle(until: { viewModel.trackMutationToast != nil })
+        XCTAssertTrue(happened, "Delete removed nothing from my playlist")
+        XCTAssertEqual(api.calls.filter { $0.hasPrefix("removeTracks") }, ["removeTracks(-1)"])
+        XCTAssertEqual(api.removals.map(\.uri), ["applemusic:song:-10", "applemusic:song:-30"])
+        XCTAssertEqual(api.removals.map(\.positions), [[0], [2]])
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            SpotiglassL10n.format("playlist.mutation.removedFromPlaylist", Int64(2), "Spotiglass test"))
+    }
+
+    /// Delete pressed again while the first removal still waits for the service sends nothing: on
+    /// Apple Music the same songs again would take out a second copy or report them missing. The
+    /// menu's Remove and Delete share the guard, and other songs can still go meanwhile.
+    func testASecondRemovalOfTheSameSongsBeforeTheServiceAnswersSendsNothing() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.playlists = [playlist("-1", "Spotiglass test")]
+        let gate = LibraryEditsGate()
+        api.removeGate = gate
+        let viewModel = await makeViewModel(api)
+        let song = row("-30", position: 1)
+        let removal = try XCTUnwrap(viewModel.deleteKeyRemoval(of: [song], onPage: "-1"))
+
+        let first = Task { await viewModel.perform(removal) }
+        let started = await AppKitTestSupport.settle(until: { !viewModel.songRemovalsInFlight.isEmpty })
+        XCTAssertTrue(started, "the first removal never started")
+        await viewModel.perform(removal)
+        await viewModel.removeRowsFromPlaylist([song], playlistID: "-1", playlistName: "Spotiglass test")
+        XCTAssertTrue(api.removals.isEmpty, "a second removal went out before the first was answered")
+        let other = Task {
+            await viewModel.removeRowsFromPlaylist(
+                [row("-40", position: 2)], playlistID: "-1", playlistName: "Spotiglass test")
+        }
+        gate.open()
+        await first.value
+        await other.value
+
+        XCTAssertEqual(Set(api.removals.map(\.uri)), ["applemusic:song:-30", "applemusic:song:-40"])
+        XCTAssertTrue(viewModel.songRemovalsInFlight.isEmpty)
+
+        // Once it answered, the next Delete removes again.
+        await viewModel.perform(removal)
+        XCTAssertEqual(api.removals.count, 3)
+    }
+
+    /// In Apple Music's Liked Songs the removal runs after the question: Delete during it asks
+    /// nothing and sends nothing more.
+    func testDeleteWhileAConfirmedLikedSongsRemovalRunsSendsNothingMore() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let gate = LibraryEditsGate()
+        api.removeGate = gate
+        let viewModel = await makeViewModel(api)
+        let song = row("699902614", position: 1)
+        let removal = try XCTUnwrap(
+            viewModel.deleteKeyRemoval(of: [song], onPage: SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID))
+
+        await viewModel.perform(removal)
+        let pending = try XCTUnwrap(viewModel.pendingLibraryRemoval)
+        viewModel.pendingLibraryRemoval = nil
+        let confirmed = Task { await viewModel.confirmLibraryRemoval(pending) }
+        let started = await AppKitTestSupport.settle(until: { !viewModel.songRemovalsInFlight.isEmpty })
+        XCTAssertTrue(started, "the confirmed removal never started")
+
+        await viewModel.perform(removal)
+        XCTAssertNotNil(viewModel.pendingLibraryRemoval, "Delete asks again, as the menu's Remove does")
+        let again = try XCTUnwrap(viewModel.pendingLibraryRemoval)
+        viewModel.pendingLibraryRemoval = nil
+        await viewModel.confirmLibraryRemoval(again)
+        gate.open()
+        await confirmed.value
+
+        XCTAssertEqual(api.calls.filter { $0.hasPrefix("removeSavedTracks") }, ["removeSavedTracks(699902614)"])
+        XCTAssertTrue(viewModel.songRemovalsInFlight.isEmpty)
+    }
+
+    /// An album page has no Remove, so its list has no Delete: the key does nothing there.
+    func testAnAlbumPageHasNoDelete() async throws {
+        let viewModel = await makeViewModel(LibraryEditsMockAPI(edits: .all))
+        let album = MusicPlaylistSummary(
+            id: "album.1", name: "An Album", ownerID: me, ownerName: "Artist", imageURL: nil, trackCount: 1,
+            snapshotID: "album-1")
+        let detail = PlaylistDetailViewModel(playlist: PlaylistRowViewModel(album), tracks: [row("-10", position: 1)])
+
+        XCTAssertNil(try listDelete(onPageOf: detail, viewModel: viewModel))
+    }
+
+    /// Delete does what the song menu's Remove offers on that page, and nothing where it offers none.
+    func testDeleteFollowsWhatTheSongMenuOffersAsRemove() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.playlists = [playlist("-1", "Mine"), playlist("pl.apple", "Today's Hits", owner: "Apple Music")]
+        let viewModel = await makeViewModel(api)
+        let songs = [row("699902614", position: 1)]
+
+        guard case .fromPlaylist(let removed, "-1") = viewModel.deleteKeyRemoval(of: songs, onPage: "-1") else {
+            return XCTFail("Delete in my playlist isn't its Remove")
+        }
+        XCTAssertEqual(removed.map(\.id), songs.map(\.id))
+        XCTAssertNil(viewModel.deleteKeyRemoval(of: songs, onPage: "pl.apple"), "someone else's playlist")
+        XCTAssertNil(viewModel.deleteKeyRemoval(of: songs, onPage: nil), "a list that isn't a playlist")
+        XCTAssertNil(viewModel.deleteKeyRemoval(of: [], onPage: "-1"), "nothing selected")
+
+        // A provider that can't remove songs from playlists offers no Remove: Delete stays quiet.
+        let noEdits = await makeViewModel(LibraryEditsMockAPI(edits: []))
+        XCTAssertNil(noEdits.deleteKeyRemoval(of: songs, onPage: "-1"))
+    }
+
+    /// In Liked Songs Delete is Remove from Liked Songs, with the question Apple Music asks before
+    /// taking songs out of the library, and nothing goes before it's answered.
+    func testDeleteInLikedSongsAsksBeforeRemovingFromTheLibrary() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await makeViewModel(api)
+        let song = row("699902614", position: 1)
+        let liked = PlaylistDetailViewModel(
+            playlist: PlaylistRowViewModel(likedSongsOwnerName: "You", totalTrackCount: 1, artworkURL: nil),
+            tracks: [song])
+
+        let delete = try XCTUnwrap(try listDelete(onPageOf: liked, viewModel: viewModel), "Liked Songs has no Delete")
+        delete([song.id])
+
+        let happened = await AppKitTestSupport.settle(until: { viewModel.pendingLibraryRemoval != nil })
+        XCTAssertTrue(happened, "Delete in Liked Songs didn't ask first")
+        XCTAssertEqual(api.calls, [], "nothing is removed before the question is answered")
+        guard case .songs(let asked) = try XCTUnwrap(viewModel.pendingLibraryRemoval) else {
+            return XCTFail("Delete in Liked Songs asked about something else")
+        }
+        XCTAssertEqual(asked.map(\.id), [song.id])
+        let pending = try XCTUnwrap(viewModel.pendingLibraryRemoval)
+        viewModel.pendingLibraryRemoval = nil
+        await viewModel.confirmLibraryRemoval(pending)
+        XCTAssertEqual(api.calls, ["removeSavedTracks(699902614)"])
+    }
+
+    /// The Delete the playlist page gives its song list (`nil` for none), as the list runs it on
+    /// the selected songs when the key is pressed.
+    private func listDelete(
+        onPageOf detail: PlaylistDetailViewModel, viewModel: PlaylistBrowserViewModel
+    ) throws -> ((Set<String>) -> Void)? {
+        let pins = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
+        pins.bind(userID: "delete-key-tests")
+        let view = PlaylistDetailContent(
+            detail: detail, playURI: { _ in }, playback: .nothingPlaying, togglePlayPause: {},
+            hasPlaybackDevice: false, addToQueue: { _ in }, openArtist: { _ in }, browserViewModel: viewModel
+        )
+        .pinnedItemsStore(pins)
+        ViewTestHost.host(view, size: CGSize(width: 720, height: 520))
+        return try view.inspect().find(TrackListView<PlaybackValueReader<TrackRowPlaybackMark, TrackListRow>>.self)
+            .actualView().deleteSelection
     }
 
     // MARK: - Delete playlist
@@ -857,6 +1030,7 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
         async throws -> String?
     {
         if let error = error ?? removeError { throw error }
+        await removeGate?.wait()
         removals += items
         calls.append("removeTracks(\(playlistID))")
         return nil
@@ -883,6 +1057,8 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
 
     /// Holds Save to Library until `open()`.
     var saveGate: LibraryEditsGate?
+    /// Holds a removal (from a playlist or from Liked Songs) until opened.
+    var removeGate: LibraryEditsGate?
 
     /// What the next saves do, in turn, before `error`: a failure, or `nil` to go through.
     var saveOutcomes: [Error?] = []
@@ -896,6 +1072,7 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
 
     func removeSavedTracks(ids: [String]) async throws {
         if let error { throw error }
+        await removeGate?.wait()
         calls.append("removeSavedTracks(\(ids.joined(separator: ",")))")
     }
 

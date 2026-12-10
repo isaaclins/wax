@@ -44,6 +44,9 @@ struct TrackListView<Row: View>: View {
     /// rows moving together. `nil` offers no reordering at all (Liked Songs, albums, other
     /// people's playlists). Rows stay draggable to the sidebar either way.
     var moveRows: ((IndexSet, Int) -> Void)? = nil
+    /// What the Delete key does with the selected rows: the page's Remove (#1066). `nil` leaves
+    /// Delete doing nothing, as on an album or in Search.
+    var deleteSelection: ((Set<String>) -> Void)? = nil
     /// Double-click and the right-click menu of the rows (#689). `nil` offers neither.
     var rowActions: TrackListRowActions? = nil
     /// Everything the rows are built from besides their own track and selection: the list they
@@ -69,6 +72,7 @@ struct TrackListView<Row: View>: View {
         rowBuilder: @escaping (TrackRowViewModel) -> Row,
         playSelection: ((Set<String>) -> Void)? = nil,
         moveRows: ((IndexSet, Int) -> Void)? = nil,
+        deleteSelection: ((Set<String>) -> Void)? = nil,
         rowActions: TrackListRowActions? = nil,
         rowContentKey: AnyHashable? = nil,
         headerContent: AnyView? = nil,
@@ -84,6 +88,7 @@ struct TrackListView<Row: View>: View {
         self.footerContent = footerContent
         self.playSelection = playSelection
         self.moveRows = moveRows
+        self.deleteSelection = deleteSelection
         self.rowActions = rowActions
         self.rowContentKey = rowContentKey
         self.trailingSection = trailingSection
@@ -195,6 +200,17 @@ struct TrackListView<Row: View>: View {
             playSelection(selection)
             return .handled
         }
+        // Delete removes the selected songs, as in the queue (#1066). Only while the list has the
+        // keyboard: a text field keeps its Delete. Read live, like the menu, so a selection the
+        // table just made is the one removed.
+        .onDeleteCommand(
+            perform: deleteSelection.map { delete in
+                {
+                    let selected = liveSelection().wrappedValue
+                    if !selected.isEmpty { delete(selected) }
+                }
+            }
+        )
         .background(
             TrackListSelectionShortcuts(
                 tracks: tracks,

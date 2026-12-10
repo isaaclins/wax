@@ -151,6 +151,19 @@ struct PlaylistDetailContent: View {
         }
     }
 
+    /// Delete on the selected songs (#1066): the songs' menu's Remove, for the songs in list
+    /// order as the menu gets them. Albums have no Remove, so no Delete either.
+    private func deleteSelection(in shownTracks: [TrackRowViewModel]) -> ((Set<String>) -> Void)? {
+        guard !detail.playlist.isAlbumDetail else { return nil }
+        let browserViewModel = browserViewModel
+        let playlistID = detail.playlist.id
+        return { ids in
+            let rows = shownTracks.filter { ids.contains($0.id) }
+            guard let removal = browserViewModel.deleteKeyRemoval(of: rows, onPage: playlistID) else { return }
+            Task { await browserViewModel.perform(removal) }
+        }
+    }
+
     /// What a row shows or offers besides its own track and selection (#655): the list, whether
     /// it's an album, and whether there is a device to queue on. The rest needs no key: a row
     /// looks its text up while its body runs, which ties it to the app language (#548), and
@@ -235,6 +248,7 @@ struct PlaylistDetailContent: View {
                             playURI(uri)
                         },
                         moveRows: moveRows,
+                        deleteSelection: deleteSelection(in: shownTracks),
                         rowActions: TrackListRowActions(
                             invocation: { TrackListRow.playbackInvocation(of: $0, mark: marks.mark(of: $0)) },
                             playURI: playURI,

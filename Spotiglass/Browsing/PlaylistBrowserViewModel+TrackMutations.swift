@@ -705,6 +705,10 @@ extension PlaylistBrowserViewModel {
             pendingLibraryRemoval = .songs(rows)
             return
         }
+        // Still selected while the last removal of these songs waits for the service: Delete or
+        // Remove again would send them twice (#1066).
+        guard let inFlight = startSongRemoval(ids.map { "liked/\($0)" }) else { return }
+        defer { songRemovalsInFlight.subtract(inFlight) }
         guard await ensureEditAllowed(.removeFromLikedSongs) else { return }
         let marks = markOpenAlbumRows(Set(ids), inLibrary: false)
         do {
