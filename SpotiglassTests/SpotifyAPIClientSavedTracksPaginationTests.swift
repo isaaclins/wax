@@ -96,8 +96,8 @@ final class SpotifyAPIClientSavedTracksPaginationTests: XCTestCase {
         XCTAssertEqual(httpClient.requests.count, 21)
     }
 
-    /// Spotify removed `GET /v1/me/tracks/contains` for development-mode apps (every Wax install)
-    /// in February 2026: the hearts' state is asked with track URIs at `/v1/me/library/contains`,
+    /// Spotify removed `GET /v1/me/tracks/contains` in February 2026: the hearts' state is
+    /// asked with track URIs at `/v1/me/library/contains`,
     /// 40 per request (#1112).
     func testSavedTrackStatusesAskLibraryContainsWithTrackURIsFortyAtATime() async throws {
         let ids = (0..<41).map { "t\($0)" }

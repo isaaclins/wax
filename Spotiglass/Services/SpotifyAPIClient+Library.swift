@@ -4,8 +4,8 @@ extension SpotifyAPIClient {
     /// Spotify caps playlist item mutations at 100 URIs per request.
     static let playlistTracksMutationBatchSize = 100
     /// `PUT`/`DELETE /v1/me/library` and `GET /v1/me/library/contains` take up to 40 URIs per call.
-    /// They replaced `/v1/me/tracks` and `/v1/me/tracks/contains` for apps in development mode,
-    /// which every Wax install is (#1112).
+    /// Spotify removed the `/v1/me/tracks` writes and `/v1/me/tracks/contains` in February 2026
+    /// and points to these instead (#1112).
     static let savedTracksMutationBatchSize = 40
 
     // MARK: - Saved Tracks ("Liked Songs")
