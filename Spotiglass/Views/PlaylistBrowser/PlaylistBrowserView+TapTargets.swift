@@ -51,9 +51,11 @@ extension PlaylistBrowserView {
         }
     }
 
-    /// Go to Artist and Go to Album in every song menu (#1049).
+    /// Go to Artist and Go to Album in every song menu (#1049). The same navigation on every
+    /// redraw of this browser, so a redraw doesn't run the song rows that read it (#1094).
     var songNavigation: SongNavigation {
         SongNavigation(
+            owner: ObjectIdentifier(viewModel),
             openArtist: { target, song in openArtistFromSong(target, song: song) },
             openAlbum: { album, song in openAlbumFromSong(album, song: song) },
             knownCreditArtists: { [viewModel] row in viewModel.knownCreditArtists(for: row) },
