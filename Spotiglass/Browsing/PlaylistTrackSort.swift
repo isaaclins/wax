@@ -36,25 +36,37 @@ struct PlaylistTrackSort: Hashable {
     /// round, the way the Music app lists them.
     func apply(to tracks: [TrackRowViewModel]) -> [TrackRowViewModel] {
         guard let key else { return tracks }
+        return order(tracks, by: Self.values(of: tracks, for: key)).map { tracks[$0] }
+    }
+
+    /// The places in `tracks` in this order, from each row's value for the sort's column. The
+    /// places are sorted, not the rows: a row is a large value, and moving 1,000 of them about
+    /// was most of a pick's sort (#1077).
+    fileprivate func order(_ tracks: [TrackRowViewModel], by values: [Value?]) -> [Int] {
         let ascending = ascending
-        let keyed = tracks.map { (row: $0, value: Self.value(of: $0, for: key)) }
-        return keyed.sorted { lhs, rhs in
-            switch (lhs.value, rhs.value) {
+        let positions = tracks.map(\.listPosition)
+        return values.indices.sorted { lhs, rhs in
+            switch (values[lhs], values[rhs]) {
             case (nil, nil):
-                return lhs.row.listPosition < rhs.row.listPosition
+                return positions[lhs] < positions[rhs]
             case (nil, _):
                 return false
             case (_, nil):
                 return true
             case (.some(let left), .some(let right)):
                 let order = left.compare(to: right)
-                if order == .orderedSame { return lhs.row.listPosition < rhs.row.listPosition }
+                if order == .orderedSame { return positions[lhs] < positions[rhs] }
                 return ascending ? order == .orderedAscending : order == .orderedDescending
             }
-        }.map(\.row)
+        }
     }
 
-    private enum Value {
+    /// Each row's value for `key`, in the rows' order.
+    fileprivate static func values(of tracks: [TrackRowViewModel], for key: Key) -> [Value?] {
+        tracks.map { value(of: $0, for: key) }
+    }
+
+    fileprivate enum Value {
         case text(String)
         case number(Int)
 
@@ -88,6 +100,45 @@ struct PlaylistTrackSort: Hashable {
 
     /// `string` without case and accents, each run of digits padded to the same width.
     static func sortKey(_ string: String) -> String {
+        asciiSortKey(string) ?? foldedSortKey(string)
+    }
+
+    /// The width every run of digits is padded to.
+    private static let digitWidth = 12
+
+    /// ``sortKey(_:)`` for a string of ASCII only, most song titles and names, worked out on its
+    /// bytes: the same key without Foundation's folding or a walk by `Character`, about 2 ms less
+    /// for a pick on a 1,000-song playlist (#1077). `nil` for any other string.
+    private static func asciiSortKey(_ string: String) -> String? {
+        var key: [UInt8] = []
+        key.reserveCapacity(string.utf8.count + 8)
+        var digits: [UInt8] = []
+        func flushDigits() {
+            guard !digits.isEmpty else { return }
+            let trimmed = digits.drop { $0 == UInt8(ascii: "0") }
+            key.append(contentsOf: repeatElement(UInt8(ascii: "0"), count: max(0, digitWidth - trimmed.count)))
+            key.append(contentsOf: trimmed)
+            digits.removeAll(keepingCapacity: true)
+        }
+        for byte in string.utf8 {
+            guard byte < 0x80 else { return nil }
+            switch byte {
+            case UInt8(ascii: "0")...UInt8(ascii: "9"):
+                digits.append(byte)
+            case UInt8(ascii: "A")...UInt8(ascii: "Z"):
+                flushDigits()
+                key.append(byte + 32)
+            default:
+                flushDigits()
+                key.append(byte)
+            }
+        }
+        flushDigits()
+        return String(decoding: key, as: UTF8.self)
+    }
+
+    /// ``sortKey(_:)`` for any string.
+    static func foldedSortKey(_ string: String) -> String {
         let folded = string.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
         var key = ""
         key.reserveCapacity(folded.utf8.count + 8)
@@ -95,7 +146,7 @@ struct PlaylistTrackSort: Hashable {
         func flushDigits() {
             guard !digits.isEmpty else { return }
             let trimmed = digits.drop { $0 == "0" }
-            key += String(repeating: "0", count: max(0, 12 - trimmed.count)) + trimmed
+            key += String(repeating: "0", count: max(0, digitWidth - trimmed.count)) + trimmed
             digits = ""
         }
         for character in folded {
@@ -132,6 +183,9 @@ final class PlaylistTrackSortCache {
     private var tracks: [TrackRowViewModel] = []
     private var sort = PlaylistTrackSort.playlistOrder
     private var sorted: [TrackRowViewModel] = []
+    /// Each column's value per row of ``tracks``, worked out at its first pick: the other way round
+    /// or the same column again sorts without them (#1077).
+    private var values: [PlaylistTrackSort.Key: [PlaylistTrackSort.Value?]] = [:]
     /// The playlist and sort the page listed last, to tell a new pick from a new page.
     private var listed: (playlistID: String, sort: PlaylistTrackSort)?
     /// Set from a new pick until the frame that shows its first songs is on screen.
@@ -159,11 +213,14 @@ final class PlaylistTrackSortCache {
     }
 
     private func sortedRows(_ tracks: [TrackRowViewModel], sortedBy sort: PlaylistTrackSort) -> [TrackRowViewModel] {
-        guard !sort.isPlaylistOrder else { return tracks }
+        guard let key = sort.key else { return tracks }
         if sort == self.sort, tracks == self.tracks { return sorted }
+        if tracks != self.tracks { values = [:] }
         self.tracks = tracks
         self.sort = sort
-        sorted = sort.apply(to: tracks)
+        let values = values[key] ?? PlaylistTrackSort.values(of: tracks, for: key)
+        self.values[key] = values
+        sorted = sort.order(tracks, by: values).map { tracks[$0] }
         return sorted
     }
 }
