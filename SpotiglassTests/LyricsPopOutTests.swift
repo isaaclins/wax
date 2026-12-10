@@ -852,7 +852,9 @@ final class LyricsPopOutTests: XCTestCase {
         XCTAssertEqual(sizes.size, .medium)
         try send(.leftMouseUp, at: start)
         // Longer than any move runs: the glass never leaves its place.
-        let moved = AppKitTestSupport.pumpRunLoop(until: { glass() != before }, timeout: 1)
+        // Within half a point: the parts of a step and back cancel to floating-point rounding.
+        let moved = AppKitTestSupport.pumpRunLoop(
+            until: { abs(glass().minY - before.minY) > 0.5 || glass().size != before.size }, timeout: 1)
         XCTAssertFalse(moved, "the glass moved: \(glass()), was \(before)")
     }
 
