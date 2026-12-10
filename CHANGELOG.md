@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.240] - 2026-12-10
+
+### Fixed
+
+- After dragging songs onto a sidebar playlist, the next drag in the track list often did nothing, and the press after it finished that old drag. Songs then moved on their own, like Nightcall jumping from 2nd to 7th place in Night Drive, and plain clicks selected a whole range of rows. Each drag ends when you let go, and the next press is a new click, so the playlist under the pointer lights up and every selected song is added. ([#1134](https://github.com/isaaclins/wax/issues/1134), [#1145](https://github.com/isaaclins/wax/pull/1145))
+
+### Behind the scenes
+
+- No test covered several real drags in a row, so a drag that stayed alive after a drop went unnoticed. A new screenshot script runs real pointer drags one after another and checks where each song ends up. ([#1134](https://github.com/isaaclins/wax/issues/1134), [#1145](https://github.com/isaaclins/wax/pull/1145))
+
 ## [0.8.239] - 2026-12-10
 
 ### Fixed
