@@ -427,9 +427,9 @@ private struct LyricsPopOutChrome<Body: View, StripLine: View>: View {
         // out again. Animating the frame's height laid the whole pop-out out every frame, 8-17 ms
         // of the 16.7 a frame has. The header and the lyrics keep their place at the top and the
         // controls ride the bottom edge.
-        // As wide as the window leaves it (#1131): the lyrics wrap to the width you drag it to.
-        .frame(maxWidth: .infinity)
-        .frame(height: Self.fullHeight, alignment: .top)
+        // As wide as you drag it (#1131): the lyrics wrap to that width. The window keeps its
+        // width, room for the widest glass, so a new width resizes no window.
+        .frame(width: sizes.width, height: Self.fullHeight, alignment: .top)
         .background(alignment: .top) {
             LyricsPopOutGlass(isDark: colorScheme == .dark, reduceTransparency: reduceTransparency, height: glassHeight)
         }
@@ -464,7 +464,7 @@ private struct LyricsPopOutChrome<Body: View, StripLine: View>: View {
                 trailing: LyricsPopOutWindow.shadowRoom.right
             )
         )
-        .frame(maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // Right-click anywhere but on the lyrics, whose right-click holds their timing (#640).
         .contextMenu { menu }
         .accessibilityActions {
@@ -475,10 +475,7 @@ private struct LyricsPopOutChrome<Body: View, StripLine: View>: View {
         .ignoresSafeArea()
         // No minimum height of its own: SwiftUI adds the hidden title bar's height to whatever the
         // content asks for, which kept the slim glass 22 pt too tall. The sizes set the frame.
-        .frame(
-            minWidth: LyricsPopOutWindow.roomWidth(forGlassWidth: LyricsPopOutSize.minWidth),
-            maxWidth: .infinity, minHeight: 0, maxHeight: .infinity
-        )
+        .frame(minWidth: LyricsPopOutWindow.roomSize.width, minHeight: 0, maxHeight: .infinity)
         // The glass's edges and corners resize it (#1131). Over everything, taking only the edges.
         // Over the whole window, the hidden title bar's strip included, as the glass is laid out.
         .overlay { LyricsPopOutResizeHandles().ignoresSafeArea() }

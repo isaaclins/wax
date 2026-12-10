@@ -227,6 +227,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `popOut.toggle.click` | Click Play/Pause in the pop-out (in front, as after a first click on it) | 35-43 | 36-47 | #977 |
 | `popOut.resize` | A two-finger swipe grows or shrinks the pop-out, until the glass starts to move | 25-33 | 29-35 | #977 |
 | `popOut.resize.frames` | The slowest frame of that resize, every step both ways since #993 (held to 16.7 ms) | 9-19 → 15-18 | 19-28 → 22-26 | #977, listed for #993 ‡ |
+| `popOut.widen` | Drag the glass's right edge 160 pt wider or narrower over 0.4 s, a move every 8 ms (the glass's width changes) | 41-44 | 45-48 | new in #1131 (two Release runs, load 6-8) |
+| `popOut.widen.frames` | The slowest frame of that drag (held to 16.7 ms) | 29 → 20 | 24 | #1131, listed for #993 ‡ |
 | `popOut.holdLine` | The same drag in the pop-out | 40-43 | 44-52 | #879 |
 | `popOut.holdRelease` | Letting go in the pop-out | 38-45 → 36-41 | 43-50 → 38-44 | #879 ¶ |
 | `popOut.strip.holdLine` | The same drag in the pop-out's one-line strip | 22-34 | 25-36 | |
@@ -283,7 +285,11 @@ turns with main: medians 15.6, 15.2, 17.6 and 15.4 ms, checked 23.9, 25.3, 26.4 
 lyrics and medium only: medians 25.0 and 23.9, checked 26.7 and 24.8). Most frames of a resize now take 7-12 ms; what is
 left over one refresh is single frames, mostly the first one of a step into or out of the size
 with lyrics (the lyrics starting or stopping to follow the song, and the new size's layout), so it
-stays listed under `known` for #993.
+stays listed under `known` for #993. The glass's width (#1131) works the same way: the window keeps
+room for the widest glass and only the glass gets wider or narrower inside it. While the window
+itself followed the pointer, the drag's slowest frames took 25-30 ms. What a frame of the drag
+still costs is laying the pop-out out at the new width, which the lyrics need to wrap to it, so
+`popOut.widen.frames` is listed for #993 as well.
 
 ¶ Letting go saves the song's timing in the shared store. Until #867 every view that read the store
 was built again when it changed: the whole pop-out (its header, controls and background, not only

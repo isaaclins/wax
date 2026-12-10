@@ -57,6 +57,10 @@
       "issue": 993,
       "measuredMs": 26
     },
+    "popOut.widen.frames": {
+      "issue": 993,
+      "measuredMs": 24
+    },
     "playback.next": {
       "issue": 704,
       "measuredMs": 52
@@ -155,6 +159,8 @@
     "popOut.toggle.click": null,
     "popOut.resize": null,
     "popOut.resize.frames": null,
+    "popOut.widen": null,
+    "popOut.widen.frames": null,
     "popOut.holdLine": 72,
     "popOut.holdRelease": 69,
     "popOut.strip.holdLine": 53,
