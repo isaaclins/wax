@@ -460,6 +460,9 @@ struct SongCreditLinks: View {
     @State private var reading: Task<Void, Never>?
 
     var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("SongCreditLinks:\(track.id)")
+        #endif
         content
             .onChange(of: areLinks, initial: true) { _, areLinks in
                 reading?.cancel()

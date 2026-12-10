@@ -649,6 +649,7 @@ final class ListDetailViewsTests: XCTestCase {
         var albums: [(AlbumTapTarget, String)] = []
         var navigation: SongNavigation {
             SongNavigation(
+                owner: ObjectIdentifier(self),
                 openArtist: { [self] target, song in artists.append((target, song.id)) },
                 openAlbum: { [self] album, song in albums.append((album, song.id)) })
         }
@@ -972,6 +973,7 @@ final class ListDetailViewsTests: XCTestCase {
         .environment(
             \.songNavigation,
             SongNavigation(
+                owner: ObjectIdentifier(log),
                 openArtist: { target, row in log.artists.append((target, row.id)) },
                 openAlbum: { _, _ in },
                 knownCreditArtists: { browser.knownCreditArtists(for: $0) },
@@ -1053,6 +1055,7 @@ final class ListDetailViewsTests: XCTestCase {
             .environment(
                 \.songNavigation,
                 SongNavigation(
+                    owner: ObjectIdentifier(rests),
                     openArtist: { _, _ in }, openAlbum: { _, _ in },
                     readCreditArtists: { _ in
                         reads.count += 1

@@ -498,6 +498,7 @@
 		F79800000000000000000001 /* PlayerBarClickTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F79800000000000000000002 /* PlayerBarClickTests.swift */; };
 		77E36FC98713A30CE3167341 /* PlayerBarPieceLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3E7E75D778141339D340D69 /* PlayerBarPieceLayoutTests.swift */; };
 		F42200000000000000000003 /* PlayPauseRenderScopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42200000000000000000004 /* PlayPauseRenderScopeTests.swift */; };
+		F10940000000000000000001 /* SongNavigationRenderScopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10940000000000000000002 /* SongNavigationRenderScopeTests.swift */; };
 		F67200000000000000000001 /* SidebarToggleRenderScopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F67200000000000000000002 /* SidebarToggleRenderScopeTests.swift */; };
 		FD3BFDB15E786004C17999E9 /* SkippedVersionsReleaseNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 065261C44AAA63BBB061DCB3 /* SkippedVersionsReleaseNotes.swift */; };
 		D769CD2EBD0AAE504BCFC47C /* SkippedVersionsReleaseNotesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C9AC0B2E2C508A975D9FC42 /* SkippedVersionsReleaseNotesTests.swift */; };
@@ -938,6 +939,7 @@
 		F79800000000000000000002 /* PlayerBarClickTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerBarClickTests.swift; sourceTree = "<group>"; };
 		E3E7E75D778141339D340D69 /* PlayerBarPieceLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerBarPieceLayoutTests.swift; sourceTree = "<group>"; };
 		F42200000000000000000004 /* PlayPauseRenderScopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayPauseRenderScopeTests.swift; sourceTree = "<group>"; };
+		F10940000000000000000002 /* SongNavigationRenderScopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongNavigationRenderScopeTests.swift; sourceTree = "<group>"; };
 		F67200000000000000000002 /* SidebarToggleRenderScopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarToggleRenderScopeTests.swift; sourceTree = "<group>"; };
 		065261C44AAA63BBB061DCB3 /* SkippedVersionsReleaseNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkippedVersionsReleaseNotes.swift; sourceTree = "<group>"; };
 		0C9AC0B2E2C508A975D9FC42 /* SkippedVersionsReleaseNotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkippedVersionsReleaseNotesTests.swift; sourceTree = "<group>"; };
@@ -1358,6 +1360,7 @@
 				SRC0000000000000000080B01 /* PlaybackPositionUpdateScopeTests.swift */,
 				F67100000000000000000002 /* CommandPaletteRenderScopeTests.swift */,
 				F42200000000000000000004 /* PlayPauseRenderScopeTests.swift */,
+				F10940000000000000000002 /* SongNavigationRenderScopeTests.swift */,
 				F79800000000000000000002 /* PlayerBarClickTests.swift */,
 				E3E7E75D778141339D340D69 /* PlayerBarPieceLayoutTests.swift */,
 				F67200000000000000000002 /* SidebarToggleRenderScopeTests.swift */,
@@ -2318,6 +2321,7 @@
 				SRC0000000000000000080B00 /* PlaybackPositionUpdateScopeTests.swift in Sources */,
 				F67100000000000000000001 /* CommandPaletteRenderScopeTests.swift in Sources */,
 				F42200000000000000000003 /* PlayPauseRenderScopeTests.swift in Sources */,
+				F10940000000000000000001 /* SongNavigationRenderScopeTests.swift in Sources */,
 				F79800000000000000000001 /* PlayerBarClickTests.swift in Sources */,
 				77E36FC98713A30CE3167341 /* PlayerBarPieceLayoutTests.swift in Sources */,
 				F67200000000000000000001 /* SidebarToggleRenderScopeTests.swift in Sources */,

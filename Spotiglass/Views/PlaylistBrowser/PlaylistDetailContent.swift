@@ -531,7 +531,15 @@ enum TrackOpsMenuAction: Hashable {
 /// Where a song menu's Go to Artist and Go to Album lead (#1049): the browser's own pages, after
 /// looking up what the song names without an ID. Set once by the browser, so every list's song
 /// menu (Liked Songs, playlists, albums, artist pages, Home, search, the queue) has both.
-struct SongNavigation {
+///
+/// Equal by the browser it belongs to, not by its closures (#1094). The browser builds it anew on
+/// every redraw, and closures can't be compared: unequal, each redraw changed it for every song row
+/// on screen that reads it, and ran them all again. Its closures only reach the browser's model
+/// and its look-ups, which stay the same for the browser's whole life (another account or service
+/// is a new browser, with a new model), so the one a row kept leads where a new one would.
+struct SongNavigation: Equatable {
+    /// The browser it belongs to, by its model: what tells two navigations apart.
+    let owner: ObjectIdentifier
     /// Opens the artist; the song is the one it was listed on, for an artist named without an ID.
     let openArtist: @MainActor (ArtistTapTarget, TrackRowViewModel) -> Void
     /// Opens the song's album.
@@ -541,6 +549,10 @@ struct SongNavigation {
     var knownCreditArtists: @MainActor (TrackRowViewModel) -> [SongCreditArtist]? = { _ in nil }
     /// Reads the song's own artists and looks up each one's artist page, for the links in its row.
     var readCreditArtists: @MainActor (TrackRowViewModel) async -> [SongCreditArtist] = { _ in [] }
+
+    static func == (lhs: SongNavigation, rhs: SongNavigation) -> Bool {
+        lhs.owner == rhs.owner
+    }
 }
 
 /// An artist of a song listed without its artists' IDs, as its row links it (#1060).
@@ -784,6 +796,9 @@ struct TrackOpsMenuItems: View {
     }
 
     var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("TrackOpsMenuItems:\(targets.first?.id ?? "")")
+        #endif
         menuContent
             .task(id: savedTrackLookupIDs) {
                 guard sourcePlaylistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID else { return }
