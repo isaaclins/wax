@@ -130,10 +130,13 @@ extension PlaylistBrowserViewModel {
         guard await ensureEditAllowed(.removeFromPlaylist) else { return }
         let count = removals.reduce(0) { $0 + $1.positions.count }
         do {
+            // Positions count in the rows on screen, so the snapshot is the one they were read at,
+            // as for a reorder: a library refresh may have put a newer one in the sidebar meanwhile.
             let snapshotID = try await api.removeTracksFromPlaylist(
                 playlistID: playlistID,
                 items: removals,
-                snapshotID: playlistsByID[playlistID]?.snapshotID
+                snapshotID: shownPlaylistDetail(playlistID)?.playlist.snapshotID
+                    ?? playlistsByID[playlistID]?.snapshotID
             )
             rememberSnapshotID(snapshotID, playlistID: playlistID)
             invalidateTracksCache(playlistID: playlistID)
@@ -234,7 +237,7 @@ extension PlaylistBrowserViewModel {
             // new one now that the service has it.
             reorderGenerationByPlaylistID[playlistID, default: 0] += 1
             invalidateTracksCache(playlistID: playlistID)
-            if let newSnapshotID { recordSnapshotID(newSnapshotID, playlistID: playlistID) }
+            rememberSnapshotID(newSnapshotID, playlistID: playlistID)
             playlistsWithReadLeftOut.remove(playlistID)
             // Something else replaced the rows meanwhile: they are read again, in place.
             if let now = shownPlaylistTracks(playlistID), now != reordered {
@@ -246,7 +249,7 @@ extension PlaylistBrowserViewModel {
             // the order the playlist has now, under the snapshot those requests returned, so
             // the next edit counts from it.
             invalidateTracksCache(playlistID: playlistID)
-            if let snapshotID = partial.snapshotID { recordSnapshotID(snapshotID, playlistID: playlistID) }
+            rememberSnapshotID(partial.snapshotID, playlistID: playlistID)
             playlistsWithReadLeftOut.remove(playlistID)
             if shownPlaylistTracks(playlistID) == reordered {
                 showReorderedTracks(Self.rows(shown, in: partial.orderSoFar), playlistID: playlistID)
@@ -286,7 +289,9 @@ extension PlaylistBrowserViewModel {
     }
 
     /// Spotify's new snapshot after an edit, so the next edit names the playlist as it is now
-    /// (#893). The open playlist's rows are left to the read that follows the edit.
+    /// (#893). The open playlist names it too, since a removal or a drop counts its positions
+    /// in the rows on screen under that playlist's own snapshot; the rows themselves are left to
+    /// the read that follows the edit.
     func rememberSnapshotID(_ snapshotID: String?, playlistID: String) {
         guard let snapshotID, !snapshotID.isEmpty else { return }
         if let summary = playlistsByID[playlistID] {
@@ -295,6 +300,9 @@ extension PlaylistBrowserViewModel {
         }
         if let summary = knownPlaylistSummariesByID[playlistID] {
             knownPlaylistSummariesByID[playlistID] = summary.with(snapshotID: snapshotID)
+        }
+        if let detail = shownPlaylistDetail(playlistID), detail.playlist.snapshotID != snapshotID {
+            showReorderedTracks(detail.tracks, playlistID: playlistID, snapshotID: snapshotID)
         }
     }
 
@@ -358,16 +366,6 @@ extension PlaylistBrowserViewModel {
         invalidateTracksCache(playlistID: playlistID)
         let rows = TrackRowViewModel.numberedPlaylistRows(items)
         if rows != shown { showReorderedTracks(rows, playlistID: playlistID) }
-    }
-
-    /// Spotify's new snapshot after a reorder, so the next edit and the track cache name the
-    /// playlist as it is now.
-    private func recordSnapshotID(_ snapshotID: String, playlistID: String) {
-        rememberSnapshotID(snapshotID, playlistID: playlistID)
-        // The open playlist's rows are in the new order now; the next drop counts from them.
-        if let detail = shownPlaylistDetail(playlistID) {
-            showReorderedTracks(detail.tracks, playlistID: playlistID, snapshotID: snapshotID)
-        }
     }
 
     // MARK: - Delete playlist

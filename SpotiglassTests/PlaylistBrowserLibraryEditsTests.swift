@@ -387,6 +387,26 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(viewModel.playlistsByID["pl-mine"]?.snapshotID, "snapshot-2")
     }
 
+    /// The rows on screen were read at one snapshot and a library refresh put a newer one in the
+    /// sidebar: their positions only hold at the first, so the removal names that one, as a
+    /// reorder does.
+    func testASpotifyRemovalNamesTheSnapshotOfTheRowsOnScreen() async throws {
+        let http = QueueHTTPClient([.json(#"{"snapshot_id":"snapshot-3"}"#)])
+        let shown = spotifyPlaylist("pl-mine", owner: "spotify-me")
+        let viewModel = spotifyViewModel(http, playlists: [shown.with(snapshotID: "snapshot-newer")])
+        let rows = TrackRowViewModel.numberedPlaylistRows(
+            ["a", "b", "c"].map { PlaylistBrowsingTestFixtures.track(id: $0) })
+        viewModel.detailState = .loaded(
+            .playlist(PlaylistDetailViewModel(playlist: PlaylistRowViewModel(shown), tracks: rows)))
+
+        await viewModel.removeRowsFromPlaylist([rows[1]], playlistID: "pl-mine", playlistName: "Road trip")
+
+        let request = try XCTUnwrap(http.requests.first, "nothing was sent to Spotify")
+        let body = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any])
+        XCTAssertEqual(body["snapshot_id"] as? String, "snapshot-1")
+    }
+
     /// Remove is on my own playlists and the ones I collaborate on; someone else's playlist,
     /// Liked Songs and a playlist the browser doesn't know (Search, an album) have none.
     func testSpotifyOffersRemoveOnlyWhereIMayEditThePlaylist() {
