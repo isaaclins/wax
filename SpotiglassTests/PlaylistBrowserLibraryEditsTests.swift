@@ -1475,6 +1475,7 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
     var error: Error?
     private(set) var calls: [String] = []
     private(set) var removals: [MusicPlaylistTrackRemoval] = []
+    private let recording = NSLock()
 
     init(edits: MusicLibraryEdits) {
         self.edits = edits
@@ -1492,8 +1493,11 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
     {
         await removeGate?.wait()
         if let error = error ?? removeError { throw error }
-        removals += items
-        calls.append("removeTracks(\(playlistID))")
+        // Removals held by the gate resume together, on any thread: one lock keeps both records.
+        recording.withLock {
+            removals += items
+            calls.append("removeTracks(\(playlistID))")
+        }
         return nil
     }
 
