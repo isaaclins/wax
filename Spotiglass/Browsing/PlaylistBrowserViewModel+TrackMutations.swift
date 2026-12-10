@@ -561,9 +561,7 @@ extension PlaylistBrowserViewModel {
         // The source's order or a removal from it is still saving: the positions on screen count
         // from an order the service doesn't have yet (#1121), so the move waits like a drop does.
         // So does a second Move while an earlier one still waits for its songs to leave (#1123).
-        guard !isSavingEdit(of: sourcePlaylistID),
-            sourceIsLikedSongs || !songRemovalsInFlight.contains(where: { $0.hasPrefix("\(sourcePlaylistID)/") })
-        else { return }
+        guard !isSavingEdit(of: sourcePlaylistID), !isMovingSongsOut(of: sourcePlaylistID) else { return }
         // Positions count in the rows on screen, so the removal names the snapshot those were
         // read at, taken with them before anything waits: a library refresh may put a newer one
         // in the sidebar meanwhile (#1123).
@@ -571,8 +569,8 @@ extension PlaylistBrowserViewModel {
             shownPlaylistDetail(sourcePlaylistID)?.playlist.snapshotID
             ?? playlistsByID[sourcePlaylistID]?.snapshotID
             ?? knownPlaylistSummariesByID[sourcePlaylistID]?.snapshotID
-        // Until the songs are out of the source, the source takes no drop and no other move of
-        // them (#1066, #1123).
+        // Until the songs are out of the source, the source takes no drop, no Remove and no other
+        // Move (#1066, #1123).
         guard
             let inFlight = startSongRemoval(
                 sourceIsLikedSongs ? [] : rows.map { "\(sourcePlaylistID)/\($0.id)" })

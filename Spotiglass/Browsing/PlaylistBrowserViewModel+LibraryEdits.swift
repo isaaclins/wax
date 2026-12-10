@@ -136,7 +136,9 @@ extension PlaylistBrowserViewModel {
         }
         // An edit still saving: a removal now would send positions of a playlist the service
         // doesn't have yet, or the same songs again (#1066).
-        guard !isSavingEdit(of: playlistID) else { return Task {} }
+        // A Move out of this playlist still waiting for its songs to leave: the rows still list
+        // them, so positions counted here would point at other songs once they're gone (#1123).
+        guard !isSavingEdit(of: playlistID), !isMovingSongsOut(of: playlistID) else { return Task {} }
         // Positions count in the rows on screen, so the snapshot is the one they were read at, as
         // for a reorder, taken with them before anything changes: a library refresh may put a
         // newer one in the sidebar meanwhile (#1091).
@@ -378,6 +380,13 @@ extension PlaylistBrowserViewModel {
         reorderingPlaylistID == playlistID || playlistsSavingRemoval.contains(playlistID)
     }
 
+    /// Whether a Move out of `playlistID` still waits for its songs to leave it (#1123). Not part
+    /// of ``isSavingEdit(of:)``: the Move reads the playlist again itself once they're out, and
+    /// that read has to be shown.
+    func isMovingSongsOut(of playlistID: String) -> Bool {
+        songRemovalsInFlight.contains { $0.hasPrefix("\(playlistID)/") }
+    }
+
     /// Marks songs as being removed, or `nil` when a removal of any of them is still running.
     func startSongRemoval(_ keys: [String]) -> Set<String>? {
         let keys = Set(keys)
@@ -410,7 +419,7 @@ extension PlaylistBrowserViewModel {
     /// playlist: the rows still list them, and the order would count them (#1123).
     func moveTracks(rowIDs: [String], toOffset offset: Int, inPlaylist playlistID: String) async {
         guard reorderingPlaylistID == nil, !playlistsSavingRemoval.contains(playlistID),
-            !songRemovalsInFlight.contains(where: { $0.hasPrefix("\(playlistID)/") }),
+            !isMovingSongsOut(of: playlistID),
             canReorderTracks(inPlaylist: playlistID),
             let detail = shownPlaylistDetail(playlistID)
         else { return }

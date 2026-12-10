@@ -114,8 +114,8 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// The songs a removal from Liked Songs is still waiting on the service for. The songs stay
     /// selected until it answers, so Delete or Remove again would send the same songs again:
     /// Apple Music then reports them missing (#1066). A Move out of a playlist marks its songs here
-    /// too, as "<playlist>/<row>", until they have left it: the playlist takes no drop and no
-    /// other Move meanwhile (#1123). A removal from a playlist waits on
+    /// too, as "<playlist>/<row>", until they have left it: the playlist takes no drop, no Remove
+    /// and no other Move meanwhile (#1123, ``isMovingSongsOut(of:)``). A removal from a playlist waits on
     /// ``playlistsSavingRemoval`` instead.
     /// Nothing on screen reads it.
     var songRemovalsInFlight: Set<String> = []

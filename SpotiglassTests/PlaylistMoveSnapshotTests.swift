@@ -106,6 +106,32 @@ final class PlaylistMoveSnapshotTests: XCTestCase {
         await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[2].id], toOffset: 0, inPlaylist: "pl1")
         XCTAssertEqual(api.reorders.count, 1)
     }
+
+    /// While a move waits for its song to leave the playlist, Remove on another song: the rows
+    /// still list the song going out, so the removal's positions would be off by one once it's
+    /// gone. The removal sends nothing and leaves the rows as they are.
+    func testARemoveWhileAMoveTakesSongsOutSendsNothing() async {
+        let api = MoveMockAPI()
+        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
+        let gate = LibraryEditsGate()
+        api.removalGate = gate
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+
+        let move = Task {
+            await viewModel.moveRowsBetweenPlaylists([rows[0]], from: "pl1", to: "pl2", destinationName: "Other")
+        }
+        while api.adds.isEmpty { await Task.yield() }
+        let removal = viewModel.startRemovingRowsFromPlaylist([rows[2]], playlistID: "pl1", playlistName: "Mine")
+        XCTAssertFalse(viewModel.playlistsSavingRemoval.contains("pl1"))
+        XCTAssertEqual(shownRows(viewModel).map(\.title), ["One", "Two", "Three", "Four"])
+        gate.open()
+        await move.value
+        await removal.value
+
+        XCTAssertEqual(api.removals, [[MusicPlaylistTrackRemoval(uri: "spotify:track:t1", positions: [0])]])
+        XCTAssertEqual(shownRows(viewModel).map(\.title), ["Two", "Three", "Four"])
+    }
 }
 
 /// A Spotify-like service with one playlist of mine to move songs out of and one to move them
