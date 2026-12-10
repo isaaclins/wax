@@ -106,6 +106,23 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
             viewModel.trackMutationToast?.text, SpotiglassL10n.string("appleMusic.edit.error.musicControlDenied"))
     }
 
+    /// A removal whose rows aren't on screen (the playlist isn't open, or its list is still
+    /// reading its rows) leaves them to the service's answer: a refusal keeps the songs selected,
+    /// as before #1121.
+    func testARefusedRemovalOfRowsNotOnScreenKeepsTheSelection() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.playlists = [playlist("-1", "Spotiglass test")]
+        api.error = AppleMusicLibraryEditError.musicControlDenied
+        let viewModel = await makeViewModel(api)
+        let song = row("-30", position: 1)
+        viewModel.selectedDetailTrackIDs = [song.id]
+
+        await viewModel.removeRowsFromPlaylist([song], playlistID: "-1", playlistName: "Spotiglass test")
+
+        XCTAssertEqual(viewModel.selectedDetailTrackIDs, [song.id])
+        XCTAssertNil(viewModel.reorderingPlaylistID)
+    }
+
     // MARK: - The Delete key (#1066)
 
     /// The report: songs selected in my own playlist, Delete pressed, nothing happened. The

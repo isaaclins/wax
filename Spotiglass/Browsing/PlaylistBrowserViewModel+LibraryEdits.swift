@@ -140,8 +140,9 @@ extension PlaylistBrowserViewModel {
         // doesn't have yet, or the same songs again (#1066).
         guard reorderingPlaylistID == nil else { return Task {} }
         let selection = selectedDetailTrackIDs
-        selectedDetailTrackIDs = []
         let shown = showRemoval(of: rows, playlistID: playlistID)
+        // The selection goes with the rows. A page that doesn't show them leaves it to the answer.
+        if shown != nil { selectedDetailTrackIDs = [] }
         reorderingPlaylistID = playlistID
         return Task {
             await self.saveRemoval(
@@ -173,6 +174,7 @@ extension PlaylistBrowserViewModel {
         case .success(let snapshotID):
             rememberSnapshotID(snapshotID, playlistID: playlistID)
             invalidateTracksCache(playlistID: playlistID)
+            if shown == nil { selectedDetailTrackIDs = [] }
             adjustSidebarTrackCountAfterEdit(playlistID: playlistID, by: -count)
             await showPlaylistAfterRemoval(playlistID: playlistID, shown: shown)
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
@@ -188,6 +190,7 @@ extension PlaylistBrowserViewModel {
             logPartialEdit(partial, playlistID: playlistID)
             rememberSnapshotID(partial.snapshotID, playlistID: playlistID)
             invalidateTracksCache(playlistID: playlistID)
+            if shown == nil { selectedDetailTrackIDs = [] }
             adjustSidebarTrackCountAfterEdit(playlistID: playlistID, by: -partial.completed)
             await showPlaylistAfterRemoval(playlistID: playlistID, shown: shown)
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
