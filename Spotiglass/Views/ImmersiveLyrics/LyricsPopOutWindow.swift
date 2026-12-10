@@ -745,6 +745,8 @@ struct LyricsPopOutResizeHandles: NSViewRepresentable {
             pending = nil
             verticalMove = nil
             settle()
+            refresh?.invalidate()
+            refresh = nil
         }
 
         /// True when `event` belonged to a resize and nothing else should get it.
@@ -757,6 +759,7 @@ struct LyricsPopOutResizeHandles: NSViewRepresentable {
                 edges.cursor.set()
                 let sizes = LyricsPopOutSizeStore.shared
                 drag = (window.frame, sizes.size, sizes.width, Self.screenPoint(of: event), edges)
+                startRefresh()
                 return true
             case .leftMouseDragged:
                 guard let drag else { return false }
@@ -866,9 +869,13 @@ struct LyricsPopOutResizeHandles: NSViewRepresentable {
             if origin != window.frame.origin { window.setFrameOrigin(origin) }
         }
 
+        /// Runs the refreshes from the press on, so the first move doesn't wait for them to start. The
+        /// display link stays made, paused, for the next drag.
         private func startRefresh() {
-            guard refresh == nil, refreshTimer == nil, let window else { return }
-            if window.screen != nil {
+            guard refreshTimer == nil, let window else { return }
+            if let refresh {
+                refresh.isPaused = false
+            } else if window.screen != nil {
                 let link = displayLink(target: self, selector: #selector(refreshed(_:)))
                 link.add(to: .main, forMode: .common)
                 refresh = link
@@ -903,8 +910,7 @@ struct LyricsPopOutResizeHandles: NSViewRepresentable {
         /// the window again.
         private func settle() {
             guard drag == nil, verticalMove == nil, pending == nil else { return }
-            refresh?.invalidate()
-            refresh = nil
+            refresh?.isPaused = true
             refreshTimer?.invalidate()
             refreshTimer = nil
             shownThisRefresh = false

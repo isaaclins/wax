@@ -57,9 +57,13 @@
       "issue": 993,
       "measuredMs": 26
     },
+    "popOut.widen": {
+      "issue": 1148,
+      "measuredMs": 52
+    },
     "popOut.widen.frames": {
-      "issue": 993,
-      "measuredMs": 24
+      "issue": 1148,
+      "measuredMs": 28
     },
     "playback.next": {
       "issue": 704,
