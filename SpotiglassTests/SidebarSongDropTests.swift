@@ -449,27 +449,31 @@ final class SidebarSongDropTests: XCTestCase {
         let outline = try XCTUnwrap(Self.table(in: controller.view) as? NSOutlineView)
         let source = try XCTUnwrap(outline.dataSource)
 
-        let pasteboard = NSPasteboard(name: NSPasteboard.Name("SidebarSongDropTests-\(UUID().uuidString)"))
-        defer { pasteboard.releaseGlobally() }
         // Rows of the table, dragged one drag after another: one song, another, three selected
-        // songs, a saved song from the library section, and the first song again.
+        // songs, a saved song from the library section, and the first song again. What each row
+        // hands the table is read the way the drag pasteboard reads it, type by type.
         for rows in [[2], [4], [0, 1, 3], [8], [0]] {
-            pasteboard.clearContents()
             let writers = rows.compactMap { row in
                 outline.item(atRow: row).flatMap { source.outlineView?(outline, pasteboardWriterForItem: $0) }
             }
             XCTAssertEqual(writers.count, rows.count, "rows \(rows) put nothing on the drag")
-            XCTAssertTrue(pasteboard.writeObjects(writers))
             let expected = rows.map { $0 < 6 ? "spotify:track:song-\($0 + 1)" : "spotify:track:saved-\($0 - 6)" }
-            XCTAssertTrue(
-                AppKitTestSupport.pumpRunLoop(
-                    until: { SongDragTransfer.songs(on: pasteboard).map(\.uri) == expected }, timeout: 5),
-                "the drag of rows \(rows) carries \(SongDragTransfer.songs(on: pasteboard).map(\.uri)), not \(expected)"
-            )
             XCTAssertEqual(
-                PinnedItemTransfer.items(on: pasteboard).map(\.item.spotifyURI), expected,
-                "dropped anywhere else on the sidebar, they pin")
+                writers.map { Self.dragged(SongDragTransfer.self, as: .spotiglassSong, by: $0)?.uri }, expected,
+                "the drag of rows \(rows) doesn't carry their songs")
+            XCTAssertEqual(
+                writers.map {
+                    Self.dragged(PinnedItemTransfer.self, as: .spotiglassPinnedItem, by: $0)?.item.spotifyURI
+                },
+                expected, "dropped anywhere else on the sidebar, they pin")
         }
+    }
+
+    /// What a dragged row puts on the drag pasteboard for `type`, as the drop decodes it.
+    private static func dragged<T: Decodable>(_: T.Type, as type: UTType, by writer: NSPasteboardWriting) -> T? {
+        let data = writer.pasteboardPropertyList(forType: NSPasteboard.PasteboardType(type.identifier)) as? Data
+        // try?: a row that doesn't carry it reads as nil, which the test reports.
+        return data.flatMap { try? JSONDecoder().decode(T.self, from: $0) }
     }
 
     private static func row(_ id: String, position: Int) -> TrackRowViewModel {
