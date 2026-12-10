@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.222] - 2026-12-10
+
+### Fixed
+
+- Pressing Delete with songs selected in one of my own playlists did nothing. Removing them only worked through right-click, Remove. The same happened in Apple Music and Spotify mode. Pressing ⌫ with songs selected in your playlists or Liked Songs removes them the same way right-click Remove does, including the question Apple Music asks before taking songs out of your library. ([#1066](https://github.com/isaaclins/wax/issues/1066), [#1088](https://github.com/isaaclins/wax/pull/1088))
+
 ## [0.8.221] - 2026-12-10
 
 ### Fixed
