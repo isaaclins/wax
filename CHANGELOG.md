@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.228] - 2026-12-10
+
+### Fixed
+
+- On Spotify, a playlist's song count in the sidebar and in the playlist header stayed at the old number after you added songs or dropped a song onto it, until the playlist reloaded. Apple Music already updated right away. On Spotify the count now updates right away too, the same as on Apple Music. ([#1082](https://github.com/isaaclins/wax/issues/1082), [#1111](https://github.com/isaaclins/wax/pull/1111))
+
 ## [0.8.227] - 2026-12-10
 
 ### Fixed
