@@ -110,11 +110,11 @@ extension PlaylistBrowserViewModel {
             // they have the new order and stay; without (opened again meanwhile), it is read once
             // more, and shown even if a save crosses that read too, so the page never keeps loading.
             var crossed =
-                reorderGenerationByPlaylistID[playlist.id] != reorderGeneration || reorderingPlaylistID == playlist.id
+                reorderGenerationByPlaylistID[playlist.id] != reorderGeneration || isSavingEdit(of: playlist.id)
             if crossed {
                 if session == detailSession, showsRowsBeingSaved(playlist.id) {
                     if case .refreshing(let content) = detailState { detailState = .loaded(content) }
-                    if reorderingPlaylistID == playlist.id { playlistsWithReadLeftOut.insert(playlist.id) }
+                    if isSavingEdit(of: playlist.id) { playlistsWithReadLeftOut.insert(playlist.id) }
                     return
                 }
                 guard session == detailSession else { return }
@@ -122,7 +122,7 @@ extension PlaylistBrowserViewModel {
                 tracks = try await api.playlistTracks(playlistID: playlist.id, limit: 50, maxPages: 200)
                 crossed =
                     reorderGenerationByPlaylistID[playlist.id] != reorderGeneration
-                    || reorderingPlaylistID == playlist.id
+                    || isSavingEdit(of: playlist.id)
             }
             if !crossed {
                 try? cache.saveTracks(tracks, playlistID: playlist.id, snapshotID: playlist.snapshotID, cachedAt: now())
@@ -241,7 +241,7 @@ extension PlaylistBrowserViewModel {
     private func showsRowsBeingSaved(_ playlistID: String) -> Bool {
         if case .playlist(let shown)? = detailState.currentValue { return shown.playlist.id == playlistID }
         if case .empty = detailState {
-            return reorderingPlaylistID == playlistID && sidebarSelection == .playlist(playlistID)
+            return playlistsSavingRemoval.contains(playlistID) && sidebarSelection == .playlist(playlistID)
         }
         return false
     }

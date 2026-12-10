@@ -679,7 +679,7 @@ final class InteractionLatencyProbe {
                     return { (probe.trackList()?.numberOfRows ?? rows) < rows }
                 },
                 // Untimed: the service's answer, so the next try's Delete isn't held back by it.
-                finish: { probe in _ = await probe.waitUntil { $0.browser?.reorderingPlaylistID == nil } },
+                finish: { probe in _ = await probe.waitUntil { $0.browser?.playlistsSavingRemoval.isEmpty ?? true } },
                 available: { probe in probe.browser?.canRemoveRows(fromPlaylist: probe.longPlaylistID) == true }
             )
         ]

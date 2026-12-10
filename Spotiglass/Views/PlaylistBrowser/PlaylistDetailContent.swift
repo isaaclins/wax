@@ -135,13 +135,15 @@ struct PlaylistDetailContent: View {
     }
 
     /// Drag-to-reorder for a playlist the user may edit (#543); `nil` (no dragging) for the rest,
-    /// while an earlier order is still saving, and while the page is sorted by a column (#1052):
+    /// while an earlier order or a removal from it is still saving (#1121), and while the page is
+    /// sorted by a column (#1052):
     /// a drop there has no spot in the playlist's own order, like in the Music app.
     private var moveRows: ((IndexSet, Int) -> Void)? {
         let playlistID = detail.playlist.id
         guard !detail.playlist.isAlbumDetail,
             trackSort.isPlaylistOrder,
             browserViewModel.reorderingPlaylistID == nil,
+            !browserViewModel.playlistsSavingRemoval.contains(playlistID),
             browserViewModel.canReorderTracks(inPlaylist: playlistID)
         else { return nil }
         let tracks = detail.tracks

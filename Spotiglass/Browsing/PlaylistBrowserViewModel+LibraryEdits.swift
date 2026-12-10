@@ -136,7 +136,7 @@ extension PlaylistBrowserViewModel {
         }
         // An edit still saving: a removal now would send positions of a playlist the service
         // doesn't have yet, or the same songs again (#1066).
-        guard reorderingPlaylistID == nil else { return Task {} }
+        guard !isSavingEdit(of: playlistID) else { return Task {} }
         // Positions count in the rows on screen, so the snapshot is the one they were read at, as
         // for a reorder, taken with them before anything changes: a library refresh may put a
         // newer one in the sidebar meanwhile (#1091).
@@ -146,7 +146,7 @@ extension PlaylistBrowserViewModel {
         let shown = showRemoval(of: rows, playlistID: playlistID)
         // The selection goes with the rows. A page that doesn't show them leaves it to the answer.
         if shown != nil { selectedDetailTrackIDs = [] }
-        reorderingPlaylistID = playlistID
+        playlistsSavingRemoval.insert(playlistID)
         return Task {
             await self.saveRemoval(
                 removals, playlistID: playlistID, playlistName: playlistName, snapshotID: rowsSnapshotID,
@@ -165,7 +165,7 @@ extension PlaylistBrowserViewModel {
                 putBack(shown, playlistID: playlistID)
                 if selectedDetailTrackIDs.isEmpty { selectedDetailTrackIDs = selection }
             }
-            reorderingPlaylistID = nil
+            playlistsSavingRemoval.remove(playlistID)
             return
         }
         let count = removals.reduce(0) { $0 + $1.positions.count }
@@ -241,11 +241,11 @@ extension PlaylistBrowserViewModel {
             // the next try counts in the playlist as it is now. Offline the read fails and the rows
             // stay; a page that didn't show the rows loads again when the playlist changed elsewhere.
             if await !showServiceOrder(playlistID: playlistID), error is MusicPlaylistChangedElsewhere {
-                reorderingPlaylistID = nil
+                playlistsSavingRemoval.remove(playlistID)
                 await refreshCurrentPlaylistMutationDetail(for: [playlistID])
                 return
             }
-            reorderingPlaylistID = nil
+            playlistsSavingRemoval.remove(playlistID)
         }
     }
 
@@ -316,9 +316,10 @@ extension PlaylistBrowserViewModel {
 
     /// After the service took the removal (or part of it): the open playlist is read again, in
     /// place, so later edits count from the service's positions. A page that was emptied, or
-    /// wasn't showing the removal, loads as before. Ends the save: the playlist takes edits again once its rows are the service's. After a
-    /// removal the service took only `partly`, the rows on screen are not what it has: when it
-    /// can't be read in place, the page loads again as it did before #1121.
+    /// wasn't showing the removal, loads as before. Ends the save: the playlist takes edits again
+    /// once its rows are the service's. After a removal the service took only `partly`, the rows
+    /// on screen are not what it has: when it can't be read in place, the page loads again as it
+    /// did before #1121.
     private func showPlaylistAfterRemoval(playlistID: String, shown: ShownRemoval?, partly: Bool = false) async {
         if let shown, stillShows(shown, playlistID: playlistID), shownPlaylistDetail(playlistID) != nil {
             // Numbered now if the frame after hasn't come yet: numbering during the read below
@@ -328,7 +329,7 @@ extension PlaylistBrowserViewModel {
                 // The guessed rows leave the screen before edits are taken again, so nothing is
                 // sent from them while the page loads.
                 if shownPlaylistDetail(playlistID) != nil { detailState = .loading }
-                reorderingPlaylistID = nil
+                playlistsSavingRemoval.remove(playlistID)
                 await refreshCurrentPlaylistMutationDetail(for: [playlistID])
                 return
             }
@@ -339,16 +340,28 @@ extension PlaylistBrowserViewModel {
             {
                 showReorderedTracks(detail.tracks, playlistID: playlistID, playlist: PlaylistRowViewModel(summary))
             }
-            reorderingPlaylistID = nil
+            playlistsSavingRemoval.remove(playlistID)
         } else if let shown, shown.remainingIDs.isEmpty, !partly, stillShows(shown, playlistID: playlistID) {
-            // Every song went and the service took them all: the empty page already shows it, and
-            // loading it again would flash the loading state.
-            reorderingPlaylistID = nil
+            // Every song went and the service took them all: the empty page already shows it. The
+            // playlist is still read once, quietly, for songs added elsewhere meanwhile; only then
+            // does the page load again, so an empty playlist doesn't flash the loading state.
+            // try?: a failed read keeps the empty page the service already confirmed.
+            let items = try? await api.playlistTracks(playlistID: playlistID, limit: 50, maxPages: 200)
+            playlistsSavingRemoval.remove(playlistID)
+            if let items, !items.isEmpty, stillShows(shown, playlistID: playlistID) {
+                await refreshCurrentPlaylistMutationDetail(for: [playlistID])
+            }
         } else {
             // A load while the save is still marked would keep the rows on screen as they are.
-            reorderingPlaylistID = nil
+            playlistsSavingRemoval.remove(playlistID)
             await refreshCurrentPlaylistMutationDetail(for: [playlistID])
         }
+    }
+
+    /// Whether `playlistID` has a new order or a removal of songs still saving: its rows on screen
+    /// count from an order the service doesn't have yet, so it takes no other edit (#1121).
+    func isSavingEdit(of playlistID: String) -> Bool {
+        reorderingPlaylistID == playlistID || playlistsSavingRemoval.contains(playlistID)
     }
 
     /// Marks songs as being removed, or `nil` when a removal of any of them is still running.
@@ -381,7 +394,7 @@ extension PlaylistBrowserViewModel {
     /// is still saving does nothing: the positions on screen count from an order the service
     /// doesn't have yet (#1121).
     func moveTracks(rowIDs: [String], toOffset offset: Int, inPlaylist playlistID: String) async {
-        guard reorderingPlaylistID == nil,
+        guard reorderingPlaylistID == nil, !playlistsSavingRemoval.contains(playlistID),
             canReorderTracks(inPlaylist: playlistID),
             let detail = shownPlaylistDetail(playlistID)
         else { return }

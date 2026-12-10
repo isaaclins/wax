@@ -120,7 +120,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         await viewModel.removeRowsFromPlaylist([song], playlistID: "-1", playlistName: "Spotiglass test")
 
         XCTAssertEqual(viewModel.selectedDetailTrackIDs, [song.id])
-        XCTAssertNil(viewModel.reorderingPlaylistID)
+        XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
     }
 
     // MARK: - The Delete key (#1066)
@@ -164,7 +164,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         let removal = try XCTUnwrap(viewModel.deleteKeyRemoval(of: [song], onPage: "-1"))
 
         let first = Task { await viewModel.start(removal).value }
-        let started = await AppKitTestSupport.settle(until: { viewModel.reorderingPlaylistID == "-1" })
+        let started = await AppKitTestSupport.settle(until: { viewModel.playlistsSavingRemoval.contains("-1") })
         XCTAssertTrue(started, "the first removal never started")
         await viewModel.start(removal).value
         await viewModel.removeRowsFromPlaylist([song], playlistID: "-1", playlistName: "Spotiglass test")
@@ -174,11 +174,33 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         await first.value
 
         XCTAssertEqual(api.removals.map(\.uri), ["applemusic:song:-30"], "a second removal went out meanwhile")
-        XCTAssertNil(viewModel.reorderingPlaylistID)
+        XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
 
         // Once it answered, the next Delete removes again.
         await viewModel.start(removal).value
         XCTAssertEqual(api.removals.count, 2)
+    }
+
+    /// A removal from one playlist still saving doesn't hold up another playlist: its positions
+    /// don't depend on the first one, so Remove there goes out as before.
+    func testARemovalFromAnotherPlaylistGoesOutWhileTheFirstSaves() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.playlists = [playlist("-1", "Spotiglass test"), playlist("-2", "Other")]
+        let gate = LibraryEditsGate()
+        api.removeGate = gate
+        let viewModel = await makeViewModel(api)
+
+        let first = viewModel.startRemovingRowsFromPlaylist(
+            [row("-30", position: 1)], playlistID: "-1", playlistName: "Spotiglass test")
+        let second = viewModel.startRemovingRowsFromPlaylist(
+            [row("-40", position: 1)], playlistID: "-2", playlistName: "Other")
+        XCTAssertEqual(viewModel.playlistsSavingRemoval, ["-1", "-2"])
+        gate.open()
+        await first.value
+        await second.value
+
+        XCTAssertEqual(Set(api.removals.map(\.uri)), ["applemusic:song:-30", "applemusic:song:-40"])
+        XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
     }
 
     /// In Apple Music's Liked Songs the removal runs after the question: Delete during it asks

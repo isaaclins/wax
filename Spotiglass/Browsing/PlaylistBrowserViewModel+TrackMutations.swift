@@ -560,7 +560,7 @@ extension PlaylistBrowserViewModel {
         guard !destinationPlaylistID.isEmpty else { return }
         // The source's order or a removal from it is still saving: the positions on screen count
         // from an order the service doesn't have yet (#1121), so the move waits like a drop does.
-        guard reorderingPlaylistID != sourcePlaylistID else { return }
+        guard !isSavingEdit(of: sourcePlaylistID) else { return }
         guard await ensureEditAllowed(.moveBetweenPlaylists) else { return }
         let session = detailSession
 

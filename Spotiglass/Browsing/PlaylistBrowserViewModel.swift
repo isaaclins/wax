@@ -83,10 +83,14 @@ final class PlaylistBrowserViewModel: ObservableObject {
     }
     /// The playlist whose "Delete Playlist" confirmation is showing.
     @Published var playlistPendingDeletion: MusicPlaylistSummary?
-    /// The playlist whose new order, or removal of songs (#1121), is being saved (#543). No
-    /// playlist takes another drop or removal until the save is done: a second edit sent meanwhile
-    /// would count positions from an order the service doesn't have yet, and one save runs at a time.
+    /// The playlist whose new order is being saved (#543). No playlist takes another drop until
+    /// the save is done: a second order sent meanwhile would count positions from one the
+    /// service doesn't have yet, and one save runs at a time.
     @Published internal(set) var reorderingPlaylistID: String?
+    /// Playlists whose removal of songs is being saved (#1121): their rows already left the list,
+    /// so each takes no other removal, drop or Move until the service has answered and the
+    /// playlist was read again. Other playlists still take edits meanwhile.
+    @Published internal(set) var playlistsSavingRemoval: Set<String> = []
     /// How each playlist page lists its songs (#1052). Not published here: everything that
     /// observes the browser would run again with each pick, the window and the sidebar with it.
     let trackSorts = PlaylistTrackSorts()
@@ -110,7 +114,7 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// The songs a removal from Liked Songs is still waiting on the service for. The songs stay
     /// selected until it answers, so Delete or Remove again would send the same songs again:
     /// Apple Music then reports them missing (#1066). A removal from a playlist waits on
-    /// ``reorderingPlaylistID`` instead.
+    /// ``playlistsSavingRemoval`` instead.
     /// Nothing on screen reads it.
     var songRemovalsInFlight: Set<String> = []
     /// Where the browser is. Kept in ``navigation`` rather than published here: everything that
