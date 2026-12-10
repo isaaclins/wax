@@ -237,8 +237,9 @@ extension PlaylistBrowserViewModel {
     }
 
     /// The song's own artists and album, read once per song. An answer of none is remembered, so
-    /// such a song is asked for once; a read that failed (offline, say) is not, so the song is read
-    /// again the next time its row settles or its menu is used (#1049).
+    /// such a song is asked for once; a read that failed (offline, say) is not, nor one that only
+    /// partly answered (#1060), so the song is read again the next time its row settles, its menu
+    /// is used or the pointer rests on it (#1049).
     func songLinks(for uri: String) async -> MusicSongLinks {
         if let known = songLinks.value(forKey: uri) { return known }
         if let reading = songLinkReadsInFlight[uri] { return await reading.value ?? MusicSongLinks.none }
@@ -259,8 +260,85 @@ extension PlaylistBrowserViewModel {
         // for what was.
         guard songLinkReadsInFlight[uri] == read else { return links ?? MusicSongLinks.none }
         songLinkReadsInFlight[uri] = nil
-        if let links { songLinks.setValue(links, forKey: uri) }
+        if let links, links.isComplete { songLinks.setValue(links, forKey: uri) }
         return links ?? MusicSongLinks.none
+    }
+
+    /// The song's own artists for the links in its row when they are known, without reading
+    /// anything: `nil` until the song was read (#1060). An artist whose page wasn't looked up yet
+    /// is a link, which looks it up when clicked.
+    func knownCreditArtists(for row: TrackRowViewModel) -> [SongCreditArtist]? {
+        knownSongLinks(for: row.playableURI).map { links in Self.creditTargets(of: row, links: links).map(creditArtist)
+        }
+    }
+
+    /// The artists a song row links: the song's own, then each name of its credit the song didn't
+    /// list (Apple Music lists "La Santa" by Bad Bunny alone, credited "Bad Bunny & Daddy Yankee"),
+    /// which opens only an artist of exactly that name. None for a song whose artists can't be read.
+    static func creditTargets(of row: TrackRowViewModel, links: MusicSongLinks) -> [ArtistTapTarget] {
+        guard !links.artists.isEmpty else { return [] }
+        // "Tyler" and "The Creator" are pieces of the listed "Tyler, The Creator"; an artist "Ye"
+        // isn't in "Kanye". Whole words, ignoring case and accents.
+        let names = { (name: String, other: String) in
+            PlaylistBrowserTapTargetNavigation.wordRange(of: name, in: other, avoiding: []) != nil
+        }
+        // A credit that names none of them is spelled its own way ("ビートルズ" for The Beatles):
+        // its pieces aren't other artists, and the row shows the listed ones by their names.
+        guard links.artists.contains(where: { names($0.name, row.subtitle) }) else { return links.artists }
+        let unlisted = PlaylistBrowserTapTargetResolver.creditPieceNames(row.subtitle).filter { piece in
+            !links.artists.contains { names(piece, $0.name) || names($0.name, piece) }
+        }
+        return links.artists + unlisted.map { ArtistTapTarget(id: nil, name: $0) }
+    }
+
+    /// The song's own artists for the links in its row, each one's artist page looked up once
+    /// (#1060). An artist with no page stays plain text instead of a link that opens nothing.
+    func creditArtists(
+        for row: TrackRowViewModel, resolveArtistID: @escaping @MainActor (String) async throws -> String?
+    ) async -> [SongCreditArtist] {
+        guard let uri = MusicPlayableURI.canonical(row.playableURI) else { return [] }
+        let artists = Self.creditTargets(of: row, links: await songLinks(for: uri))
+        for artist in artists where artist.id == nil {
+            await lookUpArtistPage(named: artist.name, resolveArtistID: resolveArtistID)
+        }
+        return artists.map(creditArtist)
+    }
+
+    private func creditArtist(_ artist: ArtistTapTarget) -> SongCreditArtist {
+        guard artist.id == nil else { return SongCreditArtist(target: artist, isLinked: true) }
+        guard let page = artistPages.value(forKey: artist.stableID) else {
+            return SongCreditArtist(target: artist, isLinked: true)
+        }
+        return SongCreditArtist(target: ArtistTapTarget(id: page.id, name: artist.name), isLinked: page.id != nil)
+    }
+
+    /// Looks up the artist page `name` opens, once. A lookup that failed (offline, say) isn't
+    /// remembered, so the name is looked up again later; one that found nothing is.
+    private func lookUpArtistPage(
+        named name: String, resolveArtistID: @escaping @MainActor (String) async throws -> String?
+    ) async {
+        let key = ArtistTapTarget(id: nil, name: name).stableID
+        if artistPages.value(forKey: key) != nil { return }
+        if let lookup = artistPageLookupsInFlight[key] {
+            _ = await lookup.value
+            return
+        }
+        let lookup = Task { @MainActor () -> ArtistPageLookup? in
+            do {
+                return ArtistPageLookup(id: try await resolveArtistID(name))
+            } catch {
+                if !(error is CancellationError) {
+                    SpotiglassLog.error(.api, "artist page lookup failed: \(SpotiglassLog.describe(error))")
+                }
+                return nil
+            }
+        }
+        artistPageLookupsInFlight[key] = lookup
+        let found = await lookup.value
+        // A sign-out or a service switch meanwhile forgot the lookups on their way.
+        guard artistPageLookupsInFlight[key] == lookup else { return }
+        artistPageLookupsInFlight[key] = nil
+        if let found { artistPages.setValue(found, forKey: key) }
     }
 
     /// Resolves the missing saved states for a menu's catalog rows. The Liked

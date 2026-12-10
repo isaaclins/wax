@@ -55,7 +55,11 @@ extension PlaylistBrowserView {
     var songNavigation: SongNavigation {
         SongNavigation(
             openArtist: { target, song in openArtistFromSong(target, song: song) },
-            openAlbum: { album, song in openAlbumFromSong(album, song: song) }
+            openAlbum: { album, song in openAlbumFromSong(album, song: song) },
+            knownCreditArtists: { [viewModel] row in viewModel.knownCreditArtists(for: row) },
+            readCreditArtists: { row in
+                await viewModel.creditArtists(for: row) { name in try await resolveArtistID(forName: name) }
+            }
         )
     }
 

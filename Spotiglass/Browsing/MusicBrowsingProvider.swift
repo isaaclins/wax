@@ -367,6 +367,15 @@ struct MusicSongLinks: Equatable {
     /// looked up as the player bar's links are (#637).
     let artists: [ArtistTapTarget]
     let album: AlbumTapTarget?
+    /// `false` when part of the read failed (offline, say): what it has is used, and the song is
+    /// read again later instead of keeping this answer (#1060).
+    var isComplete = true
 
     static let none = MusicSongLinks(artists: [], album: nil)
+}
+
+/// What an artist named without an ID opens, once looked up by name (#1060): `id` is `nil` when
+/// no artist page has that name.
+struct ArtistPageLookup: Equatable {
+    let id: String?
 }

@@ -337,10 +337,7 @@ struct TrackListRow: View {
     @ViewBuilder
     private var artistSubtitle: some View {
         if track.artistRefs.isEmpty {
-            Text(track.subtitle)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            SongCreditLinks(track: track, areLinks: isHovering || showsHoverControls)
         } else {
             TrackArtistLinks(refs: track.artistRefs, areLinks: isHovering || showsHoverControls, openArtist: openArtist)
         }
@@ -437,6 +434,96 @@ struct TrackArtistLinks: View {
             name
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction(.default) { openArtist(ref) }
+        }
+    }
+}
+
+/// The artists of a song listed with only its credit text (an Apple Music saved song, a catalog
+/// song from search or Home), each a link while the pointer is on the row, as with
+/// ``TrackArtistLinks`` (#1060). The artists the list already read for its menus show at once;
+/// once the pointer rests on the row, the song's own artists are read and each one's artist page
+/// is looked up: a name with no page, or a song whose artists can't be read, stays plain text.
+struct SongCreditLinks: View {
+    let track: TrackRowViewModel
+    /// Whether the names are link buttons: the pointer is on the row.
+    let areLinks: Bool
+
+    /// How long the pointer stays on a row before its artists are read: a row it only crosses
+    /// (scrolling with the pointer on the list, passing over it) looks nothing up.
+    var restBeforeReading: @Sendable () async -> Void = {
+        // try?: a cancelled wait is the pointer leaving; the read checks for it after.
+        try? await Task.sleep(for: .milliseconds(150))
+    }
+
+    @Environment(\.songNavigation) private var songNavigation
+    @State private var artists: [SongCreditArtist]?
+    @State private var reading: Task<Void, Never>?
+
+    var body: some View {
+        content
+            .onChange(of: areLinks, initial: true) { _, areLinks in
+                reading?.cancel()
+                reading = nil
+                if areLinks { readArtists() }
+            }
+            .onDisappear { reading?.cancel() }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let artists, artists.contains(where: \.isLinked), let songNavigation {
+            let segments = PlaylistBrowserTapTargetNavigation.creditSegments(
+                track.subtitle, artists: artists, separator: SpotiglassL10n.string("common.comma"))
+            HStack(spacing: 0) {
+                ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
+                    piece(segment, navigation: songNavigation)
+                        .lineLimit(1)
+                }
+            }
+        } else {
+            Text(track.subtitle)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    @ViewBuilder
+    private func piece(
+        _ segment: PlaylistBrowserTapTargetNavigation.CreditSegment, navigation: SongNavigation
+    ) -> some View {
+        let text = Text(segment.text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        if let artist = segment.artist {
+            if areLinks {
+                Button {
+                    navigation.openArtist(artist, track)
+                } label: {
+                    text
+                }
+                .buttonStyle(.spotiglassTextLink)
+                .trackRowButtonArea()
+            } else {
+                text
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction(.default) { navigation.openArtist(artist, track) }
+            }
+        } else {
+            text
+        }
+    }
+
+    /// The song's artists as far as they are known now, then read with their artist pages once
+    /// the pointer has rested on the row. Read on every visit: what was read is remembered, so
+    /// that costs nothing, and a read or lookup that failed (offline) is tried again.
+    private func readArtists() {
+        guard let songNavigation else { return }
+        if artists == nil { artists = songNavigation.knownCreditArtists(track) }
+        reading = Task {
+            await restBeforeReading()
+            guard !Task.isCancelled else { return }
+            artists = await songNavigation.readCreditArtists(track)
         }
     }
 }

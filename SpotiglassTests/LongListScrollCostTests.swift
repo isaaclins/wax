@@ -114,6 +114,33 @@ final class LongListScrollCostTests: XCTestCase {
         }
     }
 
+    /// Apple Music lists a saved song with its artists as one credit text, and its row links each
+    /// name once the pointer rests on it (#1060). Such a row costs no more to build than one with
+    /// artist IDs: a scroll and a flick through a long Apple Music playlist keep every frame under
+    /// 50 ms, build only the rows on screen, and no link until the pointer is on one.
+    func testScrollingABigPlaylistOfCreditOnlySongsKeepsEveryFrameUnder50ms() async throws {
+        let host = try await hostBigPlaylist(creditOnly: true)
+        let rowHeight = host.table.rect(ofRow: 0).height
+
+        ViewBodyTally.counts = [:]
+        let firstFrame = scrollFrame(host, by: 260)
+        XCTAssertLessThan(rowBodies(), 50, "the first frame of a scroll built \(rowBodies()) rows")
+        ViewBodyTally.counts = [:]
+        let flick = scrollToBottom(host, flick: true, stoppingAt: rowHeight * 1_000)
+        XCTAssertNil(ViewBodyTally.counts?["TrackListRows"], "scrolling walked all the rows again")
+        XCTAssertNil(
+            ViewBodyTally.counts?["SpotiglassTextLink"],
+            "scrolling built \(ViewBodyTally.counts?["SpotiglassTextLink"] ?? 0) artist links nobody pointed at")
+
+        let report = String(format: "first frame %.1f ms; flick: %@", firstFrame * 1000, flick.summary)
+        XCTContext.runActivity(named: "LongListScroll credit-only \(report)") { _ in }
+        print("LongListScroll credit-only \(report)")
+        if Self.checksTimes {
+            XCTAssertLessThanOrEqual(firstFrame, Self.budget, report)
+            XCTAssertEqual(flick.over, 0, report)
+        }
+    }
+
     // MARK: - Language
 
     /// The list keeps the rows whose song and selection didn't change instead of building them
@@ -840,7 +867,11 @@ final class LongListScrollCostTests: XCTestCase {
     }
 
     /// Song `index`; `id` is for lists that never reach a window (the selection checks above).
-    private func track(_ index: Int, covers: [URL], id: String? = nil) -> MusicPlaylistTrackItem {
+    /// With `creditOnly`, as Apple Music lists a saved song: its artists as one credit text, with
+    /// no IDs, which its row links once the pointer rests on it (#1060).
+    private func track(_ index: Int, covers: [URL], id: String? = nil, creditOnly: Bool = false)
+        -> MusicPlaylistTrackItem
+    {
         let id = id ?? Self.songID(index)
         return MusicPlaylistTrackItem(
             id: id,
@@ -848,11 +879,15 @@ final class LongListScrollCostTests: XCTestCase {
                 MusicTrack(
                     id: id,
                     name: "Song number \(index) with a longer title",
-                    artists: ["Artist \(index % 97)", "Featured \(index % 13)"],
-                    artistRefs: [
-                        MusicArtistRef(id: "a\(index % 97)", name: "Artist \(index % 97)"),
-                        MusicArtistRef(id: "f\(index % 13)", name: "Featured \(index % 13)"),
-                    ],
+                    artists: creditOnly
+                        ? ["Artist \(index % 97) & Featured \(index % 13)"]
+                        : ["Artist \(index % 97)", "Featured \(index % 13)"],
+                    artistRefs: creditOnly
+                        ? []
+                        : [
+                            MusicArtistRef(id: "a\(index % 97)", name: "Artist \(index % 97)"),
+                            MusicArtistRef(id: "f\(index % 13)", name: "Featured \(index % 13)"),
+                        ],
                     albumArtworkURL: covers[index % covers.count],
                     durationMilliseconds: 180_000 + index,
                     isExplicit: index % 5 == 0,
@@ -864,9 +899,11 @@ final class LongListScrollCostTests: XCTestCase {
     }
 
     /// The real browser with a 2,000-song playlist open and its first rows drawn.
-    private func hostBigPlaylist(language: SpotiglassSettingsStore? = nil) async throws -> Host {
+    private func hostBigPlaylist(language: SpotiglassSettingsStore? = nil, creditOnly: Bool = false) async throws
+        -> Host
+    {
         let covers = try makeCovers()
-        let tracks = (0..<Self.trackCount).map { track($0, covers: covers) }
+        let tracks = (0..<Self.trackCount).map { track($0, covers: covers, creditOnly: creditOnly) }
         let api = MockBrowsingAPI(
             playlistResults: [
                 .success([

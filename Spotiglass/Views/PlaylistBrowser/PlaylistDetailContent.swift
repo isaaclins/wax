@@ -522,6 +522,18 @@ struct SongNavigation {
     let openArtist: @MainActor (ArtistTapTarget, TrackRowViewModel) -> Void
     /// Opens the song's album.
     let openAlbum: @MainActor (AlbumTapTarget, TrackRowViewModel) -> Void
+    /// The song's own artists for the links in its row, for a song listed without their IDs
+    /// (#1060), when they are known: `nil` until the song was read.
+    var knownCreditArtists: @MainActor (TrackRowViewModel) -> [SongCreditArtist]? = { _ in nil }
+    /// Reads the song's own artists and looks up each one's artist page, for the links in its row.
+    var readCreditArtists: @MainActor (TrackRowViewModel) async -> [SongCreditArtist] = { _ in [] }
+}
+
+/// An artist of a song listed without its artists' IDs, as its row links it (#1060).
+struct SongCreditArtist: Equatable {
+    let target: ArtistTapTarget
+    /// `false` once a lookup found no artist page for it: its name stays plain text.
+    let isLinked: Bool
 }
 
 extension EnvironmentValues {

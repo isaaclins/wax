@@ -137,6 +137,9 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
         try? await Task.sleep(for: AppleMusicBrowsingProvider.ratingsWait)
     }
     static let ratingsWait: Duration = .seconds(2)
+    /// Reads a song's own artists and albums (#1049). Tests replace it: a decoded song can't be
+    /// read from MusicKit.
+    var songDetails: @Sendable (Song) async throws -> Song = { try await $0.with([.artists, .albums]) }
     /// Called once album ratings that came after their artist page was shown are kept for its
     /// next read. Tests replace it.
     var lateAlbumRatingsStored: @Sendable () -> Void = {}
@@ -451,16 +454,51 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     /// A saved song comes from the library with only its credit text and album title (#1049): its
     /// own artists and album are read from the song itself, as the queue reads its artists (#637).
     /// Read-only: `with` only reads the song.
+    ///
+    /// A library playlist lists its songs under the Music app's persistent ID, and MusicKit reads
+    /// such a song with no artists at all (every row of a real playlist, #1060): its artists come
+    /// from the catalog song it is a copy of.
     func songLinks(uri: String) async throws -> MusicSongLinks? {
         guard let song = AppleMusicPlayableRegistry.shared.song(for: uri) else { return nil }
-        let detailed = try await song.with([.artists, .albums])
-        // A saved song names its artists by IDs an artist page can't read ("Not found"): those go
-        // by name, which finds the catalog's artist. Its album's ID opens the album as it is.
-        let artists = (detailed.artists ?? []).map { artist in
+        let links = Self.links(of: try await songDetails(song))
+        guard links.artists.isEmpty else { return links }
+        do {
+            guard let catalogID = try await catalogID(of: song),
+                let release = try await source.catalogSongs(ids: [catalogID]).first
+            else { return links }
+            let catalog = Self.links(of: release)
+            return MusicSongLinks(artists: catalog.artists, album: links.album ?? catalog.album)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // Offline, say: the song's own album still opens, and the song is read again later
+            // for its artists.
+            SpotiglassLog.error(.api, "song's catalog artists read failed: \(SpotiglassLog.describe(error))")
+            return MusicSongLinks(artists: [], album: links.album, isComplete: false)
+        }
+    }
+
+    /// The catalog song a saved song is a copy of: known once the ratings lookup found it, else,
+    /// for a library playlist row, its library entry names it (#401). A row is read as soon as it
+    /// is on screen, which can be before the ratings lookup has read the library.
+    private func catalogID(of song: Song) async throws -> String? {
+        if let known = AppleMusicContentRatings.shared.catalogID(of: song) { return known }
+        let id = song.id.rawValue
+        guard MusicKitLibraryLookup.isPersistentID(id) else { return nil }
+        let reference = AppleMusicSongReference(
+            itemID: id, musicAppPersistentID: AppleMusicLibraryEditor.musicAppPersistentID(fromMusicKitID: id),
+            isInLibrary: true, title: song.title)
+        return try await editor.lookup.libraryIdentity(of: reference)?.catalogID
+    }
+
+    /// A saved song names its artists by IDs an artist page can't read ("Not found"): those go by
+    /// name, which finds the catalog's artist. Its album's ID opens the album as it is.
+    private static func links(of song: Song) -> MusicSongLinks {
+        let artists = (song.artists ?? []).map { artist in
             let id = artist.id.rawValue
             return ArtistTapTarget(id: MusicKitLibraryLookup.isCatalogID(id) ? id : nil, name: artist.name)
         }
-        let album = detailed.albums?.first.map { AlbumTapTarget(id: $0.id.rawValue, name: $0.title) }
+        let album = song.albums?.first.map { AlbumTapTarget(id: $0.id.rawValue, name: $0.title) }
         return MusicSongLinks(artists: artists, album: album)
     }
 
