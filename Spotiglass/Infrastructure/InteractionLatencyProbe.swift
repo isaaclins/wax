@@ -1005,8 +1005,8 @@ final class InteractionLatencyProbe {
                     )
                 }
             ),
-            // Dragging the glass's right edge (#1131): the window gets wider or narrower with every
-            // move of the pointer, and the lyrics wrap to the new width in the same frame.
+            // Dragging the glass's right edge (#1131): the glass gets wider or narrower inside its
+            // window with every move of the pointer, and the lyrics wrap to the new width.
             Step(
                 id: "popOut.widen",
                 title: "Drag the pop-out's right edge to make it wider or narrower",

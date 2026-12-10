@@ -163,9 +163,15 @@ enum LyricsPopOutWindow {
         }()
     }
 
+    /// While the glass's top edge is dragged to a new size, which places the window itself so the
+    /// bottom edge stays (#1131): growing downward from its top, as a new size otherwise does,
+    /// would first move a glass low on the screen up, and then the drag would slide it back.
+    static var isPlacedByEdgeDrag = false
+
     /// Puts `window` where the glass of `size` fits. Only a window from before #993 changes size
     /// here; after that the window only moves, which costs no new backing.
     static func place(_ window: NSWindow, for size: LyricsPopOutSize) {
+        guard !isPlacedByEdgeDrag else { return }
         let frame = frame(for: size, from: window.frame, within: window.screen?.visibleFrame)
         guard frame != window.frame else { return }
         window.setFrame(frame, display: true)
@@ -802,22 +808,42 @@ struct LyricsPopOutResizeHandles: NSViewRepresentable {
             let moves = frame != (target ?? window.frame)
             target = frame
             sizes.width = nextWidth
+            let animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             guard next != sizes.size, edges.contains(.top) else {
-                if moves { window.setFrameOrigin(frame.origin) }
+                if moves {
+                    // A side moved while the window still moves with a new size (a top corner):
+                    // the move goes on to the new place in the time it has left, never cut short.
+                    let left = movesUntil - CACurrentMediaTime()
+                    if animates, left > 0 {
+                        NSAnimationContext.runAnimationGroup { context in
+                            context.duration = left
+                            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                            window.animator().setFrame(frame, display: true)
+                        }
+                    } else {
+                        window.setFrameOrigin(frame.origin)
+                    }
+                }
                 sizes.size = next
                 return
             }
+            LyricsPopOutWindow.isPlacedByEdgeDrag = true
             sizes.size = next
-            guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            LyricsPopOutWindow.isPlacedByEdgeDrag = false
+            guard animates else {
                 window.setFrame(frame, display: true)
                 return
             }
+            movesUntil = CACurrentMediaTime() + LyricsPopOutSize.resizeDuration
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = LyricsPopOutSize.resizeDuration
                 context.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1)
                 window.animator().setFrame(frame, display: true)
             }
         }
+
+        /// When the window's move with the glass's new size, from its top edge, ends.
+        private static var movesUntil: CFTimeInterval = 0
     }
 }
 

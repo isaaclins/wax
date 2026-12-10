@@ -710,6 +710,63 @@ final class LyricsPopOutTests: XCTestCase {
         XCTAssertEqual(sizes.width, glassWidth, "a drag on the glass never resizes it")
     }
 
+    /// A top corner dragged on sideways after the glass stepped to a bigger size, while the window
+    /// still moves up with it: the move goes on to where the bottom edge and the other side stay.
+    /// A side's move used to put the window at its end place at once while the glass was still
+    /// growing, so the bottom edge jumped down and came back.
+    func testATopCornerDraggedOnSidewaysKeepsTheBottomAndTheOtherSide() throws {
+        let (_, keymap) = makeManager()
+        defer {
+            ViewTestHost.tearDownAll()
+            LyricsPopOutSizeStore.shared.width = LyricsPopOutSize.width
+        }
+        let (playback, _, _, lyrics) = playingWithLyrics()
+        let window = try hostPopOut(
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
+            size: LyricsPopOutSize.medium.glassSize,
+            takesClicks: true
+        )
+        window.orderFrontRegardless()
+        let sizes = LyricsPopOutSizeStore.shared
+        let content = try XCTUnwrap(window.contentView)
+        func glass() -> NSRect {
+            window.convertToScreen(LyricsPopOutWindow.glassRect(for: sizes.size, in: content.bounds))
+        }
+        let before = glass()
+        let end =
+            window.frame.minY + LyricsPopOutSize.lyrics.glassSize.height - LyricsPopOutSize.medium.glassSize.height
+        var pointer = NSPoint(x: before.minX + 2, y: before.maxY - 2)
+        func send(_ type: NSEvent.EventType) {
+            guard
+                let event = NSEvent.mouseEvent(
+                    with: type, location: window.convertPoint(fromScreen: pointer), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+            else { return XCTFail("no \(type) event") }
+            NSApp.postEvent(event, atStart: false)
+            while let next = NSApp.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) {
+                NSApp.sendEvent(next)
+            }
+        }
+        send(.leftMouseDown)
+        pointer.y += 300
+        send(.leftMouseDragged)
+        XCTAssertEqual(sizes.size, .lyrics, "up from the top edge: one size bigger")
+        // On sideways while the window is still on its way up.
+        for _ in 0..<4 {
+            pointer.x -= 10
+            send(.leftMouseDragged)
+        }
+        XCTAssertLessThan(window.frame.minY, end - 1, "the window's move was cut short: it is at its end place already")
+        send(.leftMouseUp)
+        XCTAssertEqual(sizes.width, before.width + 40, "the left side followed the pointer")
+        let settled = AppKitTestSupport.pumpRunLoop(until: {
+            glass().minY == before.minY && glass().maxX == before.maxX
+        })
+        XCTAssertTrue(settled, "the bottom edge or the right side moved: \(glass()), was \(before)")
+        XCTAssertEqual(glass().minX, before.minX - 40)
+    }
+
     /// Dragged up, the glass parks flush under the menu bar, as when the window was the glass
     /// (#1045). AppKit keeps a titled window's top under the menu bar, also when the app moves it
     /// as the glass's drag does, which stopped the glass the clear room above it short. Other
