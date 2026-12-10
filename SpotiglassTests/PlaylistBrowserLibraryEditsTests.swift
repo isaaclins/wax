@@ -941,14 +941,33 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(viewModel.playlistsByID["-1"]?.trackCount, 2, "nothing left the source")
     }
 
-    func testSpotifysSidebarCountsAreLeftAlone() async {
+    /// Spotify (and screenshot mode): adding 2 songs to a playlist of 2 went through, but its
+    /// sidebar row kept saying 2 tracks, and so did its header, which reads the same count (#1082).
+    func testAddingOnSpotifyUpdatesTheSidebarCountAndTheHeader() async {
+        let api = LibraryEditsMockAPI(edits: [])
+        api.playlists = [playlist("pl1", "Mine"), playlist("pl2", "Other")]
+        let viewModel = await makeViewModel(api)
+
+        await viewModel.addRowsToPlaylist(
+            [row("abc", position: 1), row("def", position: 2)], playlistID: "pl1", playlistName: "Mine")
+
+        XCTAssertEqual(viewModel.playlistsByID["pl1"]?.trackCount, 4)
+        let sidebarRow = viewModel.playlistState.currentValue?.first { $0.id == "pl1" }
+        XCTAssertEqual(sidebarRow?.trackCount, 4)
+        XCTAssertEqual(sidebarRow?.trackCountText, SpotiglassL10n.format("browser.trackCount", Int64(4)))
+        XCTAssertEqual(viewModel.playlistState.currentValue?.first { $0.id == "pl2" }?.trackCount, 2)
+    }
+
+    /// A song dropped on a playlist in the sidebar (#1078) counts the same way.
+    func testDroppingASongOnSpotifyUpdatesTheSidebarCount() async {
         let api = LibraryEditsMockAPI(edits: [])
         api.playlists = [playlist("pl1", "Mine")]
         let viewModel = await makeViewModel(api)
 
-        await viewModel.addRowsToPlaylist([row("abc", position: 1)], playlistID: "pl1", playlistName: "Mine")
+        await viewModel.addDroppedSongs(
+            [SongDragTransfer(uri: "spotify:track:abc")], playlistID: "pl1", playlistName: "Mine")
 
-        XCTAssertEqual(viewModel.playlistsByID["pl1"]?.trackCount, 2)
+        XCTAssertEqual(viewModel.playlistState.currentValue?.first?.trackCount, 3)
     }
 
     func testRenamingTheOpenPlaylistRenamesTheWindowTitle() async {
