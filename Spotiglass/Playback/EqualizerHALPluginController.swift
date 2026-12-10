@@ -62,6 +62,7 @@ final class EqualizerHALPluginController: @unchecked Sendable, EqualizerSampleRa
     private let fileManager: FileManager
     private let driverInstaller: EqualizerDriverInstalling
     private let outputBackupURL: URL
+    private let forwardingTargetFileURL: URL
     // Keep the CoreAudio route lookups/setter injectable so lifecycle tests can
     // exercise a running engine without changing the host's real output.
     private let outputDeviceIDForUID: (String) -> AudioObjectID?
@@ -100,6 +101,7 @@ final class EqualizerHALPluginController: @unchecked Sendable, EqualizerSampleRa
         fileManager: FileManager = .default,
         bundle: Bundle = .main,
         defaultOutputBackupURL: URL = EqualizerHALPluginController.defaultOutputBackupURL,
+        forwardingTargetURL: URL = EqualizerHALPluginController.forwardingTargetURL,
         driverInstaller: EqualizerDriverInstalling? = nil,
         outputDeviceIDForUID: ((String) -> AudioObjectID?)? = nil,
         outputDeviceUID: ((AudioObjectID) -> String?)? = nil,
@@ -131,6 +133,7 @@ final class EqualizerHALPluginController: @unchecked Sendable, EqualizerSampleRa
                 return EqualizerFileDriverInstaller(fileManager: fileManager)
             }()
         self.outputBackupURL = defaultOutputBackupURL
+        self.forwardingTargetFileURL = forwardingTargetURL
         self.outputDeviceIDForUID =
             outputDeviceIDForUID ?? { uid in
                 AudioDeviceEnumerator.deviceID(forUID: uid)
@@ -224,7 +227,7 @@ final class EqualizerHALPluginController: @unchecked Sendable, EqualizerSampleRa
             previousUID: previousUID
         )
         prepareRouterReadiness(for: targetUID)
-        Self.writeForwardingTarget(uid: targetUID)
+        Self.writeForwardingTarget(uid: targetUID, to: forwardingTargetFileURL)
         if let activeSampleRateObservationStarter {
             try activeSampleRateObservationStarter(deviceID)
         } else {
@@ -270,7 +273,7 @@ final class EqualizerHALPluginController: @unchecked Sendable, EqualizerSampleRa
                 try setDefaultOutputDevice(to: deviceID)
                 removeActiveSampleRateObservation()
                 clearRouterStatus()
-                Self.clearForwardingTarget()
+                Self.clearForwardingTarget(at: forwardingTargetFileURL)
                 return true
             } catch {
                 SpotiglassLog.error(
@@ -341,7 +344,7 @@ final class EqualizerHALPluginController: @unchecked Sendable, EqualizerSampleRa
         }
         // Forget the forwarding target so the next enable() captures a fresh
         // pre-EQ default (in case the user changed it in the meantime).
-        Self.clearForwardingTarget()
+        Self.clearForwardingTarget(at: forwardingTargetFileURL)
     }
 
     /// Resolves and restores the persisted pre-EQ output. The UID is resolved
@@ -395,7 +398,7 @@ final class EqualizerHALPluginController: @unchecked Sendable, EqualizerSampleRa
             fileManager: fileManager
         )
         prepareRouterReadiness(for: uid)
-        Self.writeForwardingTarget(uid: uid)
+        Self.writeForwardingTarget(uid: uid, to: forwardingTargetFileURL)
         do {
             try setDefaultOutputDevice(to: virtualDeviceID)
             try waitForRouterReadiness(targetUID: uid)
@@ -440,13 +443,13 @@ final class EqualizerHALPluginController: @unchecked Sendable, EqualizerSampleRa
         return fallbackForwardingUID
     }
 
-    static func writeForwardingTarget(uid: String) {
-        let url = forwardingTargetURL
+    static func writeForwardingTarget(uid: String, to url: URL) {
         try? (uid + "\n").write(to: url, atomically: true, encoding: .utf8)
     }
 
-    static func clearForwardingTarget() {
-        try? FileManager.default.removeItem(at: forwardingTargetURL)
+    static func clearForwardingTarget(at url: URL) {
+        // try?: no file left is the goal, and a file that was already gone is the same outcome.
+        try? FileManager.default.removeItem(at: url)
     }
 
     /// Public entry point for changing where EQ-processed audio is sent
@@ -456,7 +459,7 @@ final class EqualizerHALPluginController: @unchecked Sendable, EqualizerSampleRa
     /// or nil-equivalent to fall back to ``fallbackForwardingUID``.
     func setForwardingTarget(uid: String) {
         let resolved = uid.isEmpty ? Self.fallbackForwardingUID : uid
-        Self.writeForwardingTarget(uid: resolved)
+        Self.writeForwardingTarget(uid: resolved, to: forwardingTargetFileURL)
     }
 
     /// Writes a new target and waits until the driver confirms that its router
@@ -466,7 +469,7 @@ final class EqualizerHALPluginController: @unchecked Sendable, EqualizerSampleRa
     func setForwardingTargetAndWait(uid: String) throws -> String {
         let resolved = uid.isEmpty ? Self.fallbackForwardingUID : uid
         prepareRouterReadiness(for: resolved)
-        Self.writeForwardingTarget(uid: resolved)
+        Self.writeForwardingTarget(uid: resolved, to: forwardingTargetFileURL)
         do {
             try waitForRouterReadiness(targetUID: resolved)
         } catch {
@@ -492,7 +495,7 @@ final class EqualizerHALPluginController: @unchecked Sendable, EqualizerSampleRa
         guard
             // try?: no readable file means the driver forwards nowhere yet.
             let data = try? String(
-                contentsOf: Self.forwardingTargetURL,
+                contentsOf: forwardingTargetFileURL,
                 encoding: .utf8
             )
         else { return nil }
@@ -521,7 +524,7 @@ final class EqualizerHALPluginController: @unchecked Sendable, EqualizerSampleRa
         } else {
             removeActiveSampleRateObservation()
         }
-        Self.clearForwardingTarget()
+        Self.clearForwardingTarget(at: forwardingTargetFileURL)
         clearRouterStatus()
         previousDefaultOutputID = nil
         previousDefaultOutputUID = nil

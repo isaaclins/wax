@@ -4,16 +4,20 @@ import XCTest
 
 /// Round-trip + precedence coverage for the forwarding-target UID that
 /// `EqualizerHALPluginController` persists across enable→disable cycles.
-/// The static decision rule and the /tmp file I/O are tested directly so
+/// The static decision rule and the target file I/O are tested directly so
 /// the test process doesn't need a loaded `Spotiglass EQ` HAL device.
 final class EqualizerForwardingTargetTests: XCTestCase {
+    /// A file of this test's own: the real one in /tmp is shared with other test runs and a running Wax (#1149).
+    private var forwardingTargetURL: URL!
+
     override func setUp() {
         super.setUp()
-        EqualizerHALPluginController.clearForwardingTarget()
+        forwardingTargetURL = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("spotiglass-eq-target-\(UUID().uuidString)")
     }
 
     override func tearDown() {
-        EqualizerHALPluginController.clearForwardingTarget()
+        EqualizerHALPluginController.clearForwardingTarget(at: forwardingTargetURL)
         super.tearDown()
     }
 
@@ -54,15 +58,15 @@ final class EqualizerForwardingTargetTests: XCTestCase {
     // MARK: - File round-trip
 
     func testWritingTargetUIDPersistsItToDisk() {
-        EqualizerHALPluginController.writeForwardingTarget(uid: "AirPodsMaxUID")
-        let controller = EqualizerHALPluginController()
+        EqualizerHALPluginController.writeForwardingTarget(uid: "AirPodsMaxUID", to: forwardingTargetURL)
+        let controller = EqualizerHALPluginController(forwardingTargetURL: forwardingTargetURL)
         XCTAssertEqual(controller.currentForwardingTargetUID(), "AirPodsMaxUID")
     }
 
     func testClearForwardingTargetRemovesIt() {
-        EqualizerHALPluginController.writeForwardingTarget(uid: "AirPodsMaxUID")
-        EqualizerHALPluginController.clearForwardingTarget()
-        let controller = EqualizerHALPluginController()
+        EqualizerHALPluginController.writeForwardingTarget(uid: "AirPodsMaxUID", to: forwardingTargetURL)
+        EqualizerHALPluginController.clearForwardingTarget(at: forwardingTargetURL)
+        let controller = EqualizerHALPluginController(forwardingTargetURL: forwardingTargetURL)
         XCTAssertNil(controller.currentForwardingTargetUID())
     }
 
@@ -72,14 +76,14 @@ final class EqualizerForwardingTargetTests: XCTestCase {
         // the steps directly (no real device required) to confirm the saved
         // pick is what ends up on disk.
         let savedUID = "AirPodsMaxUID"
-        EqualizerHALPluginController.writeForwardingTarget(uid: savedUID)
-        EqualizerHALPluginController.clearForwardingTarget()
+        EqualizerHALPluginController.writeForwardingTarget(uid: savedUID, to: forwardingTargetURL)
+        EqualizerHALPluginController.clearForwardingTarget(at: forwardingTargetURL)
         let recomputed = EqualizerHALPluginController.resolveForwardingTargetUID(
             preferred: savedUID,
             previousUID: nil
         )
-        EqualizerHALPluginController.writeForwardingTarget(uid: recomputed)
-        let controller = EqualizerHALPluginController()
+        EqualizerHALPluginController.writeForwardingTarget(uid: recomputed, to: forwardingTargetURL)
+        let controller = EqualizerHALPluginController(forwardingTargetURL: forwardingTargetURL)
         XCTAssertEqual(controller.currentForwardingTargetUID(), savedUID)
     }
 }

@@ -536,11 +536,6 @@
   {
     "file": "Spotiglass/Playback/EqualizerHALPluginController.swift",
     "rule": "try-reason",
-    "code": "try? FileManager.default.removeItem(at: forwardingTargetURL)"
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerHALPluginController.swift",
-    "rule": "try-reason",
     "code": "try? fileManager.removeItem(at: routerStatusURL)"
   },
   {
