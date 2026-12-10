@@ -887,6 +887,33 @@ final class CollectionContextMenuTests: XCTestCase {
                 "Old Favourites", Int64(640)))
     }
 
+    /// A pin keeps the size its playlist had when it was pinned. When the library knows the
+    /// playlist, its size is the one named, even when the pin's is larger (#1095).
+    func testAddToQueueOfALongPinnedPlaylistInTheLibraryNamesTheLibrarysSize() async throws {
+        let whenPinned = MusicPlaylistSummary(
+            id: "shrunk", name: "Old Favourites", ownerID: "someone", ownerName: "Someone", imageURL: nil,
+            trackCount: 2000, snapshotID: "s3")
+        let now = MusicPlaylistSummary(
+            id: "shrunk", name: "Old Favourites", ownerID: "someone", ownerName: "Someone", imageURL: nil,
+            trackCount: 500, snapshotID: "s4")
+        let firstPages = (1...150).map { PlaylistBrowsingTestFixtures.track(id: "t\($0)") }
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([ownPlaylist])], trackResults: [now.id: [.success(firstPages)]])
+        let viewModel = makeBrowserViewModel(api: api)
+        viewModel.playlistsByID[now.id] = now
+        let playlist = try XCTUnwrap(CollectionMenuTarget.pinnable(.playlist(whenPinned)).playableCollection)
+
+        await viewModel.enqueueCollection(playlist) { uris in
+            QueueEnqueueResult(requested: uris.count, enqueued: uris.count)
+        }
+
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            SpotiglassL10n.format(
+                "browser.collection.queue.firstOnly", Int64(PlaylistBrowserViewModel.collectionQueueLimit),
+                "Old Favourites", Int64(500)))
+    }
+
     /// A long playlist whose size nothing knows: the line leaves the number out (#1095).
     func testAddToQueueOfALongPlaylistOfUnknownSizeNamesNoSize() async throws {
         let unknown = MusicPlaylistSummary(

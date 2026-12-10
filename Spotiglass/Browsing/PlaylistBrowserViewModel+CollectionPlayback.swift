@@ -167,9 +167,11 @@ extension PlaylistBrowserViewModel {
                 return CollectionSongs(uris: uris, total: uris.count)
             }
             // Only its first pages: never cached as the playlist. Its size is the library's, else
-            // the card's or pin's; a size below what was read is stale, so it is left out (#1095).
-            let known = [summary?.trackCount, collection.trackCount].compactMap { $0 }.max()
-            return CollectionSongs(uris: uris, total: known.flatMap { $0 >= items.count ? $0 : nil })
+            // the card's or pin's (a pin keeps the size it had when it was pinned); a size below
+            // what was read is stale and is skipped, and with none left no size is named (#1095).
+            let total = [summary?.trackCount, collection.trackCount].lazy.compactMap { $0 }
+                .first { $0 >= items.count }
+            return CollectionSongs(uris: uris, total: total)
         }
     }
 
