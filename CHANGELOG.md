@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.237] - 2026-12-10
+
+### Fixed
+
+- Add to Queue on a long playlist only looked at its first 150 songs. When most of those were local files or songs no longer on Spotify, fewer than 100 were queued, and the message said "Added the first 60 songs" even though the playlist had playable songs further down. Add to Queue keeps reading the playlist until it has 100 songs that can play or reaches the end, and the message reports the real count. ([#1097](https://github.com/isaaclins/wax/issues/1097), [#1130](https://github.com/isaaclins/wax/pull/1130))
+
 ## [0.8.236] - 2026-12-10
 
 ### Fixed
