@@ -504,8 +504,8 @@ extension PlaylistBrowserViewModel {
 
     /// Sends one press's save or removal, once the ones before it have answered. A press that
     /// asks for what the service already has (a save that failed, then its undo) sends nothing.
-    /// A failure puts the button back to what the service last confirmed, unless a later press
-    /// is still to go out: that one decides.
+    /// A failure puts the button and the album's song marks back to what the service last
+    /// confirmed, unless a later press is still to go out: that one decides.
     private func sendAlbumLibraryEdit(
         albumID: String, albumName: String, isSaved: Bool, press: Int, marks: OpenAlbumMarks?
     ) async {
@@ -535,8 +535,12 @@ extension PlaylistBrowserViewModel {
                         UnnamedMusicItem.displayName(albumName, kind: .album)
                     )))
         } catch {
-            if albumLibraryEdits[albumID]?.presses == press { savedAlbumStates[albumID] = isSaved }
-            undoOpenAlbumMarks(marks)
+            // A later press already set the button and the songs' marks to what it wants; it
+            // goes out next and decides.
+            if albumLibraryEdits[albumID]?.presses == press {
+                savedAlbumStates[albumID] = isSaved
+                undoOpenAlbumMarks(marks)
+            }
             trackMutationToast = Self.failureToast(error, operation: .saveAlbum)
         }
     }
