@@ -557,6 +557,60 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertEqual(api.reorders.count, 1)
     }
 
+    /// Delete on a song, and while Spotify hasn't answered yet, a drag: the rows still list the
+    /// song going out, so an order counted in them would be off by one once it's gone. The drop
+    /// does nothing; once the removal is answered, dragging works again.
+    func testADropWhileARemovalWaitsDoesNothing() async {
+        let api = ReorderMockAPI()
+        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
+        let gate = LibraryEditsGate()
+        api.removalGate = gate
+        let viewModel = await makeViewModel(api)
+        let before = shownRows(viewModel)
+
+        let removal = Task {
+            await viewModel.removeRowsFromPlaylist([before[0]], playlistID: "pl1", playlistName: "Spotiglass test")
+        }
+        while viewModel.songRemovalsInFlight.isEmpty { await Task.yield() }
+        await viewModel.moveTracks(rowIDs: [before[3].id], toOffset: 1, inPlaylist: "pl1")
+        XCTAssertTrue(api.reorders.isEmpty)
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Two", "Three", "Four"])
+        gate.open()
+        await removal.value
+
+        XCTAssertEqual(api.removals.count, 1)
+        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 2, inPlaylist: "pl1")
+        XCTAssertEqual(api.reorders.count, 1)
+    }
+
+    /// The account check before a removal waits (Spotify's scopes are read first), and meanwhile
+    /// the open playlist is read again under a newer snapshot. The removal's positions come from
+    /// the rows it was given, so it names the snapshot those had, taken before that wait.
+    func testARemovalNamesTheSnapshotItsRowsHadWhenItWasAskedFor() async {
+        let api = ReorderMockAPI()
+        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
+        let permissionGate = LibraryEditsGate()
+        let viewModel = PlaylistBrowserViewModel(
+            api: api, cache: DisabledBrowsingCache(), editPermissions: GatedEditPermissions(gate: permissionGate))
+        await viewModel.load()
+        await viewModel.selectPlaylist(id: "pl1")
+        let rows = shownRows(viewModel)
+
+        let removal = Task {
+            await viewModel.removeRowsFromPlaylist([rows[0]], playlistID: "pl1", playlistName: "Spotiglass test")
+        }
+        while viewModel.songRemovalsInFlight.isEmpty { await Task.yield() }
+        guard case .playlist(let detail)? = viewModel.detailState.currentValue else {
+            return XCTFail("the playlist isn't open")
+        }
+        viewModel.detailState = .loaded(
+            .playlist(PlaylistDetailViewModel(playlist: detail.playlist.at(snapshotID: "snap-newer"), tracks: rows)))
+        permissionGate.open()
+        await removal.value
+
+        XCTAssertEqual(api.removalSnapshots, ["snap-1"])
+    }
+
     func testADropNamesTheSnapshotOfTheRowsOnScreen() async {
         let api = ReorderMockAPI()
         let viewModel = await makeViewModel(api)
@@ -816,6 +870,8 @@ private final class ReorderMockAPI: MusicBrowsingProvider, @unchecked Sendable {
     private(set) var reorders: [MusicPlaylistReorder] = []
     private(set) var reorderSnapshots: [String?] = []
     private(set) var removals: [[MusicPlaylistTrackRemoval]] = []
+    private(set) var removalSnapshots: [String?] = []
+    var removalGate: LibraryEditsGate?
 
     var supportedLibraryEdits: MusicLibraryEdits { edits }
 
@@ -836,7 +892,9 @@ private final class ReorderMockAPI: MusicBrowsingProvider, @unchecked Sendable {
     func removeTracksFromPlaylist(
         playlistID: String, items: [MusicPlaylistTrackRemoval], snapshotID: String?
     ) async throws -> String? {
+        await removalGate?.wait()
         removals.append(items)
+        removalSnapshots.append(snapshotID)
         return nil
     }
 
@@ -892,4 +950,14 @@ private final class ReorderMockAPI: MusicBrowsingProvider, @unchecked Sendable {
         MusicSearchResults(tracks: [], artists: [], albums: [], playlists: [])
     }
     func albumTracks(albumID: String, market: String?, limit: Int) async throws -> [MusicTrack] { [] }
+}
+
+/// Account checks that wait for `gate` before letting every edit go ahead.
+private struct GatedEditPermissions: MusicLibraryEditPermissions {
+    let gate: LibraryEditsGate
+
+    func missingPermission(for operation: PlaylistMutationOperation) async -> Error? {
+        await gate.wait()
+        return nil
+    }
 }
