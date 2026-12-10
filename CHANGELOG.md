@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.230] - 2026-12-10
+
+### Fixed
+
+- Add to Queue on a long playlist that isn't in your library reported the wrong size. For a 2,000-song playlist from Search, it said the playlist had 150 songs, because only the first pages were read and the count fell back to those. The message uses the playlist's real size when Wax knows it, and leaves the number out when it doesn't know it. ([#1095](https://github.com/isaaclins/wax/issues/1095), [#1120](https://github.com/isaaclins/wax/pull/1120))
+
 ## [0.8.229] - 2026-12-10
 
 ### Improved
