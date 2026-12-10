@@ -319,6 +319,8 @@ struct PlaylistBrowserView: View {
                             }
                         )
                         .equatable()
+                        // Playback › Add to / Remove from Liked Songs clicks its heart (#1064).
+                        .environment(\.nowPlayingLikeRequests, commandPaletteManager.likeRequests)
                     case .unavailable(let message):
                         PlaybackUnavailableBar(message: message)
                     }

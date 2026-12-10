@@ -53,6 +53,9 @@ enum CommandPaletteCommandID {
     /// Opens the list the song in the player bar plays from and selects its row, or the song's
     /// album (#1062). Default ⌘L, the Music app's chord.
     static let goToCurrentSong = "navigation.currentSong.reveal"
+    /// Adds the song in the player bar to Liked Songs or removes it, as the bar's heart does
+    /// (#1064). Default ⌥⇧B, Spotify's chord.
+    static let toggleLikeCurrentSong = "playback.currentSong.like"
     /// Opens the dedicated full-window catalog Search view. Default ⌘F.
     static let openSearch = "navigation.search.open"
     /// Pin the currently-selected palette result. Default ⌘↩ in `.paletteOpen`.

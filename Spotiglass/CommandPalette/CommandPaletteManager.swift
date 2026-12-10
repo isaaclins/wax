@@ -133,6 +133,15 @@ final class CommandPaletteManager: ObservableObject {
     @Published private(set) var canSkipTrack = false
     /// Whether a song of this window's service is in the player bar, for Go to Current Song (#1062).
     @Published private(set) var canGoToCurrentSong = false
+    /// Whether the song in the player bar is in Liked Songs, for Playback › Add to / Remove from
+    /// Liked Songs and ⌥⇧B (#1064). `nil` while the bar's heart has nothing to do: nothing
+    /// playing, the other service heard, a song that can't be liked (an episode, a local file),
+    /// or the first answer not in yet.
+    @Published private(set) var currentSongLike: Bool?
+    /// Asks the player bar's heart to run a click (#1064), so the menu, the key and the palette
+    /// do exactly what the heart does: Apple Music's question before a removal, the note at the
+    /// heart when it fails, what VoiceOver says.
+    let likeRequests = PassthroughSubject<Void, Never>()
     /// Mirrors whether ``connectPlayback`` is wired, so Playback › Connect Playback shows only
     /// for a player that has a connection (#453).
     @Published private(set) var canConnectPlayback = false
@@ -163,6 +172,7 @@ final class CommandPaletteManager: ObservableObject {
 
     private var cancellables: Set<AnyCancellable> = []
     private var playbackReadinessCancellables: Set<AnyCancellable> = []
+    private var currentSongLikeCancellable: AnyCancellable?
 
     init(
         keymapStore: CommandPaletteKeymapStore? = nil,
@@ -242,6 +252,47 @@ final class CommandPaletteManager: ObservableObject {
         guard canGoToCurrentSong != available else { return }
         canGoToCurrentSong = available
         viewModel.refreshListedCommands()
+    }
+
+    func setCurrentSongLike(_ isLiked: Bool?) {
+        guard currentSongLike != isLiked else { return }
+        currentSongLike = isLiked
+        viewModel.refreshListedCommands()
+    }
+
+    /// Follows whether the song in `playback`'s bar is in Liked Songs (#1064), as the bar's heart
+    /// shows it: the heart is there for this window's service while it is what you hear.
+    /// No `hub` (previews, tests): no heart, so no Like.
+    func bindCurrentSongLike(hub: LikedSongsHub?, playback: PlaybackSessionViewModel) {
+        let service = playback.service
+        guard let hub, hub.supports(service) else {
+            currentSongLikeCancellable = nil
+            setCurrentSongLike(nil)
+            return
+        }
+        currentSongLikeCancellable = Publishers.CombineLatest3(
+            playback.connectionStatePublisher,
+            playback.$isOtherServiceHeard,
+            playback.$isStartingPlay
+        )
+        .map { connectionState, isOtherServiceHeard, isStartingPlay -> LikedSongsHub.Key? in
+            // The bar shows the other service's song while only that one is heard (`audiblePlayer`).
+            let followsOtherService =
+                isOtherServiceHeard && !isStartingPlay
+                && !PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: connectionState)
+            guard !followsOtherService else { return nil }
+            return LikedSongsHub.Key(service: service, uri: connectionState.currentTrack?.uri)
+        }
+        .removeDuplicates()
+        // `$states` sends the new answers before the hub stores them, so they are read from it.
+        .combineLatest(hub.$states, hub.$generation)
+        .sink { [weak self, weak hub] key, states, _ in
+            guard let key, let hub else {
+                self?.setCurrentSongLike(nil)
+                return
+            }
+            self?.setCurrentSongLike(hub.isLiked(key, in: states))
+        }
     }
 
     func setSkipAvailability(_ available: Bool) {
@@ -529,6 +580,9 @@ final class CommandPaletteManager: ObservableObject {
             if binding.command == CommandPaletteCommandID.goToCurrentSong {
                 return canGoToCurrentSong && goToCurrentSong != nil
             }
+            if binding.command == CommandPaletteCommandID.toggleLikeCurrentSong {
+                return currentSongLike != nil
+            }
             // Apple Music has no connection to make (#453): the key goes on to the app.
             if binding.command == CommandPaletteCommandID.connectPlayback {
                 return connectPlayback != nil
@@ -675,6 +729,10 @@ final class CommandPaletteManager: ObservableObject {
             guard canGoToCurrentSong else { return }
             viewModel.hide()
             Task { await goToCurrentSong?() }
+        case CommandPaletteCommandID.toggleLikeCurrentSong:
+            guard currentSongLike != nil else { return }
+            viewModel.hide()
+            likeRequests.send()
         case CommandPaletteCommandID.toggleSidebar:
             // Like the system item it replaces, Show/Hide Sidebar acts on the window in front:
             // with Settings in front it collapses Settings' own sidebar, not the browser's
@@ -735,6 +793,8 @@ final class CommandPaletteManager: ObservableObject {
         canSkipTrack = false
         canGoToCurrentSong = false
         canAdjustVolume = false
+        currentSongLike = nil
+        currentSongLikeCancellable = nil
         shuffleEnabled = false
         repeatMode = .off
         canMutatePlaybackTransport = false
@@ -810,6 +870,9 @@ final class CommandPaletteManager: ObservableObject {
             guard !Self.volumeCommandIDs.contains(spec.commandID) || (adjustVolume != nil && canAdjustVolume) else {
                 return nil
             }
+            guard spec.commandID != CommandPaletteCommandID.toggleLikeCurrentSong || currentSongLike != nil else {
+                return nil
+            }
             if let service = MusicService(switchCommandID: spec.commandID) {
                 guard switchService != nil, switchableServices.contains(service) else { return nil }
             }
@@ -824,7 +887,7 @@ final class CommandPaletteManager: ObservableObject {
             }
             return CommandPaletteItem(
                 id: spec.commandID,
-                title: spec.title,
+                title: title(of: spec),
                 subtitle: spec.subtitle,
                 iconSystemName: spec.iconSystemName,
                 section: .commands,
@@ -834,6 +897,14 @@ final class CommandPaletteManager: ObservableObject {
                 self?.execute(commandID: spec.commandID)
             }
         }
+    }
+
+    /// Like names what it will do to the playing song, as the heart's tooltip does (#1064).
+    private func title(of spec: CommandPaletteCommandSpec) -> String {
+        guard spec.commandID == CommandPaletteCommandID.toggleLikeCurrentSong, let currentSongLike else {
+            return spec.title
+        }
+        return NowPlayingLikeButton.accessibilityLabel(isLiked: currentSongLike)
     }
 
     private func defaultKeywords(for commandID: String) -> [String] {
@@ -868,6 +939,8 @@ final class CommandPaletteManager: ObservableObject {
             ["sidebar", "library", "playlists", "show", "hide"]
         case CommandPaletteCommandID.goToCurrentSong:
             ["now playing", "current", "playing", "song", "reveal", "show", "jump", "go to", "locate"]
+        case CommandPaletteCommandID.toggleLikeCurrentSong:
+            ["like", "unlike", "dislike", "love", "heart", "favorite", "favourite", "save", "liked songs"]
         case CommandPaletteCommandID.signOut:
             ["disconnect", "logout", "sign out"]
         case CommandPaletteCommandID.switchToSpotify, CommandPaletteCommandID.switchToAppleMusic:

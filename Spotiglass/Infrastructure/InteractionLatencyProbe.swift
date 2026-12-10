@@ -271,6 +271,27 @@ final class InteractionLatencyProbe {
                 }
             ),
             Step(
+                id: "playback.like.key",
+                title: "⌥⇧B likes the playing song",
+                prepare: { probe in
+                    await probe.waitUntil { probe in
+                        probe.likeKey.map { probe.likedSongs?.isLiked($0) != nil } ?? false
+                    }
+                },
+                // The heart in the bar turns, as from a click on it (#1064).
+                start: { probe in
+                    guard let hub = probe.likedSongs, let key = probe.likeKey else { return nil }
+                    let was = hub.isLiked(key) == true
+                    probe.press(.b, [.option, .shift])
+                    return { (hub.isLiked(key) == true) != was }
+                },
+                finish: { probe in
+                    _ = await probe.waitUntil { probe in
+                        probe.likeKey.map { probe.likedSongs?.isEditing($0) == false } ?? true
+                    }
+                }
+            ),
+            Step(
                 id: "palette.open",
                 title: "⌘K opens the command palette",
                 start: { probe in
@@ -1535,8 +1556,8 @@ final class InteractionLatencyProbe {
     // MARK: - Input
 
     enum Key {
-        case space, escape, delete, `return`, rightArrow, leftArrow, upArrow, downArrow, comma, a, k, m, s, q, l, f, r,
-            one, two
+        case space, escape, delete, `return`, rightArrow, leftArrow, upArrow, downArrow, comma, a, b, k, m, s, q, l, f,
+            r, one, two
 
         var code: UInt16 {
             switch self {
@@ -1550,6 +1571,7 @@ final class InteractionLatencyProbe {
             case .downArrow: 125
             case .comma: 43
             case .a: 0
+            case .b: 11
             case .k: 40
             case .m: 46
             case .s: 1
@@ -1574,6 +1596,7 @@ final class InteractionLatencyProbe {
             case .downArrow: String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
             case .comma: ","
             case .a: "a"
+            case .b: "b"
             case .k: "k"
             case .m: "m"
             case .s: "s"

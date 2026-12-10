@@ -106,6 +106,16 @@ struct SpotiglassMenuCommands: Commands {
         isAvailable && (activeCommandPaletteManager?.canGoToCurrentSong ?? false)
     }
 
+    /// Whether the song in the player bar is in Liked Songs; `nil` dims the item (#1064).
+    var currentSongLike: Bool? {
+        isAvailable ? activeCommandPaletteManager?.currentSongLike : nil
+    }
+
+    /// Names what it will do, as the heart's tooltip does (#1064).
+    var likeItemTitle: String {
+        SpotiglassL10n.string(currentSongLike == true ? "nowPlaying.unlike" : "nowPlaying.like", locale: locale)
+    }
+
     var isPlaybackToggleEnabled: Bool {
         isAvailable && (activeCommandPaletteManager?.canTogglePlayback ?? false)
     }
@@ -287,6 +297,14 @@ struct SpotiglassMenuCommands: Commands {
             }
             .keyboardShortcut(keymapShortcut(for: CommandPaletteCommandID.goToCurrentSong))
             .disabled(!isGoToCurrentSongEnabled)
+
+            // The heart beside Next, from the keyboard: Spotify's Like/Dislike Song on ⌥⇧B, the
+            // Music app's Favorite (#1064).
+            Button(likeItemTitle) {
+                run(CommandPaletteCommandID.toggleLikeCurrentSong)
+            }
+            .keyboardShortcut(keymapShortcut(for: CommandPaletteCommandID.toggleLikeCurrentSong))
+            .disabled(currentSongLike == nil)
 
             Divider()
 

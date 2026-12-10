@@ -62,6 +62,8 @@ private enum LyricsOverlayGlobalCommands {
         CommandPaletteCommandID.toggleSidebar,
         // Closes the lyrics on its way to the song's list (#1062).
         CommandPaletteCommandID.goToCurrentSong,
+        // The heart is in the bar under the lyrics too (#1064).
+        CommandPaletteCommandID.toggleLikeCurrentSong,
         CommandPaletteCommandID.openPalette,
         CommandPaletteCommandID.openSettings,
         // Switching service is app-wide (`.always`) and clears the lyrics on its way (#399).

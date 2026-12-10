@@ -148,6 +148,13 @@ enum CommandPaletteCommandCatalog {
             defaultKeystroke: "cmd-l"
         ),
         spec(
+            commandID: CommandPaletteCommandID.toggleLikeCurrentSong,
+            iconSystemName: "heart",
+            defaultWhen: .signedIn,
+            // Spotify's Like/Dislike Song (#1064).
+            defaultKeystroke: "alt-shift-b"
+        ),
+        spec(
             commandID: CommandPaletteCommandID.toggleSidebar,
             iconSystemName: "sidebar.left",
             defaultWhen: .signedIn,
@@ -221,6 +228,7 @@ enum CommandPaletteCommandCatalog {
         CommandPaletteCommandID.toggleLyrics,
         CommandPaletteCommandID.popOutLyrics,
         CommandPaletteCommandID.goToCurrentSong,
+        CommandPaletteCommandID.toggleLikeCurrentSong,
         CommandPaletteCommandID.toggleSidebar,
         CommandPaletteCommandID.openSettings,
         CommandPaletteCommandID.pinSelected,

@@ -399,6 +399,7 @@
 		TST0000000000000000000103 /* CommandPaletteManagerKeyEventTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000010103 /* CommandPaletteManagerKeyEventTests.swift */; };
 		LPO439000000000000000013 /* LyricsPopOutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = LPO439000000000000000003 /* LyricsPopOutTests.swift */; };
 		F10620000000000000000004 /* GoToCurrentSongTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10620000000000000000003 /* GoToCurrentSongTests.swift */; };
+		F10640000000000000000002 /* LikeCurrentSongCommandTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10640000000000000000001 /* LikeCurrentSongCommandTests.swift */; };
 		TST0000000000000000000104 /* CommandPaletteShortcutCoverageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000010104 /* CommandPaletteShortcutCoverageTests.swift */; };
 		TST0000000000000000000105 /* CommandPaletteEventMonitorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000010105 /* CommandPaletteEventMonitorTests.swift */; };
 		TST0000000000000000000106 /* RootViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000010106 /* RootViewTests.swift */; };
@@ -1029,6 +1030,7 @@
 		TST0000000000000000010103 /* CommandPaletteManagerKeyEventTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteManagerKeyEventTests.swift; sourceTree = "<group>"; };
 		LPO439000000000000000003 /* LyricsPopOutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsPopOutTests.swift; sourceTree = "<group>"; };
 		F10620000000000000000003 /* GoToCurrentSongTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoToCurrentSongTests.swift; sourceTree = "<group>"; };
+		F10640000000000000000001 /* LikeCurrentSongCommandTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LikeCurrentSongCommandTests.swift; sourceTree = "<group>"; };
 		TST0000000000000000010104 /* CommandPaletteShortcutCoverageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteShortcutCoverageTests.swift; sourceTree = "<group>"; };
 		TST0000000000000000010105 /* CommandPaletteEventMonitorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteEventMonitorTests.swift; sourceTree = "<group>"; };
 		TST0000000000000000010106 /* RootViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootViewTests.swift; sourceTree = "<group>"; };
@@ -1443,6 +1445,7 @@
 				F982000000000000000000A5 /* NowPlayingLikeButtonTests.swift */,
 				LPO439000000000000000003 /* LyricsPopOutTests.swift */,
 				F10620000000000000000003 /* GoToCurrentSongTests.swift */,
+				F10640000000000000000001 /* LikeCurrentSongCommandTests.swift */,
 				ACEC7C74993E8046CCBBAEF2 /* LyricsTimingHoldTests.swift */,
 				229A9559D6BDA3D94DA53A79 /* MainWindowLanguageSwitchTests.swift */,
 				F57600000000000000000002 /* CommandPaletteRateLimitLanguageSwitchTests.swift */,
@@ -2400,6 +2403,7 @@
 				F982000000000000000000B5 /* NowPlayingLikeButtonTests.swift in Sources */,
 				LPO439000000000000000013 /* LyricsPopOutTests.swift in Sources */,
 				F10620000000000000000004 /* GoToCurrentSongTests.swift in Sources */,
+				F10640000000000000000002 /* LikeCurrentSongCommandTests.swift in Sources */,
 				29BA3B9754F245C2663FE20E /* LyricsTimingHoldTests.swift in Sources */,
 				401E4AC78673A0C53DDD9B0E /* MainWindowLanguageSwitchTests.swift in Sources */,
 				F57600000000000000000001 /* CommandPaletteRateLimitLanguageSwitchTests.swift in Sources */,
