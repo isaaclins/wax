@@ -143,6 +143,10 @@ struct TrackListRow: View {
     @Environment(\.colorScheme) private var colorScheme
     /// The table that opens this row's menu, for a row that has none of its own (#729).
     @Environment(\.trackListTableMenus) private var tableMenus
+    /// Whether this list shows each song's album in a column of its own (#1065).
+    @Environment(\.trackRowShowsAlbum) private var showsAlbumColumn
+    /// Where the album column's link leads: the same place as Go to Album (#1049, #1065).
+    @Environment(\.songNavigation) private var songNavigation
     @State private var isHovering: Bool = false
 
     static func playbackAction(isCurrent: Bool, isPlaying: Bool) -> TrackRowPlaybackAction {
@@ -252,33 +256,14 @@ struct TrackListRow: View {
                     }
                 }
 
-            VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXXS) {
-                HStack {
-                    Text(track.title)
-                        .font(.headline)
-                        .foregroundStyle(track.isUnavailable ? .secondary : .primary)
-                        .lineLimit(TrackRowMetrics.titleLineLimit)
-
-                    if let badgeText = track.badgeText {
-                        Text(badgeText)
-                            .font(.caption2.weight(.medium))
-                            .padding(SpotiglassDesign.Layout.badgeInsets)
-                            .background(.secondary.opacity(0.15), in: Capsule())
-                    }
-
-                    if track.isInLibrary {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(.spotiglassAccent)
-                            .help(SpotiglassL10n.string("browser.inYourLibrary"))
-                            .accessibilityHidden(true)
-                    }
+            TrackRowColumnsLayout(showsAlbum: albumColumn != nil) {
+                titleAndArtists
+                if let albumColumn {
+                    TrackAlbumLink(
+                        album: albumColumn, isLink: isHovering || showsHoverControls,
+                        open: { songNavigation?.openAlbum(albumColumn, track) })
                 }
-
-                artistSubtitle
             }
-
-            Spacer()
 
             Text(track.durationText)
                 .font(.caption.monospacedDigit())
@@ -327,11 +312,51 @@ struct TrackListRow: View {
                 format: SpotiglassL10n.string("browser.trackRow.accessibility"),
                 "\(trackNumber)",
                 track.title,
-                track.subtitle,
+                // The album too in a list that shows albums (#1065), so VoiceOver hears what Go to
+                // Album opens; also when a narrow window has made room by hiding the column.
+                albumColumn.map { "\(track.subtitle), \($0.name)" } ?? track.subtitle,
                 track.durationText,
                 accessibilityStatusSuffix(isPinned: isPinned)
             )
         )
+    }
+
+    /// The song's title, its marks and its artists.
+    private var titleAndArtists: some View {
+        VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXXS) {
+            HStack {
+                Text(track.title)
+                    .font(.headline)
+                    .foregroundStyle(track.isUnavailable ? .secondary : .primary)
+                    .lineLimit(TrackRowMetrics.titleLineLimit)
+
+                if let badgeText = track.badgeText {
+                    Text(badgeText)
+                        .font(.caption2.weight(.medium))
+                        .padding(SpotiglassDesign.Layout.badgeInsets)
+                        .background(.secondary.opacity(0.15), in: Capsule())
+                }
+
+                if track.isInLibrary {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.spotiglassAccent)
+                        .help(SpotiglassL10n.string("browser.inYourLibrary"))
+                        .accessibilityHidden(true)
+                }
+            }
+
+            artistSubtitle
+        }
+    }
+
+    /// The album the row shows in its own column (#1065): only where the list asks for it (not on
+    /// the album's own page), for a song on a named album, and when the browser can open albums.
+    private var albumColumn: AlbumTapTarget? {
+        guard showsAlbumColumn, songNavigation != nil, let album = track.album, !album.name.isEmpty else {
+            return nil
+        }
+        return album
     }
 
     @ViewBuilder
@@ -528,6 +553,90 @@ struct SongCreditLinks: View {
             guard !Task.isCancelled else { return }
             artists = await songNavigation.readCreditArtists(track)
         }
+    }
+}
+
+extension EnvironmentValues {
+    /// Whether the song rows below show each song's album in a column of their own (#1065): set by
+    /// Liked Songs, playlists, search and artist pages, not by an album's own page.
+    @Entry var trackRowShowsAlbum: Bool = false
+}
+
+/// A song row's title and artists, and its album in a column of its own (#1065).
+///
+/// The album column takes a share of the row's width, so it stands at the same place in every row
+/// of a list, and it goes away as a whole when the window gets narrow, before the title column is
+/// cut short. The layout decides from the width the row is given, which is the same for every
+/// row, so all rows show or hide it together, in the same frame, without measuring the list first.
+struct TrackRowColumnsLayout: Layout {
+    /// Whether the second subview is an album column.
+    let showsAlbum: Bool
+
+    /// The album column's share of the room after the fixed columns, and its bounds.
+    static let albumShare: CGFloat = 0.4
+    static let albumWidthRange: ClosedRange<CGFloat> = 120...320
+    /// The room the title and artists keep before the album column gives way.
+    static let titleMinimumWidth: CGFloat = 220
+    static let spacing: CGFloat = SpotiglassDesign.spacingM
+
+    /// The album column's width in a row region `width` wide, or `nil` when it doesn't fit.
+    static func albumWidth(in width: CGFloat) -> CGFloat? {
+        let album = min(max(width * albumShare, albumWidthRange.lowerBound), albumWidthRange.upperBound)
+        return width - album - spacing >= titleMinimumWidth ? album : nil
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let title = subviews.first else { return .zero }
+        let titleSize = title.sizeThatFits(proposal)
+        // Flexible like the spacer that used to follow the title: the row's whole middle.
+        return CGSize(width: proposal.width ?? titleSize.width, height: titleSize.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let title = subviews.first else { return }
+        let albumWidth = showsAlbum && subviews.count > 1 ? Self.albumWidth(in: bounds.width) : nil
+        let titleWidth = albumWidth.map { bounds.width - $0 - Self.spacing } ?? bounds.width
+        title.place(
+            at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
+            proposal: ProposedViewSize(width: titleWidth, height: bounds.height))
+        guard subviews.count > 1 else { return }
+        // Too narrow: the column is given no room, and it clips itself to nothing.
+        subviews[1].place(
+            at: CGPoint(x: bounds.maxX - (albumWidth ?? 0), y: bounds.midY), anchor: .leading,
+            proposal: ProposedViewSize(width: albumWidth ?? 0, height: bounds.height))
+    }
+}
+
+/// A song row's album name: a link to the album while the pointer is on the row, like the
+/// artists' names (#910), and the same place Go to Album leads (#1065).
+struct TrackAlbumLink: View {
+    let album: AlbumTapTarget
+    /// Whether the name is a link button: the pointer is on the row.
+    let isLink: Bool
+    let open: () -> Void
+
+    var body: some View {
+        Group {
+            if isLink {
+                Button(action: open) { name }
+                    .buttonStyle(.spotiglassTextLink)
+                    .help(SpotiglassL10n.string("browser.track.goToAlbum"))
+                    .trackRowButtonArea()
+            } else {
+                name
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction(named: Text(SpotiglassL10n.string("browser.track.goToAlbum")), open)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
+    }
+
+    private var name: some View {
+        Text(album.name)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
     }
 }
 

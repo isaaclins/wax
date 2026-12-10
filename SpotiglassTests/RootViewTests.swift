@@ -289,7 +289,10 @@ final class RootViewTests: XCTestCase {
         if typingInPage {
             let field = try XCTUnwrap(
                 firstTextField(in: controller.view), "The page has no text field", file: file, line: line)
-            XCTAssertTrue(AppKitTestSupport.makeFirstResponder(field, in: window), file: file, line: line)
+            XCTAssertTrue(
+                AppKitTestSupport.makeFirstResponder(field, in: window),
+                "The page's field should take focus, not \(String(describing: window.firstResponder))",
+                file: file, line: line)
             XCTAssertTrue(isEditing(field, in: window), "The page's field should be focused", file: file, line: line)
             // The caret in the middle of the text: neither where focusing puts it nor select-all.
             field.currentEditor()?.selectedRange = caret
@@ -369,20 +372,31 @@ final class RootViewTests: XCTestCase {
             guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else { return false }
             return editor.delegate !== pageField
         }
+        let state = {
+            let model = palette.viewModel
+            return "first responder \(String(describing: window.firstResponder)), open \(model.isPresented), "
+                + "shown \(model.presence.isShown), presented \(model.presence.isPresented)"
+        }
         for sameTurn in [true, false] {
             let when = sameTurn ? "in one turn" : "during the fade"
             XCTAssertTrue(palette.handleKeyEvent(commandK), "⌘K should open the palette", file: file, line: line)
-            XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: paletteFieldHasFocus), file: file, line: line)
-            XCTAssertTrue(palette.handleKeyEvent(Self.esc(in: window)), file: file, line: line)
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: paletteFieldHasFocus),
+                "The palette's field should have focus after ⌘K (before esc and ⌘K \(when)): \(state())",
+                file: file, line: line)
+            XCTAssertTrue(
+                palette.handleKeyEvent(Self.esc(in: window)), "esc should close the palette", file: file, line: line)
             if !sameTurn { AppKitTestSupport.settle(passes: 1) }
             XCTAssertTrue(palette.handleKeyEvent(commandK), "⌘K should open the palette again", file: file, line: line)
             XCTAssertTrue(
                 AppKitTestSupport.pumpRunLoop(until: paletteFieldHasFocus),
-                "The palette's field should have focus after esc and ⌘K \(when)", file: file, line: line)
-            XCTAssertTrue(palette.handleKeyEvent(Self.esc(in: window)), file: file, line: line)
+                "The palette's field should have focus after esc and ⌘K \(when): \(state())", file: file, line: line)
+            XCTAssertTrue(
+                palette.handleKeyEvent(Self.esc(in: window)), "esc should close the palette", file: file, line: line)
             XCTAssertTrue(
                 AppKitTestSupport.pumpRunLoop(until: { self.isEditing(pageField, in: window) }),
-                "The page's field should have focus again after esc and ⌘K \(when)", file: file, line: line)
+                "The page's field should have focus again after esc and ⌘K \(when): \(state())", file: file,
+                line: line)
             XCTAssertEqual(
                 pageField.currentEditor()?.selectedRange, caret,
                 "The caret should be back where it was after esc and ⌘K \(when)", file: file, line: line)
@@ -480,6 +494,58 @@ final class RootViewTests: XCTestCase {
         focus.restore()
         XCTAssertTrue(isEditing(field, in: window))
         XCTAssertEqual(field.currentEditor()?.selectedRange, NSRange(location: 13, length: 0))
+    }
+
+    /// esc hands focus back to the page, the app is busy for a moment, then ⌘K: the palette's field
+    /// takes the keyboard. It used to stay on the page's field behind the open palette, about one
+    /// ⌘K in seven after a 25-100 ms stall (#1102). The stall stands in for the busy app; whatever
+    /// its length, the test then waits only for the field to have focus.
+    func testPaletteTakesFocusWhenOpenedRightAfterEscOnABusyApp() throws {
+        let auth = AuthViewModel(
+            settings: SpotifyAuthSettings(defaults: makeEphemeralDefaults()),
+            refreshTokenStore: MemoryOnlyRefreshTokenStore(),
+            initialState: .signedOut
+        )
+        auth.clientID = "test-client"
+        let palette = CommandPaletteManager()
+        let controller = ViewTestHost.host(
+            try makeRootView(auth: auth, palette: palette), size: CGSize(width: 900, height: 640))
+        let window = try XCTUnwrap(controller.view.window)
+        let pageField = try XCTUnwrap(firstTextField(in: controller.view), "The page has no text field")
+        XCTAssertTrue(AppKitTestSupport.makeFirstResponder(pageField, in: window))
+        let commandK = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.command], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: "k", charactersIgnoringModifiers: "k",
+                isARepeat: false, keyCode: 40
+            ))
+        let paletteFieldHasFocus = {
+            guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else { return false }
+            return editor.delegate !== pageField
+        }
+        let keyboard = { String(describing: window.firstResponder) }
+        for busyMilliseconds in stride(from: 20, through: 100, by: 4) {
+            XCTAssertTrue(palette.handleKeyEvent(commandK), "⌘K should open the palette")
+            guard AppKitTestSupport.pumpRunLoop(until: paletteFieldHasFocus) else {
+                return XCTFail("⌘K left the keyboard on \(keyboard()) behind the open palette")
+            }
+            XCTAssertTrue(palette.handleKeyEvent(Self.esc(in: window)), "esc should close the palette")
+            guard AppKitTestSupport.pumpRunLoop(until: { self.isEditing(pageField, in: window) }) else {
+                return XCTFail("esc left the keyboard on \(keyboard()), not on the page's field")
+            }
+
+            Thread.sleep(forTimeInterval: Double(busyMilliseconds) / 1000)
+            XCTAssertTrue(palette.handleKeyEvent(commandK), "⌘K should open the palette again")
+            guard AppKitTestSupport.pumpRunLoop(until: paletteFieldHasFocus) else {
+                return XCTFail(
+                    "After esc and \(busyMilliseconds) ms busy, ⌘K left the keyboard on \(keyboard()) behind the open palette"
+                )
+            }
+            XCTAssertTrue(palette.handleKeyEvent(Self.esc(in: window)), "esc should close the palette")
+            guard AppKitTestSupport.pumpRunLoop(until: { self.isEditing(pageField, in: window) }) else {
+                return XCTFail("esc left the keyboard on \(keyboard()), not on the page's field")
+            }
+        }
     }
 
     func testPaletteHidesTheSpotifyPageFromVoiceOver() throws {

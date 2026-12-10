@@ -2,6 +2,24 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.234] - 2026-12-10
+
+### Fixed
+
+- In Spotify mode, songs could not be removed from your own playlists. The song menu had no Remove from this playlist, and Delete did nothing. Spotify playlists you own or collaborate on now have Remove from this playlist, and Delete removes the selected songs as it does in Apple Music. ([#1091](https://github.com/isaaclins/wax/issues/1091), [#1138](https://github.com/isaaclins/wax/issues/1138), [#1119](https://github.com/isaaclins/wax/pull/1119))
+
+## [0.8.233] - 2026-12-10
+
+### Fixed
+
+- Sometimes, if you pressed ⎋ and then ⌘K right after the app was busy for a moment, the command palette opened but your typing went into the page behind it. You had to click into the palette to use it. The palette's search field takes the keyboard every time it opens, including right after ⎋ on a busy app. ([#1102](https://github.com/isaaclins/wax/issues/1102), [#949](https://github.com/isaaclins/wax/issues/949), [#1110](https://github.com/isaaclins/wax/pull/1110))
+
+## [0.8.232] - 2026-12-10
+
+### New
+
+- Song rows in Liked Songs, playlists, Search and artist pages showed only the title, artist and length, even in a wide window, so you couldn't tell which album a song was from. Song rows now show each song's album in a column of its own when the window is wide enough, and clicking the album name opens that album. ([#1065](https://github.com/isaaclins/wax/issues/1065), [#1086](https://github.com/isaaclins/wax/pull/1086))
+
 ## [0.8.231] - 2026-12-10
 
 ### Fixed

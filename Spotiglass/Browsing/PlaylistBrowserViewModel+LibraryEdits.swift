@@ -15,23 +15,21 @@ enum TrackDeleteKeyRemoval {
 
 /// Library edits only some providers offer (`MusicLibraryEdits`): removing songs from a
 /// playlist, deleting a playlist and saving albums. The menus offer them only when
-/// `supportedLibraryEdits` says so, so Spotify's menus stay as they are.
+/// `supportedLibraryEdits` says so.
 extension PlaylistBrowserViewModel {
     var supportedLibraryEdits: MusicLibraryEdits {
         api.supportedLibraryEdits
     }
 
-    /// True when `playlistID` is one of the signed-in user's own playlists.
-    func isUserOwnedPlaylist(_ playlistID: String?) -> Bool {
-        guard let playlistID, playlistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID,
+    /// Songs come out of the user's own playlists and (Spotify) the ones they collaborate on,
+    /// the same playlists whose songs can be dragged to a new spot (#1091).
+    func canRemoveRows(fromPlaylist playlistID: String?) -> Bool {
+        guard supportedLibraryEdits.contains(.removeFromPlaylist),
+            let playlistID, playlistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID,
             let me = currentUserID, !me.isEmpty,
             let summary = playlistsByID[playlistID] ?? knownPlaylistSummariesByID[playlistID]
         else { return false }
-        return summary.ownerID == me
-    }
-
-    func canRemoveRows(fromPlaylist playlistID: String?) -> Bool {
-        supportedLibraryEdits.contains(.removeFromPlaylist) && isUserOwnedPlaylist(playlistID)
+        return summary.ownerID == me || summary.isCollaborative
     }
 
     /// The user's own playlists can be renamed; Liked Songs and other people's can't. A playlist
@@ -139,6 +137,11 @@ extension PlaylistBrowserViewModel {
         // An edit still saving: a removal now would send positions of a playlist the service
         // doesn't have yet, or the same songs again (#1066).
         guard reorderingPlaylistID == nil else { return Task {} }
+        // Positions count in the rows on screen, so the snapshot is the one they were read at, as
+        // for a reorder, taken with them before anything changes: a library refresh may put a
+        // newer one in the sidebar meanwhile (#1091).
+        let rowsSnapshotID =
+            shownPlaylistDetail(playlistID)?.playlist.snapshotID ?? playlistsByID[playlistID]?.snapshotID
         let selection = selectedDetailTrackIDs
         let shown = showRemoval(of: rows, playlistID: playlistID)
         // The selection goes with the rows. A page that doesn't show them leaves it to the answer.
@@ -146,14 +149,25 @@ extension PlaylistBrowserViewModel {
         reorderingPlaylistID = playlistID
         return Task {
             await self.saveRemoval(
-                removals, playlistID: playlistID, playlistName: playlistName, shown: shown, selection: selection)
+                removals, playlistID: playlistID, playlistName: playlistName, snapshotID: rowsSnapshotID,
+                shown: shown, selection: selection)
         }
     }
 
     private func saveRemoval(
-        _ removals: [MusicPlaylistTrackRemoval], playlistID: String, playlistName: String, shown: ShownRemoval?,
-        selection: Set<String>
+        _ removals: [MusicPlaylistTrackRemoval], playlistID: String, playlistName: String,
+        snapshotID rowsSnapshotID: String?,
+        shown: ShownRemoval?, selection: Set<String>
     ) async {
+        // Asked after the rows left the list, as for a drop: the question doesn't hold them up.
+        guard await ensureEditAllowed(.removeFromPlaylist) else {
+            if let shown, stillShows(shown, playlistID: playlistID) {
+                putBack(shown, playlistID: playlistID)
+                if selectedDetailTrackIDs.isEmpty { selectedDetailTrackIDs = selection }
+            }
+            reorderingPlaylistID = nil
+            return
+        }
         let count = removals.reduce(0) { $0 + $1.positions.count }
         let outcome: Result<String?, Error>
         do {
@@ -161,7 +175,7 @@ extension PlaylistBrowserViewModel {
                 try await api.removeTracksFromPlaylist(
                     playlistID: playlistID,
                     items: removals,
-                    snapshotID: playlistsByID[playlistID]?.snapshotID
+                    snapshotID: rowsSnapshotID
                 ))
         } catch {
             outcome = .failure(error)
@@ -209,11 +223,28 @@ extension PlaylistBrowserViewModel {
                 putBack(shown, playlistID: playlistID)
                 if selectedDetailTrackIDs.isEmpty { selectedDetailTrackIDs = selection }
             }
-            trackMutationToast = Self.failureToast(error, operation: .removeFromPlaylist)
+            if let changed = error as? MusicPlaylistChangedElsewhere {
+                // The playlist changed elsewhere since its rows were read, and Spotify doesn't list
+                // the songs at their positions anymore (#1138): nothing was sent.
+                trackMutationToast = Self.failureToast(
+                    changed, while: "removing songs from a playlist",
+                    SpotiglassL10n.format(
+                        "playlist.mutation.removeFailed",
+                        SpotiglassL10n.string("playlist.mutation.reorderChangedElsewhere")))
+                invalidateTracksCache(playlistID: playlistID)
+            } else {
+                trackMutationToast = Self.failureToast(error, operation: .removeFromPlaylist)
+            }
             // A refusal may still have changed the playlist (a reply lost after the service took
-            // it), and a read left out during the save may have found changes: the list is read
-            // again, in place, as after a failed reorder. Offline the read fails and the rows stay.
-            await showServiceOrder(playlistID: playlistID)
+            // it), the playlist may have changed elsewhere, and a read left out during the save may
+            // have found changes: the list is read again, in place, as after a failed reorder, so
+            // the next try counts in the playlist as it is now. Offline the read fails and the rows
+            // stay; a page that didn't show the rows loads again when the playlist changed elsewhere.
+            if await !showServiceOrder(playlistID: playlistID), error is MusicPlaylistChangedElsewhere {
+                reorderingPlaylistID = nil
+                await refreshCurrentPlaylistMutationDetail(for: [playlistID])
+                return
+            }
             reorderingPlaylistID = nil
         }
     }
@@ -285,8 +316,7 @@ extension PlaylistBrowserViewModel {
 
     /// After the service took the removal (or part of it): the open playlist is read again, in
     /// place, so later edits count from the service's positions. A page that was emptied, or
-    /// wasn't showing the removal, loads as before.
-    /// Ends the save: the playlist takes edits again once its rows are the service's. After a
+    /// wasn't showing the removal, loads as before. Ends the save: the playlist takes edits again once its rows are the service's. After a
     /// removal the service took only `partly`, the rows on screen are not what it has: when it
     /// can't be read in place, the page loads again as it did before #1121.
     private func showPlaylistAfterRemoval(playlistID: String, shown: ShownRemoval?, partly: Bool = false) async {
@@ -347,8 +377,9 @@ extension PlaylistBrowserViewModel {
     /// Drops the rows `rowIDs` of the open playlist before the row at `offset` (a position in
     /// the list as shown; the row count drops them at the end), like the Spotify and Music
     /// apps: the list shows the new order at once, the service saves it, and a failed save puts
-    /// the rows back with a one-line message. A drop while an earlier order is still saving
-    /// does nothing.
+    /// the rows back with a one-line message. A drop while an earlier order or a removal of songs
+    /// is still saving does nothing: the positions on screen count from an order the service
+    /// doesn't have yet (#1121).
     func moveTracks(rowIDs: [String], toOffset offset: Int, inPlaylist playlistID: String) async {
         guard reorderingPlaylistID == nil,
             canReorderTracks(inPlaylist: playlistID),
@@ -436,7 +467,8 @@ extension PlaylistBrowserViewModel {
     }
 
     /// Spotify's new snapshot after an edit, so the next edit names the playlist as it is now
-    /// (#893). The open playlist's rows are left to the read that follows the edit.
+    /// (#893). The open playlist's rows are left to the read that follows the edit, and keep the
+    /// snapshot they were read at until it lands: their positions only hold there.
     func rememberSnapshotID(_ snapshotID: String?, playlistID: String) {
         guard let snapshotID, !snapshotID.isEmpty else { return }
         if let summary = playlistsByID[playlistID] {

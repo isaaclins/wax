@@ -301,6 +301,8 @@ struct CatalogSearchView: View {
                 )
             }
         }
+        // Each song's album beside it (#1065).
+        .environment(\.trackRowShowsAlbum, true)
         .onChange(of: order) { trackSelection.keep(only: order) }
     }
 
