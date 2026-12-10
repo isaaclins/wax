@@ -139,6 +139,22 @@ extension PinnedItemKind {
     }
 }
 
+extension View {
+    /// Drags `item` with the pin pill: dropped on the sidebar it pins, and an album dropped on a
+    /// playlist I can edit adds its songs (#1136). Nothing to drag when `item` is `nil` (Liked
+    /// Songs on Home).
+    @ViewBuilder
+    func pinDraggable(_ item: PinnedItem?) -> some View {
+        if let item {
+            draggable(PinnedItemTransfer(item: item)) {
+                PinnedItemDragPill(item: item)
+            }
+        } else {
+            self
+        }
+    }
+}
+
 /// Compact pill drag preview shown under the cursor for any pinning drag —
 /// dragging a source row into the sidebar, reordering inside the pinned area,
 /// or dragging a pinned row out to unpin. SF Symbol per kind + truncated title.

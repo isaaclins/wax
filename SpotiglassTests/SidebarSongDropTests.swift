@@ -236,6 +236,195 @@ final class SidebarSongDropTests: XCTestCase {
         XCTAssertEqual(viewModel.trackMutationToast?.text, "Added 1 track to Road Trip")
     }
 
+    /// An album card from Home or an artist page dropped on a playlist of mine adds the album's
+    /// songs instead of pinning the album (#1136). Read the way a real drag delivers it: from the
+    /// drag pasteboard, else from the drop's item providers. Songs still go in as songs, and an
+    /// artist or a playlist dropped on the row still pins.
+    func testAnAlbumDroppedOnMyPlaylistAddsItsSongsAndArtistsStillPin() async throws {
+        let album = PinnedItemTransfer(item: Self.album)
+        let artist = PinnedItemTransfer(
+            item: .artist(MusicArtist(id: "artist-1", name: "M83", imageURL: nil, uri: "spotify:artist:artist-1")))
+        let song = PinnedItemTransfer(item: .track(try Self.song("song-1")))
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("PlaylistRowDropTests-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+
+        func drop(_ transfer: PinnedItemTransfer) async throws -> (
+            songs: [SongDragTransfer], albums: [PinnedItem], pinned: [PinnedItemTransfer]
+        ) {
+            let item = try await Self.dragItem(transfer)
+            pasteboard.clearContents()
+            XCTAssertTrue(pasteboard.writeObjects([item]))
+            var songs: [SongDragTransfer] = []
+            var albums: [PinnedItem] = []
+            var pinned: [PinnedItemTransfer] = []
+            let took = SidebarPinDrop.takeOnPlaylist(
+                [], pasteboard: pasteboard, addSongs: { songs += $0 }, addAlbums: { albums += $0 },
+                pin: {
+                    pinned += $0
+                    return true
+                })
+            XCTAssertTrue(took, "\(transfer.item.kind)")
+            return (songs, albums, pinned)
+        }
+
+        let albumDrop = try await drop(album)
+        XCTAssertEqual(albumDrop.albums, [Self.album], "the album's songs go in")
+        XCTAssertEqual(albumDrop.pinned, [], "the album isn't pinned")
+        let artistDrop = try await drop(artist)
+        XCTAssertEqual(artistDrop.pinned, [artist])
+        XCTAssertEqual(artistDrop.albums, [])
+        let songDrop = try await drop(song)
+        XCTAssertEqual(songDrop.songs.map(\.uri), ["spotify:track:song-1"])
+        XCTAssertEqual(songDrop.pinned, [])
+
+        // Only in the drop's item providers: the album still adds its songs once they load.
+        pasteboard.clearContents()
+        let provider = NSItemProvider()
+        provider.register(album)
+        let loaded = expectation(description: "the album loaded from the item provider")
+        var albums: [PinnedItem] = []
+        XCTAssertTrue(
+            SidebarPinDrop.takeOnPlaylist(
+                [provider], pasteboard: pasteboard, addSongs: { _ in XCTFail("no songs") },
+                addAlbums: {
+                    albums += $0
+                    loaded.fulfill()
+                },
+                pin: { _ in
+                    XCTFail("an album dropped on my playlist isn't pinned")
+                    return true
+                }))
+        await fulfillment(of: [loaded], timeout: 5)
+        XCTAssertEqual(albums, [Self.album])
+    }
+
+    /// The album's songs go into the playlist in the album's order, in one add, with the note Add
+    /// to Playlist shows; a line says at once that the drop arrived.
+    func testDroppingAnAlbumAddsItsSongsInOrder() async {
+        let songs = (1...3).map {
+            PlaylistBrowsingTestFixtures.fallbackTrack(id: "s\($0)", name: "Song \($0)", artistId: "artist")
+        }
+        let playlist = PlaylistBrowsingTestFixtures.playlist(id: "X", name: "Road Trip")
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([playlist])], trackResults: [:],
+            albumTracksHandler: { id, _, _ in id == "album-1" ? songs : [] })
+        let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
+        viewModel.currentUserID = playlist.ownerID
+        viewModel.playlistsByID = [playlist.id: playlist]
+        viewModel.playlistState = .loaded([PlaylistRowViewModel(playlist)])
+
+        var notes: [String] = []
+        let watch = viewModel.$trackMutationToast.sink { if let text = $0?.text { notes.append(text) } }
+        defer { watch.cancel() }
+        await viewModel.addDroppedAlbums([Self.album], playlistID: playlist.id, playlistName: playlist.name)
+
+        XCTAssertEqual(api.addTracksCalls.map(\.playlistID), ["X"])
+        XCTAssertEqual(api.addTracksCalls.first?.uris, ["spotify:track:s1", "spotify:track:s2", "spotify:track:s3"])
+        XCTAssertEqual(notes.first, "Adding “Album” to Road Trip…")
+        XCTAssertEqual(notes.last, "Added 3 tracks to Road Trip")
+    }
+
+    /// A box set longer than the album page reads (six pages of 50): every song goes in, read page
+    /// after page from Spotify until it says there are no more. Before, the songs past 300 were
+    /// left out and the note still said "Added 300 tracks".
+    func testDroppingAnAlbumLongerThanSixPagesAddsEverySong() async throws {
+        let songCount = 301
+        let http = RoutedHTTPClient()
+        var posted: [String] = []
+        var albumPages = 0
+        http.route = { request in
+            let url = request.url
+            if request.httpMethod == "POST" {
+                let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                posted += body?["uris"] as? [String] ?? []
+                return .json(#"{"snapshot_id": "s2"}"#, statusCode: 201)
+            }
+            guard url?.path == "/v1/albums/box/tracks" else { return .json("{}", statusCode: 404) }
+            albumPages += 1
+            let query = URLComponents(url: url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let offset = Int(query.first { $0.name == "offset" }?.value ?? "0") ?? 0
+            let ids = (offset..<min(offset + 50, songCount)).map { "t\($0)" }
+            let items = ids.map {
+                #"{"id": "\#($0)", "name": "S", "artists": [], "album": {"images": []}, "duration_ms": 1, "explicit": false, "uri": "spotify:track:\#($0)"}"#
+            }
+            let next =
+                offset + 50 < songCount
+                ? "\"https://api.spotify.com/v1/albums/box/tracks?offset=\(offset + 50)&limit=50\"" : "null"
+            return .json(
+                #"{"limit": 50, "offset": \#(offset), "total": \#(songCount), "next": \#(next), "items": [\#(items.joined(separator: ","))]}"#
+            )
+        }
+        let client = SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: http)
+        let playlist = PlaylistBrowsingTestFixtures.playlist(id: "X", name: "Road Trip")
+        let viewModel = PlaylistBrowserViewModel(api: client, cache: DisabledBrowsingCache())
+        viewModel.currentUserID = playlist.ownerID
+        viewModel.playlistsByID = [playlist.id: playlist]
+        let box = PinnedItem.album(
+            MusicAlbum(id: "box", name: "Box Set", artists: ["Artist"], imageURL: nil, uri: "spotify:album:box"))
+
+        await viewModel.addDroppedAlbums([box], playlistID: playlist.id, playlistName: playlist.name)
+
+        XCTAssertEqual(albumPages, 7)
+        XCTAssertEqual(posted, (0..<songCount).map { "spotify:track:t\($0)" })
+        XCTAssertEqual(viewModel.trackMutationToast?.text, "Added 301 tracks to Road Trip")
+
+        // With the box set's page open, showing 299 of the 300 songs an album page reads (Spotify
+        // leaves out a song it can't read): the add still reads the whole album instead of taking
+        // the page's songs, which can't tell that the album goes on.
+        let shown = TrackRowViewModel.numberedTopTracks(
+            (0..<299).map {
+                PlaylistBrowsingTestFixtures.fallbackTrack(id: "t\($0)", name: "S", artistId: "artist")
+            })
+        viewModel.detailState = .loaded(
+            .playlist(
+                PlaylistDetailViewModel(
+                    playlist: PlaylistRowViewModel(
+                        albumDisplayName: "Box Set", artistsDisplay: "Artist", totalTrackCount: shown.count,
+                        artworkURL: nil, albumID: "box"),
+                    tracks: shown)))
+        posted = []
+        albumPages = 0
+
+        await viewModel.addDroppedAlbums([box], playlistID: playlist.id, playlistName: playlist.name)
+
+        XCTAssertEqual(albumPages, 7, "read from the service, not the open page")
+        XCTAssertEqual(posted, (0..<songCount).map { "spotify:track:t\($0)" })
+
+        // Add to Queue on the open page still takes its songs as they are, with no read: it puts
+        // in at most 100 songs, all of them on the page.
+        albumPages = 0
+        var queued: [String] = []
+        let collection = try XCTUnwrap(CollectionMenuTarget.album(box, artists: []).playableCollection)
+        await viewModel.enqueueCollection(collection) { uris in
+            queued = uris
+            return QueueEnqueueResult(requested: uris.count, enqueued: uris.count)
+        }
+        XCTAssertEqual(albumPages, 0, "the open page's songs, not a read")
+        XCTAssertEqual(queued, (0..<PlaylistBrowserViewModel.collectionQueueLimit).map { "spotify:track:t\($0)" })
+    }
+
+    /// An album whose songs can't be loaded adds nothing and says so, naming both.
+    func testAnAlbumWhoseSongsDontLoadAddsNothingAndSaysSo() async {
+        let playlist = PlaylistBrowsingTestFixtures.playlist(id: "X", name: "Road Trip")
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([playlist])], trackResults: [:],
+            albumTracksHandler: { _, _, _ in throw URLError(.notConnectedToInternet) })
+        let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
+        viewModel.currentUserID = playlist.ownerID
+        viewModel.playlistsByID = [playlist.id: playlist]
+
+        await viewModel.addDroppedAlbums([Self.album], playlistID: playlist.id, playlistName: playlist.name)
+
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text, "Couldn't load the songs of “Album”, so nothing was added to Road Trip."
+        )
+    }
+
+    /// An album as a Home card or a search card drags it.
+    private static let album = PinnedItem.album(
+        MusicAlbum(id: "album-1", name: "Album", artists: ["Artist"], imageURL: nil, uri: "spotify:album:album-1"))
+
     private static func song(_ id: String) throws -> MusicTrack {
         guard case .track(let track) = PlaylistBrowsingTestFixtures.track(id: id).content else {
             throw XCTSkip("the fixture is not a song")

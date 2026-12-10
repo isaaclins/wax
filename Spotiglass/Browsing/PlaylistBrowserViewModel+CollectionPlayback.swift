@@ -194,11 +194,23 @@ extension PlaylistBrowserViewModel {
         return detail.tracks
     }
 
+    /// Every song of the album that can go into a playlist, in its order, read page after page
+    /// until the service has no more (#1136). Never the open album page's rows: a page reads only
+    /// the album's first six pages, and its rows can't tell whether there were more (a song the
+    /// service can't read is left out of them), so a box set's songs past 300 were left out
+    /// without a word. Add to Queue doesn't need this: it takes at most 100 songs.
+    func wholeAlbumSongURIs(of album: PlayableCollection) async throws -> [String] {
+        // try?: without the profile the album loads unrelinked, as on the album page.
+        let market = try? await api.currentUserProfile().country
+        return TrackRowViewModel.numberedTopTracks(try await api.wholeAlbumTracks(albumID: album.id, market: market))
+            .compactMap(\.playableURI)
+    }
+
     private func albumTracks(albumID: String) async throws -> [MusicTrack] {
         // As the album page asks: in the account's market, so Spotify relinks what it can.
         // try?: without the profile the album loads unrelinked, as on the album page.
         let market = try? await api.currentUserProfile().country
-        return try await api.albumTracks(albumID: albumID, market: market, limit: 50)
+        return try await api.albumTracks(albumID: albumID, market: market, limit: MusicBrowsingWholeAlbum.pageSize)
     }
 }
 

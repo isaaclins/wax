@@ -311,6 +311,32 @@ enum SidebarPinDrop {
     }
 }
 
+extension SidebarPinDrop {
+    /// A drop on a playlist row that takes songs: the songs go in (#1058), and so do the songs of
+    /// a dropped album (#1136); anything else is pinned with `pin`, as on every sidebar row.
+    @MainActor
+    static func takeOnPlaylist(
+        _ providers: [NSItemProvider], pasteboard: NSPasteboard,
+        addSongs: ([SongDragTransfer]) -> Void,
+        addAlbums: @escaping ([PinnedItem]) -> Void,
+        pin: (([PinnedItemTransfer]) -> Bool)?
+    ) -> Bool {
+        let songs = SongDragTransfer.songs(on: pasteboard)
+        if !songs.isEmpty {
+            addSongs(songs)
+            return true
+        }
+        return take(providers, pasteboard: pasteboard) { dropped in
+            let albums = dropped.map(\.item).filter { $0.kind == .album }
+            guard albums.isEmpty else {
+                addAlbums(albums)
+                return true
+            }
+            return pin?(dropped) ?? false
+        }
+    }
+}
+
 extension NSItemProvider {
     /// The pin this provider holds; nil when it holds none or it can't be read.
     fileprivate func loadPinnedItemTransfer() async -> PinnedItemTransfer? {

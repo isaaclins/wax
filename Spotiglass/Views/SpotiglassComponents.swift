@@ -270,37 +270,40 @@ extension View {
     }
 }
 
-// MARK: - Hover-pressable modifier (for non-Button views)
+// MARK: - Card hover and press
 
-/// Adds a tuned hover + press spring scale to any view. Use when the view
-/// can't be a `Button` (custom gestures, drag handles) but should still feel
-/// like a Spotiglass control.
-struct HoverPressableModifier: ViewModifier {
-    var hoverScale: CGFloat = 1.03
-    var pressScale: CGFloat = 0.95
+/// The small grow under the pointer that Home's tiles and cards have. Hover only: the press is
+/// ``PressableCardButtonStyle``'s.
+struct HoverScaleModifier: ViewModifier {
+    var scale: CGFloat = 1.03
 
     @State private var isHovering = false
-    @State private var isPressed = false
 
     func body(content: Content) -> some View {
         content
-            .scaleEffect(isPressed ? pressScale : (isHovering ? hoverScale : 1.0))
+            .scaleEffect(isHovering ? scale : 1.0)
             .onHover { isHovering = $0 }
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { _ in isPressed = true }
-                    .onEnded { _ in isPressed = false }
-            )
             .animation(SpotiglassMotion.controlSpring, value: isHovering)
-            .animation(SpotiglassMotion.controlSpring, value: isPressed)
+    }
+}
+
+/// A plain button that shrinks a little while it is pressed. The press comes from the button
+/// itself: the cards read it from a drag gesture of their own, which took every mouse drag that
+/// started on them, so a card could never be dragged to the sidebar (#1136).
+struct PressableCardButtonStyle: ButtonStyle {
+    var pressScale: CGFloat = 0.97
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? pressScale : 1.0)
+            .animation(SpotiglassMotion.controlSpring, value: configuration.isPressed)
     }
 }
 
 extension View {
-    /// Adds a consistent hover/press spring scale. Equivalent feel to
-    /// ``SpotiglassPillStyle`` for views that aren't buttons.
-    func hoverPressable(hoverScale: CGFloat = 1.03, pressScale: CGFloat = 0.95) -> some View {
-        modifier(HoverPressableModifier(hoverScale: hoverScale, pressScale: pressScale))
+    /// Grows the view a little under the pointer, as Home's tiles and cards do.
+    func hoverScale(_ scale: CGFloat = 1.03) -> some View {
+        modifier(HoverScaleModifier(scale: scale))
     }
 }
 

@@ -627,6 +627,10 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
         try await albumTracks(albumID: albumID, upTo: max(1, limit))
     }
 
+    func wholeAlbumTracks(albumID: String, market: String?) async throws -> [MusicTrack] {
+        try await albumTracks(albumID: albumID, upTo: MusicBrowsingWholeAlbum.songLimit)
+    }
+
     private func albumTracks(albumID: String, upTo cap: Int) async throws -> [MusicTrack] {
         // The catalog's album, all its songs, whichever ID opened it (#658).
         let (album, saved) = try await pageAlbum(id: albumID)

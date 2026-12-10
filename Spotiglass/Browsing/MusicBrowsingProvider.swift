@@ -179,6 +179,10 @@ protocol MusicBrowsingProvider {
     /// `albumTracks` for mocks; the live client uses a true `maxPages: 1` call so each selected
     /// album contributes at most one HTTP request.
     func albumTracksFirstPage(albumID: String, market: String?, limit: Int) async throws -> [MusicTrack]
+    /// Every song of the album, page after page until the service has no more (up to
+    /// ``MusicBrowsingWholeAlbum/songLimit``): what a whole-album add puts in (#1136). The album
+    /// page reads at most six pages. Default-implemented against `albumTracks` for mocks.
+    func wholeAlbumTracks(albumID: String, market: String?) async throws -> [MusicTrack]
     /// What an artist page shows beyond its releases when the service has it: the artist's top
     /// songs and what the listener saved from them (#658). `nil` (the default, and Spotify) keeps
     /// the page as it was: songs found through search or the albums, and no library section.
@@ -255,6 +259,10 @@ extension MusicBrowsingProvider {
 
     func albumTracksFirstPage(albumID: String, market: String?, limit: Int) async throws -> [MusicTrack] {
         try await albumTracks(albumID: albumID, market: market, limit: limit)
+    }
+
+    func wholeAlbumTracks(albumID: String, market: String?) async throws -> [MusicTrack] {
+        try await albumTracks(albumID: albumID, market: market, limit: MusicBrowsingWholeAlbum.pageSize)
     }
 
     func artistPageExtras(id: String) async throws -> MusicArtistPageExtras? { nil }
@@ -439,4 +447,11 @@ struct MusicPlaylistTracksRead {
             pages = min(pages * 2, cap)
         }
     }
+}
+
+/// How a whole album is read for an add (#1136).
+enum MusicBrowsingWholeAlbum {
+    static let pageSize = 50
+    /// Only a guard against a service that never says it is done: no real album comes close.
+    static let songLimit = 10_000
 }

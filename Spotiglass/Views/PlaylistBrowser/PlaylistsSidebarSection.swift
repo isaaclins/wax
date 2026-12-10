@@ -156,14 +156,23 @@ struct PlaylistsSidebarSectionContent: View {
             PinnedItemDragPill(item: .playlist(summary))
         }
         // Songs dropped on a playlist the account can edit go into it, as with Add to Playlist
-        // (#1058). Anything else dropped on the row (an album, an artist, a playlist, a song on a
-        // playlist that doesn't take songs) is pinned, as on every sidebar row (#1081).
+        // (#1058), and so do the songs of an album dropped there (#1136). Anything else dropped on
+        // the row (an artist, a playlist, a song or album on a playlist that doesn't take songs) is
+        // pinned, as on every sidebar row (#1081).
         .modifier(
-            PlaylistRowSongDrop(isOn: viewModel.acceptsSongDrops(playlistID: playlist.id)) { [viewModel] songs in
-                Task {
-                    await viewModel.addDroppedSongs(songs, playlistID: summary.id, playlistName: summary.name)
+            PlaylistRowSongDrop(
+                isOn: viewModel.acceptsSongDrops(playlistID: playlist.id),
+                add: { [viewModel] songs in
+                    Task {
+                        await viewModel.addDroppedSongs(songs, playlistID: summary.id, playlistName: summary.name)
+                    }
+                },
+                addAlbums: { [viewModel] albums in
+                    Task {
+                        await viewModel.addDroppedAlbums(albums, playlistID: summary.id, playlistName: summary.name)
+                    }
                 }
-            }
+            )
         )
         .contextMenu {
             let menu = CollectionMenu.menu(
@@ -240,14 +249,15 @@ struct PlaylistsSidebarSectionContent: View {
     }
 }
 
-/// Takes songs dropped on a playlist row (#1058). While songs are over it, the sidebar marks the
-/// row with the system's drop highlight, as Music and Finder do; a highlight of our own drew
-/// under it and never showed. Off for playlists the account can't edit: a drop there pins, as
-/// anywhere else on the sidebar. A drag that carries no songs (an album, an artist, a playlist)
-/// pins on these rows too (#1081).
+/// Takes songs dropped on a playlist row (#1058), and the songs of an album dropped there (#1136).
+/// While songs are over it, the sidebar marks the row with the system's drop highlight, as Music
+/// and Finder do; a highlight of our own drew under it and never showed. Off for playlists the
+/// account can't edit: a drop there pins, as anywhere else on the sidebar. A drag that carries
+/// no songs and no album (an artist, a playlist) pins on these rows too (#1081).
 private struct PlaylistRowSongDrop: ViewModifier {
     let isOn: Bool
     let add: ([SongDragTransfer]) -> Void
+    let addAlbums: ([PinnedItem]) -> Void
     @Environment(\.sidebarPinDrop) private var pin
 
     func body(content: Content) -> some View {
@@ -258,14 +268,9 @@ private struct PlaylistRowSongDrop: ViewModifier {
                 // `dropDestination(for: SongDragTransfer.self)` always got an empty list and the
                 // drop did nothing.
                 .onDrop(of: [.spotiglassSong, .spotiglassPinnedItem], isTargeted: nil) { providers in
-                    let pasteboard = NSPasteboard(name: .drag)
-                    let songs = SongDragTransfer.songs(on: pasteboard)
-                    if !songs.isEmpty {
-                        add(songs)
-                        return true
-                    }
-                    guard let pin else { return false }
-                    return SidebarPinDrop.take(providers, pasteboard: pasteboard, pin: pin)
+                    SidebarPinDrop.takeOnPlaylist(
+                        providers, pasteboard: NSPasteboard(name: .drag), addSongs: add, addAlbums: addAlbums,
+                        pin: pin)
                 }
         } else {
             content.modifier(SidebarPinDropTarget())
