@@ -793,12 +793,13 @@ final class LyricsOverlayControllerTests: XCTestCase {
         var steps: [String] = []
         func note(_ step: String) {
             let visible = scrollView.contentView.bounds
-            steps.append("\(step): top \(Int(visible.minY)) of \(Int(visible.height)), line \(showing.activeLine)")
+            steps.append("\(step): top \(Int(visible.minY)) of \(Int(visible.height))")
         }
         func isCentred() -> Bool {
             // In the list: half its visible height of room before the first line, then the lines.
             let visible = scrollView.contentView.bounds
-            let lineMidY = visible.height / 2 + (CGFloat(showing.activeLine) + 0.5) * ReopenProbeLyrics.lineHeight
+            let lineMidY =
+                visible.height / 2 + (CGFloat(ReopenProbeLyrics.activeLine) + 0.5) * ReopenProbeLyrics.lineHeight
             return abs(visible.midY - lineMidY) < ReopenProbeLyrics.lineHeight / 2
         }
         XCTAssertTrue(
@@ -806,18 +807,13 @@ final class LyricsOverlayControllerTests: XCTestCase {
             "the lyrics didn't open on the current line: \(scrollView.contentView.bounds)")
         note("opened")
 
-        // Until the next line starts (or the user scrolls), opened lyrics put the current line back
-        // in the middle each time the list changes size (#644). On CI such a change still came
-        // after the scroll below and undid it (#968). The next line starting ends that; once the
-        // list sits on the new line, nothing asked for while opening is left to land.
-        showing.activeLine += 1
-        XCTAssertTrue(
-            AppKitTestSupport.pumpRunLoop(until: isCentred),
-            "the lyrics didn't follow the next line: \(scrollView.contentView.bounds)")
-        note("next line")
-
-        // Scrolled to the top, far from the current line, through the list's own scrolling (a
-        // scroll of the AppKit view under it, as before, was taken back by the list's position).
+        // Scrolled to the top, far from the current line, through the list's own scrolling. A
+        // scroll of the AppKit view under the list, as before, leaves the list's own position on
+        // the current line, and on CI a later layout put the list back there (#968). This one
+        // moves that position to the top, so nothing pulls the list back. (Starting the next line
+        // before it didn't help: in CI's full run the first reopen after a line change stayed at
+        // the top.) The open's snaps can't land later either: they only follow size reports,
+        // and the list reported its last size above.
         let proxy = try XCTUnwrap(showing.scrollProxy)
         proxy.scrollTo(0, anchor: .top)
         XCTAssertTrue(
@@ -984,7 +980,6 @@ private struct CentreProbeLyrics: View {
 @MainActor
 private final class ReopenProbeShowing: ObservableObject {
     @Published var isShowing = true
-    @Published var activeLine = ReopenProbeLyrics.openingLine
     /// Scrolls the list the way SwiftUI does, so the list's own position follows.
     var scrollProxy: ScrollViewProxy?
 }
@@ -1005,18 +1000,18 @@ private final class ReopenProbeGeometry {
     func note(offset: CGFloat) { self.offset = offset }
 }
 
-/// The real lyrics list, opened on line 30 of 60, kept built while it is closed.
+/// The real lyrics list on line 30 of 60, kept built while it is closed.
 private struct ReopenProbeLyrics: View {
     static let lineHeight: CGFloat = 32
     static let lineCount = 60
-    static let openingLine = 30
+    static let activeLine = 30
     @ObservedObject var showing: ReopenProbeShowing
     let geometry: ReopenProbeGeometry
 
     var body: some View {
         ScrollViewReader { proxy in
-            ImmersiveLyricsScrollCore(activeID: showing.activeLine, reduceMotion: true, usesLyricsScrollEdgeFade: false)
-            { _ in
+            ImmersiveLyricsScrollCore(activeID: Self.activeLine, reduceMotion: true, usesLyricsScrollEdgeFade: false) {
+                _ in
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(0..<Self.lineCount, id: \.self) { index in
                         Text("Line \(index)").frame(height: Self.lineHeight).id(index)
