@@ -1,0 +1,269 @@
+// Drags songs out of a playlist onto sidebar playlists with the real pointer, several in a row,
+// and checks what each drop added (#1134).
+//
+// A drag that lands in another view only runs with the pointer itself: macOS tracks the drag
+// session from the real mouse, so this can't run in the unit tests. It moves the pointer, clicks
+// and drags in the app's main window, so leave the mouse alone while it runs.
+//
+// usage: drag_check <pid> <mock-base-url>
+// Needs screenshot mode's fresh sample library (`stop`, then `start`). Sizes the main window so
+// Night Drive's eight songs fit, opens Night Drive, then, without clicking anywhere in between:
+//   - drags four songs, one at a time, onto three playlists,
+//   - selects three songs and drags them onto Gym together,
+//   - presses one row once.
+// After each drop it reads the playlists back from the stand-in: the dropped songs, and only those,
+// must have been added, and Night Drive's order must not have changed. The press must select only
+// the row pressed. Exits 1 at the first drop or press that went wrong.
+import AppKit
+import ApplicationServices
+import Foundation
+
+func fail(_ message: String, code: Int32 = 1) -> Never {
+    FileHandle.standardError.write("drag_check: \(message)\n".data(using: .utf8)!)
+    exit(code)
+}
+
+let arguments = CommandLine.arguments
+guard arguments.count == 3, let pid = pid_t(arguments[1]), let base = URL(string: arguments[2]) else {
+    fail("usage: drag_check <pid> <mock-base-url>", code: 2)
+}
+
+// MARK: The stand-in's playlists
+
+func get(_ path: String) -> [String: Any] {
+    var request = URLRequest(url: base.appendingPathComponent(path))
+    request.setValue("Bearer screenshot-mode", forHTTPHeaderField: "Authorization")
+    let done = DispatchSemaphore(value: 0)
+    var body: Data?
+    URLSession.shared.dataTask(with: request) { data, _, _ in
+        body = data
+        done.signal()
+    }.resume()
+    done.wait()
+    guard let body, let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+        fail("no answer from the stand-in for \(path)")
+    }
+    return json
+}
+
+let playlistIDs: [String: String] = {
+    let items = get("v1/me/playlists").items
+    return Dictionary(uniqueKeysWithValues: items.compactMap { item in
+        guard let name = item["name"] as? String, let id = item["id"] as? String else { return nil }
+        return (name, id)
+    })
+}()
+
+func songs(in playlist: String) -> [String] {
+    guard let id = playlistIDs[playlist] else { fail("the stand-in has no playlist \(playlist)") }
+    return get("v1/playlists/\(id)/items").items.compactMap { ($0["track"] as? [String: Any])?["name"] as? String }
+}
+
+extension Dictionary where Key == String, Value == Any {
+    var items: [[String: Any]] { self["items"] as? [[String: Any]] ?? [] }
+}
+
+// MARK: The app's window, through Accessibility
+
+func value(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success ? value : nil
+}
+
+func children(_ element: AXUIElement) -> [AXUIElement] {
+    value(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+}
+
+func role(_ element: AXUIElement) -> String { value(element, kAXRoleAttribute) as? String ?? "" }
+
+func frame(_ element: AXUIElement) -> CGRect {
+    var origin = CGPoint.zero, size = CGSize.zero
+    if let position = value(element, kAXPositionAttribute) { AXValueGetValue(position as! AXValue, .cgPoint, &origin) }
+    if let extent = value(element, kAXSizeAttribute) { AXValueGetValue(extent as! AXValue, .cgSize, &size) }
+    return CGRect(origin: origin, size: size)
+}
+
+func texts(in element: AXUIElement) -> [String] {
+    let own = [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute].compactMap { value(element, $0) as? String }
+    return own + children(element).flatMap(texts(in:))
+}
+
+func outlines(in element: AXUIElement) -> [AXUIElement] {
+    role(element) == kAXOutlineRole ? [element] : children(element).flatMap(outlines(in:))
+}
+
+func rows(of outline: AXUIElement) -> [AXUIElement] { children(outline).filter { role($0) == kAXRowRole } }
+
+let app = AXUIElementCreateApplication(pid)
+guard AXIsProcessTrusted() else { fail("Accessibility isn't allowed for this terminal") }
+
+func mainWindow() -> AXUIElement {
+    guard let window = value(app, kAXMainWindowAttribute), CFGetTypeID(window) == AXUIElementGetTypeID() else {
+        fail("no main window (is the app running and its main window open?)")
+    }
+    return window as! AXUIElement
+}
+
+/// The sidebar's list and the page's song list.
+func lists() -> (sidebar: AXUIElement, songs: AXUIElement?) {
+    let all = outlines(in: mainWindow())
+    guard let sidebar = all.first(where: { value($0, kAXDescriptionAttribute) as? String == "Sidebar" }) else {
+        fail("no sidebar in the main window")
+    }
+    return (sidebar, all.first { !CFEqual($0, sidebar) })
+}
+
+/// The middle of the sidebar row of `playlist` ("Gym, 6 tracks").
+func sidebarRow(_ playlist: String) -> CGPoint {
+    guard let row = rows(of: lists().sidebar).first(where: { texts(in: $0).contains { $0.hasPrefix(playlist + ",") } })
+    else { fail("no sidebar row for \(playlist)") }
+    let box = frame(row)
+    return CGPoint(x: box.minX + min(80, box.width / 2), y: box.midY)
+}
+
+/// The song list's rows, in Night Drive's order.
+func songRows(count: Int) -> [AXUIElement] {
+    guard let list = lists().songs else { fail("no song list on the page") }
+    let all = rows(of: list)
+    guard all.count >= count else { fail("the song list shows \(all.count) rows, not Night Drive's \(count)") }
+    let visible = frame(list)
+    let songs = Array(all.prefix(count))
+    guard songs.allSatisfy({ frame($0).maxY <= visible.maxY }) else {
+        fail("not all of Night Drive's songs are on screen: make the window taller")
+    }
+    return songs
+}
+
+/// Where a press on a song row lands: the empty middle of the row, clear of the title, artist
+/// and album links.
+func songPoint(_ name: String, order: [String]) -> CGPoint {
+    guard let index = order.firstIndex(of: name) else { fail("Night Drive has no \(name)") }
+    let box = frame(songRows(count: order.count)[index])
+    return CGPoint(x: box.minX + box.width * 0.55, y: box.midY)
+}
+
+// MARK: The pointer
+
+let source = CGEventSource(stateID: .hidSystemState)
+var pointer = CGPoint.zero
+
+func post(_ type: CGEventType, _ point: CGPoint, flags: CGEventFlags = [], clicks: Int64 = 1) {
+    guard let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+    else { fail("couldn't make a mouse event") }
+    event.setIntegerValueField(.mouseEventDeltaX, value: Int64((point.x - pointer.x).rounded()))
+    event.setIntegerValueField(.mouseEventDeltaY, value: Int64((point.y - pointer.y).rounded()))
+    if type != .mouseMoved { event.setIntegerValueField(.mouseEventClickState, value: clicks) }
+    event.flags = flags
+    event.post(tap: .cghidEventTap)
+    pointer = point
+}
+
+func pause(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
+
+func click(_ point: CGPoint, flags: CGEventFlags = []) {
+    post(.mouseMoved, point)
+    pause(0.15)
+    post(.leftMouseDown, point, flags: flags)
+    pause(0.08)
+    post(.leftMouseUp, point, flags: flags)
+    pause(0.4)
+}
+
+/// A drag as a hand makes it: press, a small move past the drag threshold, a short hold while the
+/// drag starts, a glide to the target, a moment over it so it lights up, release.
+func drag(from start: CGPoint, to end: CGPoint) {
+    post(.mouseMoved, start)
+    pause(0.25)
+    post(.leftMouseDown, start)
+    pause(0.3)
+    let side = CGPoint(x: start.x - 14, y: start.y)
+    for step in 1...14 {
+        post(.leftMouseDragged, CGPoint(x: start.x - CGFloat(step), y: start.y))
+        pause(0.02)
+    }
+    for _ in 1...25 {
+        post(.leftMouseDragged, side)
+        pause(0.025)
+    }
+    for step in 1...80 {
+        let t = CGFloat(step) / 80
+        post(.leftMouseDragged, CGPoint(x: side.x + (end.x - side.x) * t, y: side.y + (end.y - side.y) * t))
+        pause(0.015)
+    }
+    for wiggle in 0..<16 {
+        post(.leftMouseDragged, CGPoint(x: end.x + CGFloat(wiggle % 2), y: end.y))
+        pause(0.025)
+    }
+    post(.leftMouseUp, end)
+    pause(0.4)
+    post(.mouseMoved, CGPoint(x: end.x + 3, y: end.y))
+}
+
+// MARK: The run
+
+func waitFor(_ what: String, timeout: Double = 6, _ condition: () -> Bool) {
+    let deadline = Date().addingTimeInterval(timeout)
+    while !condition() {
+        guard Date() < deadline else { fail(what) }
+        pause(0.2)
+    }
+}
+
+let order = songs(in: "Night Drive")
+guard order.count == 8 else { fail("Night Drive has \(order.count) songs: run stop, then start, for the sample library") }
+
+NSRunningApplication(processIdentifier: pid)?.activate()
+pause(1)
+// Room for all of Night Drive's songs. A full-screen window keeps its size, and that is room enough.
+// The first size a window gets after launch can come back clamped, so it is set until it holds.
+// At the right edge of the screen, clear of alerts macOS centers or leaves at the left.
+var size = CGSize(width: 1320, height: 860)
+var origin = CGPoint(x: max(0, (NSScreen.main?.frame.width ?? 1440) - size.width - 20), y: 60)
+for _ in 1...5 where frame(mainWindow()) != CGRect(origin: origin, size: size) {
+    AXUIElementSetAttributeValue(mainWindow(), kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &origin)!)
+    AXUIElementSetAttributeValue(mainWindow(), kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!)
+    pause(0.5)
+}
+click(sidebarRow("Night Drive"))
+waitFor("Night Drive's songs never showed") { (lists().songs.map(rows(of:))?.count ?? 0) >= order.count }
+pause(0.5)
+
+/// Drags `dragged` (pressing on `from`, with the songs already selected) onto `playlist` and checks
+/// the drop added exactly those songs, in Night Drive's order.
+func dropAndCheck(_ dragged: [String], from: String, onto playlist: String) {
+    let before = songs(in: playlist)
+    if let already = dragged.first(where: before.contains) {
+        fail("\(playlist) already has \(already): run stop, then start, for a fresh sample library")
+    }
+    let expected = before + order.filter(dragged.contains)
+    drag(from: songPoint(from, order: order), to: sidebarRow(playlist))
+    waitFor("dragging \(dragged) onto \(playlist) left it with \(songs(in: playlist)), not \(expected)") {
+        songs(in: playlist) == expected
+    }
+    let now = songs(in: "Night Drive")
+    guard now == order else { fail("after the drop onto \(playlist), Night Drive changed to \(now)") }
+    print("  \(dragged.joined(separator: " + ")) -> \(playlist): added")
+}
+
+print("drags, one after another:")
+dropAndCheck(["Instant Crush"], from: "Instant Crush", onto: "Deep Focus")
+dropAndCheck(["Let It Happen"], from: "Let It Happen", onto: "Late Night Coding")
+dropAndCheck(["Lisztomania"], from: "Lisztomania", onto: "Sunday Reset")
+dropAndCheck(["Heat Waves"], from: "Heat Waves", onto: "Deep Focus")
+
+let selected = ["Nightcall", "Instant Crush", "Let It Happen"]
+click(songPoint(selected[0], order: order))
+for name in selected.dropFirst() { click(songPoint(name, order: order), flags: .maskCommand) }
+dropAndCheck(selected, from: selected[1], onto: "Gym")
+
+// A press right after a drop is a new click: it selects the row pressed and nothing else.
+click(songPoint("D.A.N.C.E", order: order))
+pause(0.5)
+guard let list = lists().songs else { fail("no song list on the page") }
+let picked = (value(list, kAXSelectedRowsAttribute) as? [AXUIElement]) ?? []
+let rowIndex = rows(of: list).firstIndex { row in picked.count == 1 && CFEqual(row, picked[0]) }
+guard picked.count == 1, rowIndex == order.firstIndex(of: "D.A.N.C.E") else {
+    fail("a press on D.A.N.C.E after the drops selected \(picked.count) rows, not that row alone")
+}
+print("  press on D.A.N.C.E: selects that row alone")
+print("all drops landed")
