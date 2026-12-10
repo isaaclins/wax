@@ -112,9 +112,7 @@ extension PlaylistBrowserViewModel {
             var crossed =
                 reorderGenerationByPlaylistID[playlist.id] != reorderGeneration || reorderingPlaylistID == playlist.id
             if crossed {
-                if session == detailSession,
-                    case .playlist(let shown)? = detailState.currentValue, shown.playlist.id == playlist.id
-                {
+                if session == detailSession, showsRowsBeingSaved(playlist.id) {
                     if case .refreshing(let content) = detailState { detailState = .loaded(content) }
                     if reorderingPlaylistID == playlist.id { playlistsWithReadLeftOut.insert(playlist.id) }
                     return
@@ -240,6 +238,16 @@ extension PlaylistBrowserViewModel {
 
     /// The header row with the sidebar's count when a newer one arrived while the tracks
     /// loaded (Apple Music counts arrive after the listing, #407).
+    /// Whether the page shows `playlistID` as an edit from here left it: its rows, or the empty
+    /// page a removal of every song showed while that removal saves (#1121).
+    private func showsRowsBeingSaved(_ playlistID: String) -> Bool {
+        if case .playlist(let shown)? = detailState.currentValue { return shown.playlist.id == playlistID }
+        if case .empty = detailState {
+            return reorderingPlaylistID == playlistID && sidebarSelection == .playlist(playlistID)
+        }
+        return false
+    }
+
     func withSidebarTrackCount(_ row: PlaylistRowViewModel) -> PlaylistRowViewModel {
         guard api.listsPlaylistsWithoutTrackCounts,
             let summary = playlistsByID[row.id], summary.trackCount != row.trackCount
