@@ -463,7 +463,10 @@ struct MusicKitContentSource: AppleMusicContentSource {
 
     func storefrontCountryCode() async throws -> String {
         try await Self.logged("storefront read") { () async throws -> String in
-            try await MusicDataRequest.currentCountryCode
+            let code = try await MusicDataRequest.currentCountryCode
+            // Copy Link opens the item in the account's own country (#1067).
+            MusicShareLink.remember(storefront: code)
+            return code
         }
     }
 

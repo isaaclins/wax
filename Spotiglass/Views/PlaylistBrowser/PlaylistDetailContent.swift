@@ -867,6 +867,8 @@ struct TrackOpsMenuItems: View {
             EmptyView()
         }
 
+        SongsCopyLinkMenuItem(uris: targets.map(\.playableURI))
+
         if actions.contains(.copyURI),
             let uri = Self.copyableSpotifyURI(copyableURI)
         {
@@ -1045,6 +1047,10 @@ struct LibraryHeaderPinningModifier: ViewModifier {
                         onToggleAlbumLibrary()
                     }
                     .disabled(albumLibraryState == .unavailable)
+                    Divider()
+                }
+                if let link = MusicShareLink.forPin(headerPinnedItem) {
+                    CopyLinkMenuItem(link: link)
                     Divider()
                 }
                 if isHeaderPinned {

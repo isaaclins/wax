@@ -172,6 +172,27 @@ final class AppleMusicContentRatings: @unchecked Sendable {
         return lock.withLock { artworkByCatalogID.value(forKey: catalogID) }
     }
 
+    /// The catalog release a saved song, or a library playlist or album row, names once it is
+    /// known (Copy Link, #1067); `nil` for an upload, a catalog song or one not worked out yet.
+    /// Library rows carry only a persistent ID, so their release comes from the library read
+    /// that runs before they're shown.
+    func catalogReleaseID(ofSongID songID: String) -> String? {
+        lock.withLock {
+            let persistentID: String
+            switch releasesBySongID.value(forKey: songID) {
+            case .catalog(let id)?: return id
+            case .librarySong(let id)?: persistentID = id
+            case .libraryRow?: persistentID = songID
+            case .none?: return nil
+            case nil:
+                guard MusicKitLibraryLookup.isPersistentID(songID) else { return nil }
+                persistentID = songID
+            }
+            guard case .release(let id)? = librarySongsByPersistentID.value(forKey: persistentID) else { return nil }
+            return id
+        }
+    }
+
     private enum ReleaseID {
         case catalog(String)
         /// A catalog song, or a library song a library read found names none (an upload).

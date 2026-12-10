@@ -84,6 +84,7 @@ enum CollectionMenuEntry: Equatable {
     case goToArtist
     case editPlaylistName
     case deletePlaylist
+    case copyLink
     case pin
     case unpin
 }
@@ -97,6 +98,8 @@ struct CollectionMenu: Equatable {
     }
 
     let sections: [[CollectionMenuEntry]]
+    /// What Copy Link copies, or why it can't (#1067); `nil` leaves Copy Link out.
+    var link: MusicShareLink?
 
     var entries: [CollectionMenuEntry] { sections.flatMap { $0 } }
 
@@ -107,7 +110,8 @@ struct CollectionMenu: Equatable {
         isPinned: Bool,
         canRename: Bool,
         canDelete: Bool,
-        canPlay: Bool = false
+        canPlay: Bool = false,
+        link: MusicShareLink? = nil
     ) -> CollectionMenu {
         var sections: [[CollectionMenuEntry]] = []
         // Play, Shuffle and Add to Queue come first, as in Spotify's and the Music app's menus.
@@ -121,8 +125,32 @@ struct CollectionMenu: Equatable {
         if case .playlist = target, canRename {
             sections.append(canDelete ? [.editPlaylistName, .deletePlaylist] : [.editPlaylistName])
         }
+        if link != nil {
+            sections.append([.copyLink])
+        }
         sections.append([isPinned ? .unpin : .pin])
-        return CollectionMenu(sections: sections)
+        return CollectionMenu(sections: sections, link: link)
+    }
+
+    /// The entry's title in this menu: Copy Link says why when there is nothing to copy.
+    func title(for entry: CollectionMenuEntry, placement: Placement, locale: Locale? = nil) -> String {
+        guard entry == .copyLink, link == .libraryOnly else {
+            return Self.title(for: entry, placement: placement, locale: locale)
+        }
+        guard let locale else { return SpotiglassL10n.string("share.copyLink.libraryOnly") }
+        return SpotiglassL10n.string("share.copyLink.libraryOnly", locale: locale)
+    }
+
+    func isEnabled(_ entry: CollectionMenuEntry) -> Bool {
+        entry != .copyLink || link?.url != nil
+    }
+
+    /// Puts the item's link on the clipboard; false when it has none.
+    @discardableResult
+    func copyLink(to pasteboard: NSPasteboard = .general) -> Bool {
+        guard let url = link?.url else { return false }
+        MusicShareLink.copy(url.absoluteString, to: pasteboard)
+        return true
     }
 
     /// `locale` is for views that follow a language switch on their own (the pinned rows).
@@ -133,6 +161,7 @@ struct CollectionMenu: Equatable {
             case .shuffle: "menu.playback.shuffle"
             case .addToQueue: "browser.addToQueue"
             case .goToArtist: "browser.collection.goToArtist"
+            case .copyLink: "share.copyLink"
             case .editPlaylistName: "browser.editPlaylistName"
             case .deletePlaylist: "browser.deletePlaylist"
             case .pin: "browser.pin"
@@ -186,7 +215,7 @@ final class CollectionPlaybackActions {
             }
         case .goToArtist:
             Task { await browser.openArtist(ofAlbum: collection) }
-        case .editPlaylistName, .deletePlaylist, .pin, .unpin:
+        case .editPlaylistName, .deletePlaylist, .copyLink, .pin, .unpin:
             return false
         }
         return true
@@ -210,11 +239,12 @@ struct CollectionMenuItems: View {
             }
             ForEach(section, id: \.self) { entry in
                 Button(
-                    CollectionMenu.title(for: entry, placement: placement),
+                    menu.title(for: entry, placement: placement),
                     role: entry == .deletePlaylist ? .destructive : nil
                 ) {
                     perform(entry)
                 }
+                .disabled(!menu.isEnabled(entry))
             }
         }
     }
@@ -312,8 +342,8 @@ struct CollectionContextMenuModifier: ViewModifier {
             )
             .accessibilityActions {
                 if parts.contains(.accessibilityActions) {
-                    ForEach(menu.entries, id: \.self) { entry in
-                        Button(CollectionMenu.title(for: entry, placement: .content)) {
+                    ForEach(menu.entries.filter(menu.isEnabled), id: \.self) { entry in
+                        Button(menu.title(for: entry, placement: .content)) {
                             perform(entry, on: target)
                         }
                     }
@@ -324,7 +354,8 @@ struct CollectionContextMenuModifier: ViewModifier {
     /// The menu as it is when it opens: pinned or not is read then, not when the card was drawn.
     private func appKitMenu(for target: CollectionMenuTarget) -> NSMenu {
         let isPinned = pinnedStore?.isPinned(id: target.pinnedItem.id) ?? false
-        return menu(for: target, isPinned: isPinned).appKitMenu(placement: .content) { perform($0, on: target) }
+        let menu = menu(for: target, isPinned: isPinned)
+        return menu.appKitMenu(placement: .content) { perform($0, on: target, menu: menu) }
     }
 
     private func menu(for target: CollectionMenuTarget, isPinned: Bool) -> CollectionMenu {
@@ -339,17 +370,20 @@ struct CollectionContextMenuModifier: ViewModifier {
             isPinned: isPinned,
             canRename: canRename,
             canDelete: canDelete,
-            canPlay: playbackActions != nil
+            canPlay: playbackActions != nil,
+            link: MusicShareLink.forPin(target.pinnedItem)
         )
     }
 
-    func perform(_ entry: CollectionMenuEntry, on target: CollectionMenuTarget) {
+    func perform(_ entry: CollectionMenuEntry, on target: CollectionMenuTarget, menu: CollectionMenu? = nil) {
         if let collection = target.playableCollection, playbackActions?.perform(entry, on: collection) == true {
             return
         }
         switch entry {
         case .play, .shuffle, .addToQueue, .goToArtist:
             return
+        case .copyLink:
+            (menu ?? self.menu(for: target, isPinned: false)).copyLink()
         case .editPlaylistName:
             guard case .playlist(let summary) = target else { return }
             Task { await browserViewModel.openPlaylistForNameEditing(summary) }
@@ -395,8 +429,14 @@ extension CollectionMenu {
         for (index, section) in sections.enumerated() {
             if index > 0 { menu.addItem(.separator()) }
             for entry in section {
-                menu.addItem(
-                    CollectionMenuAppKitItem(title: Self.title(for: entry, placement: placement)) { perform(entry) })
+                let item = CollectionMenuAppKitItem(title: title(for: entry, placement: placement)) { perform(entry) }
+                if !isEnabled(entry) {
+                    // Without an action AppKit shows it greyed: it only says why there is no link.
+                    item.target = nil
+                    item.action = nil
+                    item.isEnabled = false
+                }
+                menu.addItem(item)
             }
         }
         return menu
@@ -549,5 +589,54 @@ final class CollectionMenuAnchorView: NSView {
     /// doesn't clip to them, which no view does by default since macOS 14.
     private var shownRect: NSRect {
         bounds.intersection(visibleRect)
+    }
+}
+
+// MARK: - Copy Link (#1067)
+
+/// Copy Link for one item, greyed with the reason when it has no public link.
+struct CopyLinkMenuItem: View {
+    let link: MusicShareLink
+
+    var body: some View {
+        switch link {
+        case .link(let url):
+            Button(SpotiglassL10n.string("share.copyLink")) {
+                MusicShareLink.copy(url.absoluteString)
+            }
+        case .libraryOnly:
+            Button(SpotiglassL10n.string("share.copyLink.libraryOnly")) {}
+                .disabled(true)
+        }
+    }
+}
+
+/// Copy Link in a song menu. For a selection of several songs it copies one link per line, leaving
+/// out the songs that have none; those are looked up when it's chosen, not each time the menu is
+/// built for every selected row (#694).
+struct SongsCopyLinkMenuItem: View {
+    let uris: [String?]
+
+    var body: some View {
+        if uris.count == 1 {
+            if let link = MusicShareLink.forURI(uris[0]) {
+                CopyLinkMenuItem(link: link)
+            }
+        } else if uris.contains(where: { MusicPlayableURI.canonical($0) != nil }) {
+            Button(SpotiglassL10n.string("share.copyLinks")) {
+                // None of them has a public link: the Mac's alert sound says nothing was copied.
+                if !Self.copy(uris) { NSSound.beep() }
+            }
+        }
+    }
+
+    /// One link per line; false when none of the songs has one.
+    @discardableResult
+    static func copy(_ uris: [String?], to pasteboard: NSPasteboard = .general) -> Bool {
+        guard let text = MusicShareLink.clipboardText(for: uris.map { MusicShareLink.forURI($0) }) else {
+            return false
+        }
+        MusicShareLink.copy(text, to: pasteboard)
+        return true
     }
 }

@@ -181,18 +181,24 @@ struct PinnedSidebarLibraryRow: View {
             onUnpin: { pinnedStore?.unpin(id: item.id) }
         )
         .contextMenu {
-            // A pinned playlist or album plays, shuffles and queues like its card (#1068).
-            if let playbackActions, let collection = PlayableCollection(pin: item, artists: []) {
-                let menu = CollectionMenu.menu(
-                    for: .pinnable(item), isPinned: true, canRename: false, canDelete: false, canPlay: true)
-                ForEach(Array(menu.sections.dropLast().enumerated()), id: \.offset) { _, section in
-                    ForEach(section, id: \.self) { entry in
-                        Button(CollectionMenu.title(for: entry, placement: .sidebar, locale: spotiglassLocale)) {
-                            playbackActions.perform(entry, on: collection)
+            // A pinned playlist or album plays, shuffles and queues like its card (#1068), and
+            // every pin but Liked Songs has Copy Link (#1067).
+            let collection = playbackActions == nil ? nil : PlayableCollection(pin: item, artists: [])
+            let menu = CollectionMenu.menu(
+                for: .pinnable(item), isPinned: true, canRename: false, canDelete: false,
+                canPlay: collection != nil, link: MusicShareLink.forPin(item))
+            ForEach(Array(menu.sections.dropLast().enumerated()), id: \.offset) { _, section in
+                ForEach(section, id: \.self) { entry in
+                    Button(menu.title(for: entry, placement: .sidebar, locale: spotiglassLocale)) {
+                        if entry == .copyLink {
+                            menu.copyLink()
+                        } else if let collection {
+                            playbackActions?.perform(entry, on: collection)
                         }
                     }
-                    Divider()
+                    .disabled(!menu.isEnabled(entry))
                 }
+                Divider()
             }
             Button(SpotiglassL10n.string("browser.unpin.short", locale: spotiglassLocale)) {
                 pinnedStore?.unpin(id: item.id)
