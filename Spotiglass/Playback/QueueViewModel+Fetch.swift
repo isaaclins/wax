@@ -49,6 +49,7 @@ extension QueueViewModel {
             isRefreshInFlight = true
             isLoading = true
             let requestGeneration = queueSessionGeneration
+            let editSerial = queueEditSerial
             var queueChanged = false
             var responseApplied = false
             do {
@@ -58,6 +59,9 @@ extension QueueViewModel {
                     // request. Do not let its response become the next session's queue.
                 } else if isQueueSessionBoundary {
                     clearQueueSessionProjection()
+                } else if queueMovesInFlight > 0 || editSerial != queueEditSerial {
+                    // A move in the queue ran meanwhile (#1059): the read may show its songs
+                    // still out. The move reads the queue again once it is done.
                 } else {
                     queueChanged = lastFetchedQueue != fetchedQueue
                     lastFetchedQueue = fetchedQueue

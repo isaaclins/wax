@@ -62,6 +62,13 @@ protocol MusicQueueEditing: AnyObject {
     func clearUpcomingQueue() async throws -> QueueRemovalReceipt
     /// Puts the songs of a removal back where they were, counted from the current song.
     func restoreToQueue(_ receipt: QueueRemovalReceipt) async throws
+    /// Moves songs to another place in what plays next (#1059). `moving` names each song's place
+    /// in the upcoming list of the queue the listener saw (`seen`) and its URI, in list order;
+    /// `targets` are their places after the move, ascending, so they keep their order among
+    /// themselves. `nil` when nothing moved: the songs no longer line up with what the listener
+    /// saw (one started playing, the queue was replaced), or they already sit there.
+    func moveInQueue(_ moving: [QueueRemoval], to targets: [Int], seen: QueueSnapshot) async throws
+        -> QueueMoveReceipt?
 }
 
 /// One song to take out of the queue: its place in the upcoming list (0 is the song right
@@ -94,6 +101,64 @@ struct QueueRemovalReceipt: Equatable {
     }
 
     var count: Int { tracks.count }
+}
+
+/// What a move in the queue did, so Undo can put the songs back where they were (#1059).
+struct QueueMoveReceipt: Equatable {
+    /// The moved songs at their new places, in order.
+    let moved: [QueueRemoval]
+    /// Their places before the move, ascending, one per song.
+    let origins: [Int]
+    /// The queue right after the move, so an Undo after songs ended still finds them.
+    let after: QueueSnapshot
+
+}
+
+/// Where the songs of a move in the queue go (#1059).
+enum QueueMovePlan {
+    /// The rows at `sources` dragged to `destination` in a list of `count` rows, the way a list's
+    /// move reports it (`destination` is a place in the list before the move): the rows' places
+    /// ascending and where they land, side by side in their order. `nil` when nothing moves.
+    static func drop(_ sources: some Sequence<Int>, to destination: Int, count: Int) -> (
+        sources: [Int], targets: [Int]
+    )? {
+        let picked = Array(Set(sources)).sorted().filter { (0..<count).contains($0) }
+        guard !picked.isEmpty else { return nil }
+        let start = destination - picked.filter { $0 < destination }.count
+        let first = min(max(start, 0), count - picked.count)
+        let targets = picked.indices.map { first + $0 }
+        return targets == picked ? nil : (picked, targets)
+    }
+
+    /// The places of a move on the queue as it is now. When songs ended since the listener saw
+    /// the queue (`seen`), every place moves up by them; a moved song that started playing or
+    /// left the queue, or a queue that changed some other way, moves nothing (`nil`), and a
+    /// target that would fall before the first upcoming song lands on it.
+    static func lineUp(
+        _ moving: [QueueRemoval],
+        to targets: [Int],
+        upcomingURIs: [String?],
+        currentURI: String?,
+        seen: QueueSnapshot
+    ) -> (sources: [Int], targets: [Int])? {
+        guard !moving.isEmpty, moving.count == targets.count else { return nil }
+        let now = QueueSnapshot(current: seen.current == nil ? nil : currentURI, upcoming: upcomingURIs)
+        let before = QueueSnapshot(current: now.current == nil ? nil : seen.current, upcoming: seen.upcoming)
+        guard let ended = QueueRemovalPlan.endedCount(seen: before.all, now: now.all) else { return nil }
+        let shift = ended + (now.current == nil ? 0 : 1) - (before.current == nil ? 0 : 1)
+        let sources = moving.map { $0.position - shift }
+        guard
+            zip(sources, moving).allSatisfy({ position, song in
+                upcomingURIs.indices.contains(position) && QueueRemovalPlan.same(upcomingURIs[position], song.uri)
+            }),
+            zip(sources, sources.dropFirst()).allSatisfy({ $0 < $1 })
+        else { return nil }
+        let count = upcomingURIs.count
+        let moved = targets.sorted().enumerated().map { offset, target in
+            min(max(target - shift, offset), count - sources.count + offset)
+        }
+        return moved == sources ? nil : (sources, moved)
+    }
 }
 
 /// Which upcoming songs a removal takes out, worked out on the queue as it is now.
@@ -157,7 +222,7 @@ enum QueueRemovalPlan {
         }
     }
 
-    private static func same(_ lhs: String?, _ rhs: String?) -> Bool {
+    static func same(_ lhs: String?, _ rhs: String?) -> Bool {
         (MusicPlayableURI.canonical(lhs) ?? lhs) == (MusicPlayableURI.canonical(rhs) ?? rhs)
     }
 }

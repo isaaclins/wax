@@ -673,13 +673,16 @@ to tell it showed.
 These interactions aren't timed by `scripts/latency-test.sh`. Each says why, and what checks it
 instead.
 
-- **Dragging a song** to the sidebar to pin it, or within a playlist to reorder it. A drag is run
+- **Dragging a song** to the sidebar to pin it, within a playlist to reorder it, or within Up next
+  in Apple Music's queue (#1059). A drag is run
   by the window server with the real pointer: events the app posts to itself can't start one, and
   the probe won't move the real pointer on a Mac someone is using (or on GitHub's runner, where a
   run could move it too). What the drop does is checked instead. A reorder shows the new order
   before the service is asked
   (`PlaylistTrackReorderTests.testADroppedTrackShowsAtItsNewSpotAtOnceAndTheServiceGetsTheOrder`
-  holds the service's answer back and checks the rows already moved). A drop on the sidebar pins
+  holds the service's answer back and checks the rows already moved), and so does a drop in Up
+  next (`QueueMoveTests.testDraggingASongToTheTopPlaysItNext` checks the row's new place right
+  after the drop, before the player moved the song). A drop on the sidebar pins
   with the same `PinnedItemsStore.pin` that ⌘↩ in the palette uses, which `palette.pin` times
   (#797).
 - **A media key, Control Center or AirPods on Spotify.** macOS hands these to Spotify's player in

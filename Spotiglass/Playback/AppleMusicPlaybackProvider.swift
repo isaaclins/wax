@@ -69,6 +69,11 @@ protocol AppleMusicPlayerControlling: AnyObject {
     /// after another (#851). `isCurrent` is asked before each: once the session ended, the rest
     /// stay out.
     func restoreUpcoming(_ receipt: QueueRemovalReceipt, isCurrent: @escaping @MainActor () -> Bool) async throws
+    /// Moves the entries at `sources` in ``readUpcoming()`` (ascending) so they sit at `targets`
+    /// (ascending, places after the move), in their order (#1059): out at once, back in one
+    /// after another like an undo (#851). `isCurrent` is asked before each goes back in.
+    func moveUpcoming(from sources: [Int], to targets: [Int], isCurrent: @escaping @MainActor () -> Bool)
+        async throws
 }
 
 /// Apple Music behind ``MusicPlaybackProvider``, played by MusicKit's `ApplicationMusicPlayer`.
@@ -488,6 +493,33 @@ extension AppleMusicPlaybackProvider: MusicQueueEditing {
                     guard let self else { return false }
                     return self.session == session && !self.isSessionEnded
                 })
+        }
+    }
+
+    func moveInQueue(_ moving: [QueueRemoval], to targets: [Int], seen: QueueSnapshot) async throws
+        -> QueueMoveReceipt?
+    {
+        let session = session
+        return try await edit { [weak self, player] () async throws -> QueueMoveReceipt? in
+            let upcoming = player.readUpcoming().map(\.uri)
+            guard
+                let plan = QueueMovePlan.lineUp(
+                    moving, to: targets, upcomingURIs: upcoming, currentURI: player.readState().current?.uri,
+                    seen: seen)
+            else { return nil }
+            try await player.moveUpcoming(
+                from: plan.sources, to: plan.targets,
+                isCurrent: { [weak self] in
+                    guard let self else { return false }
+                    return self.session == session && !self.isSessionEnded
+                })
+            let after = QueueSnapshot(
+                current: player.readState().current?.uri, upcoming: player.readUpcoming().map(\.uri))
+            return QueueMoveReceipt(
+                moved: zip(plan.targets, plan.sources).map { QueueRemoval(position: $0, uri: upcoming[$1]) },
+                origins: plan.sources,
+                after: after
+            )
         }
     }
 

@@ -641,6 +641,47 @@ final class MusicKitApplicationPlayer: AppleMusicPlayerControlling {
         }
     }
 
+    // MARK: - Moving (#1059)
+
+    func moveUpcoming(from sources: [Int], to targets: [Int], isCurrent: @escaping @MainActor () -> Bool)
+        async throws
+    {
+        guard !starts.hidesRefusedQueue, sources.count == targets.count, !sources.isEmpty else { return }
+        noteEntries()
+        let entries = Array(player.queue.entries)
+        guard let currentID = player.queue.currentEntry?.id,
+            let currentIndex = entries.firstIndex(where: { $0.id == currentID })
+        else { return }
+        // The same places ``readUpcoming()`` counts: entries it shows, after the current one.
+        let upcoming = entries.indices.dropFirst(currentIndex + 1).filter { track(for: entries[$0], at: $0) != nil }
+        guard sources.allSatisfy(upcoming.indices.contains) else { return }
+        let indices = sources.map { upcoming[$0] }
+        PlaybackTrace.shared.command("moveInQueue", "\(indices.count) from \(indices) to \(targets)")
+        for index in indices.reversed() {
+            player.queue.entries.remove(at: index)
+        }
+        let taken = book.remove(at: indices, entryCount: entries.count)
+        let moving = AppleMusicQueueStarts<RestorePoint>.fresh(indices.map { entries[$0] })
+        // Back in one at a time, each once MusicKit took in the one before it, like an undo of a
+        // removal: songs inserted in a row without a wait stopped the playing song (#851).
+        try await adds.addInTurn(moving.count) { offset in
+            guard isCurrent() else { throw CancellationError() }
+            noteEntries()
+            let entries = Array(player.queue.entries)
+            guard
+                let currentIndex = player.queue.currentEntry.flatMap({ current in
+                    entries.firstIndex { $0.id == current.id }
+                })
+            else {
+                throw MusicPlaybackError(
+                    service: .appleMusic, reason: .notFound, detail: "Nothing plays to move the songs after")
+            }
+            let index = min(currentIndex + 1 + targets[offset], entries.count)
+            player.queue.entries.insert(moving[offset], at: index)
+            book.restore(taken.song(offset), at: [index], entryCount: entries.count)
+        }
+    }
+
     // MARK: - Mapping
 
     private func noteEntries() {
