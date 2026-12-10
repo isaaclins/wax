@@ -781,10 +781,12 @@ final class PlaylistTrackReorderTests: XCTestCase {
         let removal = viewModel.startRemovingRowsFromPlaylist(rows, playlistID: "pl1", playlistName: "Spotiglass test")
         guard case .empty = viewModel.detailState else { return XCTFail("the songs are still shown") }
         api.names.append("Five")
+        let reads = api.reads
         gate.open()
         await removal.value
 
         XCTAssertEqual(shownTitles(viewModel), ["Five"])
+        XCTAssertEqual(api.reads, reads + 1, "the page loaded again after the read that found the song")
         XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
     }
 

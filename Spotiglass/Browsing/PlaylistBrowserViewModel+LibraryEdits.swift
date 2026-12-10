@@ -355,8 +355,15 @@ extension PlaylistBrowserViewModel {
             // try?: a failed read keeps the empty page the service already confirmed.
             let items = try? await api.playlistTracks(playlistID: playlistID, limit: 50, maxPages: 200)
             playlistsSavingRemoval.remove(playlistID)
-            if let items, !items.isEmpty, stillShows(shown, playlistID: playlistID) {
-                await refreshCurrentPlaylistMutationDetail(for: [playlistID])
+            if let items, !items.isEmpty, stillShows(shown, playlistID: playlistID),
+                case .playlist(let before)? = shown.before.currentValue
+            {
+                // Songs added elsewhere meanwhile: they show from this read, in place.
+                invalidateTracksCache(playlistID: playlistID)
+                let header = playlistsByID[playlistID].map(PlaylistRowViewModel.init) ?? before.playlist
+                let rows = TrackRowViewModel.numberedPlaylistRows(items)
+                detailState = .loaded(.playlist(PlaylistDetailViewModel(playlist: header, tracks: rows)))
+                if completeRowsOnScreen?.playlistID == playlistID { completeRowsOnScreen?.tracks = rows }
             }
         } else {
             // A load while the save is still marked would keep the rows on screen as they are.
