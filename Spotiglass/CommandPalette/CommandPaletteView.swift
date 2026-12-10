@@ -158,8 +158,11 @@ struct CommandPaletteView: View {
             }
         }
         // The panel stays built between openings; its field takes focus once it is usable again.
-        .onChange(of: isEnabled) { _, isEnabled in
-            if isEnabled { scheduleSearchFieldFocus() }
+        // Taken from the palette's own signal, not from `isEnabled` changing: after esc had handed
+        // focus back, a ⌘K behind a busy moment sometimes got the panel enabled again without
+        // SwiftUI reporting the change, and the keyboard stayed on the page behind it (#1102).
+        .onReceive(viewModel.presence.$isPresented) { presented in
+            if presented { scheduleSearchFieldFocus() }
         }
         // Opened again before it ever closed (esc and ⌘K in one turn): it stayed usable, but esc
         // handed the focus to the page.
