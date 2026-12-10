@@ -519,6 +519,17 @@ final class CommandPaletteManager: ObservableObject {
             return false
         }
 
+        // An ⌥ chord without ⌘ or ⌃ types a character in a text field (⌥⇧B is "ı" on a US
+        // keyboard). While typing it goes to the field: neither the command bound to it nor its menu
+        // item, which AppKit would match before the field, runs (#1064). Held down, it repeats there.
+        if let field = event.window?.firstResponder as? NSTextView,
+            event.modifierFlags.contains(.option),
+            event.modifierFlags.intersection([.command, .control]).isEmpty
+        {
+            field.keyDown(with: event)
+            return true
+        }
+
         let context: CommandPaletteContext =
             viewModel.isPresented ? .paletteOpen : (isSignedIn ? .signedIn : .signedOut)
         let matched = keymapStore.commandBindings(for: event, context: context)

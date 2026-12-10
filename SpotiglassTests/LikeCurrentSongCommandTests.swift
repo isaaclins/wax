@@ -169,6 +169,49 @@ final class LikeCurrentSongCommandTests: XCTestCase {
         await assertOff("no Liked Songs here")
     }
 
+    /// ⌥⇧B types its character in search or a playlist name: the song isn't liked behind your back
+    /// and the menu item, which AppKit would match before the field, never sees the key.
+    func testOptionShiftBTypesInATextFieldInsteadOfLiking() async {
+        let api = MockBrowsingAPI(
+            playlistResults: [], trackResults: [:], savedTrackStatusesHandler: { ids in ids.map { _ in false } })
+        let hub = LikedSongsHub { $0 == .spotify ? api : nil }
+        let manager = makeManager()
+        let playback = makePlayback()
+        playback.setConnectionState(.playing(song("spotify:track:t1")))
+        await hub.refresh(LikedSongsHub.Key(service: .spotify, id: "t1"))
+        manager.bindCurrentSongLike(hub: hub, playback: playback)
+        let ready = await AppKitTestSupport.settle(until: { manager.currentSongLike == false })
+        XCTAssertTrue(ready, "Like is on")
+        var clicks = 0
+        let listening = manager.likeRequests.sink { clicks += 1 }
+        defer { listening.cancel() }
+
+        AppKitTestSupport.activateAppIfNeeded()
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 180, height: 22))
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 60))
+        container.addSubview(field)
+        let window = KeyOffscreenTestWindow(
+            contentRect: container.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = container
+        window.orderFrontRegardless()
+        windows.append(window)
+        XCTAssertTrue(AppKitTestSupport.makeFirstResponder(field, in: window))
+
+        let typed = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.option, .shift], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "ı", charactersIgnoringModifiers: "B",
+            isARepeat: false, keyCode: 11)!
+        XCTAssertTrue(manager.handleKeyEvent(typed), "the field takes the key, so the menu never sees it")
+        XCTAssertEqual(field.stringValue, "ı", "the character is typed")
+        XCTAssertEqual(clicks, 0, "the song isn't liked")
+
+        // Outside a text field the same key likes the song.
+        XCTAssertTrue(window.makeFirstResponder(container))
+        XCTAssertTrue(manager.handleKeyEvent(typed))
+        XCTAssertEqual(clicks, 1)
+    }
+
     /// ⌥⇧B is Like's default, and it can be changed like every other shortcut.
     func testLikeIsAChangeableShortcut() throws {
         let spec = try XCTUnwrap(
