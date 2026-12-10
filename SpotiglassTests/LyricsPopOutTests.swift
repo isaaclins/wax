@@ -876,6 +876,43 @@ final class LyricsPopOutTests: XCTestCase {
         XCTAssertFalse(moved, "the glass moved: \(glass()), was \(before)")
     }
 
+    /// A press on the glass's edge takes the drag even before SwiftUI has laid out the view that
+    /// watches the edges: the edges are measured in the window's content, as the glass is laid
+    /// out. Measured in that view, a first press could miss them and move the window instead
+    /// (seen once on CI).
+    func testAPressOnTheEdgeBeforeTheHandlesAreLaidOutStillResizes() throws {
+        let (_, keymap) = makeManager()
+        defer {
+            ViewTestHost.tearDownAll()
+            LyricsPopOutSizeStore.shared.width = LyricsPopOutSize.width
+        }
+        let (playback, _, _, lyrics) = playingWithLyrics()
+        let window = try hostPopOut(
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
+            size: LyricsPopOutSize.lyrics.glassSize
+        )
+        let content = try XCTUnwrap(window.contentView)
+        let handles = try XCTUnwrap(
+            Self.subviews(of: content.superview ?? content).compactMap { $0 as? LyricsPopOutResizeHandles.HandleView }
+                .first)
+        // As before its first layout.
+        handles.frame = .zero
+        // In the window, origin bottom left, where the glass hangs from the top of the content.
+        let glass = LyricsPopOutWindow.glassRect(for: .lyrics, in: NSRect(origin: .zero, size: content.bounds.size))
+        let press = try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: .leftMouseDown, location: NSPoint(x: glass.maxX - 1, y: glass.midY),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        XCTAssertTrue(handles.handle(press), "the press on the right edge went to the glass")
+        let release = try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: .leftMouseUp, location: press.locationInWindow, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 0))
+        XCTAssertTrue(handles.handle(release))
+    }
+
     /// The window's move with a new size from the top edge runs the glass's own curve: from 0 to 1,
     /// never back, fast at first.
     func testTheWindowsMoveFollowsTheGlasssCurve() {

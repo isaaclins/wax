@@ -752,10 +752,15 @@ struct LyricsPopOutResizeHandles: NSViewRepresentable {
         private var monitor: Any?
         private var showsResizePointer = false
 
-        /// The edges at `point` (in this view, which covers the window) for the size showing.
-        func edges(at point: NSPoint) -> LyricsPopOutResizeEdges {
-            LyricsPopOutResizeEdges.at(
-                point, glass: LyricsPopOutWindow.glassRect(for: LyricsPopOutSizeStore.shared.size, in: bounds))
+        /// The edges under `event`, measured in the window (origin bottom left), whose content the
+        /// glass is laid out in, not in this view: an overlay SwiftUI may not have laid out yet when
+        /// the first press comes, which then missed the edges and moved the window instead.
+        func edges(of event: NSEvent) -> LyricsPopOutResizeEdges {
+            guard let content = window?.contentView else { return [] }
+            return LyricsPopOutResizeEdges.at(
+                event.locationInWindow,
+                glass: LyricsPopOutWindow.glassRect(
+                    for: LyricsPopOutSizeStore.shared.size, in: NSRect(origin: .zero, size: content.bounds.size)))
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -790,7 +795,7 @@ struct LyricsPopOutResizeHandles: NSViewRepresentable {
             guard let window, event.window === window else { return false }
             switch event.type {
             case .leftMouseDown:
-                let edges = edges(at: convert(event.locationInWindow, from: nil))
+                let edges = edges(of: event)
                 guard !edges.isEmpty else { return false }
                 edges.cursor.set()
                 let sizes = LyricsPopOutSizeStore.shared
@@ -847,7 +852,7 @@ struct LyricsPopOutResizeHandles: NSViewRepresentable {
         }
 
         private func showPointer(for event: NSEvent) {
-            let edges = edges(at: convert(event.locationInWindow, from: nil))
+            let edges = edges(of: event)
             if !edges.isEmpty {
                 edges.cursor.set()
                 showsResizePointer = true
