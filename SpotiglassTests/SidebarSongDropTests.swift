@@ -368,10 +368,11 @@ final class SidebarSongDropTests: XCTestCase {
         XCTAssertEqual(posted, (0..<songCount).map { "spotify:track:t\($0)" })
         XCTAssertEqual(viewModel.trackMutationToast?.text, "Added 301 tracks to Road Trip")
 
-        // With the box set's page open, showing the 300 songs an album page reads: the add still
-        // reads the whole album instead of taking the page's songs.
+        // With the box set's page open, showing 299 of the 300 songs an album page reads (Spotify
+        // leaves out a song it can't read): the add still reads the whole album instead of taking
+        // the page's songs, which can't tell that the album goes on.
         let shown = TrackRowViewModel.numberedTopTracks(
-            (0..<MusicBrowsingWholeAlbum.albumPageSongLimit).map {
+            (0..<299).map {
                 PlaylistBrowsingTestFixtures.fallbackTrack(id: "t\($0)", name: "S", artistId: "artist")
             })
         viewModel.detailState = .loaded(

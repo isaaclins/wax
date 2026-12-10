@@ -131,7 +131,10 @@ extension PlaylistBrowserViewModel {
     /// service, which is asked only for the pages Add to Queue can use: a 2,000-song playlist
     /// read all of its 40 pages to queue its first 100 songs.
     func playableSongs(of collection: PlayableCollection) async throws -> CollectionSongs {
-        if let shown = openPageTracks(of: collection) {
+        // Never an open album page's rows: a page reads only the album's first six pages, and its
+        // rows can't tell whether there were more (a song the service can't read is left out of
+        // them), so an album is always read whole (#1136).
+        if collection.kind == .playlist, let shown = openPageTracks(of: collection) {
             let uris = shown.compactMap(\.playableURI)
             return CollectionSongs(uris: uris, total: uris.count)
         }
@@ -188,13 +191,11 @@ extension PlaylistBrowserViewModel {
     }
 
     /// The rows of the playlist's or album's page when it is the page on screen, in the
-    /// service's order (a sorted page's order is the page's own, #1052). Not an album page that
-    /// shows as many songs as the page reads: the album may go on past them (#1136).
+    /// service's order (a sorted page's order is the page's own, #1052).
     private func openPageTracks(of collection: PlayableCollection) -> [TrackRowViewModel]? {
         guard case .playlist(let detail) = detailState.currentValue, detail.playlist.id == collection.id,
             detail.playlist.isAlbumDetail == (collection.kind == .album), !detail.tracks.isEmpty
         else { return nil }
-        if collection.kind == .album, detail.tracks.count >= MusicBrowsingWholeAlbum.albumPageSongLimit { return nil }
         return detail.tracks
     }
 
