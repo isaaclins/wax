@@ -25,10 +25,6 @@
       "issue": 837,
       "measuredMs": 46
     },
-    "list.sort": {
-      "issue": 1077,
-      "measuredMs": 58
-    },
     "page.artistFromSong": {
       "issue": 798,
       "measuredMs": 64

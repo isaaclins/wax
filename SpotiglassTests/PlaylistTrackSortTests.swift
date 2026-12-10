@@ -157,6 +157,36 @@ final class PlaylistTrackSortTests: XCTestCase {
         XCTAssertEqual(cache.rows(fewer, sortedBy: byTitle).map(\.id), ["s1", "s2"])
         XCTAssertEqual(cache.rows(fewer, sortedBy: .init(key: .title, ascending: false)).map(\.id), ["s2", "s1"])
     }
+
+    /// A plain title's key is worked out on its bytes, which made a 1,000-song pick take 10 ms less
+    /// (#1077): it has to be the key the folding gives, or the order would change with it.
+    func testPlainTitlesGetTheKeysTheFoldingGives() {
+        let titles = [
+            "Track 2", "TRACK 007", "track 10", "A1b22c333", "0", "000", "Song 12345678901234567",
+            "Don't Stop Me Now", "  spaced  ", "!?#$%&()*+,-./:;<=>@[]^_`{|}~", "Zebra-10x", "",
+        ]
+        for title in titles {
+            XCTAssertEqual(PlaylistTrackSort.sortKey(title), PlaylistTrackSort.foldedSortKey(title), title)
+        }
+        XCTAssertEqual(PlaylistTrackSort.sortKey("Ánimo 2"), "animo 000000000002")
+    }
+
+    /// The cache keeps each column's keys for the rows it has, and works them out again when the
+    /// rows change: a renamed song moves to its new place.
+    func testTheCacheWorksTheKeysOutAgainForNewRows() {
+        let cache = PlaylistTrackSortCache()
+        let byTitle = PlaylistTrackSort(key: .title)
+        XCTAssertEqual(cache.rows(playlist, sortedBy: byTitle).map(\.id), ["s3", "s5", "s1", "s4", "s2", "local"])
+        XCTAssertEqual(
+            cache.rows(playlist, sortedBy: .init(key: .title, ascending: false)).map(\.id),
+            ["local", "s2", "s4", "s1", "s5", "s3"])
+
+        let renamed = TrackRowViewModel.numberedPlaylistRows([
+            song("s1", "zz Last now", artist: "U2", album: nil, ms: 1),
+            song("s2", "Aaa first now", artist: "Zed", album: nil, ms: 1),
+        ])
+        XCTAssertEqual(cache.rows(renamed, sortedBy: byTitle).map(\.id), ["s2", "s1"])
+    }
 }
 
 private func song(_ id: String, _ name: String, artist: String, album: String?, ms: Int) -> MusicPlaylistTrackItem {
