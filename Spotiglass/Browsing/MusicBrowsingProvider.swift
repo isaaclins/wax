@@ -114,6 +114,17 @@ protocol MusicBrowsingProvider {
     /// such setting, so its default is `false`.
     func playlistLeavesWithTheLibrary(_ playlistID: String) -> Bool
     func playlistTracks(playlistID: String, limit: Int, maxPages: Int) async throws -> [MusicPlaylistTrackItem]
+    /// The playlist's tracks from its start, `limit` per page, read until `isEnough` says the
+    /// ones read so far are enough, the playlist ends or `maxPages` were read (#1097). The
+    /// default reads `firstPages` pages in one go, then twice as many each time until then;
+    /// Spotify reads one page at a time and ignores `firstPages`.
+    func playlistTracks(
+        playlistID: String,
+        limit: Int,
+        maxPages: Int,
+        firstPages: Int,
+        until isEnough: ([MusicPlaylistTrackItem]) -> Bool
+    ) async throws -> MusicPlaylistTracksRead
     /// A playlist's tracks as the provider last read them, possibly out of date, to show while
     /// `playlistTracks` reads the current ones; `nil` when it has none (#442). The default has none.
     func lastReadPlaylistTracks(playlistID: String) async -> [MusicPlaylistTrackItem]?
@@ -344,6 +355,21 @@ extension MusicBrowsingProvider {
 
     func lastReadPlaylistTracks(playlistID: String) async -> [MusicPlaylistTrackItem]? { nil }
 
+    func playlistTracks(
+        playlistID: String,
+        limit: Int,
+        maxPages: Int,
+        firstPages: Int,
+        until isEnough: ([MusicPlaylistTrackItem]) -> Bool
+    ) async throws -> MusicPlaylistTracksRead {
+        try await MusicPlaylistTracksRead.growing(
+            limit: limit, maxPages: maxPages, firstPages: firstPages, until: isEnough
+        ) { pages in
+            let items = try await playlistTracks(playlistID: playlistID, limit: limit, maxPages: pages)
+            return (items, items.count)
+        }
+    }
+
     func playlistTrackCounts(playlistIDs: [String]) async -> [String: Int] { [:] }
     var listsPlaylistsWithoutTrackCounts: Bool { false }
     func whyLibraryReadEmpty(_ part: MusicLibraryPart) async -> MusicLibraryEmptyRead { .empty }
@@ -382,4 +408,35 @@ struct MusicSongLinks: Equatable {
 /// no artist page has that name.
 struct ArtistPageLookup: Equatable {
     let id: String?
+}
+
+/// A playlist read from its start that may have stopped before its end (#1097).
+struct MusicPlaylistTracksRead {
+    let items: [MusicPlaylistTrackItem]
+    /// True only when the read got to the playlist's end, so `items` is all of it.
+    let reachedEnd: Bool
+
+    /// Reads `firstPages` pages in one go, then twice as many each time, until `isEnough`, the
+    /// playlist's end or `maxPages`. `read` returns the rows and how many the service listed:
+    /// rows can be fewer (Apple Music leaves out songs removed moments ago), and only fewer
+    /// listed than asked for shows the end was reached.
+    static func growing(
+        limit: Int,
+        maxPages: Int,
+        firstPages: Int,
+        until isEnough: ([MusicPlaylistTrackItem]) -> Bool,
+        read: (_ pages: Int) async throws -> (items: [MusicPlaylistTrackItem], listed: Int)
+    ) async throws -> MusicPlaylistTracksRead {
+        let cap = max(1, maxPages)
+        var pages = min(max(1, firstPages), cap)
+        while true {
+            let (items, listed) = try await read(pages)
+            let reachedEnd = listed < limit * pages
+            if reachedEnd || isEnough(items) || pages >= cap {
+                return MusicPlaylistTracksRead(items: items, reachedEnd: reachedEnd)
+            }
+            try Task.checkCancellation()
+            pages = min(pages * 2, cap)
+        }
+    }
 }

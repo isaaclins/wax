@@ -934,6 +934,195 @@ final class CollectionContextMenuTests: XCTestCase {
             "Added the first \(PlaylistBrowserViewModel.collectionQueueLimit) songs of “Radio” to the queue.")
     }
 
+    /// A long playlist whose first page is mostly local files, as Spotify pages it (#1097):
+    /// only its first three pages were read, so 60 songs went in although the playlist had more
+    /// that could play further down. Pages are read until 100 can play, and no further.
+    func testAddToQueueOfAPlaylistStartingWithLocalFilesReadsOnUntilItHasTheLimit() async throws {
+        func item(_ n: Int, local: Bool) -> String {
+            """
+            {"added_at": null, "is_local": \(local), "item": {"type": "track", "id": "t\(n)",
+             "name": "Song \(n)", "artists": [{"name": "A"}], "album": {"name": "Alb", "images": []},
+             "duration_ms": 1000, "explicit": false, "is_playable": true,
+             "uri": "\(local ? "spotify:local:a:b:song\(n):1" : "spotify:track:t\(n)")", "is_local": \(local)}}
+            """
+        }
+        // Pages 1 and 2: 45 local files, then 5 songs each; pages 3 to 5: 50 songs each. 250 in
+        // all, of which the first three pages hold 60 that can play: the line said "the first 60".
+        let pages = (0..<5).map { page -> QueueHTTPClient.Response in
+            let items = (0..<50).map { index -> String in
+                let n = page * 50 + index + 1
+                return item(n, local: page < 2 && index < 45)
+            }
+            let next =
+                page < 4
+                ? "\"https://api.spotify.com/v1/playlists/long/items?offset=\((page + 1) * 50)&limit=50\"" : "null"
+            return .json(
+                """
+                {"href": "items", "limit": 50, "offset": \(page * 50), "next": \(next), "previous": null,
+                 "total": 250, "items": [\(items.joined(separator: ","))]}
+                """)
+        }
+        let http = QueueHTTPClient(pages)
+        let client = SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: http)
+        let long = MusicPlaylistSummary(
+            id: "long", name: "Road Trip", ownerID: "me", ownerName: "Me", imageURL: nil, trackCount: 250,
+            snapshotID: "s1")
+        let viewModel = makeBrowserViewModel(api: client)
+        viewModel.playlistsByID = [long.id: long]
+        let playlist = try XCTUnwrap(CollectionMenuTarget.playlist(long).playableCollection)
+
+        var queued: [String] = []
+        await viewModel.enqueueCollection(playlist) { uris in
+            queued = uris
+            return QueueEnqueueResult(requested: uris.count, enqueued: uris.count)
+        }
+
+        XCTAssertEqual(queued.count, PlaylistBrowserViewModel.collectionQueueLimit)
+        XCTAssertEqual(queued.first, "spotify:track:t46")
+        XCTAssertEqual(queued.last, "spotify:track:t190")
+        // 5 + 5 + 50 + 50 can play after four pages: the fifth is never asked for.
+        XCTAssertEqual(http.requests.count, 4)
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            "Added the first \(PlaylistBrowserViewModel.collectionQueueLimit) songs of “Road Trip” to the queue (it has 250)."
+        )
+    }
+
+    /// Spotify: only a page without a `next` link ends the playlist (#1097). A 120-song
+    /// playlist whose 100th playable song is on its last page was read to its end; one that had
+    /// enough on a page with more after it wasn't, even when a `null` entry (which decoding
+    /// drops) left fewer songs than asked for in the pages read.
+    func testSpotifyReadEndsOnlyOnAPageWithoutANextLink() async throws {
+        func page(_ range: ClosedRange<Int>, local: Int, offset: Int, last: Bool, null: Bool = false)
+            -> QueueHTTPClient.Response
+        {
+            var items = range.map { n in
+                let isLocal = n <= local
+                return """
+                    {"added_at": null, "is_local": \(isLocal), "item": {"type": "track", "id": "t\(n)",
+                     "name": "Song \(n)", "artists": [{"name": "A"}], "album": {"name": "Alb", "images": []},
+                     "duration_ms": 1000, "explicit": false, "is_playable": true,
+                     "uri": "\(isLocal ? "spotify:local:a:b:song\(n):1" : "spotify:track:t\(n)")", "is_local": \(isLocal)}}
+                    """
+            }
+            if null { items[0] = "null" }
+            let next = last ? "null" : "\"https://api.spotify.com/v1/playlists/p/items?offset=\(offset + 50)&limit=50\""
+            return .json(
+                """
+                {"href": "items", "limit": 50, "offset": \(offset), "next": \(next), "previous": null,
+                 "total": 200, "items": [\(items.joined(separator: ","))]}
+                """)
+        }
+        func enough(_ read: [MusicPlaylistTrackItem]) -> Bool {
+            TrackRowViewModel.numberedPlaylistRows(read).compactMap(\.playableURI).count >= 100
+        }
+        func read(_ pages: [QueueHTTPClient.Response]) async throws -> MusicPlaylistTracksRead {
+            let client = SpotifyAPIClient(
+                tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: QueueHTTPClient(pages))
+            return try await client.playlistTracks(
+                playlistID: "p", limit: 50, maxPages: 200, firstPages: 3, until: enough)
+        }
+
+        let shortLast = try await read([
+            page(1...50, local: 20, offset: 0, last: false),
+            page(51...100, local: 20, offset: 50, last: false),
+            page(101...120, local: 20, offset: 100, last: true),
+        ])
+        XCTAssertEqual(shortLast.items.count, 120)
+        XCTAssertTrue(shortLast.reachedEnd)
+
+        let fullPage = try await read([
+            page(1...50, local: 0, offset: 0, last: false),
+            page(51...100, local: 0, offset: 50, last: false),
+        ])
+        XCTAssertEqual(fullPage.items.count, 100)
+        XCTAssertFalse(fullPage.reachedEnd)
+
+        // 49 + 50 + 50 songs: fewer than three full pages, but the third has a next link.
+        let withNull = try await read([
+            page(1...50, local: 0, offset: 0, last: false, null: true),
+            page(51...100, local: 0, offset: 50, last: false),
+            page(101...150, local: 0, offset: 100, last: false),
+        ])
+        XCTAssertEqual(withNull.items.count, 149)
+        XCTAssertFalse(withNull.reachedEnd)
+    }
+
+    /// Apple Music reads a playlist's first tracks in one go, not page by page: the shared
+    /// reading starts with `firstPages` and asks for twice as many each time until enough can
+    /// play (#1097). A playlist whose first pages are enough still takes a single read.
+    func testPlaylistTracksUntilEnoughAsksForMoreUntilTheCheckIsMet() async throws {
+        let items = (1...700).map { n in
+            n <= 240
+                ? MusicPlaylistTrackItem(id: "l\(n)", content: .unavailable(reason: .track))
+                : PlaylistBrowsingTestFixtures.track(id: "t\(n)")
+        }
+        let playable = (1...700).map { PlaylistBrowsingTestFixtures.track(id: "p\($0)") }
+        // What Apple Music answers for 3, 6 and 12 pages of 50.
+        let api = MockBrowsingAPI(
+            playlistResults: [],
+            trackResults: [
+                "long": [150, 300, 600].map { .success(Array(items.prefix($0))) },
+                "usual": [.success(Array(playable.prefix(150)))],
+            ])
+        func enough(_ read: [MusicPlaylistTrackItem]) -> Bool {
+            read.filter { if case .track = $0.content { true } else { false } }.count >= 100
+        }
+
+        let long = try await api.playlistTracks(playlistID: "long", limit: 50, maxPages: 200, firstPages: 3) {
+            enough($0)
+        }
+        // 300 tracks hold 60 that can play; the third read, 600, holds 360.
+        XCTAssertEqual(api.playlistTracksInvocationCountByID["long"], 3)
+        XCTAssertEqual(long.items.count, 600)
+        XCTAssertFalse(long.reachedEnd)
+
+        let usual = try await api.playlistTracks(playlistID: "usual", limit: 50, maxPages: 200, firstPages: 3) {
+            enough($0)
+        }
+        XCTAssertEqual(api.playlistTracksInvocationCountByID["usual"], 1)
+        XCTAssertEqual(usual.items.count, 150)
+        XCTAssertFalse(usual.reachedEnd)
+    }
+
+    /// Apple Music leaves songs removed moments ago out of a read's rows: 150 listed can come
+    /// back as 149 rows, which is no sign the playlist ended. Only fewer listed than asked for
+    /// is, and a read stopped at the page ceiling never counts as the whole playlist (#1097).
+    func testAGrowingReadEndsOnlyWhenTheServiceListedFewerThanAskedFor() async throws {
+        let playable = (1...400).map { PlaylistBrowsingTestFixtures.track(id: "t\($0)") }
+        let unplayable = (1...400).map { MusicPlaylistTrackItem(id: "l\($0)", content: .unavailable(reason: .track)) }
+        func enough(_ read: [MusicPlaylistTrackItem]) -> Bool {
+            read.filter { if case .track = $0.content { true } else { false } }.count >= 100
+        }
+
+        // 150 listed, one removed moments ago, none playable: read on.
+        var asked: [Int] = []
+        let removed = try await MusicPlaylistTracksRead.growing(limit: 50, maxPages: 200, firstPages: 3, until: enough)
+        {
+            pages in
+            asked.append(pages)
+            return pages == 3
+                ? (Array(unplayable.prefix(149)), 150)
+                : (Array(unplayable.prefix(149)) + Array(playable.prefix(150)), 300)
+        }
+        XCTAssertEqual(asked, [3, 6])
+        XCTAssertFalse(removed.reachedEnd)
+        XCTAssertEqual(removed.items.count, 299)
+
+        // A 120-song playlist read whole in one go, enough or not, is the whole playlist.
+        let whole = try await MusicPlaylistTracksRead.growing(limit: 50, maxPages: 200, firstPages: 3, until: enough) {
+            _ in (Array(playable.prefix(120)), 120)
+        }
+        XCTAssertTrue(whole.reachedEnd)
+
+        // Stopped at the ceiling with nothing playable yet: not the whole playlist.
+        let capped = try await MusicPlaylistTracksRead.growing(limit: 50, maxPages: 4, firstPages: 3, until: enough) {
+            pages in (Array(unplayable.prefix(50 * pages)), 50 * pages)
+        }
+        XCTAssertFalse(capped.reachedEnd)
+        XCTAssertEqual(capped.items.count, 200)
+    }
+
     /// Apple Music without a subscription can't play: the browser hands no playback actions
     /// down, which is what leaves Play, Shuffle and Add to Queue out of every menu.
     func testTheBrowserOffersPlaybackEntriesOnlyWhereSomethingCanPlay() {

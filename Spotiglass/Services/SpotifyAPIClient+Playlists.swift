@@ -30,4 +30,24 @@ extension SpotifyAPIClient {
             dto.domainModel(position: index)
         }
     }
+
+    /// Reads only as many pages as `isEnough` needs: one request per page, none read twice, so
+    /// `firstPages` isn't needed (#1097).
+    func playlistTracks(
+        playlistID: String,
+        limit: Int,
+        maxPages: Int,
+        firstPages _: Int,
+        until isEnough: ([MusicPlaylistTrackItem]) -> Bool
+    ) async throws -> MusicPlaylistTracksRead {
+        guard !playlistID.isEmpty else {
+            throw SpotifyAPIError.invalidRequest("Playlist ID is required.")
+        }
+        let read = try await collectPaged(
+            path: "/v1/playlists/\(playlistID)/items", limit: limit, maxPages: max(1, maxPages), until: isEnough
+        ) { (dto: SpotifyPlaylistTrackItemDTO, index) in
+            dto.domainModel(position: index)
+        }
+        return MusicPlaylistTracksRead(items: read.items, reachedEnd: read.reachedEnd)
+    }
 }

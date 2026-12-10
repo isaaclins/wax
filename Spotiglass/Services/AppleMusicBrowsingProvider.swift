@@ -282,31 +282,64 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
         try await playlistItems(playlistID: playlistID, limit: limit, maxPages: maxPages, lookingUpRatings: true)
     }
 
+    /// Reads as the shared reading does, but tells the end from how many songs MusicKit listed:
+    /// the rows leave out songs removed moments ago, so fewer rows than asked for don't mean the
+    /// playlist ended (#1097).
+    func playlistTracks(
+        playlistID: String,
+        limit: Int,
+        maxPages: Int,
+        firstPages: Int,
+        until isEnough: ([MusicPlaylistTrackItem]) -> Bool
+    ) async throws -> MusicPlaylistTracksRead {
+        try await MusicPlaylistTracksRead.growing(
+            limit: limit, maxPages: maxPages, firstPages: firstPages, until: isEnough
+        ) { pages in
+            try await playlistRead(playlistID: playlistID, limit: limit, maxPages: pages, lookingUpRatings: true)
+        }
+    }
+
     private func playlistItems(
         playlistID: String,
         limit: Int,
         maxPages: Int,
         lookingUpRatings: Bool
     ) async throws -> [MusicPlaylistTrackItem] {
+        try await playlistRead(
+            playlistID: playlistID, limit: limit, maxPages: maxPages, lookingUpRatings: lookingUpRatings
+        ).items
+    }
+
+    /// The playlist's rows and how many songs MusicKit listed for them (none for a playlist it
+    /// doesn't list yet).
+    private func playlistRead(
+        playlistID: String,
+        limit: Int,
+        maxPages: Int,
+        lookingUpRatings: Bool
+    ) async throws -> (items: [MusicPlaylistTrackItem], listed: Int) {
         let total = max(1, limit) * max(1, maxPages)
         let start = editor.pending.readStart()
         guard let (tracks, isKept) = try await readPlaylistTracks(playlistID: playlistID, limit: total) else {
             // A playlist created from Spotiglass moments ago is only in the cloud library yet.
             if let pending = try await pendingPlaylistTracks(playlistID: playlistID) {
-                return AppleMusicItemMapping.playlistItems(pending)
+                return (AppleMusicItemMapping.playlistItems(pending), 0)
             }
             // Created through the Music app moments ago: it exists, MusicKit just doesn't list it yet.
             if editor.pending.createdPlaylist(id: playlistID) != nil {
-                return AppleMusicItemMapping.playlistItems(
-                    applyingPendingEdits(toPlaylistTracks: [], playlistID: playlistID))
+                return (
+                    AppleMusicItemMapping.playlistItems(
+                        applyingPendingEdits(toPlaylistTracks: [], playlistID: playlistID)), 0
+                )
             }
             throw AppleMusicBrowsingError.notFound
         }
         if lookingUpRatings { await lookUpRatings(tracks) }
-        return AppleMusicItemMapping.playlistItems(
+        let items = AppleMusicItemMapping.playlistItems(
             applyingPendingEdits(
                 toPlaylistTracks: tracks, playlistID: playlistID, isComplete: tracks.count < total,
                 startedAt: isKept ? nil : start))
+        return (items, tracks.count)
     }
 
     /// A library playlist's tracks from the last read while it provably hasn't changed since
