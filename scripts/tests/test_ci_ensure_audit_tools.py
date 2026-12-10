@@ -72,9 +72,8 @@ exit 22
 """
 
 
-def release_tarball(path):
+def release_tarball(path, rg=b'#!/bin/bash\necho "ripgrep 14.1.1"\n'):
     """A tarball shaped like ripgrep's release: <name>/rg inside one folder."""
-    rg = b'#!/bin/bash\necho "ripgrep 14.1.1"\n'
     with tarfile.open(path, "w:gz") as tar:
         # The script picks the folder name from uname, so add every target it knows.
         for target in ("x86_64-unknown-linux-musl", "aarch64-unknown-linux-gnu"):
@@ -119,6 +118,7 @@ class EnsureAuditToolsTests(unittest.TestCase):
             "GITHUB_PATH": str(self.github_path),
             "RG_INSTALL_DIR": str(self.dir / "install"),
             "RG_RELEASE_SHA256_OVERRIDE": sha or self.sha,
+            "GITHUB_ACTIONS": "true",
         }
         return subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
 
@@ -146,7 +146,18 @@ class EnsureAuditToolsTests(unittest.TestCase):
         result = self.run_script(sha="0" * 64)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("checksum mismatch", result.stdout)
-        self.assertIn("error: ripgrep is not available", result.stdout)
+        self.assertIn("error: ripgrep is not available", result.stderr)
+        self.assertEqual(self.github_path.read_text(), "")
+
+    def test_a_downloaded_rg_that_does_not_run_is_not_handed_to_later_steps(self):
+        # A checksum-valid binary for another platform, or a broken extract:
+        # the step must fail and must not put that folder on later steps' PATH.
+        self.sha = release_tarball(self.tarball, rg=b"#!/bin/bash\nexit 126\n")
+        self.fake("apt-get", APT_UNABLE_TO_LOCATE)
+        self.fake("curl", CURL_SERVES)
+        result = self.run_script()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("error: ripgrep is not available", result.stderr)
         self.assertEqual(self.github_path.read_text(), "")
 
     def test_it_fails_loudly_when_apt_and_the_download_both_fail(self):
@@ -155,7 +166,9 @@ class EnsureAuditToolsTests(unittest.TestCase):
         result = self.run_script()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("could not download", result.stdout)
-        self.assertIn("error: ripgrep is not available", result.stdout)
+        self.assertIn("error: ripgrep is not available", result.stderr)
+        # Also shows as an error annotation on the run's summary page.
+        self.assertIn("::error title=Static audits::ripgrep is not available", result.stdout)
 
     def test_working_apt_is_used_and_nothing_is_downloaded(self):
         self.fake("apt-get", APT_WORKS)

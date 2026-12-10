@@ -79,6 +79,9 @@ ripgrep_from_release() {
   rm -f "$tarball"
   chmod +x "$dir/$name/rg"
   export PATH="$dir/$name:$PATH"
+  # This runs inside an `if`, so errexit is off: only hand the folder to later
+  # steps once the binary in it actually runs.
+  rg_works || return 1
   if [ -n "${GITHUB_PATH:-}" ]; then
     echo "$dir/$name" >>"$GITHUB_PATH"
   fi
@@ -102,10 +105,13 @@ ensure_ripgrep() {
     return
   fi
   log "apt still could not install ripgrep; downloading the release binary"
-  if ripgrep_from_release && rg_works; then
+  if ripgrep_from_release; then
     return
   fi
-  log "error: ripgrep is not available: the image, apt, apt with universe and the GitHub release all failed"
+  local msg="ripgrep is not available: the image, apt, apt with universe and the GitHub release all failed"
+  log "error: $msg" >&2
+  # Shows on the run's summary page, not only in the step log.
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=Static audits::$msg"; fi
   exit 1
 }
 
