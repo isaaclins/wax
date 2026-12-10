@@ -765,10 +765,14 @@ final class ListDetailViewsTests: XCTestCase {
     }
 
     /// A read that failed (offline, say) used to be remembered as "nothing to say" until the cache
-    /// dropped it, so the song's menu kept offering only its whole credit. It's read again now;
-    /// an answer of none is still remembered, so such a song is asked for once.
-    func testAFailedSongReadIsReadAgainAndAnEmptyAnswerIsNot() async {
+    /// dropped it, so the song's menu kept offering only its whole credit. It's read again, but
+    /// not each time the pointer rests on its row: that sent the song's library and catalog
+    /// requests again on every visit for the rest of the session while the failure lasted (#1084).
+    /// It waits, longer after each failure. An answer of none is remembered, so such a song is
+    /// asked for once.
+    func testAFailedSongReadIsReadAgainAfterAWaitAndAnEmptyAnswerIsNot() async {
         struct Offline: Error {}
+        let clock = ManualPlaybackClock()
         let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
         final class Network { var isOffline = true }
         let network = Network()
@@ -776,18 +780,38 @@ final class ListDetailViewsTests: XCTestCase {
             if network.isOffline { throw Offline() }
             return MusicSongLinks(artists: [ArtistTapTarget(id: "r.rai", name: "RaiNao")], album: nil)
         }
-        let browser = browser(api)
+        let browser = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache(), menuPreparationClock: clock)
         let uri = "applemusic:song:i.saved1"
 
         let failed = await browser.songLinks(for: uri)
         XCTAssertEqual(failed, MusicSongLinks.none)
         XCTAssertNil(browser.knownSongLinks(for: uri), "a failed read was remembered")
+        // The pointer comes back to the row, and its row settles on screen again.
+        _ = await browser.songLinks(for: uri)
+        await browser.readSongLinks([uri])
+        XCTAssertEqual(api.songLinksRequestedURIs, [uri], "a failed song was read again on every visit")
+
+        // Still offline once its wait is over: it's read once more, then waits twice as long.
+        clock.advance(by: PlaylistBrowserViewModel.songLinkRetryDelay)
+        _ = await browser.songLinks(for: uri)
+        XCTAssertEqual(api.songLinksRequestedURIs, [uri, uri])
+        clock.advance(by: PlaylistBrowserViewModel.songLinkRetryDelay)
+        _ = await browser.songLinks(for: uri)
+        XCTAssertEqual(api.songLinksRequestedURIs.count, 2, "the second wait wasn't longer")
+
         network.isOffline = false
+        clock.advance(by: PlaylistBrowserViewModel.songLinkRetryDelay)
         let read = await browser.songLinks(for: uri)
         XCTAssertEqual(read.artists.map(\.name), ["RaiNao"])
-        XCTAssertEqual(api.songLinksRequestedURIs, [uri, uri])
+        XCTAssertEqual(api.songLinksRequestedURIs, [uri, uri, uri])
+        _ = await browser.songLinks(for: uri)
+        XCTAssertEqual(api.songLinksRequestedURIs.count, 3, "a read answer was read again")
+        XCTAssertEqual(
+            browser.songLinkRetries.value(forKey: uri)?.failures, 0,
+            "an answer didn't start the waits over, so a later failure would wait longer than the first")
 
-        // A read that only partly answered (its artists failed offline) is used, not kept.
+        // A read that only partly answered (its artists failed offline) is used until it's read
+        // again, not kept.
         let partial = "applemusic:song:i.partial"
         api.songLinksHandler = { _ in
             MusicSongLinks(artists: [], album: AlbumTapTarget(id: "l.album", name: "QLOO*"), isComplete: false)
@@ -795,6 +819,10 @@ final class ListDetailViewsTests: XCTestCase {
         let partly = await browser.songLinks(for: partial)
         XCTAssertEqual(partly.album?.id, "l.album")
         XCTAssertNil(browser.knownSongLinks(for: partial), "a partial answer was remembered")
+        let again = await browser.songLinks(for: partial)
+        XCTAssertEqual(again.album?.id, "l.album", "the partial answer wasn't used while the song waits")
+        XCTAssertEqual(api.songLinksRequestedURIs.filter { $0 == partial }.count, 1)
+        clock.advance(by: PlaylistBrowserViewModel.songLinkRetryDelay)
         _ = await browser.songLinks(for: partial)
         XCTAssertEqual(api.songLinksRequestedURIs.filter { $0 == partial }.count, 2)
 
@@ -896,42 +924,36 @@ final class ListDetailViewsTests: XCTestCase {
 
     private final class SearchLog { var queries: [String] = [] }
 
-    /// A page of Apple Music playlist rows names none of its songs' artists, and each song is its
-    /// own read: they used to be sent all at once. A few go at a time now, and all of them are read.
-    func testSongReadsForTheRowsOnScreenGoAFewAtATime() async {
-        final class Reads {
-            var inFlight = 0
-            var most = 0
-            var done: [String] = []
-            var gates: [CheckedContinuation<Void, Never>] = []
-        }
-        let reads = Reads()
-        // Each read says when it has started and waits for the test to let it finish.
-        let (started, readStarted) = AsyncStream<Void>.makeStream()
+    /// A page of Apple Music playlist rows names none of its songs' artists, and each song was its
+    /// own read, a library and a catalog request per row: 20-30 rows sent 40-60 requests each time
+    /// a playlist opened (#1084). The rows on screen are one read now; rows already known or on
+    /// their way aren't asked about again.
+    func testTheRowsOnScreenAreReadTogether() async {
         let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
-        api.songLinksHandler = { @MainActor uri in
-            reads.inFlight += 1
-            reads.most = max(reads.most, reads.inFlight)
-            await withCheckedContinuation { gate in
-                reads.gates.append(gate)
-                readStarted.yield()
-            }
-            reads.inFlight -= 1
-            reads.done.append(uri)
-            return nil
+        let release = AsyncStream<Void>.makeStream()
+        api.songLinksHandler = { uri in
+            if uri.hasSuffix("row10") { for await _ in release.stream { break } }
+            return MusicSongLinks(artists: [ArtistTapTarget(id: nil, name: uri)], album: nil)
         }
         let browser = browser(api)
-        let uris = (0..<10).map { "applemusic:song:i.row\($0)" }
-        let reading = Task { await browser.readSongLinks(uris) }
-        var starts = started.makeAsyncIterator()
-        for _ in uris {
-            await starts.next()
-            XCTAssertLessThanOrEqual(reads.inFlight, PlaylistBrowserViewModel.songLinkReadsAtOnce)
-            reads.gates.removeFirst().resume()
-        }
-        await reading.value
-        XCTAssertEqual(Set(reads.done), Set(uris))
-        XCTAssertLessThanOrEqual(reads.most, PlaylistBrowserViewModel.songLinkReadsAtOnce)
+        let page = (0..<10).map { "applemusic:song:i.row\($0)" }
+        await browser.readSongLinks(page)
+        XCTAssertEqual(api.songLinksReads, [page], "the rows on screen weren't one read")
+        XCTAssertTrue(page.allSatisfy { browser.knownSongLinks(for: $0) != nil })
+
+        // The list scrolls: the rows still on screen are known, and one on its way isn't asked
+        // about by the next settle.
+        let next = (5..<15).map { "applemusic:song:i.row\($0)" }
+        let scrolling = Task { await browser.readSongLinks(next) }
+        let started = await AppKitTestSupport.settle(until: { api.songLinksReads.count == 2 })
+        XCTAssertTrue(started)
+        XCTAssertEqual(api.songLinksReads.last, Array(next.dropFirst(5)))
+        let settling = Task { await browser.readSongLinks(next) }
+        release.continuation.yield()
+        await scrolling.value
+        await settling.value
+        XCTAssertEqual(api.songLinksReads.count, 2, "a row on its way was read again")
+        XCTAssertTrue(next.allSatisfy { browser.knownSongLinks(for: $0) != nil })
     }
 
     // MARK: - Artist links in a song row (#1060)

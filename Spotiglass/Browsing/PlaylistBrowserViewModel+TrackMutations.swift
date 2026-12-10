@@ -198,23 +198,69 @@ extension PlaylistBrowserViewModel {
         }
     }
 
-    /// How many songs' own artists and album are read at once: a page of Apple Music playlist rows
-    /// names none of them, and each is its own MusicKit read.
-    static let songLinkReadsAtOnce = 4
-
-    /// Reads the songs' own artists and album a few at a time, so a page of rows coming on screen
-    /// doesn't send a read per row at once (#1049).
+    /// Reads the songs' own artists and album together, in one read for all those not known yet
+    /// (#1084): a page of rows coming on screen used to send a read per row, each its own library
+    /// and catalog request.
     func readSongLinks(_ uris: [String]) async {
-        await withTaskGroup(of: Void.self) { group in
-            var waiting = uris.makeIterator()
-            for _ in 0..<Self.songLinkReadsAtOnce {
-                guard let uri = waiting.next() else { break }
-                group.addTask { _ = await self.songLinks(for: uri) }
+        let now = menuPreparationClock.now
+        var waits: [Task<[String: MusicSongLinks]?, Never>] = []
+        var missing: [String] = []
+        var seen: Set<String> = []
+        for uri in uris where seen.insert(uri).inserted {
+            if songLinks.value(forKey: uri) != nil { continue }
+            if let reading = songLinkReadsInFlight[uri] {
+                if !waits.contains(reading) { waits.append(reading) }
+                continue
             }
-            while await group.next() != nil {
-                guard let uri = waiting.next() else { continue }
-                group.addTask { _ = await self.songLinks(for: uri) }
+            if let retry = songLinkRetries.value(forKey: uri), retry.at > now { continue }
+            missing.append(uri)
+        }
+        if !missing.isEmpty { await readSongLinksNow(missing) }
+        for reading in waits { _ = await reading.value }
+    }
+
+    /// How long a song whose read failed or only partly answered waits before it is read again,
+    /// doubled each time it fails again up to ``songLinkRetryLongest`` (#1084).
+    static let songLinkRetryDelay: Duration = .seconds(30)
+    static let songLinkRetryLongest: Duration = .seconds(600)
+
+    private func readSongLinksNow(_ uris: [String]) async {
+        let api = self.api
+        let read = Task { @MainActor () -> [String: MusicSongLinks]? in
+            do {
+                return try await api.songLinks(uris: uris)
+            } catch {
+                if !(error is CancellationError) {
+                    SpotiglassLog.error(.api, "song links read failed: \(SpotiglassLog.describe(error))")
+                }
+                return nil
             }
+        }
+        for uri in uris { songLinkReadsInFlight[uri] = read }
+        let answers = await read.value
+        let now = menuPreparationClock.now
+        for uri in uris {
+            // A sign-out or a service switch meanwhile forgot the reads on their way: this answer
+            // is for what was.
+            guard songLinkReadsInFlight[uri] == read else { continue }
+            songLinkReadsInFlight[uri] = nil
+            let links = answers.map { $0[uri] ?? MusicSongLinks.none }
+            if let links, links.isComplete {
+                songLinks.setValue(links, forKey: uri)
+                // A known answer comes first; if it's dropped from the cache and a later read
+                // fails, the waits start over from the shortest.
+                if songLinkRetries.value(forKey: uri) != nil {
+                    songLinkRetries.setValue(SongLinkRetry(links: links, failures: 0, at: now), forKey: uri)
+                }
+                continue
+            }
+            // Failed (offline, say), or only partly answered (#1060): what it has is used, and
+            // the song is read again once its wait is over, not each time the pointer rests on it.
+            let failures = (songLinkRetries.value(forKey: uri)?.failures ?? 0) + 1
+            let wait = min(Self.songLinkRetryDelay * (1 << min(failures - 1, 5)), Self.songLinkRetryLongest)
+            songLinkRetries.setValue(
+                SongLinkRetry(links: links ?? MusicSongLinks.none, failures: failures, at: now.advanced(by: wait)),
+                forKey: uri)
         }
     }
 
@@ -238,30 +284,13 @@ extension PlaylistBrowserViewModel {
 
     /// The song's own artists and album, read once per song. An answer of none is remembered, so
     /// such a song is asked for once; a read that failed (offline, say) is not, nor one that only
-    /// partly answered (#1060), so the song is read again the next time its row settles, its menu
-    /// is used or the pointer rests on it (#1049).
+    /// partly answered (#1060): the song is read again the next time its row settles, its menu is
+    /// used or the pointer rests on it, once its wait is over (#1084). Until then what the failed
+    /// read had is the answer.
     func songLinks(for uri: String) async -> MusicSongLinks {
         if let known = songLinks.value(forKey: uri) { return known }
-        if let reading = songLinkReadsInFlight[uri] { return await reading.value ?? MusicSongLinks.none }
-        let api = self.api
-        let read = Task { @MainActor () -> MusicSongLinks? in
-            do {
-                return try await api.songLinks(uri: uri) ?? MusicSongLinks.none
-            } catch {
-                if !(error is CancellationError) {
-                    SpotiglassLog.error(.api, "song links read failed: \(SpotiglassLog.describe(error))")
-                }
-                return nil
-            }
-        }
-        songLinkReadsInFlight[uri] = read
-        let links = await read.value
-        // A sign-out or a service switch meanwhile forgot the reads on their way: this answer is
-        // for what was.
-        guard songLinkReadsInFlight[uri] == read else { return links ?? MusicSongLinks.none }
-        songLinkReadsInFlight[uri] = nil
-        if let links, links.isComplete { songLinks.setValue(links, forKey: uri) }
-        return links ?? MusicSongLinks.none
+        await readSongLinks([uri])
+        return songLinks.value(forKey: uri) ?? songLinkRetries.value(forKey: uri)?.links ?? MusicSongLinks.none
     }
 
     /// The song's own artists for the links in its row when they are known, without reading

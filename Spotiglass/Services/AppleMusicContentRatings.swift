@@ -151,14 +151,6 @@ final class AppleMusicContentRatings: @unchecked Sendable {
         }
     }
 
-    /// The catalog song a saved song is a copy of, when known: a library playlist row names it
-    /// only once a library read has (#1060). `nil` for a catalog song, an upload, or a release
-    /// not known yet.
-    func catalogID(of song: Song) -> String? {
-        guard case .catalog(let catalogID) = releaseID(of: song) else { return nil }
-        return catalogID
-    }
-
     /// The cover of the catalog release a saved song names, once a lookup has found it; `nil`
     /// for a catalog song, an upload, or a release not looked up yet.
     ///
@@ -264,6 +256,47 @@ final class AppleMusicContentRatings: @unchecked Sendable {
             return
         }
         await Self.first(of: work, or: deadline)
+    }
+
+    /// What ``catalogIDs(of:library:)`` found.
+    struct CatalogIDs: Equatable {
+        /// The catalog song each saved song is a copy of, by the saved song's ID.
+        var bySongID: [String: String] = [:]
+        /// The saved songs a read of the library didn't list (past ``maxLibrarySongs``), whose
+        /// release it can't tell.
+        var unlisted: [String] = []
+    }
+
+    /// The catalog songs `songs` are copies of, reading the library for those not known yet: one
+    /// read of the whole library, shared with the ratings lookup's, instead of a library request
+    /// per song (#1084). `nil` when that read failed (offline, say). A catalog song, or one that
+    /// names no release (an upload), is left out.
+    func catalogIDs(of songs: [Song], library: @escaping LibraryPage) async -> CatalogIDs? {
+        let persistentIDs = songs.compactMap(persistentID(of:))
+        let unread = lock.withLock { persistentIDs.filter { librarySongsByPersistentID.value(forKey: $0) == nil } }
+        if !unread.isEmpty {
+            guard await readLibrary(library) else { return nil }
+            // Notes those it didn't list, so they don't start another read.
+            _ = releasesAfterLibraryRead(unread)
+        }
+        var found = CatalogIDs()
+        for song in songs {
+            switch releaseID(of: song) {
+            case .catalog(let id): found.bySongID[song.id.rawValue] = id
+            case .noRelease: continue
+            case .unknown: found.unlisted.append(song.id.rawValue)
+            }
+        }
+        return found
+    }
+
+    /// The persistent ID a library read finds a saved song's release under, when it names none itself.
+    private func persistentID(of song: Song) -> String? {
+        switch release(of: song) {
+        case .librarySong(let id): id
+        case .libraryRow: song.id.rawValue
+        case .catalog, .none: nil
+        }
     }
 
     /// The lookups to wait for: one started now for the IDs no one has asked about, and those

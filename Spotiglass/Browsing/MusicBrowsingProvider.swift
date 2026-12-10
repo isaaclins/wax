@@ -176,11 +176,14 @@ protocol MusicBrowsingProvider {
     /// only its library fields are set. The default (Spotify, which has no section) has nothing.
     func moreArtistLibrary(id: String, after continuation: MusicArtistLibraryContinuation) async throws
         -> MusicArtistPageExtras
-    /// The song's own artists and album, with their IDs, for a song listed without them (#1049).
+    /// Each song's own artists and album, with their IDs, for songs listed without them (#1049).
     /// Apple Music lists saved songs with only the credit text and the album's title, so a
-    /// song's menu could open neither. `nil` (the default, and Spotify, whose songs always come
+    /// song's menu could open neither. Nothing (the default, and Spotify, whose songs always come
     /// with both) when the provider has nothing more to say about the song.
-    func songLinks(uri: String) async throws -> MusicSongLinks?
+    ///
+    /// Takes the songs of the rows on screen together, so a provider can read them in one batch
+    /// (#1084). A song left out of the answer has nothing more to say.
+    func songLinks(uris: [String]) async throws -> [String: MusicSongLinks]
     // MARK: - Library write ops (mutating)
 
     func updatePlaylist(playlistID: String, name: String) async throws
@@ -244,7 +247,7 @@ extension MusicBrowsingProvider {
 
     func artistPageExtras(id: String) async throws -> MusicArtistPageExtras? { nil }
 
-    func songLinks(uri: String) async throws -> MusicSongLinks? { nil }
+    func songLinks(uris: [String]) async throws -> [String: MusicSongLinks] { [:] }
 
     func moreArtistLibrary(id: String, after continuation: MusicArtistLibraryContinuation) async throws
         -> MusicArtistPageExtras
@@ -361,7 +364,7 @@ extension MusicBrowsingProvider {
     }
 }
 
-/// A song's own artists and album, as ``MusicBrowsingProvider/songLinks(uri:)`` reads them (#1049).
+/// A song's own artists and album, as ``MusicBrowsingProvider/songLinks(uris:)`` reads them (#1049).
 struct MusicSongLinks: Equatable {
     /// One per artist; an artist the provider can't open by its ID comes by name alone, to be
     /// looked up as the player bar's links are (#637).

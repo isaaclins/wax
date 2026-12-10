@@ -1512,8 +1512,11 @@ final class MockLibraryLookup: AppleMusicLibraryLookup, @unchecked Sendable {
 
     /// Library entries by the persistent ID (MusicKit's signed form) they carry.
     var libraryIdentitiesByPersistentID: [String: AppleMusicSongIdentity] = [:]
+    /// Songs looked up one at a time by their library entry.
+    var libraryIdentityLookups = 0
     func libraryIdentity(of reference: AppleMusicSongReference) async throws -> AppleMusicSongIdentity? {
-        reference.musicKitPersistentID.flatMap { libraryIdentitiesByPersistentID[$0] }
+        libraryIdentityLookups += 1
+        return reference.musicKitPersistentID.flatMap { libraryIdentitiesByPersistentID[$0] }
     }
 }
 
