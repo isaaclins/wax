@@ -2,6 +2,13 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.219] - 2026-12-10
+
+### Fixed
+
+- Dragging a song from a playlist's track list onto the sidebar did not pin it to the Library. The song followed the pointer, but letting go over the sidebar did nothing. Dropping a song from a track list on the sidebar pins it to the Library. ([#1081](https://github.com/isaaclins/wax/issues/1081), [#1100](https://github.com/isaaclins/wax/pull/1100))
+- Dragging an album, artist or playlist onto the sidebar slid back without pinning anything. Albums, artists and playlists dropped on the sidebar now pin to the Library, and the row under the pointer lights up while you hold them over it. ([#1081](https://github.com/isaaclins/wax/issues/1081), [#1100](https://github.com/isaaclins/wax/pull/1100))
+
 ## [0.8.218] - 2026-12-10
 
 ### Fixed
