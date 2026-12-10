@@ -4,7 +4,8 @@ Wax can pin playlists, artists, albums, and individual tracks to the **Library**
 
 ## Gestures
 
-- **Drag-to-pin.** Drag any pinnable row onto the **Library** section to add a new pin. Sources are: sidebar playlist rows, the playlist-detail header, the artist-detail header, the album cards on an artist page, and the track rows inside playlists and artist top-tracks. The drag preview is a compact pill with a kind icon (playlist, artist, album, or track) and the title.
+- **Drag-to-pin.** Drag any pinnable row, tile or card onto the **Library** section to add a new pin. Sources are: sidebar playlist rows, the playlist-detail header, the artist-detail header, the album cards on an artist page, the playlist tiles and **Recently played** album cards on **Home**, the album, playlist and artist cards in search results, and the track rows inside playlists and artist top-tracks. The drag preview is a compact pill with a kind icon (playlist, artist, album, or track) and the title.
+- **Drop on a playlist.** Songs dropped on one of your own playlists in the sidebar are added to it, and so are the songs of a dropped album. Anything else dropped there (an artist, a playlist), or anything dropped on a playlist you can't edit, is pinned.
 - **Drag-to-reorder.** Drag **Home** or any pinned row up/down inside the Library section to change order. A dotted-outline skeleton row at the drop slot previews where the item will land.
 - **Drag-to-unpin.** Drag a pinned row out of the Library sidebar area to remove it.
 - **Hover ✕.** Hovering a pinned row reveals an ✕ badge in the top-left of its artwork; clicking it unpins.

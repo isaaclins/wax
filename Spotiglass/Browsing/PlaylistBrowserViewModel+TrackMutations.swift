@@ -471,6 +471,36 @@ extension PlaylistBrowserViewModel {
         }
     }
 
+    /// Albums dropped on a playlist row in the sidebar (#1136): their songs go in, in album order,
+    /// as if the album's songs had been dragged there. The songs may have to come from the
+    /// service, so a line says at once that the drop arrived.
+    func addDroppedAlbums(_ albums: [PinnedItem], playlistID: String, playlistName: String) async {
+        let collections = albums.compactMap { PlayableCollection(pin: $0, artists: []) }.filter { $0.kind == .album }
+        guard let first = collections.first else { return }
+        let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
+        trackMutationToast = .done(
+            LocalizedText(SpotiglassL10n.format("playlist.mutation.addingAlbum", first.title, name.string)))
+        var uris: [String] = []
+        for album in collections {
+            do {
+                uris += try await playableSongs(of: album).uris
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                trackMutationToast = Self.failureToast(
+                    error, while: "loading an album's songs to add them to a playlist",
+                    context: [.private("album", album.id)],
+                    SpotiglassL10n.format("playlist.mutation.albumLoadFailed", album.title, name.string))
+                return
+            }
+        }
+        guard !Task.isCancelled else { return }
+        await addToPlaylist(
+            uris: uris.filter(LibraryEditableTrackURI.isEditable), playlistID: playlistID, playlistName: playlistName
+        ) { _ in false }
+    }
+
     /// What a drop adds. The track table puts only the row under the pointer on the drag, so a
     /// drag that starts on one of several selected songs stands for all of them, in list order,
     /// as the row's Add to Playlist does (``effectiveTrackTargets(for:selectedRows:)``).

@@ -414,9 +414,11 @@ struct CatalogSearchArtistCard: View {
             .frame(width: SpotiglassDesign.Layout.cardWidth)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .hoverPressable(hoverScale: 1.03, pressScale: 0.97)
+        .buttonStyle(PressableCardButtonStyle())
+        .hoverScale(1.03)
         .accessibilityLabel(artist.name)
+        // Dragged to the sidebar it pins, like the artist page's header (#1136).
+        .pinDraggable(.artist(artist))
     }
 }
 

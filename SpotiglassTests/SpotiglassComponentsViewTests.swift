@@ -51,9 +51,10 @@ final class SpotiglassComponentsViewTests: XCTestCase {
         }
     }
 
-    func testHoverPressableModifier() throws {
-        let view = Text("Drag me")
-            .hoverPressable(hoverScale: 1.05, pressScale: 0.92)
+    func testHoverScaleAndPressableCardStyle() throws {
+        let view = Button("Drag me") {}
+            .buttonStyle(PressableCardButtonStyle(pressScale: 0.92))
+            .hoverScale(1.05)
         ViewTestHost.host(view)
         XCTAssertNoThrow(try view.inspect().find(text: "Drag me"))
     }

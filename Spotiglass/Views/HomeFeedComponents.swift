@@ -70,9 +70,11 @@ struct HomeQuickAccessTile: View {
             .waxCard()
             .contentShape(RoundedRectangle(cornerRadius: WaxLook.cardCornerRadius, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .hoverPressable(hoverScale: 1.015, pressScale: 0.985)
+        .buttonStyle(PressableCardButtonStyle(pressScale: 0.985))
+        .hoverScale(1.015)
         .accessibilityLabel(card.title)
+        // Dragged to the sidebar it pins, like the playlist's sidebar row (#1136).
+        .pinDraggable(card.menuTarget?.pinnedItem)
         // The same menu the playlist has in the sidebar (#478).
         .collectionContextMenu(card.menuTarget, browserViewModel: browserViewModel)
     }
@@ -133,7 +135,7 @@ struct HomeMediaCardView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableCardButtonStyle())
             .accessibilityLabel(Text(verbatim: "\(card.title), \(card.subtitle)"))
             // VoiceOver and keyboard users reach the menu from the card's own button.
             .collectionAccessibilityActions(card.menuTarget, browserViewModel: browserViewModel)
@@ -145,7 +147,9 @@ struct HomeMediaCardView: View {
         }
         .frame(width: Self.artworkSize, alignment: .leading)
         .contentShape(Rectangle())
-        .hoverPressable(hoverScale: 1.03, pressScale: 0.97)
+        .hoverScale(1.03)
+        // Dragged to the sidebar it pins; an album dropped on a playlist of mine adds its songs (#1136).
+        .pinDraggable(card.menuTarget?.pinnedItem)
         .collectionContextMenu(card.menuTarget, browserViewModel: browserViewModel, includesAccessibilityActions: false)
     }
 }
