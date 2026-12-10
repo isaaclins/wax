@@ -654,6 +654,26 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertNil(viewModel.reorderingPlaylistID)
     }
 
+    /// After a partial removal the rows on screen aren't what the service has. When it can't be
+    /// read in place, the page loads again, as before #1121, instead of letting the next edit
+    /// count from the rows on screen.
+    func testAPartialRemovalWhoseReadFailsLoadsThePageAgain() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist, .reorderPlaylistTracks]
+        api.removeError = MusicLibraryPartialEditError(
+            step: "remove from playlist", completed: 1, total: 2,
+            underlying: AppleMusicLibraryEditError.musicControlDenied)
+        api.namesAfterFailure = ["Two", "Three", "Four"]
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        api.failingReads = 1
+
+        await viewModel.removeRowsFromPlaylist([rows[0], rows[3]], playlistID: "pl1", playlistName: "Spotiglass test")
+
+        XCTAssertEqual(shownTitles(viewModel), ["Two", "Three", "Four"])
+        XCTAssertNil(viewModel.reorderingPlaylistID)
+    }
+
     func testASaveSpotifyTookPartOfShowsThePlaylistAsItIsNow() async {
         let api = ReorderMockAPI()
         // Of [One, Four, Two, Three] only the move of Four went through.
@@ -940,6 +960,8 @@ private final class ReorderMockAPI: MusicBrowsingProvider, @unchecked Sendable {
     private(set) var reorderSnapshots: [String?] = []
     var removeGate: LibraryEditsGate?
     var removeError: Error?
+    /// How many of the next reads of the tracks fail, as offline.
+    var failingReads = 0
     private(set) var removals: [MusicPlaylistTrackRemoval] = []
 
     var supportedLibraryEdits: MusicLibraryEdits { edits }
@@ -975,6 +997,10 @@ private final class ReorderMockAPI: MusicBrowsingProvider, @unchecked Sendable {
     func currentUserPlaylists(limit: Int) async throws -> [MusicPlaylistSummary] { playlists }
     func lastReadPlaylistTracks(playlistID: String) async -> [MusicPlaylistTrackItem]? { lastRead }
     func playlistTracks(playlistID: String, limit: Int, maxPages: Int) async throws -> [MusicPlaylistTrackItem] {
+        if failingReads > 0 {
+            failingReads -= 1
+            throw URLError(.notConnectedToInternet)
+        }
         let names = names
         if let gate = readGate {
             readGate = nil

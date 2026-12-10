@@ -193,7 +193,7 @@ extension PlaylistBrowserViewModel {
             invalidateTracksCache(playlistID: playlistID)
             if shown == nil { selectedDetailTrackIDs = [] }
             adjustSidebarTrackCountAfterEdit(playlistID: playlistID, by: -partial.completed)
-            await showPlaylistAfterRemoval(playlistID: playlistID, shown: shown)
+            await showPlaylistAfterRemoval(playlistID: playlistID, shown: shown, partly: true)
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
             trackMutationToast = Self.failureToast(
                 partial, while: "removing songs from a playlist",
@@ -286,13 +286,19 @@ extension PlaylistBrowserViewModel {
     /// After the service took the removal (or part of it): the open playlist is read again, in
     /// place, so later edits count from the service's positions. A page that was emptied, or
     /// wasn't showing the removal, loads as before.
-    /// Ends the save: the playlist takes edits again once its rows are the service's.
-    private func showPlaylistAfterRemoval(playlistID: String, shown: ShownRemoval?) async {
+    /// Ends the save: the playlist takes edits again once its rows are the service's. After a
+    /// removal the service took only `partly`, the rows on screen are not what it has: when it
+    /// can't be read in place, the page loads again as it did before #1121.
+    private func showPlaylistAfterRemoval(playlistID: String, shown: ShownRemoval?, partly: Bool = false) async {
         if let shown, stillShows(shown, playlistID: playlistID), shownPlaylistDetail(playlistID) != nil {
             // Numbered now if the frame after hasn't come yet: numbering during the read below
             // would make it drop what the service has.
             numberRows(shown, playlistID: playlistID)
-            await showServiceOrder(playlistID: playlistID)
+            if await !showServiceOrder(playlistID: playlistID), partly {
+                reorderingPlaylistID = nil
+                await refreshCurrentPlaylistMutationDetail(for: [playlistID])
+                return
+            }
             // The header's song count, as the sidebar counts it now, for both services: the page
             // isn't loaded again, which is where the header took the count before (#1121).
             if let detail = shownPlaylistDetail(playlistID), let summary = playlistsByID[playlistID],
@@ -488,16 +494,19 @@ extension PlaylistBrowserViewModel {
     /// Reads the playlist again and shows the service's order in place of the rows on screen,
     /// without a loading state in between (the list doesn't blank or lose its scroll spot): rows
     /// the service still lists the same way keep their identity. Rows that changed on screen while
-    /// it read are left as they are.
-    private func showServiceOrder(playlistID: String) async {
+    /// it read are left as they are. Returns false when the service's songs couldn't be shown: the
+    /// read failed or came back empty.
+    @discardableResult
+    private func showServiceOrder(playlistID: String) async -> Bool {
         guard let shown = shownPlaylistTracks(playlistID),
             let items = try? await api.playlistTracks(playlistID: playlistID, limit: 50, maxPages: 200),
-            !items.isEmpty,
-            shownPlaylistTracks(playlistID) == shown
-        else { return }
+            !items.isEmpty
+        else { return false }
+        guard shownPlaylistTracks(playlistID) == shown else { return true }
         invalidateTracksCache(playlistID: playlistID)
         let rows = TrackRowViewModel.numberedPlaylistRows(items)
         if rows != shown { showReorderedTracks(rows, playlistID: playlistID) }
+        return true
     }
 
     /// Spotify's new snapshot after a reorder, so the next edit and the track cache name the

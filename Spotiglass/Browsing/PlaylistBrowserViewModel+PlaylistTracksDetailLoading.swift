@@ -236,8 +236,6 @@ extension PlaylistBrowserViewModel {
         }
     }
 
-    /// The header row with the sidebar's count when a newer one arrived while the tracks
-    /// loaded (Apple Music counts arrive after the listing, #407).
     /// Whether the page shows `playlistID` as an edit from here left it: its rows, or the empty
     /// page a removal of every song showed while that removal saves (#1121).
     private func showsRowsBeingSaved(_ playlistID: String) -> Bool {
@@ -248,6 +246,8 @@ extension PlaylistBrowserViewModel {
         return false
     }
 
+    /// The header row with the sidebar's count when a newer one arrived while the tracks
+    /// loaded (Apple Music counts arrive after the listing, #407).
     func withSidebarTrackCount(_ row: PlaylistRowViewModel) -> PlaylistRowViewModel {
         guard api.listsPlaylistsWithoutTrackCounts,
             let summary = playlistsByID[row.id], summary.trackCount != row.trackCount
