@@ -182,7 +182,8 @@ protocol MusicBrowsingProvider {
     /// with both) when the provider has nothing more to say about the song.
     ///
     /// Takes the songs of the rows on screen together, so a provider can read them in one batch
-    /// (#1084). A song left out of the answer has nothing more to say.
+    /// (#1084). A song left out of the answer has nothing more to say; one the provider can't read
+    /// yet answers incomplete, so it is read again later (#1051).
     func songLinks(uris: [String]) async throws -> [String: MusicSongLinks]
     // MARK: - Library write ops (mutating)
 

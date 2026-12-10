@@ -2989,6 +2989,17 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
         XCTAssertEqual(AppleMusicPlayableRegistry.shared.song(for: track.uri)?.id, song.id)
     }
 
+    /// A saved song whose list hasn't loaded isn't in the registry, so its artists can't be read
+    /// yet. It used to be left out of the answer, which means "nothing to say", and the menus
+    /// remembered that: the song's menu kept offering only its whole credit. It answers incomplete
+    /// now, so it's read again later (#1051).
+    func testASongMissingFromTheRegistryIsNotReadableYetRatherThanEmpty() async throws {
+        let uri = "applemusic:song:i.not-loaded-1051"
+        XCTAssertNil(AppleMusicPlayableRegistry.shared.song(for: uri))
+        let links = try await AppleMusicBrowsingProvider().songLinks(uris: [uri])
+        XCTAssertEqual(links[uri], MusicSongLinks(artists: [], album: nil, isComplete: false))
+    }
+
     /// The songs of the list viewed first (Liked Songs) must not be evicted first just because
     /// they were registered first: viewing the list again makes them recent, and only songs
     /// nobody touched in a long time go (#400).
