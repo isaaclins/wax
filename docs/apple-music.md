@@ -101,7 +101,7 @@ MusicKit's own library is read-only on macOS, so edits take one of two routes
 | New playlist | Apple Music API: `POST /v1/me/library/playlists`, with the songs in the same request; for songs only the Music app knows (below), the Music app, which deletes the new playlist again if a song can't be added. Either way a failed create leaves no empty playlist. |
 | Add to playlist | Apple Music API: `POST /v1/me/library/playlists/{id}/tracks`; for songs only the Music app knows, the Music app, which takes its own adds out again if one fails partway |
 | Remove from this playlist, move to playlist | Music app (move adds through the API first) |
-| Reorder a playlist (drag songs to a new spot) | Music app (#560): its scripting can only move a song to the end of a playlist, so the songs after the ones that keep their place go to the end one by one. Before the first move it checks that Music lists the playlist the way Wax shows it, and stops otherwise. A move near the top moves every song below it (about 24 s for 800 songs). Smart playlists stop offering it once Music refuses (#564). |
+| Reorder a playlist (drag songs to a new spot) | Music app (#560): its scripting can only move a song to the end of a playlist, so the songs after the ones that keep their place go to the end one by one. Before the first move it checks that Music lists the playlist the way Wax shows it, and stops otherwise. A move near the top moves every song below it (about 24 s for 800 songs). A smart playlist still offers it until Music refuses the first drag, then stops; hiding it from the start is #564. |
 | Rename and delete playlist | Music app |
 
 The API requests go through `MusicDataRequest`, which signs them with the developer token and the
