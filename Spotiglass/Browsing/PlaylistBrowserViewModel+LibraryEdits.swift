@@ -561,8 +561,9 @@ extension PlaylistBrowserViewModel {
             // try?: a failed read is the `.failed` answer; the caller decides what the rows do.
             let items = try? await api.playlistTracks(playlistID: playlistID, limit: 50, maxPages: 200)
         else { return .failed }
-        guard !items.isEmpty else { return .empty }
+        // Rows something else put there while this read ran are newer than its answer, empty or not.
         guard shownPlaylistTracks(playlistID) == shown else { return .shown }
+        guard !items.isEmpty else { return .empty }
         invalidateTracksCache(playlistID: playlistID)
         let rows = TrackRowViewModel.numberedPlaylistRows(items)
         if rows != shown { showReorderedTracks(rows, playlistID: playlistID) }

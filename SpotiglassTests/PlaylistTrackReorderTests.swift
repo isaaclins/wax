@@ -723,6 +723,30 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
     }
 
+    /// The read after a removal answers with an empty playlist, but meanwhile the page was opened
+    /// again and shows newer rows: the older answer leaves them alone.
+    func testAnEmptyReadThatNewerRowsOvertookLeavesThem() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist]
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        api.names = ["One"]
+        let read = LibraryEditsGate()
+        api.readGate = read
+
+        let removal = viewModel.startRemovingRowsFromPlaylist(
+            [rows[0]], playlistID: "pl1", playlistName: "Spotiglass test")
+        let reading = await AppKitTestSupport.settle(until: { api.readGate == nil })
+        XCTAssertTrue(reading, "the playlist wasn't read again")
+        guard case .playlist(let detail)? = viewModel.detailState.currentValue else { return XCTFail("no playlist") }
+        viewModel.detailState = .loaded(.playlist(PlaylistDetailViewModel(playlist: detail.playlist, tracks: rows)))
+        read.open()
+        await removal.value
+
+        XCTAssertEqual(shownRows(viewModel), rows)
+        XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
+    }
+
     /// Every song removed and the service took them all: the empty page stays while the playlist
     /// is read once more, without the loading state in between.
     func testRemovingEverySongKeepsTheEmptyPageWithoutLoadingAgain() async throws {
