@@ -448,6 +448,7 @@ final class EqualizerHALPluginController: @unchecked Sendable, EqualizerSampleRa
     }
 
     static func clearForwardingTarget(at url: URL) {
+        // try?: no file left is the goal, and a file that was already gone is the same outcome.
         try? FileManager.default.removeItem(at: url)
     }
 
