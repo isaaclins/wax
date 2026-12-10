@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.234] - 2026-12-10
+
+### Fixed
+
+- In Spotify mode, songs could not be removed from your own playlists. The song menu had no Remove from this playlist, and Delete did nothing. Spotify playlists you own or collaborate on now have Remove from this playlist, and Delete removes the selected songs as it does in Apple Music. ([#1091](https://github.com/isaaclins/wax/issues/1091), [#1138](https://github.com/isaaclins/wax/issues/1138), [#1119](https://github.com/isaaclins/wax/pull/1119))
+
 ## [0.8.233] - 2026-12-10
 
 ### Fixed
