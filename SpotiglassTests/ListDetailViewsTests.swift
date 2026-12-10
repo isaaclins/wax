@@ -1149,6 +1149,24 @@ final class ListDetailViewsTests: XCTestCase {
             targets("Tyler, The Creator & Kali Uchis", listing: ["Tyler, The Creator"]),
             ["Tyler, The Creator", "Kali Uchis"])
 
+        // A credit that names none of the song's artists (spelled its own way) isn't split into
+        // other artists to look up: the row shows the song's own, linked by their IDs.
+        api.songLinksHandler = { _ in
+            MusicSongLinks(
+                artists: [
+                    ArtistTapTarget(id: "b", name: "The Beatles"), ArtistTapTarget(id: "p", name: "Billy Preston"),
+                ],
+                album: nil)
+        }
+        lookups.names = []
+        let localized = savedAppleMusicSong(id: "i.getback", artists: ["ビートルズ"])
+        let localizedArtists = await browser.creditArtists(for: localized, resolveArtistID: pages)
+        XCTAssertEqual(lookups.names, [], "a credit spelled its own way was looked up as other artists")
+        let localizedSegments = PlaylistBrowserTapTargetNavigation.creditSegments(
+            localized.subtitle, artists: localizedArtists, separator: ", ")
+        XCTAssertEqual(localizedSegments.map(\.text), ["The Beatles", ", ", "Billy Preston"])
+        XCTAssertEqual(localizedSegments.map(\.artist?.id), ["b", nil, "p"])
+
         // A song whose artists can't be read links nothing, not even by its credit.
         api.songLinksHandler = { _ in nil }
         let unread = savedAppleMusicSong(id: "i.unread", artists: ["Daddy Yankee"])

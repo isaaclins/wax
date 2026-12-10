@@ -282,6 +282,9 @@ extension PlaylistBrowserViewModel {
         let names = { (name: String, other: String) in
             PlaylistBrowserTapTargetNavigation.wordRange(of: name, in: other, avoiding: []) != nil
         }
+        // A credit that names none of them is spelled its own way ("ビートルズ" for The Beatles):
+        // its pieces aren't other artists, and the row shows the listed ones by their names.
+        guard links.artists.contains(where: { names($0.name, row.subtitle) }) else { return links.artists }
         let unlisted = PlaylistBrowserTapTargetResolver.creditPieceNames(row.subtitle).filter { piece in
             !links.artists.contains { names(piece, $0.name) || names($0.name, piece) }
         }
