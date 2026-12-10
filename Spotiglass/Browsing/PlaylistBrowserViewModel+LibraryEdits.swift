@@ -406,9 +406,11 @@ extension PlaylistBrowserViewModel {
     /// apps: the list shows the new order at once, the service saves it, and a failed save puts
     /// the rows back with a one-line message. A drop while an earlier order or a removal of songs
     /// is still saving does nothing: the positions on screen count from an order the service
-    /// doesn't have yet (#1121).
+    /// doesn't have yet (#1121). So does a drop while a Move waits for its songs to leave this
+    /// playlist: the rows still list them, and the order would count them (#1123).
     func moveTracks(rowIDs: [String], toOffset offset: Int, inPlaylist playlistID: String) async {
         guard reorderingPlaylistID == nil, !playlistsSavingRemoval.contains(playlistID),
+            !songRemovalsInFlight.contains(where: { $0.hasPrefix("\(playlistID)/") }),
             canReorderTracks(inPlaylist: playlistID),
             let detail = shownPlaylistDetail(playlistID)
         else { return }
@@ -514,7 +516,7 @@ extension PlaylistBrowserViewModel {
     }
 
     /// The open playlist, when `playlistID` is the playlist on screen.
-    private func shownPlaylistDetail(_ playlistID: String) -> PlaylistDetailViewModel? {
+    func shownPlaylistDetail(_ playlistID: String) -> PlaylistDetailViewModel? {
         guard case .playlist(let detail)? = detailState.currentValue, detail.playlist.id == playlistID else {
             return nil
         }
