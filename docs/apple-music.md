@@ -196,6 +196,7 @@ implements `MusicPlaybackProvider` on MusicKit's `ApplicationMusicPlayer`
 | Play with nothing loaded | Off: MusicKit's player keeps no last song to resume (after a launch, or once a queue ran out), so the bar says "Choose a track to play." until a row, a list or Play in a header starts something. |
 | Add to queue | After the current song and after the songs added before it, like Spotify's queue. |
 | Queue panel | The entries after the current one. |
+| Reorder Up next | Drag one song, or the selection, to another place (#1059). The rows move at once; the player takes the songs out and puts fresh entries back one at a time, the way Undo of Remove does. ⌘Z puts the old order back. If a moved song started playing, or the queue was replaced, before the player got to it, nothing moves. Spotify's queue can't be reordered ([limitations](limitations.md)). |
 | Player state | Read: the session polls it (every second after a command, while the app is in the background too), and reads it at once when MusicKit says its player changed, so a media key, Control Center or AirPods show on the bar right away (#645). |
 | Volume | MusicKit has no volume for the app's player, so the volume control is hidden and the Mac's volume applies. |
 | Now Playing, Control Center, media keys | Apple's player publishes Now Playing and answers the remote commands itself; Wax writes nothing there. |
