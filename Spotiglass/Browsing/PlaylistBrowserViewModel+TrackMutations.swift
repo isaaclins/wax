@@ -246,8 +246,12 @@ extension PlaylistBrowserViewModel {
             songLinkReadsInFlight[uri] = nil
             let links = answers.map { $0[uri] ?? MusicSongLinks.none }
             if let links, links.isComplete {
-                // A retry noted earlier stays behind: a known answer comes first.
                 songLinks.setValue(links, forKey: uri)
+                // A known answer comes first; if it's dropped from the cache and a later read
+                // fails, the waits start over from the shortest.
+                if songLinkRetries.value(forKey: uri) != nil {
+                    songLinkRetries.setValue(SongLinkRetry(links: links, failures: 0, at: now), forKey: uri)
+                }
                 continue
             }
             // Failed (offline, say), or only partly answered (#1060): what it has is used, and

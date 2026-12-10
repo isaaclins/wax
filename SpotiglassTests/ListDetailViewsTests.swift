@@ -806,6 +806,9 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertEqual(api.songLinksRequestedURIs, [uri, uri, uri])
         _ = await browser.songLinks(for: uri)
         XCTAssertEqual(api.songLinksRequestedURIs.count, 3, "a read answer was read again")
+        XCTAssertEqual(
+            browser.songLinkRetries.value(forKey: uri)?.failures, 0,
+            "an answer didn't start the waits over, so a later failure would wait longer than the first")
 
         // A read that only partly answered (its artists failed offline) is used until it's read
         // again, not kept.
