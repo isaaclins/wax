@@ -2,7 +2,7 @@
 
 Since 0.8.0 Wax plays Apple Music next to Spotify (#372). You can browse your Apple
 Music library, playlists, Home and search, play them, and edit your library (like, save albums,
-create, rename and delete playlists, add and remove songs; see [Library edits](#library-edits)),
+create, rename and delete playlists, add, remove and reorder songs; see [Library edits](#library-edits)),
 through Apple's MusicKit, and switch between Apple Music and Spotify at any time.
 
 ## Adding Apple Music
@@ -75,7 +75,8 @@ implements `MusicBrowsingProvider`; the MusicKit requests themselves live in
 | Liked Songs | The songs in your library, newest first (`MusicLibraryRequest<Song>`). Apple Music has no separate "liked" list a Mac app can read; loving a song is a rating, and MusicKit on macOS has no request for loved songs. The library is what you chose to keep, which is what Liked Songs is on Spotify. |
 | Home: Recently played | `MusicRecentlyPlayedRequest<Song>`, with one catalog request to attach each song's album (Home groups them by album) |
 | Home: Your top tracks | The songs of your personal mix from `MusicPersonalRecommendationsRequest` (the Favourites mix is built from what you play most); otherwise the first recommended playlist |
-| Playlist / album / artist detail | Library first, then the catalog (`MusicCatalogResourceRequest`) |
+| Playlist detail | Library first, then the catalog (`MusicCatalogResourceRequest`) |
+| Album and artist detail | The catalog's copy, also when opened from a saved album or artist, which names its catalog release (#658). An artist page shows the artist's top songs, albums, singles and EPs, plus an "In your library" section with what you saved from them; an album page lists all its songs and marks the ones in your library. The saved copy shows only when the catalog has none (an upload) or doesn't answer. |
 | Search and the ⌘K palette | Library matches first (`MusicLibrarySearchRequest`, up to 100 per type on the first page, since the library can't be paged), then the catalog (`MusicCatalogSearchRequest`, the requested page size, at most 25). Later pages are catalog only. Catalog copies of library items are hidden on every page, and each result type pages on its own. |
 | Explicit label and clean-only music | A song's own content rating. MusicKit on macOS gives songs saved to the library none, so a saved song takes the rating of the catalog release it names (`playParams.catalogId`), looked up with `MusicCatalogResourceRequest<Song>` before its list shows or it is queued and kept in memory ([`AppleMusicContentRatings`](../Spotiglass/Services/AppleMusicContentRatings.swift), up to 20,000 songs). Library playlists and saved albums list their songs under the Music app's persistent ID with no catalog ID; the library song with that persistent ID names the release, so the library is read once when a row names one no read has seen. Lists wait at most two seconds for ratings and get the rest on the next read. Labels, the clean-only filter and Search's "same recording" check (for songs without a catalog ID) all read it. A song without a catalog release (uploaded) reads as clean. If the lookup fails, the song stays unlabelled until the next read. A song whose rating stays unknown (the lookup failed, the catalog doesn't list its release, or the library read didn't list the row) is left out when only clean music is allowed. |
 | Artwork | Catalog artwork is a plain https URL and goes through the normal image cache. Library artwork comes as `musicKit://` URLs that only MusicKit can draw, so the artwork views render it with MusicKit's `ArtworkImage` ([`AppleMusicArtworkRegistry`](../Spotiglass/Services/AppleMusicArtworkRegistry.swift), bounded to 20,000 artworks, least recently drawn first out, so covers on screen and on pins keep drawing). |
@@ -100,6 +101,7 @@ MusicKit's own library is read-only on macOS, so edits take one of two routes
 | New playlist | Apple Music API: `POST /v1/me/library/playlists`, with the songs in the same request; for songs only the Music app knows (below), the Music app, which deletes the new playlist again if a song can't be added. Either way a failed create leaves no empty playlist. |
 | Add to playlist | Apple Music API: `POST /v1/me/library/playlists/{id}/tracks`; for songs only the Music app knows, the Music app, which takes its own adds out again if one fails partway |
 | Remove from this playlist, move to playlist | Music app (move adds through the API first) |
+| Reorder a playlist (drag songs to a new spot) | Music app (#560): its scripting can only move a song to the end of a playlist, so the songs after the ones that keep their place go to the end one by one. Before the first move it checks that Music lists the playlist the way Wax shows it, and stops otherwise. A move near the top moves every song below it (about 24 s for 800 songs). Smart playlists stop offering it once Music refuses (#564). |
 | Rename and delete playlist | Music app |
 
 The API requests go through `MusicDataRequest`, which signs them with the developer token and the
@@ -221,11 +223,6 @@ default output, so Apple Music goes through it as well.
   takes about 250 ms, next about 200 ms and previous about 450 ms. That is Apple's player,
   which plays outside Wax and can't load a song ahead; the bar shows every press at once
   ([latency](latency.md#the-sound-apple-music)).
-- **Reordering a playlist.** Wax has no drag-to-reorder for playlist tracks yet, on either
-  service.
-- **Artist pages** opened from the library show the albums in your library and tracks from them,
-  not the artist's whole catalog. A library album's track count is the number of its songs in
-  your library, the same songs its album page lists.
 - **Disconnect** is hidden for Apple Music (toolbar, palette, app menu): signing out of it lives in Settings › Account. An Apple Music-only setup never reads, refreshes or deletes a saved Spotify sign-in.
 - Cover art of songs that only live in your cloud library may not load; those rows show the
   placeholder.
