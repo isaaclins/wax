@@ -240,7 +240,7 @@ extension PlaylistBrowserViewModel {
             // have found changes: the list is read again, in place, as after a failed reorder, so
             // the next try counts in the playlist as it is now. Offline the read fails and the rows
             // stay; a page that didn't show the rows loads again when the playlist changed elsewhere.
-            if await !showServiceOrder(playlistID: playlistID), error is MusicPlaylistChangedElsewhere {
+            if await showServiceOrder(playlistID: playlistID) != .shown, error is MusicPlaylistChangedElsewhere {
                 playlistsSavingRemoval.remove(playlistID)
                 await refreshCurrentPlaylistMutationDetail(for: [playlistID])
                 return
@@ -325,7 +325,14 @@ extension PlaylistBrowserViewModel {
             // Numbered now if the frame after hasn't come yet: numbering during the read below
             // would make it drop what the service has.
             numberRows(shown, playlistID: playlistID)
-            if await !showServiceOrder(playlistID: playlistID), partly {
+            let read = await showServiceOrder(playlistID: playlistID)
+            if read == .empty, shownPlaylistDetail(playlistID) != nil {
+                // The service has no songs left: the rest went elsewhere meanwhile.
+                detailState = .empty(LocalizedText(SpotiglassL10n.string("browser.noTracks.emptyPlaylist")))
+                playlistsSavingRemoval.remove(playlistID)
+                return
+            }
+            if read == .failed, partly {
                 // The guessed rows leave the screen before edits are taken again, so nothing is
                 // sent from them while the page loads.
                 if shownPlaylistDetail(playlistID) != nil { detailState = .loading }
@@ -546,19 +553,27 @@ extension PlaylistBrowserViewModel {
     /// Reads the playlist again and shows the service's order in place of the rows on screen,
     /// without a loading state in between (the list doesn't blank or lose its scroll spot): rows
     /// the service still lists the same way keep their identity. Rows that changed on screen while
-    /// it read are left as they are. Returns false when the service's songs couldn't be shown: the
-    /// read failed or came back empty.
+    /// it read are left as they are. Says whether the service's songs are shown (or something
+    /// else replaced the rows meanwhile), the service has no songs left, or the read failed.
     @discardableResult
-    private func showServiceOrder(playlistID: String) async -> Bool {
+    private func showServiceOrder(playlistID: String) async -> ServiceOrderRead {
         guard let shown = shownPlaylistTracks(playlistID),
-            let items = try? await api.playlistTracks(playlistID: playlistID, limit: 50, maxPages: 200),
-            !items.isEmpty
-        else { return false }
-        guard shownPlaylistTracks(playlistID) == shown else { return true }
+            // try?: a failed read is the `.failed` answer; the caller decides what the rows do.
+            let items = try? await api.playlistTracks(playlistID: playlistID, limit: 50, maxPages: 200)
+        else { return .failed }
+        guard !items.isEmpty else { return .empty }
+        guard shownPlaylistTracks(playlistID) == shown else { return .shown }
         invalidateTracksCache(playlistID: playlistID)
         let rows = TrackRowViewModel.numberedPlaylistRows(items)
         if rows != shown { showReorderedTracks(rows, playlistID: playlistID) }
-        return true
+        return .shown
+    }
+
+    /// What reading the open playlist again in place came to (`showServiceOrder`).
+    enum ServiceOrderRead {
+        case shown
+        case empty
+        case failed
     }
 
     /// Spotify's new snapshot after a reorder, so the next edit and the track cache name the
