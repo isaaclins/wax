@@ -2097,6 +2097,29 @@
         }
       }
     },
+    "browser.collection.queue.firstOnly.sizeUnknown": {
+      "comment": "Toast when a long playlist was added only up to the limit and its size is unknown: songs added, its name.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die ersten %1$lld Titel aus „%2$@“ zur Warteschlange hinzugefügt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added the first %1$lld songs of “%2$@” to the queue."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se añadieron a la cola las primeras %1$lld canciones de «%2$@»."
+          }
+        }
+      }
+    },
     "browser.collection.queue.failed": {
       "comment": "Toast when the queue took none of a playlist's or album's songs and gave no reason. %@ is its name.",
       "localizations": {

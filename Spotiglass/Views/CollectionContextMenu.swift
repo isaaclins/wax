@@ -24,7 +24,8 @@ enum CollectionMenuTarget: Equatable {
     var playableCollection: PlayableCollection? {
         switch self {
         case .playlist(let summary):
-            return PlayableCollection(kind: .playlist, id: summary.id, title: summary.name, artists: [])
+            return PlayableCollection(
+                kind: .playlist, id: summary.id, title: summary.name, artists: [], trackCount: summary.trackCount)
         case .album(let item, let artists):
             return PlayableCollection(pin: item, artists: artists)
         case .pinnable(let item):
@@ -47,12 +48,16 @@ struct PlayableCollection: Equatable {
     let title: String
     /// The album's artists by ID when the card knew them; empty means look them up.
     let artists: [MusicArtistRef]
+    /// The playlist's size as the card or pin knows it; `nil` when it doesn't. Add to Queue reads
+    /// only a long playlist's first pages, so this is what names its real size (#1095).
+    let trackCount: Int?
 
-    init(kind: Kind, id: String, title: String, artists: [MusicArtistRef]) {
+    init(kind: Kind, id: String, title: String, artists: [MusicArtistRef], trackCount: Int? = nil) {
         self.kind = kind
         self.id = id
         self.title = title
         self.artists = artists
+        self.trackCount = trackCount
     }
 
     /// A pinned playlist or album; `nil` for every other kind of pin.
@@ -64,7 +69,9 @@ struct PlayableCollection: Equatable {
         case .artist, .track, .likedSongs: return nil
         }
         guard let id = PinnedItem.itemID(ofPinID: pin.id) else { return nil }
-        self.init(kind: kind, id: id, title: pin.title, artists: kind == .album ? artists : [])
+        self.init(
+            kind: kind, id: id, title: pin.title, artists: kind == .album ? artists : [],
+            trackCount: kind == .playlist ? pin.playlistTrackCount : nil)
     }
 
     /// What Play starts, as the page's own Play does: the URI names the service that owns the

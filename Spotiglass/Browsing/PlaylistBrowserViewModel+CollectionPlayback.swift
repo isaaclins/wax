@@ -59,14 +59,24 @@ extension PlaylistBrowserViewModel {
                         Int64(result.requested),
                         collection.title
                     )))
-        } else if songs.total > queued.count {
+        } else if let total = songs.total, total > queued.count {
             trackMutationToast = .done(
                 LocalizedText(
                     SpotiglassL10n.format(
                         "browser.collection.queue.firstOnly",
                         Int64(result.enqueued),
                         collection.title,
-                        Int64(songs.total)
+                        Int64(total)
+                    )))
+        } else if songs.total == nil {
+            // Only its first pages were read and nothing knows its size: no number is better
+            // than the number that was read (#1095).
+            trackMutationToast = .done(
+                LocalizedText(
+                    SpotiglassL10n.format(
+                        "browser.collection.queue.firstOnly.sizeUnknown",
+                        Int64(result.enqueued),
+                        collection.title
                     )))
         } else if result.enqueued == 1 {
             trackMutationToast = .done(
@@ -156,8 +166,10 @@ extension PlaylistBrowserViewModel {
                 }
                 return CollectionSongs(uris: uris, total: uris.count)
             }
-            // Only its first pages: never cached as the playlist, and its size is the library's.
-            return CollectionSongs(uris: uris, total: max(summary?.trackCount ?? 0, items.count))
+            // Only its first pages: never cached as the playlist. Its size is the library's, else
+            // the card's or pin's; a size below what was read is stale, so it is left out (#1095).
+            let known = [summary?.trackCount, collection.trackCount].compactMap { $0 }.max()
+            return CollectionSongs(uris: uris, total: known.flatMap { $0 >= items.count ? $0 : nil })
         }
     }
 
@@ -179,8 +191,9 @@ extension PlaylistBrowserViewModel {
 }
 
 /// A playlist's or album's songs for Add to Queue: those that can play, in order, and how many
-/// it has, which is more than were read when only its first pages were (#1068).
+/// it has, which is more than were read when only its first pages were (#1068). `total` is `nil`
+/// when only the first pages were read and nothing knows the playlist's size (#1095).
 struct CollectionSongs: Equatable {
     let uris: [String]
-    let total: Int
+    let total: Int?
 }
