@@ -989,7 +989,7 @@ final class InteractionLatencyProbe {
                     return { sizes.size != before }
                 },
                 done: { await $0.closePopOut() },
-                // Settled once the window, which never changes size (#993), still holds the whole
+                // Settled once the window, whose height never changes (#993), still holds the whole
                 // glass.
                 followUp: { probe in
                     (
@@ -1000,7 +1000,7 @@ final class InteractionLatencyProbe {
                             else { return false }
                             let glass = popOut.convertToScreen(
                                 LyricsPopOutWindow.glassRect(for: LyricsPopOutSizeStore.shared.size, in: bounds))
-                            return popOut.frame.size == LyricsPopOutWindow.roomSize && visible.contains(glass)
+                            return popOut.frame.height == LyricsPopOutWindow.roomSize.height && visible.contains(glass)
                         }
                     )
                 }
@@ -2587,7 +2587,7 @@ final class InteractionLatencyProbe {
         let sizes = LyricsPopOutSizeStore.shared
         popOutSizeBeforeSteps = popOutSizeBeforeSteps ?? sizes.size
         if let size { sizes.size = size }
-        return await waitUntil { $0.popOutWindow?.frame.size == LyricsPopOutWindow.roomSize }
+        return await waitUntil { $0.popOutWindow?.frame.height == LyricsPopOutWindow.roomSize.height }
     }
 
     private func closePopOut() async {

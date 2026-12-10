@@ -374,7 +374,8 @@ struct SpotiglassApp: App {
                 .spotiglassLanguage(settingsStore)
         }
         .windowStyle(.hiddenTitleBar)
-        // Its three sizes come from the content (#977), not from dragging an edge.
+        // Its sizes come from the content (#977): the glass's own edges resize it (#1131), not the
+        // window's, which lie out in the clear room around it.
         .windowResizability(.contentMinSize)
         .defaultSize(LyricsPopOutWindow.defaultSize)
         // Its size and place are remembered by the window itself; it opens when asked, never
