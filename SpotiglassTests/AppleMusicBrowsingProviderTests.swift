@@ -4523,7 +4523,7 @@ final class AppleMusicSavedSongRatingTests: XCTestCase {
             return track.uri
         }
         XCTAssertEqual(uris.count, 2)
-        let links = try await provider.songLinks(uri: uris[0])
+        let links = try await provider.songLinks(uris: [uris[0]])[uris[0]]
         XCTAssertEqual(
             links,
             MusicSongLinks(
@@ -4533,7 +4533,7 @@ final class AppleMusicSavedSongRatingTests: XCTestCase {
                 ],
                 album: AlbumTapTarget(id: "l.album", name: "QLOO*")))
 
-        let unknown = try await provider.songLinks(uri: uris[1])
+        let unknown = try await provider.songLinks(uris: [uris[1]])[uris[1]]
         XCTAssertEqual(unknown?.artists, [])
         XCTAssertEqual(source.calls.filter { $0.hasPrefix("catalogSongs") }, ["catalogSongs(1060901)"])
         XCTAssertEqual(unknown?.isComplete, true, "a row with no release to read is a full answer")
@@ -4542,20 +4542,76 @@ final class AppleMusicSavedSongRatingTests: XCTestCase {
         // song is read again later for its artists.
         struct Offline: Error {}
         source.catalogSongsError = Offline()
-        let offline = try await provider.songLinks(uri: uris[0])
+        let offline = try await provider.songLinks(uris: [uris[0]])[uris[0]]
         XCTAssertEqual(
             offline, MusicSongLinks(artists: [], album: AlbumTapTarget(id: "l.album", name: "QLOO*"), isComplete: false)
         )
         source.catalogSongsError = nil
 
-        // Read before the ratings lookup knew its release: the library entry names it.
+        // Read before the ratings lookup knew its release: the library read names it.
         AppleMusicContentRatings.shared.resetSharedStateForTesting()
-        lookup.libraryIdentitiesByPersistentID["-1060000000000000001"] = AppleMusicSongIdentity(
-            catalogID: "1060901", cloudLibraryID: "i.1060001", musicKitPersistentID: "-1060000000000000001")
-        let row = try XCTUnwrap(AppleMusicPlayableRegistry.shared.song(for: uris[0]))
-        XCTAssertNil(AppleMusicContentRatings.shared.catalogID(of: row))
-        let found = try await provider.songLinks(uri: uris[0])
+        let earlier = source.calls.count
+        let found = try await provider.songLinks(uris: [uris[0]])[uris[0]]
         XCTAssertEqual(found?.artists.map(\.id), ["1060801", "1060802"])
+        XCTAssertEqual(source.calls.dropFirst(earlier).filter { $0.hasPrefix("librarySongs") }.count, 1)
+    }
+
+    /// Each library playlist row found its catalog song on its own since #1060: a library request
+    /// by its title, then a catalog request for that one song. A page of 20-30 rows sent 40-60
+    /// requests at once every time a playlist opened (#1084). The rows on screen are read together
+    /// now: their catalog IDs from one read of the library, which the ratings lookup shares, and
+    /// their catalog songs in one request.
+    func testAPageOfPlaylistRowsReadsItsCatalogSongsInOneRequest() async throws {
+        let rowCount = 24
+        let source = MockAppleMusicSource()
+        source.savedSongs = try (0..<rowCount).map { index in
+            try AppleMusicFixtures.song(
+                id: "i.1084\(index)", title: "Song \(index)", catalogID: "108490\(index)",
+                persistentID: "-10840000000000000\(10 + index)")
+        }
+        source.playlistTracksByID["p.1084"] = try (0..<rowCount).map { index in
+            .song(
+                try AppleMusicFixtures.song(
+                    id: "-10840000000000000\(10 + index)", title: "Song \(index)",
+                    persistentID: "-10840000000000000\(10 + index)", albumRefs: [("l.album\(index)", "Album")]))
+        }
+        for index in 0..<rowCount {
+            source.catalogSongsByID["108490\(index)"] = try AppleMusicFixtures.song(
+                id: "108490\(index)", title: "Song \(index)", artist: "Artist \(index)",
+                artistRefs: [("10848\(index)", "Artist \(index)")], albumRefs: [("10847\(index)", "Album")])
+        }
+        let lookup = MockLibraryLookup()
+        var provider = AppleMusicBrowsingProvider(
+            source: source, editor: AppleMusicLibraryEditor(lookup: lookup, pending: AppleMusicPendingLibraryEdits()))
+        provider.ratingsDeadline = { try? await Task.sleep(for: .seconds(3_600)) }
+        provider.songDetails = { $0 }
+        let rows = try await provider.playlistTracks(playlistID: "p.1084", limit: 100, maxPages: 1)
+        let uris = rows.compactMap { item -> String? in
+            guard case .track(let track) = item.content else { return nil }
+            return track.uri
+        }
+        XCTAssertEqual(uris.count, rowCount)
+        // The rows come on screen before the ratings lookup has read the library, as they did in
+        // the real app.
+        AppleMusicContentRatings.shared.resetSharedStateForTesting()
+        let earlier = source.calls.count
+
+        let links = try await provider.songLinks(uris: uris)
+        let calls = Array(source.calls.dropFirst(earlier))
+
+        XCTAssertEqual(links.count, rowCount)
+        for (index, uri) in uris.enumerated() {
+            XCTAssertEqual(
+                links[uri],
+                MusicSongLinks(
+                    artists: [ArtistTapTarget(id: "10848\(index)", name: "Artist \(index)")],
+                    album: AlbumTapTarget(id: "l.album\(index)", name: "Album")),
+                "row \(index)")
+        }
+        XCTAssertEqual(calls.filter { $0.hasPrefix("catalogSongs") }.count, 1, "\(calls)")
+        XCTAssertEqual(calls.filter { $0.hasPrefix("librarySongs") }.count, 1, "\(calls)")
+        XCTAssertEqual(lookup.libraryIdentityLookups, 0, "a row was looked up in the library on its own")
+        XCTAssertEqual(calls.count, 2, "\(calls)")
     }
 
     /// MusicKit can also name a song's release only in its identifier set (`meta`), as for a song

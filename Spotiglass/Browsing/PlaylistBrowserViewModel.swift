@@ -223,8 +223,12 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// song's URI. Not published, like ``savedTrackStates``: only a song menu reads it, when it
     /// opens. Bounded: a long scroll through a large library reads many songs.
     var songLinks = LRUDictionary<String, MusicSongLinks>(capacity: 2_000)
-    /// Song URIs a ``MusicBrowsingProvider/songLinks(uri:)`` read is on its way for.
-    var songLinkReadsInFlight: [String: Task<MusicSongLinks?, Never>] = [:]
+    /// Song URIs a ``MusicBrowsingProvider/songLinks(uris:)`` read is on its way for; one read
+    /// answers for all the songs it was asked about.
+    var songLinkReadsInFlight: [String: Task<[String: MusicSongLinks]?, Never>] = [:]
+    /// Songs whose read failed or only partly answered, and when they are read again (#1084).
+    /// Bounded like ``songLinks``.
+    var songLinkRetries = LRUDictionary<String, SongLinkRetry>(capacity: 2_000)
     /// The artist page each artist named without an ID opens, by name, for the artist links in
     /// song rows (#1060). An artist with no page is remembered too, so it's looked up once.
     var artistPages = LRUDictionary<String, ArtistPageLookup>(capacity: 1_000)
@@ -440,6 +444,7 @@ final class PlaylistBrowserViewModel: ObservableObject {
         menuPreparationTasks = [:]
         songLinks = LRUDictionary(capacity: songLinks.capacity)
         songLinkReadsInFlight = [:]
+        songLinkRetries = LRUDictionary(capacity: songLinkRetries.capacity)
         artistPages = LRUDictionary(capacity: artistPages.capacity)
         artistPageLookupsInFlight = [:]
         forgetSavedTrackStates()
@@ -517,4 +522,12 @@ final class DetailTrackSelection: ObservableObject {
     let changed = PassthroughSubject<Void, Never>()
     /// Scrolls the table to a row, for Go to Current Song (#1062).
     let reveal = TrackListReveal()
+}
+
+/// A song whose own artists and album couldn't be read in full (#1084): what the read had, how
+/// many reads in a row failed, and when it is read again.
+struct SongLinkRetry {
+    let links: MusicSongLinks
+    let failures: Int
+    let at: ContinuousClock.Instant
 }

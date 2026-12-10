@@ -451,45 +451,116 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
         try await albumTracks(albumID: albumID, upTo: max(1, limit) * Self.albumTrackPages)
     }
 
+    /// How many saved songs' own details are read at once: each is its own MusicKit read.
+    static let songDetailReadsAtOnce = 4
+
     /// A saved song comes from the library with only its credit text and album title (#1049): its
     /// own artists and album are read from the song itself, as the queue reads its artists (#637).
     /// Read-only: `with` only reads the song.
     ///
     /// A library playlist lists its songs under the Music app's persistent ID, and MusicKit reads
     /// such a song with no artists at all (every row of a real playlist, #1060): its artists come
-    /// from the catalog song it is a copy of.
-    func songLinks(uri: String) async throws -> MusicSongLinks? {
-        guard let song = AppleMusicPlayableRegistry.shared.song(for: uri) else { return nil }
-        let links = Self.links(of: try await songDetails(song))
-        guard links.artists.isEmpty else { return links }
+    /// from the catalog song it is a copy of. The rows on screen find theirs together (#1084): their
+    /// catalog IDs from one read of the library, their catalog songs in one catalog request.
+    func songLinks(uris: [String]) async throws -> [String: MusicSongLinks] {
+        let songs = uris.compactMap { uri in AppleMusicPlayableRegistry.shared.song(for: uri).map { (uri, $0) } }
+        var links = try await ownLinks(of: songs)
+        let withoutArtists = songs.filter { uri, _ in
+            links[uri].map { $0.isComplete && $0.artists.isEmpty } ?? false
+        }
+        guard !withoutArtists.isEmpty else { return links }
         do {
-            guard let catalogID = try await catalogID(of: song),
-                let release = try await source.catalogSongs(ids: [catalogID]).first
-            else { return links }
-            let catalog = Self.links(of: release)
-            return MusicSongLinks(artists: catalog.artists, album: links.album ?? catalog.album)
+            let releases = try await catalogLinks(of: withoutArtists.map(\.1))
+            for (uri, song) in withoutArtists {
+                guard let release = releases[song.id.rawValue] else { continue }
+                links[uri] = MusicSongLinks(artists: release.artists, album: links[uri]?.album ?? release.album)
+            }
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            // Offline, say: the song's own album still opens, and the song is read again later
-            // for its artists.
-            SpotiglassLog.error(.api, "song's catalog artists read failed: \(SpotiglassLog.describe(error))")
-            return MusicSongLinks(artists: [], album: links.album, isComplete: false)
+            // Offline, say: the songs' own albums still open, and the songs are read again later
+            // for their artists.
+            SpotiglassLog.error(.api, "songs' catalog artists read failed: \(SpotiglassLog.describe(error))")
+            for (uri, _) in withoutArtists {
+                links[uri] = MusicSongLinks(artists: [], album: links[uri]?.album, isComplete: false)
+            }
+        }
+        return links
+    }
+
+    /// Each song's own artists and album, a few songs at a time. A song whose read failed answers
+    /// with nothing, marked incomplete, so it is read again later.
+    private func ownLinks(of songs: [(uri: String, song: Song)]) async throws -> [String: MusicSongLinks] {
+        let songDetails = songDetails
+        return try await withThrowingTaskGroup(of: (String, MusicSongLinks).self) { group in
+            var waiting = songs.makeIterator()
+            func addNext() {
+                guard let (uri, song) = waiting.next() else { return }
+                group.addTask {
+                    do {
+                        return (uri, Self.links(of: try await songDetails(song)))
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        SpotiglassLog.error(.api, "song's own artists read failed: \(SpotiglassLog.describe(error))")
+                        return (uri, MusicSongLinks(artists: [], album: nil, isComplete: false))
+                    }
+                }
+            }
+            for _ in 0..<Self.songDetailReadsAtOnce { addNext() }
+            var links: [String: MusicSongLinks] = [:]
+            while let (uri, read) = try await group.next() {
+                links[uri] = read
+                addNext()
+            }
+            return links
         }
     }
 
-    /// The catalog song a saved song is a copy of: known once the ratings lookup found it, else,
-    /// for a library playlist row, its library entry names it (#401). A row is read as soon as it
-    /// is on screen, which can be before the ratings lookup has read the library.
-    private func catalogID(of song: Song) async throws -> String? {
-        if let known = AppleMusicContentRatings.shared.catalogID(of: song) { return known }
-        let id = song.id.rawValue
-        guard MusicKitLibraryLookup.isPersistentID(id) else { return nil }
-        let reference = AppleMusicSongReference(
-            itemID: id, musicAppPersistentID: AppleMusicLibraryEditor.musicAppPersistentID(fromMusicKitID: id),
-            isInLibrary: true, title: song.title)
-        return try await editor.lookup.libraryIdentity(of: reference)?.catalogID
+    /// The artists and album of the catalog song each of `songs` is a copy of, by the saved song's
+    /// ID; a song with no catalog song to read is left out.
+    private func catalogLinks(of songs: [Song]) async throws -> [String: MusicSongLinks] {
+        let catalogIDs = try await catalogIDs(of: songs)
+        let wanted = Array(Set(catalogIDs.values)).sorted()
+        var releases: [String: MusicSongLinks] = [:]
+        for batch in MusicKitLibraryLookup.batches(wanted) {
+            for release in try await source.catalogSongs(ids: batch) {
+                releases[release.id.rawValue] = Self.links(of: release)
+            }
+        }
+        return catalogIDs.compactMapValues { releases[$0] }
     }
+
+    /// The catalog song each saved song is a copy of, by the saved song's ID: known once the
+    /// ratings lookup found it, else from the library read that lookup makes, which this joins
+    /// when it's on its way (#1084). A row is read as soon as it is on screen, which can be before
+    /// that read has finished.
+    ///
+    /// A library playlist row that read didn't list (a library larger than it covers) is found by
+    /// its library entry (#401), one request each.
+    private func catalogIDs(of songs: [Song]) async throws -> [String: String] {
+        let source = source
+        guard
+            let found = await AppleMusicContentRatings.shared.catalogIDs(
+                of: songs, library: { try await source.librarySongs(limit: $0, offset: $1) })
+        else { throw SongLinksLibraryReadFailed() }
+        var catalogIDs = found.bySongID
+        let unlisted = Set(found.unlisted)
+        for song in songs where unlisted.contains(song.id.rawValue) {
+            let id = song.id.rawValue
+            guard MusicKitLibraryLookup.isPersistentID(id) else { continue }
+            let reference = AppleMusicSongReference(
+                itemID: id, musicAppPersistentID: AppleMusicLibraryEditor.musicAppPersistentID(fromMusicKitID: id),
+                isInLibrary: true, title: song.title)
+            if let catalogID = try await editor.lookup.libraryIdentity(of: reference)?.catalogID {
+                catalogIDs[id] = catalogID
+            }
+        }
+        return catalogIDs
+    }
+
+    /// The library couldn't be read for the songs' catalog IDs (offline, say).
+    private struct SongLinksLibraryReadFailed: Error {}
 
     /// A saved song names its artists by IDs an artist page can't read ("Not found"): those go by
     /// name, which finds the catalog's artist. Its album's ID opens the album as it is.

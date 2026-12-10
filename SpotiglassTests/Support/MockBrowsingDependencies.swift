@@ -118,6 +118,7 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
         var artistPageExtrasHandler: ((String) async throws -> MusicArtistPageExtras?)?
         var songLinksHandler: ((String) async throws -> MusicSongLinks?)?
         var songLinksRequestedURIs: [String] = []
+        var songLinksReads: [[String]] = []
         var moreArtistLibraryHandler: ((String, MusicArtistLibraryContinuation) async throws -> MusicArtistPageExtras)?
         var recentlyPlayedCallCount = 0
         var recentlyPlayedCacheModes: [MusicRequestCacheMode] = []
@@ -457,10 +458,21 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
 
     var songLinksRequestedURIs: [String] { locked { $0.songLinksRequestedURIs } }
 
-    func songLinks(uri: String) async throws -> MusicSongLinks? {
-        locked { $0.songLinksRequestedURIs.append(uri) }
-        guard let handler = songLinksHandler else { return nil }
-        return try await handler(uri)
+    /// Each read's songs, in order: one read answers for all the rows it was asked about (#1084).
+    var songLinksReads: [[String]] { locked { $0.songLinksReads } }
+
+    /// Answers each song with the handler; a song it throws for fails the whole read.
+    func songLinks(uris: [String]) async throws -> [String: MusicSongLinks] {
+        locked {
+            $0.songLinksReads.append(uris)
+            $0.songLinksRequestedURIs += uris
+        }
+        guard let handler = songLinksHandler else { return [:] }
+        var answers: [String: MusicSongLinks] = [:]
+        for uri in uris {
+            if let links = try await handler(uri) { answers[uri] = links }
+        }
+        return answers
     }
     /// The next part of an artist page's library section; nothing by default.
     var moreArtistLibraryHandler: ((String, MusicArtistLibraryContinuation) async throws -> MusicArtistPageExtras)? {
