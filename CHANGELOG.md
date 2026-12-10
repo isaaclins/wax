@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.232] - 2026-12-10
+
+### New
+
+- Song rows in Liked Songs, playlists, Search and artist pages showed only the title, artist and length, even in a wide window, so you couldn't tell which album a song was from. Song rows now show each song's album in a column of its own when the window is wide enough, and clicking the album name opens that album. ([#1065](https://github.com/isaaclins/wax/issues/1065), [#1086](https://github.com/isaaclins/wax/pull/1086))
+
 ## [0.8.231] - 2026-12-10
 
 ### Fixed
