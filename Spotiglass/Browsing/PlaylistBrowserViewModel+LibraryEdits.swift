@@ -295,6 +295,9 @@ extension PlaylistBrowserViewModel {
             // would make it drop what the service has.
             numberRows(shown, playlistID: playlistID)
             if await !showServiceOrder(playlistID: playlistID), partly {
+                // The guessed rows leave the screen before edits are taken again, so nothing is
+                // sent from them while the page loads.
+                if shownPlaylistDetail(playlistID) != nil { detailState = .loading }
                 reorderingPlaylistID = nil
                 await refreshCurrentPlaylistMutationDetail(for: [playlistID])
                 return
@@ -306,6 +309,10 @@ extension PlaylistBrowserViewModel {
             {
                 showReorderedTracks(detail.tracks, playlistID: playlistID, playlist: PlaylistRowViewModel(summary))
             }
+            reorderingPlaylistID = nil
+        } else if let shown, shown.remainingIDs.isEmpty, !partly, stillShows(shown, playlistID: playlistID) {
+            // Every song went and the service took them all: the empty page already shows it, and
+            // loading it again would flash the loading state.
             reorderingPlaylistID = nil
         } else {
             // A load while the save is still marked would keep the rows on screen as they are.

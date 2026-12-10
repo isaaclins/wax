@@ -674,6 +674,47 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertNil(viewModel.reorderingPlaylistID)
     }
 
+    /// While the page loads again after a failed read, the guessed rows are off the screen: the
+    /// page shows its loading state, not rows a removal or drop could count from.
+    func testAPartialRemovalWhoseReadFailsTakesTheGuessedRowsOffBeforeEditsComeBack() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist, .reorderPlaylistTracks]
+        api.removeError = MusicLibraryPartialEditError(
+            step: "remove from playlist", completed: 1, total: 2,
+            underlying: AppleMusicLibraryEditError.musicControlDenied)
+        api.namesAfterFailure = ["Two", "Three", "Four"]
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        api.failingReads = 1
+        let reload = LibraryEditsGate()
+        api.lastReadGate = reload
+
+        let removal = viewModel.startRemovingRowsFromPlaylist(
+            [rows[0], rows[3]], playlistID: "pl1", playlistName: "Spotiglass test")
+        let reloading = await AppKitTestSupport.settle(until: { api.lastReadGate == nil })
+        XCTAssertTrue(reloading, "the page was never loaded again")
+        XCTAssertTrue(shownRows(viewModel).isEmpty, "the guessed rows are still on screen while the page loads")
+        reload.open()
+        await removal.value
+
+        XCTAssertEqual(shownTitles(viewModel), ["Two", "Three", "Four"])
+    }
+
+    /// Every song removed and the service took them all: the empty page stays, with no second load.
+    func testRemovingEverySongKeepsTheEmptyPageWithoutLoadingAgain() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist]
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        let reads = api.reads
+
+        await viewModel.removeRowsFromPlaylist(rows, playlistID: "pl1", playlistName: "Spotiglass test")
+
+        guard case .empty = viewModel.detailState else { return XCTFail("the empty page didn't stay") }
+        XCTAssertEqual(api.reads, reads, "the emptied playlist was loaded again")
+        XCTAssertNil(viewModel.reorderingPlaylistID)
+    }
+
     func testASaveSpotifyTookPartOfShowsThePlaylistAsItIsNow() async {
         let api = ReorderMockAPI()
         // Of [One, Four, Two, Three] only the move of Four went through.
@@ -962,6 +1003,7 @@ private final class ReorderMockAPI: MusicBrowsingProvider, @unchecked Sendable {
     var removeError: Error?
     /// How many of the next reads of the tracks fail, as offline.
     var failingReads = 0
+    private(set) var reads = 0
     private(set) var removals: [MusicPlaylistTrackRemoval] = []
 
     var supportedLibraryEdits: MusicLibraryEdits { edits }
@@ -995,8 +1037,17 @@ private final class ReorderMockAPI: MusicBrowsingProvider, @unchecked Sendable {
     }
 
     func currentUserPlaylists(limit: Int) async throws -> [MusicPlaylistSummary] { playlists }
-    func lastReadPlaylistTracks(playlistID: String) async -> [MusicPlaylistTrackItem]? { lastRead }
+    /// When set, the next ask for the tracks read last waits for it.
+    var lastReadGate: LibraryEditsGate?
+    func lastReadPlaylistTracks(playlistID: String) async -> [MusicPlaylistTrackItem]? {
+        if let gate = lastReadGate {
+            lastReadGate = nil
+            await gate.wait()
+        }
+        return lastRead
+    }
     func playlistTracks(playlistID: String, limit: Int, maxPages: Int) async throws -> [MusicPlaylistTrackItem] {
+        reads += 1
         if failingReads > 0 {
             failingReads -= 1
             throw URLError(.notConnectedToInternet)
