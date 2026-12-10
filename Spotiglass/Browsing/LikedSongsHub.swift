@@ -89,6 +89,12 @@ final class LikedSongsHub: ObservableObject {
     /// What the heart shows: the last answer or click, else what the provider knows without a
     /// request. `nil` until a lookup answers.
     func isLiked(_ key: Key) -> Bool? {
+        isLiked(key, in: states)
+    }
+
+    /// ``isLiked(_:)`` with `states` for the hub's answers: what ``$states`` sends, before the hub
+    /// stores it.
+    func isLiked(_ key: Key, in states: [Key: Bool]) -> Bool? {
         states[key] ?? provider(for: key.service)?.knownSavedTrackStatus(id: key.id)
     }
 

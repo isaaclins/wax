@@ -18210,6 +18210,52 @@
         }
       }
     },
+    "palette.command.playback.currentSong.like.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu Lieblingssongs hinzufügen oder daraus entfernen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to or Remove from Liked Songs"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir a Tus me gusta o quitar de ahí"
+          }
+        }
+      }
+    },
+    "palette.command.playback.currentSong.like.subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie das Herz in der Wiedergabeleiste"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Same as the heart in the player bar"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Igual que el corazón de la barra de reproducción"
+          }
+        }
+      }
+    },
     "palette.command.lyrics.popOut.title": {
       "extractionState": "manual",
       "localizations": {

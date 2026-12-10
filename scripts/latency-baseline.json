@@ -109,6 +109,7 @@
     "playback.shuffle": 52,
     "playback.repeat": 59,
     "playback.like": null,
+    "playback.like.key": null,
     "palette.open": 291,
     "palette.type": 217,
     "palette.close": 254,

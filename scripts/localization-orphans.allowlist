@@ -19,6 +19,8 @@ palette.command.palette.unpin.subtitle
 palette.command.palette.unpin.title
 palette.command.playback.connect.subtitle
 palette.command.playback.connect.title
+palette.command.playback.currentSong.like.subtitle
+palette.command.playback.currentSong.like.title
 palette.command.playback.next.subtitle
 palette.command.playback.next.title
 palette.command.playback.previous.subtitle

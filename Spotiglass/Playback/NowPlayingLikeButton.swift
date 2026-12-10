@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 extension EnvironmentValues {
@@ -6,6 +7,9 @@ extension EnvironmentValues {
     @Entry var likedSongsHub: LikedSongsHub? = nil
     /// Where the heart's "Added to Liked Songs" goes (#1053): VoiceOver, or what a test hands in.
     @Entry var likedSongsAnnouncer: @MainActor (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
+    /// The window's Playback › Add to / Remove from Liked Songs, ⌥⇧B and palette item (#1064):
+    /// each one is a click on the player bar's heart.
+    @Entry var nowPlayingLikeRequests: PassthroughSubject<Void, Never> = NowPlayingLikeButton.noRequests
 }
 
 /// The heart beside the playing song, in the player bar beside Next (#976) and in the pop-out
@@ -64,6 +68,9 @@ struct NowPlayingLikeButton: View {
         }
     }
 
+    /// Where no window sends clicks: the pop-out, previews and tests.
+    static let noRequests = PassthroughSubject<Void, Never>()
+
     static func accessibilityLabel(isLiked: Bool?) -> String {
         SpotiglassL10n.string(isLiked == true ? "nowPlaying.unlike" : "nowPlaying.like")
     }
@@ -117,6 +124,7 @@ private struct NowPlayingLikeHeart: View {
     let placement: NowPlayingLikeButton.Placement
     @State private var confirmsRemoval = false
     @Environment(\.likedSongsAnnouncer) private var announce
+    @Environment(\.nowPlayingLikeRequests) private var requests
     /// Which heart this is, so a failed click's note shows here and not at the same song's heart
     /// in another window.
     @State private var id = UUID()
@@ -153,6 +161,10 @@ private struct NowPlayingLikeHeart: View {
         }
         .frame(width: SpotiglassDesign.Layout.iconButtonSize, height: SpotiglassDesign.Layout.iconButtonSize)
         .accessibilityAddTraits(isLiked == true ? .isSelected : [])
+        // The menu, ⌥⇧B and the palette click the bar's heart (#1064); the pop-out's isn't theirs.
+        .onReceive(requests) {
+            if placement == .playerBar { click() }
+        }
         .task(id: [AnyHashable(key), AnyHashable(hub.generation)]) {
             await hub.refresh(key)
         }

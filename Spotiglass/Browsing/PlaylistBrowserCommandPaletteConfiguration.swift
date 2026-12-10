@@ -35,6 +35,10 @@ enum PlaylistBrowserCommandPaletteConfiguration {
 
         manager.isSignedIn = true
         manager.bindPlaybackReadiness(to: dependencies.playbackViewModel)
+        manager.bindCurrentSongLike(
+            // Without a player there is no bar, so no heart.
+            hub: dependencies.isPlaybackAvailable ? dependencies.viewModel.likedSongsHub : nil,
+            playback: dependencies.playbackViewModel)
         manager.setPrefetchProgress(dependencies.viewModel.prefetchAllPlaylistsProgress)
         manager.signOut = dependencies.canDisconnect ? dependencies.signOut : nil
         let browserVM = dependencies.viewModel
