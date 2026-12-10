@@ -2,6 +2,13 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.238] - 2026-12-10
+
+### Fixed
+
+- Moving songs out of an open playlist could fail halfway, or remove the wrong copy of a duplicated song, after a collaborator changed the playlist. The removal used a newer version of the playlist than the rows on screen. The removal now uses the version of the playlist you are looking at, so the move finishes on the right songs. ([#1123](https://github.com/isaaclins/wax/issues/1123), [#1128](https://github.com/isaaclins/wax/pull/1128))
+- Dropping or removing a song while a move was still taking songs out of the same playlist could remove the wrong song, such as Four instead of Three. Dropping, removing or moving songs out of that playlist waits until the first move has finished. ([#1123](https://github.com/isaaclins/wax/issues/1123), [#1128](https://github.com/isaaclins/wax/pull/1128))
+
 ## [0.8.237] - 2026-12-10
 
 ### Fixed
