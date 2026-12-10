@@ -185,7 +185,9 @@ extension PlaylistBrowserViewModel {
             if let changed = error as? MusicPlaylistChangedElsewhere {
                 trackMutationToast = Self.failureToast(
                     changed, while: "removing songs from a playlist",
-                    SpotiglassL10n.string("playlist.mutation.reorderChangedElsewhere"))
+                    SpotiglassL10n.format(
+                        "playlist.mutation.removeFailed",
+                        SpotiglassL10n.string("playlist.mutation.reorderChangedElsewhere")))
                 invalidateTracksCache(playlistID: playlistID)
                 await refreshCurrentPlaylistMutationDetail(for: [playlistID])
             } else {

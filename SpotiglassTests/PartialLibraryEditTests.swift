@@ -1243,7 +1243,9 @@ final class PartialLibraryEditTests: XCTestCase {
 
         XCTAssertEqual(requests().map(\.snapshotID), ["x-1"])
         XCTAssertEqual(
-            viewModel.trackMutationToast?.text, SpotiglassL10n.string("playlist.mutation.reorderChangedElsewhere"))
+            viewModel.trackMutationToast?.text,
+            SpotiglassL10n.format(
+                "playlist.mutation.removeFailed", SpotiglassL10n.string("playlist.mutation.reorderChangedElsewhere")))
         XCTAssertEqual(viewModel.selectableDetailTracks?.map(\.playableURI), ["spotify:track:s1", "spotify:track:s2"])
     }
 
