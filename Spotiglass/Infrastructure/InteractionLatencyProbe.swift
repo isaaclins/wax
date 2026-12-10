@@ -680,6 +680,19 @@ final class InteractionLatencyProbe {
                 }
             ),
             Step(
+                id: "player.volumeKey",
+                title: "⌘↑ or ⌘↓ turns the volume up or down",
+                // Down from the upper half, up from the lower, so every try moves the slider (#1063).
+                start: { probe in
+                    let before = probe.playback.playbackVolume
+                    let down = before >= 0.5
+                    probe.press(down ? .downArrow : .upArrow, [.command])
+                    return {
+                        abs(probe.playback.playbackVolume - before) >= PlaybackVolumeStep.fraction / 2
+                    }
+                }
+            ),
+            Step(
                 id: "page.artistFromSong",
                 title: "Click the artist under the song in the player bar",
                 prepare: { await $0.showPage(.home) },
@@ -1508,7 +1521,8 @@ final class InteractionLatencyProbe {
     // MARK: - Input
 
     enum Key {
-        case space, escape, delete, `return`, rightArrow, leftArrow, downArrow, comma, a, k, m, s, q, l, f, r, one, two
+        case space, escape, delete, `return`, rightArrow, leftArrow, upArrow, downArrow, comma, a, k, m, s, q, l, f, r,
+            one, two
 
         var code: UInt16 {
             switch self {
@@ -1518,6 +1532,7 @@ final class InteractionLatencyProbe {
             case .return: 36
             case .rightArrow: 124
             case .leftArrow: 123
+            case .upArrow: 126
             case .downArrow: 125
             case .comma: 43
             case .a: 0
@@ -1541,6 +1556,7 @@ final class InteractionLatencyProbe {
             case .return: "\r"
             case .rightArrow: String(Character(UnicodeScalar(NSRightArrowFunctionKey)!))
             case .leftArrow: String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!))
+            case .upArrow: String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
             case .downArrow: String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
             case .comma: ","
             case .a: "a"
@@ -1556,7 +1572,7 @@ final class InteractionLatencyProbe {
             }
         }
 
-        var isArrow: Bool { self == .rightArrow || self == .leftArrow || self == .downArrow }
+        var isArrow: Bool { self == .rightArrow || self == .leftArrow || self == .upArrow || self == .downArrow }
     }
 
     private func press(_ key: Key, _ modifiers: NSEvent.ModifierFlags = []) {
@@ -1611,7 +1627,7 @@ final class InteractionLatencyProbe {
     /// everywhere), or its US key code for the keys every layout has in one place.
     static func keyCode(for key: Key) -> UInt16 {
         switch key {
-        case .space, .escape, .delete, .return, .rightArrow, .leftArrow, .downArrow: key.code
+        case .space, .escape, .delete, .return, .rightArrow, .leftArrow, .upArrow, .downArrow: key.code
         default: keyCode(typing: key.characters) ?? key.code
         }
     }
