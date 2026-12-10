@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.231] - 2026-12-10
+
+### Fixed
+
+- In Apple Music's Liked Songs, pressing ⌘⌫ with songs selected did nothing, so removing songs meant answering the confirmation every time. Plain Delete was the only key that worked. ⌘⌫ now removes the selected songs straight away in Liked Songs, as in the Music app, and in your own playlists it works like Delete. ([#1092](https://github.com/isaaclins/wax/issues/1092), [#1118](https://github.com/isaaclins/wax/pull/1118))
+
 ## [0.8.230] - 2026-12-10
 
 ### Fixed
