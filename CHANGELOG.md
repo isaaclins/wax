@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.233] - 2026-12-10
+
+### Fixed
+
+- Sometimes, if you pressed ⎋ and then ⌘K right after the app was busy for a moment, the command palette opened but your typing went into the page behind it. You had to click into the palette to use it. The palette's search field takes the keyboard every time it opens, including right after ⎋ on a busy app. ([#1102](https://github.com/isaaclins/wax/issues/1102), [#949](https://github.com/isaaclins/wax/issues/949), [#1110](https://github.com/isaaclins/wax/pull/1110))
+
 ## [0.8.232] - 2026-12-10
 
 ### New
