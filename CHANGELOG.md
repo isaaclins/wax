@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.235] - 2026-12-10
+
+### New
+
+- The pop-out lyrics window could only change between its three sizes (slim, medium, lyrics) with a two-finger swipe. Dragging its edges or corners did nothing, and a mouse couldn't resize it at all. Dragging any edge or corner of the pop-out lyrics window now resizes it, with a mouse or a trackpad, and it can also get wider or narrower. ([#1131](https://github.com/isaaclins/wax/issues/1131), [#1144](https://github.com/isaaclins/wax/pull/1144))
+
+### Behind the scenes
+
+- The Static audits check sometimes failed before any audit ran, because the CI runner's apt could not find ripgrep. A rerun usually passed. The check falls back to a pinned, checksum-verified ripgrep release when apt can't find it, and it reports which source it used. ([#1142](https://github.com/isaaclins/wax/issues/1142), [#1143](https://github.com/isaaclins/wax/pull/1143))
+
 ## [0.8.234] - 2026-12-10
 
 ### Fixed
