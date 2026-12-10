@@ -82,7 +82,33 @@ final class MusicShareLinkTests: XCTestCase {
             link("applemusic:song:i.abc123", catalog: ["i.abc123": "1440857781"]),
             url("https://music.apple.com/ch/song/1440857781"))
         XCTAssertEqual(link("applemusic:song:i.upload"), .libraryOnly)
-        XCTAssertEqual(link("applemusic:song:-5527493810243051236"), .libraryOnly)
+    }
+
+    /// A song in a library playlist or saved album is listed under the Music app's persistent ID
+    /// alone, with no catalog ID. Most of them are catalog songs: once the library read that runs
+    /// before the rows show has paired them with their release, they link to it. A song the
+    /// library names no release for is an upload.
+    func testAPlaylistRowListedByItsPersistentIDLinksToTheReleaseTheLibraryReadFound() async throws {
+        let ratings = AppleMusicContentRatings.shared
+        ratings.resetSharedStateForTesting()
+        defer { ratings.resetSharedStateForTesting() }
+        let library = [
+            try AppleMusicFixtures.song(
+                id: "i.1067001", title: "Harbour", catalogID: "1440857781", persistentID: "5106700000000000001"),
+            try AppleMusicFixtures.song(id: "i.1067002", title: "Demo", persistentID: "5106700000000000002"),
+        ]
+        let rows = try ["5106700000000000001", "5106700000000000002"].map {
+            try AppleMusicFixtures.song(id: $0, title: "Row", persistentID: $0)
+        }
+        await ratings.resolve(
+            rows, lookup: { ids in Dictionary(uniqueKeysWithValues: ids.map { ($0, .init(isExplicit: false)) }) },
+            library: { limit, offset in Array(library.dropFirst(offset).prefix(limit)) })
+
+        XCTAssertEqual(
+            MusicShareLink.forURI("applemusic:song:5106700000000000001", storefront: { "ch" }),
+            url("https://music.apple.com/ch/song/1440857781"))
+        XCTAssertEqual(
+            MusicShareLink.forURI("applemusic:song:5106700000000000002", storefront: { "ch" }), .libraryOnly)
     }
 
     func testMyOwnAppleMusicPlaylistSaysItHasNoLink() {

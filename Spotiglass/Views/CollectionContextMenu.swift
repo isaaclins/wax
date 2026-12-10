@@ -624,7 +624,8 @@ struct SongsCopyLinkMenuItem: View {
             }
         } else if uris.contains(where: { MusicPlayableURI.canonical($0) != nil }) {
             Button(SpotiglassL10n.string("share.copyLinks")) {
-                Self.copy(uris)
+                // None of them has a public link: the Mac's alert sound says nothing was copied.
+                if !Self.copy(uris) { NSSound.beep() }
             }
         }
     }

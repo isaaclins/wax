@@ -135,12 +135,18 @@ enum MusicShareLink: Equatable {
     }
 
     /// The catalog copy the app already knows of a library item: a saved song's or artist's own
-    /// catalog ID, or a saved album matched to its release (#487).
+    /// catalog ID, or a saved album matched to its release (#487). A song in a library playlist
+    /// or saved album is listed under a persistent ID alone; its release is the one the library
+    /// read found for it.
     static func knownCatalogID(kind: PinnedItemKind, libraryID: String) -> String? {
-        AppleMusicPinAliasRegistry.shared.aliases(ofPinID: PinnedItem.id(forKind: kind, spotifyID: libraryID))
-            .compactMap(PinnedItem.itemID(ofPinID:))
-            .filter { !AppleMusicPinAliasRegistry.isLibraryID($0) }
-            .min()
+        let alias = AppleMusicPinAliasRegistry.shared.aliases(
+            ofPinID: PinnedItem.id(forKind: kind, spotifyID: libraryID)
+        )
+        .compactMap(PinnedItem.itemID(ofPinID:))
+        .filter { !AppleMusicPinAliasRegistry.isLibraryID($0) }
+        .min()
+        guard alias == nil, kind == .track else { return alias }
+        return AppleMusicContentRatings.shared.catalogReleaseID(ofSongID: libraryID)
     }
 
     private static let storefrontLock = NSLock()
