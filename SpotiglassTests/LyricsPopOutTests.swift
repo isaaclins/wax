@@ -718,9 +718,23 @@ final class LyricsPopOutTests: XCTestCase {
     /// other side stay. The events go straight to the edge handling, with no time passing between
     /// them, so the window's own move can't have run yet.
     func testATopCornerDraggedOnSidewaysKeepsTheBottomAndTheOtherSide() throws {
+        try dragATopCornerOnSideways(reducingMotion: false)
+    }
+
+    /// With Reduce Motion the window goes to its new place at once, as the glass takes its new size
+    /// at once: the bottom edge stays from the step on.
+    func testATopCornerDraggedWithReduceMotionMovesTheWindowAtOnce() throws {
+        try dragATopCornerOnSideways(reducingMotion: true)
+    }
+
+    private func dragATopCornerOnSideways(reducingMotion: Bool) throws {
         let (_, keymap) = makeManager()
         LyricsPopOutWindow.followsChosenSize = true
+        LyricsPopOutResizeHandles.HandleView.reducesMotion = { reducingMotion }
         defer {
+            LyricsPopOutResizeHandles.HandleView.reducesMotion = {
+                NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            }
             LyricsPopOutWindow.followsChosenSize = false
             ViewTestHost.tearDownAll()
             LyricsPopOutSizeStore.shared.width = LyricsPopOutSize.width
@@ -750,6 +764,8 @@ final class LyricsPopOutTests: XCTestCase {
         }
         let before = glass()
         let start = window.frame
+        // Where the window ends: the bottom edge stays as the glass grows by the step.
+        let end = start.minY + LyricsPopOutSize.lyrics.glassSize.height - LyricsPopOutSize.medium.glassSize.height
         var pointer = NSPoint(x: before.minX + 2, y: before.maxY - 2)
         func send(_ type: NSEvent.EventType) throws {
             let event = try XCTUnwrap(
@@ -765,12 +781,14 @@ final class LyricsPopOutTests: XCTestCase {
         pointer.y += 300
         try send(.leftMouseDragged)
         XCTAssertEqual(sizes.size, .lyrics, "up from the top edge: one size bigger")
-        XCTAssertEqual(window.frame.minY, start.minY, "the window jumped at the step instead of moving with the glass")
+        // Moving with the glass, it hasn't moved before a refresh; with Reduce Motion it is there.
+        let atStep = reducingMotion ? end : start.minY
+        XCTAssertEqual(window.frame.minY, atStep, "the window jumped at the step instead of moving with the glass")
         for _ in 0..<4 {
             pointer.x -= 10
             try send(.leftMouseDragged)
         }
-        XCTAssertEqual(window.frame.minY, start.minY, "the side's moves moved the window up or down")
+        XCTAssertEqual(window.frame.minY, atStep, "the side's moves moved the window up or down")
         try send(.leftMouseUp)
         XCTAssertEqual(sizes.width, before.width + 40, "the left side followed the pointer")
         let settled = AppKitTestSupport.pumpRunLoop(until: {

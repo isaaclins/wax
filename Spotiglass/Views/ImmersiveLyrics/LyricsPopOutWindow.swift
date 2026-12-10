@@ -745,6 +745,9 @@ struct LyricsPopOutResizeHandles: NSViewRepresentable {
         private var verticalMove: LyricsPopOutVerticalMove?
         private var refresh: CADisplayLink?
         private var refreshTimer: Timer?
+        /// Reduce Motion: the window goes to its new place at once, as the glass takes its new size.
+        /// The system's setting; tests set either.
+        static var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
         private var tracking: NSTrackingArea?
         private var monitor: Any?
         private var showsResizePointer = false
@@ -875,7 +878,7 @@ struct LyricsPopOutResizeHandles: NSViewRepresentable {
                 if fromTop { LyricsPopOutWindow.isPlacedByEdgeDrag = true }
                 sizes.size = next
                 if fromTop {
-                    if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                    if Self.reducesMotion() {
                         window.setFrameOrigin(NSPoint(x: window.frame.minX, y: frame.minY))
                     } else {
                         var move = verticalMove ?? LyricsPopOutVerticalMove(from: window.frame.minY)
