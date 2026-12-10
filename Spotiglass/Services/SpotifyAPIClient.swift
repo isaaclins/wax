@@ -554,15 +554,12 @@ struct SpotifyAPIClient {
             }
         }
 
-        if path == "/v1/me/tracks" {
-            return SpotifyScopeRequirement(
-                allOf: method == "GET"
-                    ? SpotifyAuthConfiguration.requiredSavedTracksReadScopes
-                    : SpotifyAuthConfiguration.requiredSavedTracksModifyScopes
-            )
-        }
-        if path == "/v1/me/tracks/contains" && method == "GET" {
+        // Liked Songs: read with `/v1/me/tracks`, liked and unliked through `/v1/me/library` (#1112).
+        if (path == "/v1/me/tracks" || path == "/v1/me/library/contains") && method == "GET" {
             return SpotifyScopeRequirement(allOf: SpotifyAuthConfiguration.requiredSavedTracksReadScopes)
+        }
+        if path == "/v1/me/library" && (method == "PUT" || method == "DELETE") {
+            return SpotifyScopeRequirement(allOf: SpotifyAuthConfiguration.requiredSavedTracksModifyScopes)
         }
         if path == "/v1/me/following" && method == "GET" {
             return SpotifyScopeRequirement(allOf: SpotifyAuthConfiguration.requiredFollowReadScopes)

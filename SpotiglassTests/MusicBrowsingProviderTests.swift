@@ -87,9 +87,9 @@ final class MusicBrowsingProviderTests: XCTestCase {
                 }
             ),
             ("/v1/me/playlists", { _ = try await $0.createPlaylist(userID: "me", name: "Mix", isPublic: false) }),
-            ("/v1/me/tracks", { try await $0.saveTracks(ids: ["t1"]) }),
-            ("/v1/me/tracks", { try await $0.removeSavedTracks(ids: ["t1"]) }),
-            ("/v1/me/tracks/contains", { _ = try await $0.savedTrackStatuses(ids: ["t1"]) }),
+            ("/v1/me/library", { try await $0.saveTracks(ids: ["t1"]) }),
+            ("/v1/me/library", { try await $0.removeSavedTracks(ids: ["t1"]) }),
+            ("/v1/me/library/contains", { _ = try await $0.savedTrackStatuses(ids: ["t1"]) }),
         ]
 
         for (expectedPath, call) in calls {

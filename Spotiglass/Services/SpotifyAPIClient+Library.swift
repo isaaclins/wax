@@ -3,55 +3,56 @@ import Foundation
 extension SpotifyAPIClient {
     /// Spotify caps playlist item mutations at 100 URIs per request.
     static let playlistTracksMutationBatchSize = 100
-    /// `PUT/DELETE /v1/me/tracks` accepts up to 50 IDs per call (query-string mode).
-    static let savedTracksMutationBatchSize = 50
+    /// `PUT`/`DELETE /v1/me/library` and `GET /v1/me/library/contains` take up to 40 URIs per call.
+    /// They replaced `/v1/me/tracks` and `/v1/me/tracks/contains` for apps in development mode,
+    /// which every Wax install is (#1112).
+    static let savedTracksMutationBatchSize = 40
 
     // MARK: - Saved Tracks ("Liked Songs")
 
-    /// Saves the given catalog tracks to the user's Liked Songs, chunked at 50 IDs per request.
+    /// Saves the given catalog tracks to the user's Liked Songs, 40 per request.
     func saveTracks(ids: [String]) async throws {
-        let unique = uniqueOrderedIDs(ids)
-        guard !unique.isEmpty else { return }
-        let batches = unique.chunked(into: Self.savedTracksMutationBatchSize)
-        try await MusicLibraryPartialEditError.sendingBatches(batches, step: "save to Liked Songs") { chunk in
-            try await sendVoidWrite(
-                method: "PUT",
-                path: "/v1/me/tracks",
-                queryItems: [URLQueryItem(name: "ids", value: chunk.joined(separator: ","))],
-                jsonBody: nil
-            )
-        }
+        try await sendSavedTracksWrite(method: "PUT", ids: ids, step: "save to Liked Songs")
     }
 
     /// Removes the given catalog tracks from the user's Liked Songs.
     func removeSavedTracks(ids: [String]) async throws {
-        let unique = uniqueOrderedIDs(ids)
-        guard !unique.isEmpty else { return }
-        let batches = unique.chunked(into: Self.savedTracksMutationBatchSize)
-        try await MusicLibraryPartialEditError.sendingBatches(batches, step: "remove from Liked Songs") { chunk in
-            try await sendVoidWrite(
-                method: "DELETE",
-                path: "/v1/me/tracks",
-                queryItems: [URLQueryItem(name: "ids", value: chunk.joined(separator: ","))],
-                jsonBody: nil
-            )
-        }
+        try await sendSavedTracksWrite(method: "DELETE", ids: ids, step: "remove from Liked Songs")
     }
 
-    /// Returns whether each catalog track is in the user's Liked Songs. Spotify
-    /// accepts at most 50 IDs per `/contains` request.
+    /// Returns whether each catalog track is in the user's Liked Songs, in the order of the
+    /// unique IDs asked for.
     func savedTrackStatuses(ids: [String]) async throws -> [Bool] {
         let unique = uniqueOrderedIDs(ids)
         guard !unique.isEmpty else { return [] }
         var statuses: [Bool] = []
         for chunk in unique.chunked(into: Self.savedTracksMutationBatchSize) {
             let result: [Bool] = try await send(
-                path: "/v1/me/tracks/contains",
-                queryItems: [URLQueryItem(name: "ids", value: chunk.joined(separator: ","))]
+                path: "/v1/me/library/contains",
+                queryItems: [Self.trackURIsQueryItem(chunk)]
             )
             statuses.append(contentsOf: result)
         }
         return statuses
+    }
+
+    private func sendSavedTracksWrite(method: String, ids: [String], step: String) async throws {
+        let unique = uniqueOrderedIDs(ids)
+        guard !unique.isEmpty else { return }
+        let batches = unique.chunked(into: Self.savedTracksMutationBatchSize)
+        try await MusicLibraryPartialEditError.sendingBatches(batches, step: step) { chunk in
+            try await sendVoidWrite(
+                method: method,
+                path: "/v1/me/library",
+                queryItems: [Self.trackURIsQueryItem(chunk)],
+                jsonBody: nil
+            )
+        }
+    }
+
+    /// `uris=spotify:track:<id>,...`, the form `/v1/me/library` takes for songs.
+    private static func trackURIsQueryItem(_ ids: [String]) -> URLQueryItem {
+        URLQueryItem(name: "uris", value: ids.map { "spotify:track:\($0)" }.joined(separator: ","))
     }
 
     // MARK: - Playlist track membership

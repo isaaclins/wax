@@ -103,6 +103,8 @@ class Library:
         # player bar doesn't turn them back on the next update (#677).
         self.shuffle = False
         self.repeat = "off"
+        # Every song starts liked; the hearts unlike and like them again through /v1/me/library (#1112).
+        self.unliked = set()
 
     def images(self, url):
         return [{"url": url, "width": 640, "height": 640}]
@@ -314,12 +316,11 @@ def make_handler(lib):
             if path == "/v1/me/playlists":
                 return self.send(200, page([public(p) for p in lib.playlists], q, base, path))
             if path == "/v1/me/tracks":
-                saved = [{"added_at": f"2026-09-{1 + i % 28:02d}T10:00:00Z", "track": t} for i, t in enumerate(tracks)]
+                saved = [{"added_at": f"2026-09-{1 + i % 28:02d}T10:00:00Z", "track": t}
+                         for i, t in enumerate(tracks) if t["uri"] not in lib.unliked]
                 return self.send(200, page(saved, q, base, path))
-            if path == "/v1/me/tracks/contains":
-                return self.send(200, [True for _ in q.get("ids", [""])[0].split(",")])
             if path == "/v1/me/library/contains":
-                return self.send(200, [True for _ in q.get("uris", [""])[0].split(",")])
+                return self.send(200, [u not in lib.unliked for u in q.get("uris", [""])[0].split(",")])
             if path.startswith("/v1/playlists/"):
                 playlist = next((p for p in lib.playlists if p["id"] == parts[3]), lib.playlists[0])
                 items = [{"added_at": "2026-09-12T10:00:00Z", "is_local": False, "track": t, "item": t}
@@ -413,6 +414,10 @@ def make_handler(lib):
                 self.discard_body()
                 lib.repeat = state
                 return self.send(204)
+            if url.path == "/v1/me/library":
+                self.discard_body()
+                lib.unliked.difference_update(urllib.parse.parse_qs(url.query).get("uris", [""])[0].split(","))
+                return self.send(200, b"", "application/json")
             parts = url.path.rstrip("/").split("/")
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             playlist = next((p for p in lib.playlists if len(parts) == 5 and parts[4] == "items" and p["id"] == parts[3]), None)
@@ -432,6 +437,10 @@ def make_handler(lib):
 
         def do_DELETE(self):
             self.discard_body()
+            url = urllib.parse.urlparse(self.path)
+            if url.path == "/v1/me/library":
+                lib.unliked.update(urllib.parse.parse_qs(url.query).get("uris", [""])[0].split(","))
+                return self.send(200, b"", "application/json")
             return self.send(204)
 
     return Handler
