@@ -477,6 +477,8 @@ extension PlaylistBrowserViewModel {
     func addDroppedAlbums(_ albums: [PinnedItem], playlistID: String, playlistName: String) async {
         let collections = albums.compactMap { PlayableCollection(pin: $0, artists: []) }.filter { $0.kind == .album }
         guard let first = collections.first else { return }
+        // Asked before a box set's pages are read, not after.
+        guard await ensureEditAllowed(.addToPlaylist) else { return }
         let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
         let title = { (album: PlayableCollection) in UnnamedMusicItem.displayName(album.title, kind: .album) }
         trackMutationToast = .done(

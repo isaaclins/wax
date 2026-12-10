@@ -1926,6 +1926,32 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         XCTAssertEqual(tracks.count, 150)
     }
 
+    /// An album dropped on a playlist goes in whole (#1136): the album page reads six pages of 50,
+    /// so a box set's songs past 300 were left out. The drop reads every song, in order, as
+    /// `applemusic:song` URIs the playlist add takes; the album page still reads its 300.
+    @MainActor
+    func testADroppedAlbumLongerThanTheAlbumPageReadsEverySong() async throws {
+        let source = MockAppleMusicSource()
+        source.albumsByID["box"] = try AppleMusicFixtures.album(
+            id: "box", title: "Box Set", tracks: [("i.0", "Track 0")])
+        source.extraTracksByAlbumID["box"] = try (1..<401).map {
+            .song(try AppleMusicFixtures.song(id: "i.\($0)", title: "Track \($0)"))
+        }
+        let provider = AppleMusicBrowsingProvider(source: source)
+
+        let page = try await provider.albumTracks(albumID: "box", market: nil, limit: 50)
+        XCTAssertEqual(page.count, 300, "the album page reads its six pages")
+
+        let viewModel = PlaylistBrowserViewModel(api: provider, cache: MockBrowsingCache())
+        let uris = try await viewModel.wholeAlbumSongURIs(
+            of: PlayableCollection(kind: .album, id: "box", title: "Box Set", artists: []))
+        XCTAssertEqual(uris.count, 401)
+        XCTAssertTrue(uris.allSatisfy(LibraryEditableTrackURI.isEditable), "every song can go into a playlist")
+        XCTAssertEqual(
+            Array(uris.prefix(300)), TrackRowViewModel.numberedTopTracks(page).compactMap(\.playableURI),
+            "in the album's order")
+    }
+
     func testSearchSurvivesOneSideFailingButNotBoth() async throws {
         let source = MockAppleMusicSource()
         source.catalogSearchError = URLError(.notConnectedToInternet)
