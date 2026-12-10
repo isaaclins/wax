@@ -33,6 +33,10 @@ enum CommandPaletteCommandID {
     /// fixed step so seeking has a keyboard path at all.
     static let seekForward = "playback.seekForward"
     static let seekBackward = "playback.seekBackward"
+    /// Moves Wax's own volume, the one the player bar's slider sets, a step up or down. Only a
+    /// player with a volume of its own has them (Spotify); Apple Music follows the Mac's (#1063).
+    static let volumeUp = "playback.volumeUp"
+    static let volumeDown = "playback.volumeDown"
     static let filterByArtist = "search.filterByArtist"
     static let toggleQueue = "queue.toggle"
     static let toggleLyrics = "lyrics.toggle"

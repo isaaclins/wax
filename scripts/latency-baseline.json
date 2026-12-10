@@ -128,6 +128,7 @@
     "menu.album": 32,
     "player.scrub": 133,
     "player.volume": 66,
+    "player.volumeKey": 41,
     "page.artistFromSong": 153,
     "queue.playNow": 81,
     "switcher.open": 48,

@@ -1,5 +1,11 @@
 import SwiftUI
 
+/// How far one Volume Up or Down moves the slider, from the keyboard, the Playback menu or
+/// VoiceOver: twenty steps from silent to full (#1063).
+enum PlaybackVolumeStep {
+    static let fraction = 0.05
+}
+
 /// The bar's volume: the slider where it fits, a button with the slider in a
 /// popover otherwise. Its own view, run again only when the volume or whether
 /// it can be changed does: given new closures on every run of the bar, the
@@ -83,12 +89,11 @@ struct PlaybackVolumeControl: View, Equatable {
         )
         .accessibilityHint(SpotiglassL10n.string("playback.controls.volume.hint"))
         .accessibilityAdjustableAction { direction in
-            let step = 0.05
             switch direction {
             case .increment:
-                viewModel.setPlaybackVolume(min(volume + step, 1))
+                viewModel.stepPlaybackVolume(by: PlaybackVolumeStep.fraction)
             case .decrement:
-                viewModel.setPlaybackVolume(max(volume - step, 0))
+                viewModel.stepPlaybackVolume(by: -PlaybackVolumeStep.fraction)
             @unknown default:
                 break
             }

@@ -83,6 +83,14 @@ final class CommandPaletteManager: ObservableObject {
     var pinTrackSelection: (() -> Void)?
     var navigateBack: (() async -> Void)?
     var seekBy: ((Int) async -> Void)?
+    /// Moves this scene's own volume by a fraction, as the player bar's slider does (#1063). Only a
+    /// player with a volume of its own wires it (Spotify): Apple Music plays at the Mac's volume.
+    var adjustVolume: ((Double) -> Void)? {
+        didSet {
+            let wired = adjustVolume != nil
+            if isVolumeOffered != wired { isVolumeOffered = wired }
+        }
+    }
     var playURI: ((String) async -> Void)?
     var openPlaylist: ((String) async -> Void)?
     /// Artist ID and, when the caller knows it, the artist's name.
@@ -128,6 +136,12 @@ final class CommandPaletteManager: ObservableObject {
     /// Mirrors whether ``connectPlayback`` is wired, so Playback › Connect Playback shows only
     /// for a player that has a connection (#453).
     @Published private(set) var canConnectPlayback = false
+    /// Mirrors whether ``adjustVolume`` is wired: Playback › Volume Up and Down show only for a
+    /// player with a volume of its own (#1063).
+    @Published private(set) var isVolumeOffered = false
+    /// Whether that volume can change right now, the same rule as the bar's slider: off while the
+    /// player isn't ready or the music plays on another device (#1063).
+    @Published private(set) var canAdjustVolume = false
     /// Mirrors the session's live shuffle state for the Playback menu.
     @Published private(set) var shuffleEnabled = false
     /// Mirrors the session's live repeat mode for the Playback menu.
@@ -237,6 +251,12 @@ final class CommandPaletteManager: ObservableObject {
         viewModel.refreshListedCommands()
     }
 
+    func setVolumeAvailability(_ available: Bool) {
+        guard canAdjustVolume != available else { return }
+        canAdjustVolume = available
+        viewModel.refreshListedCommands()
+    }
+
     /// Show Lyrics needs a song in the bar; Hide Lyrics works whenever the lyrics show, also
     /// while they wait for a song that is on its way (#486).
     var isLyricsToggleAllowed: Bool {
@@ -280,6 +300,7 @@ final class CommandPaletteManager: ObservableObject {
         // wrong, and the page change then announced the repeat twice.
 
         let playerPushesState = playback.playerPushesState
+        let supportsPlayerVolume = playback.supportsPlayerVolume
         Publishers.CombineLatest4(
             Publishers.CombineLatest4(
                 playback.connectionStatePublisher,
@@ -315,6 +336,15 @@ final class CommandPaletteManager: ObservableObject {
             self?.setSkipAvailability(isOtherServiceHeard || connectionState.hasTrackToSkipFrom)
             // The other service's song isn't in this window's library (#1062).
             self?.setCurrentSongAvailability(!followsOtherService && connectionState.currentTrack != nil)
+            // Volume Up and Down move this player's own volume, like the bar's slider (#1063).
+            self?.setVolumeAvailability(
+                supportsPlayerVolume
+                    && PlaybackSessionViewModel.isPlaybackVolumeReady(
+                        connectionState: connectionState,
+                        deviceID: deviceID,
+                        activePlaybackDeviceID: activePlaybackDeviceID
+                    )
+            )
             let isTransportMutationReady = PlaybackSessionViewModel.isTransportMutationReady(
                 isTransportStateKnown: isTransportStateKnown,
                 connectionState: connectionState,
@@ -438,6 +468,20 @@ final class CommandPaletteManager: ObservableObject {
             return false
         }
 
+        let context: CommandPaletteContext =
+            viewModel.isPresented ? .paletteOpen : (isSignedIn ? .signedIn : .signedOut)
+        let matched = keymapStore.commandBindings(for: event, context: context)
+
+        // Volume Up and Down repeat while the keys are held, like the Music app's, so they come
+        // before the auto-repeat rule below (#1063).
+        if let volumeCommand = matched.first(where: { Self.volumeCommandIDs.contains($0.command) })?.command {
+            // In a text field ⌘↑ and ⌘↓ move to its start and end: the keys stay the field's.
+            if Self.passVolumeKeyToTextField(event) { return true }
+            guard adjustVolume != nil, canAdjustVolume else { return false }
+            execute(commandID: volumeCommand)
+            return true
+        }
+
         // macOS keyDown auto-repeat would otherwise fire the matched command at ~10-20 Hz while
         // a chord is held. None of the catalog commands (playback transport, refresh, settings,
         // pin, …) are rate-safe under auto-repeat, and the palette navigation that does need
@@ -464,9 +508,6 @@ final class CommandPaletteManager: ObservableObject {
             }
         }
 
-        let context: CommandPaletteContext =
-            viewModel.isPresented ? .paletteOpen : (isSignedIn ? .signedIn : .signedOut)
-        let matched = keymapStore.commandBindings(for: event, context: context)
         let filtered = matched.filter { binding in
             if binding.command == CommandPaletteCommandID.togglePlayback {
                 return playbackTogglePrerequisite?() ?? true
@@ -515,6 +556,20 @@ final class CommandPaletteManager: ObservableObject {
             guard executed.insert(binding.command).inserted else { continue }
             execute(commandID: binding.command, args: binding.args)
         }
+        return true
+    }
+
+    static let volumeCommandIDs: Set<String> = [CommandPaletteCommandID.volumeUp, CommandPaletteCommandID.volumeDown]
+
+    /// Hands a Volume Up or Down key press to the text field being edited, which has its own use for
+    /// the keys (⌘↑ and ⌘↓ move to its start and end, #1063). The menu bar matches its key
+    /// equivalents before the field sees a key, so the Playback menu calls this too. `false` when
+    /// no text field has the keyboard.
+    static func passVolumeKeyToTextField(_ event: NSEvent?) -> Bool {
+        guard let event, event.type == .keyDown, let field = event.window?.firstResponder as? NSTextView else {
+            return false
+        }
+        field.keyDown(with: event)
         return true
     }
 
@@ -570,6 +625,12 @@ final class CommandPaletteManager: ObservableObject {
             Task { await seekBy?(PlaybackSeekStep.milliseconds) }
         case CommandPaletteCommandID.seekBackward:
             Task { await seekBy?(-PlaybackSeekStep.milliseconds) }
+        case CommandPaletteCommandID.volumeUp:
+            guard canAdjustVolume else { return }
+            adjustVolume?(PlaybackVolumeStep.fraction)
+        case CommandPaletteCommandID.volumeDown:
+            guard canAdjustVolume else { return }
+            adjustVolume?(-PlaybackVolumeStep.fraction)
         case "playback.playURI":
             if case .string(let uri)? = args?["uri"] {
                 Task { await playURI?(uri) }
@@ -673,6 +734,7 @@ final class CommandPaletteManager: ObservableObject {
         canToggleLyrics = false
         canSkipTrack = false
         canGoToCurrentSong = false
+        canAdjustVolume = false
         shuffleEnabled = false
         repeatMode = .off
         canMutatePlaybackTransport = false
@@ -697,6 +759,7 @@ final class CommandPaletteManager: ObservableObject {
         pinTrackSelection = nil
         navigateBack = nil
         seekBy = nil
+        adjustVolume = nil
         playURI = nil
         openPlaylist = nil
         openArtist = nil
@@ -743,6 +806,10 @@ final class CommandPaletteManager: ObservableObject {
                 spec.commandID != CommandPaletteCommandID.goToCurrentSong
                     || (goToCurrentSong != nil && canGoToCurrentSong)
             else { return nil }
+            // Apple Music has no volume of its own to move (#1063).
+            guard !Self.volumeCommandIDs.contains(spec.commandID) || (adjustVolume != nil && canAdjustVolume) else {
+                return nil
+            }
             if let service = MusicService(switchCommandID: spec.commandID) {
                 guard switchService != nil, switchableServices.contains(service) else { return nil }
             }
@@ -787,6 +854,10 @@ final class CommandPaletteManager: ObservableObject {
             ["next", "skip"]
         case CommandPaletteCommandID.previousTrack:
             ["previous", "back"]
+        case CommandPaletteCommandID.volumeUp:
+            ["volume", "louder", "up", "sound"]
+        case CommandPaletteCommandID.volumeDown:
+            ["volume", "quieter", "down", "sound", "softer"]
         case CommandPaletteCommandID.toggleQueue:
             ["queue", "up next", "panel"]
         case CommandPaletteCommandID.toggleLyrics:

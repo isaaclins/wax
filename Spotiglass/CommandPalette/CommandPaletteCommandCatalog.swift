@@ -108,6 +108,19 @@ enum CommandPaletteCommandCatalog {
             defaultWhen: .signedIn,
             defaultKeystroke: "shift-cmd-left"
         ),
+        // ⌘↑ and ⌘↓, as in the Music app (#1063).
+        spec(
+            commandID: CommandPaletteCommandID.volumeUp,
+            iconSystemName: "speaker.wave.3",
+            defaultWhen: .signedIn,
+            defaultKeystroke: "cmd-up"
+        ),
+        spec(
+            commandID: CommandPaletteCommandID.volumeDown,
+            iconSystemName: "speaker.wave.1",
+            defaultWhen: .signedIn,
+            defaultKeystroke: "cmd-down"
+        ),
         spec(
             commandID: CommandPaletteCommandID.toggleQueue,
             iconSystemName: "list.bullet.indent",
@@ -202,6 +215,8 @@ enum CommandPaletteCommandCatalog {
         CommandPaletteCommandID.togglePlayback,
         CommandPaletteCommandID.nextTrack,
         CommandPaletteCommandID.previousTrack,
+        CommandPaletteCommandID.volumeUp,
+        CommandPaletteCommandID.volumeDown,
         CommandPaletteCommandID.toggleQueue,
         CommandPaletteCommandID.toggleLyrics,
         CommandPaletteCommandID.popOutLyrics,

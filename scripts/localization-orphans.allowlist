@@ -25,6 +25,10 @@ palette.command.playback.previous.subtitle
 palette.command.playback.previous.title
 palette.command.playback.toggle.subtitle
 palette.command.playback.toggle.title
+palette.command.playback.volumeDown.subtitle
+palette.command.playback.volumeDown.title
+palette.command.playback.volumeUp.subtitle
+palette.command.playback.volumeUp.title
 palette.command.playlists.prefetchAll.subtitle
 palette.command.playlists.prefetchAll.title
 palette.command.playlists.refresh.subtitle

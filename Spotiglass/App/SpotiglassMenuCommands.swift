@@ -83,6 +83,19 @@ struct SpotiglassMenuCommands: Commands {
         return manager.canConnectPlayback
     }
 
+    /// Volume Up and Down are there only for a player with a volume of its own: Spotify's. Apple
+    /// Music plays at the Mac's volume (#1063). Until a signed-in window has wired its palette,
+    /// they follow the selected service, like Connect Playback.
+    var isVolumeOffered: Bool {
+        guard isAvailable, let manager = activeCommandPaletteManager else { return serviceStore.active == .spotify }
+        return manager.isVolumeOffered
+    }
+
+    /// The same rule as the bar's slider: a ready player that plays on this Mac (#1063).
+    var isVolumeEnabled: Bool {
+        isAvailable && hasPlayback && (activeCommandPaletteManager?.canAdjustVolume ?? false)
+    }
+
     /// Next and Previous Track need a song to skip from (#500).
     var isSkipEnabled: Bool {
         isAvailable && hasPlayback && (activeCommandPaletteManager?.canSkipTrack ?? false)
@@ -339,6 +352,23 @@ struct SpotiglassMenuCommands: Commands {
             .keyboardShortcut(.leftArrow, modifiers: .command)
             .disabled(!isAvailable || !hasPlayback)
 
+            if isVolumeOffered {
+                Divider()
+
+                // ⌘↑ and ⌘↓ by default, as in the Music app, and set in Settings › Keyboard (#1063).
+                Button(SpotiglassL10n.string("menu.playback.volumeUp", locale: currentLocale)) {
+                    runVolume(CommandPaletteCommandID.volumeUp)
+                }
+                .keyboardShortcut(keymapShortcut(for: CommandPaletteCommandID.volumeUp))
+                .disabled(!isVolumeEnabled)
+
+                Button(SpotiglassL10n.string("menu.playback.volumeDown", locale: currentLocale)) {
+                    runVolume(CommandPaletteCommandID.volumeDown)
+                }
+                .keyboardShortcut(keymapShortcut(for: CommandPaletteCommandID.volumeDown))
+                .disabled(!isVolumeEnabled)
+            }
+
             if isConnectPlaybackOffered {
                 Divider()
 
@@ -457,6 +487,13 @@ struct SpotiglassMenuCommands: Commands {
 
     private func run(_ commandID: String) {
         sceneRegistry.activeScene?.performMenuCommand(commandID)
+    }
+
+    /// The menu bar takes the item's key before a text field sees it: there (Settings' fields
+    /// included) ⌘↑ and ⌘↓ go back to the field instead of changing the volume (#1063).
+    private func runVolume(_ commandID: String) {
+        guard !CommandPaletteManager.passVolumeKeyToTextField(NSApp.currentEvent) else { return }
+        run(commandID)
     }
 
     private func keymapShortcut(for commandID: String) -> KeyboardShortcut? {
