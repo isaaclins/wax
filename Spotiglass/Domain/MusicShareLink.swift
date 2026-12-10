@@ -127,7 +127,8 @@ enum MusicShareLink: Equatable {
             else { return .libraryOnly }
             catalog = found
         }
-        guard catalog.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == ".") }),
+        // A playlist someone shared or a personal mix has a dash in its ID (`pl.u-…`, `pl.pm-…`).
+        guard catalog.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || ".-_".contains($0)) }),
             let url = URL(string: "https://music.apple.com/\(storefront())/\(path)/\(catalog)")
         else { return nil }
         return .link(url)

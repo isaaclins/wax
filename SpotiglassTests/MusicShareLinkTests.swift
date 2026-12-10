@@ -69,6 +69,14 @@ final class MusicShareLinkTests: XCTestCase {
             link("applemusic:artist:5468295", storefront: "us"), url("https://music.apple.com/us/artist/5468295"))
     }
 
+    /// A playlist someone shared publicly, which I follow, has a dash in its ID: it still has a link.
+    func testASharedAppleMusicPlaylistWithADashInItsIDHasALink() {
+        XCTAssertEqual(
+            link("applemusic:playlist:pl.u-8aAVZAXFrM2zXX"),
+            url("https://music.apple.com/ch/playlist/pl.u-8aAVZAXFrM2zXX"))
+        XCTAssertNil(link("applemusic:playlist:pl.bad/../id"))
+    }
+
     func testASavedSongLinksToItsCatalogReleaseAndAnUploadSaysItHasNone() {
         XCTAssertEqual(
             link("applemusic:song:i.abc123", catalog: ["i.abc123": "1440857781"]),
