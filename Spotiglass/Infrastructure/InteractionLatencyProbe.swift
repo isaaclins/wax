@@ -149,6 +149,8 @@ final class InteractionLatencyProbe {
         /// Timed on one try only: for the first time something happens after launch, which the
         /// tries after it can't show again (#862).
         var once = false
+        /// Whether the app offers the interaction at all: one it doesn't is left out of the run.
+        var available: (InteractionLatencyProbe) -> Bool = { _ in true }
     }
 
     private static var steps: [Step] {
@@ -658,7 +660,29 @@ final class InteractionLatencyProbe {
                 }
             ),
         ] + pointerSteps + paletteResultSteps + settingsSteps + popOutSteps + dockSteps + lyricsHoldSteps
-            + appleMusicSteps
+            + removalSteps + appleMusicSteps
+    }
+
+    /// Delete on a song of the long playlist (#1121): the song leaves the list before the service
+    /// answers. Each try takes one song out, so it runs after every other step on that playlist.
+    /// Only where the service can remove songs from a playlist.
+    private static var removalSteps: [Step] {
+        [
+            Step(
+                id: "list.removeSong",
+                title: "Delete on a selected song in a long playlist",
+                prepare: { await $0.selectSongByClick() },
+                start: { probe in
+                    guard let table = probe.trackList(), probe.window?.firstResponder === table else { return nil }
+                    let rows = table.numberOfRows
+                    probe.press(.delete)
+                    return { (probe.trackList()?.numberOfRows ?? rows) < rows }
+                },
+                // Untimed: the service's answer, so the next try's Delete isn't held back by it.
+                finish: { probe in _ = await probe.waitUntil { $0.browser?.reorderingPlaylistID == nil } },
+                available: { probe in probe.browser?.canRemoveRows(fromPlaylist: probe.longPlaylistID) == true }
+            )
+        ]
     }
 
     /// Right-click menus, the player bar's sliders and links, the queue and the service switcher
@@ -1249,7 +1273,7 @@ final class InteractionLatencyProbe {
                 (ProcessInfo.processInfo.environment[Self.onlyEnvironmentKey] ?? "")
                     .split(separator: ",").map { String($0) }
             )
-            for step in Self.steps where only.isEmpty || only.contains(step.id) {
+            for step in Self.steps where (only.isEmpty || only.contains(step.id)) && step.available(self) {
                 reportProgress(step.id)
                 measurements += await measure(step, frameMilliseconds: frame)
             }

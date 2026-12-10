@@ -134,9 +134,10 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
     }
 
     /// Delete pressed again while the first removal still waits for the service sends nothing: on
-    /// Apple Music the same songs again would take out a second copy or report them missing. The
-    /// menu's Remove and Delete share the guard, and other songs can still go meanwhile.
-    func testASecondRemovalOfTheSameSongsBeforeTheServiceAnswersSendsNothing() async throws {
+    /// Apple Music the same songs again would take out a second copy or report them missing, and
+    /// other songs' positions count from an order the service doesn't have yet (#1121). The menu's
+    /// Remove and Delete share the guard.
+    func testASecondRemovalBeforeTheServiceAnswersSendsNothing() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         api.playlists = [playlist("-1", "Spotiglass test")]
         let gate = LibraryEditsGate()
@@ -145,26 +146,22 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         let song = row("-30", position: 1)
         let removal = try XCTUnwrap(viewModel.deleteKeyRemoval(of: [song], onPage: "-1"))
 
-        let first = Task { await viewModel.perform(removal) }
-        let started = await AppKitTestSupport.settle(until: { !viewModel.songRemovalsInFlight.isEmpty })
+        let first = Task { await viewModel.start(removal).value }
+        let started = await AppKitTestSupport.settle(until: { viewModel.reorderingPlaylistID == "-1" })
         XCTAssertTrue(started, "the first removal never started")
-        await viewModel.perform(removal)
+        await viewModel.start(removal).value
         await viewModel.removeRowsFromPlaylist([song], playlistID: "-1", playlistName: "Spotiglass test")
-        XCTAssertTrue(api.removals.isEmpty, "a second removal went out before the first was answered")
-        let other = Task {
-            await viewModel.removeRowsFromPlaylist(
-                [row("-40", position: 2)], playlistID: "-1", playlistName: "Spotiglass test")
-        }
+        await viewModel.removeRowsFromPlaylist(
+            [row("-40", position: 2)], playlistID: "-1", playlistName: "Spotiglass test")
         gate.open()
         await first.value
-        await other.value
 
-        XCTAssertEqual(Set(api.removals.map(\.uri)), ["applemusic:song:-30", "applemusic:song:-40"])
-        XCTAssertTrue(viewModel.songRemovalsInFlight.isEmpty)
+        XCTAssertEqual(api.removals.map(\.uri), ["applemusic:song:-30"], "a second removal went out meanwhile")
+        XCTAssertNil(viewModel.reorderingPlaylistID)
 
         // Once it answered, the next Delete removes again.
-        await viewModel.perform(removal)
-        XCTAssertEqual(api.removals.count, 3)
+        await viewModel.start(removal).value
+        XCTAssertEqual(api.removals.count, 2)
     }
 
     /// In Apple Music's Liked Songs the removal runs after the question: Delete during it asks
@@ -178,14 +175,14 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         let removal = try XCTUnwrap(
             viewModel.deleteKeyRemoval(of: [song], onPage: SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID))
 
-        await viewModel.perform(removal)
+        await viewModel.start(removal).value
         let pending = try XCTUnwrap(viewModel.pendingLibraryRemoval)
         viewModel.pendingLibraryRemoval = nil
         let confirmed = Task { await viewModel.confirmLibraryRemoval(pending) }
         let started = await AppKitTestSupport.settle(until: { !viewModel.songRemovalsInFlight.isEmpty })
         XCTAssertTrue(started, "the confirmed removal never started")
 
-        await viewModel.perform(removal)
+        await viewModel.start(removal).value
         XCTAssertNotNil(viewModel.pendingLibraryRemoval, "Delete asks again, as the menu's Remove does")
         let again = try XCTUnwrap(viewModel.pendingLibraryRemoval)
         viewModel.pendingLibraryRemoval = nil
@@ -1341,8 +1338,8 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
     func removeTracksFromPlaylist(playlistID: String, items: [MusicPlaylistTrackRemoval], snapshotID: String?)
         async throws -> String?
     {
-        if let error = error ?? removeError { throw error }
         await removeGate?.wait()
+        if let error = error ?? removeError { throw error }
         removals += items
         calls.append("removeTracks(\(playlistID))")
         return nil
@@ -1524,5 +1521,13 @@ final class LibraryEditsGate: @unchecked Sendable {
         waiters = []
         lock.unlock()
         for waiter in resumed { waiter.resume() }
+    }
+}
+
+extension PlaylistBrowserViewModel {
+    /// A removal from a playlist run to its end: the rows leave the list at once, then the service
+    /// answers (#1121).
+    func removeRowsFromPlaylist(_ rows: [TrackRowViewModel], playlistID: String, playlistName: String) async {
+        await startRemovingRowsFromPlaylist(rows, playlistID: playlistID, playlistName: playlistName).value
     }
 }

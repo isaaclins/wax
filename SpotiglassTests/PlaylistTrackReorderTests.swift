@@ -508,6 +508,124 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertNotNil(viewModel.trackMutationToast?.text)
     }
 
+    // MARK: - Removing songs (#1121)
+
+    /// The report: Remove (or Delete) on songs of my playlist changed nothing on screen until the
+    /// service had answered and the playlist was read again, seconds on a long playlist. The rows
+    /// now leave the list before the service answers, and the playlist takes no drop or second
+    /// removal until it has.
+    func testRemovedSongsLeaveTheListBeforeTheServiceAnswers() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
+        let gate = LibraryEditsGate()
+        api.removeGate = gate
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        viewModel.selectedDetailTrackIDs = [rows[1].id]
+
+        let removal = Task {
+            await viewModel.removeRowsFromPlaylist([rows[1]], playlistID: "pl1", playlistName: "Spotiglass test")
+        }
+        while viewModel.reorderingPlaylistID == nil { await Task.yield() }
+
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Three", "Four"])
+        XCTAssertEqual(viewModel.selectedDetailTrackIDs, [])
+        // Numbered anew in the frame after the one that took the row out.
+        let numbered = await AppKitTestSupport.settle(until: {
+            self.shownRows(viewModel).map(\.listPosition) == [1, 2, 3]
+        })
+        XCTAssertTrue(numbered, "the rows after the removed one kept their old numbers")
+        XCTAssertTrue(api.removals.isEmpty, "shown before the service was asked to answer")
+        // Positions on screen don't match the service's yet: nothing else is sent meanwhile.
+        let shown = shownRows(viewModel)
+        await viewModel.removeRowsFromPlaylist([shown[0]], playlistID: "pl1", playlistName: "Spotiglass test")
+        await viewModel.moveTracks(rowIDs: [shown[2].id], toOffset: 0, inPlaylist: "pl1")
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Three", "Four"])
+
+        gate.open()
+        await removal.value
+
+        XCTAssertEqual(api.removals.map(\.positions), [[1]])
+        XCTAssertTrue(api.reorders.isEmpty)
+        XCTAssertEqual(api.names, ["One", "Three", "Four"])
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Three", "Four"])
+        XCTAssertNil(viewModel.reorderingPlaylistID)
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            SpotiglassL10n.format("playlist.mutation.removedFromPlaylist", Int64(1), "Spotiglass test"))
+
+        // The next removal counts from the service's positions.
+        await viewModel.removeRowsFromPlaylist(
+            [shownRows(viewModel)[2]], playlistID: "pl1", playlistName: "Spotiglass test")
+        XCTAssertEqual(api.removals.map(\.positions), [[1], [2]])
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Three"])
+    }
+
+    func testARefusedRemovalPutsTheSongsBackWithTheSameMessage() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist]
+        let gate = LibraryEditsGate()
+        api.removeGate = gate
+        api.removeError = AppleMusicLibraryEditError.musicControlDenied
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        viewModel.selectedDetailTrackIDs = [rows[0].id, rows[3].id]
+
+        let removal = Task {
+            await viewModel.removeRowsFromPlaylist(
+                [rows[0], rows[3]], playlistID: "pl1", playlistName: "Spotiglass test")
+        }
+        while viewModel.reorderingPlaylistID == nil { await Task.yield() }
+        XCTAssertEqual(shownTitles(viewModel), ["Two", "Three"])
+        gate.open()
+        await removal.value
+
+        XCTAssertEqual(shownRows(viewModel), rows)
+        XCTAssertEqual(viewModel.selectedDetailTrackIDs, [rows[0].id, rows[3].id])
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text, SpotiglassL10n.string("appleMusic.edit.error.musicControlDenied"))
+        XCTAssertNil(viewModel.reorderingPlaylistID)
+    }
+
+    /// Removing every song shows the empty playlist at once, and a refusal brings the songs back.
+    func testRemovingEverySongShowsTheEmptyPlaylistAndARefusalBringsThemBack() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist]
+        let gate = LibraryEditsGate()
+        api.removeGate = gate
+        api.removeError = AppleMusicLibraryEditError.musicControlDenied
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+
+        let removal = Task {
+            await viewModel.removeRowsFromPlaylist(rows, playlistID: "pl1", playlistName: "Spotiglass test")
+        }
+        while viewModel.reorderingPlaylistID == nil { await Task.yield() }
+        guard case .empty = viewModel.detailState else { return XCTFail("the songs are still shown") }
+        gate.open()
+        await removal.value
+
+        XCTAssertEqual(shownRows(viewModel), rows)
+    }
+
+    /// Music took some of the songs out and then stopped: the list shows what the playlist has now.
+    func testAPartialRemovalShowsWhatThePlaylistHasNow() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist]
+        api.removeError = MusicLibraryPartialEditError(
+            step: "remove from playlist", completed: 1, total: 2,
+            underlying: AppleMusicLibraryEditError.musicControlDenied)
+        api.namesAfterFailure = ["Two", "Three", "Four"]
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+
+        await viewModel.removeRowsFromPlaylist([rows[0], rows[3]], playlistID: "pl1", playlistName: "Spotiglass test")
+
+        XCTAssertEqual(shownTitles(viewModel), ["Two", "Three", "Four"])
+        XCTAssertNotNil(viewModel.trackMutationToast?.text)
+        XCTAssertNil(viewModel.reorderingPlaylistID)
+    }
+
     func testASaveSpotifyTookPartOfShowsThePlaylistAsItIsNow() async {
         let api = ReorderMockAPI()
         // Of [One, Four, Two, Three] only the move of Four went through.
@@ -792,8 +910,25 @@ private final class ReorderMockAPI: MusicBrowsingProvider, @unchecked Sendable {
     var lastRead: [MusicPlaylistTrackItem]?
     private(set) var reorders: [MusicPlaylistReorder] = []
     private(set) var reorderSnapshots: [String?] = []
+    var removeGate: LibraryEditsGate?
+    var removeError: Error?
+    private(set) var removals: [MusicPlaylistTrackRemoval] = []
 
     var supportedLibraryEdits: MusicLibraryEdits { edits }
+
+    func removeTracksFromPlaylist(playlistID: String, items: [MusicPlaylistTrackRemoval], snapshotID: String?)
+        async throws -> String?
+    {
+        await removeGate?.wait()
+        if let removeError {
+            if let namesAfterFailure { names = namesAfterFailure }
+            throw removeError
+        }
+        removals += items
+        let gone = Set(items.flatMap(\.positions))
+        names = names.enumerated().filter { !gone.contains($0.offset) }.map(\.element)
+        return nil
+    }
 
     func reorderPlaylistTracks(playlistID: String, reorder: MusicPlaylistReorder, snapshotID: String?) async throws
         -> String?

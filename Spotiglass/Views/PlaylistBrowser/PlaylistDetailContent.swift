@@ -161,7 +161,7 @@ struct PlaylistDetailContent: View {
         return { ids, withoutAsking in
             let rows = shownTracks.filter { ids.contains($0.id) }
             guard let removal = browserViewModel.deleteKeyRemoval(of: rows, onPage: playlistID) else { return }
-            Task { await browserViewModel.perform(removal, withoutAsking: withoutAsking) }
+            browserViewModel.start(removal, withoutAsking: withoutAsking)
         }
     }
 
@@ -939,13 +939,11 @@ struct TrackOpsMenuItems: View {
         if actions.contains(.removeFromPlaylist), let sourcePlaylistID = sourcePlaylistForMove {
             let playlistName = browserViewModel.playlistsByID[sourcePlaylistID]?.name ?? ""
             Button(SpotiglassL10n.string("browser.removeFromPlaylist")) {
-                Task {
-                    await browserViewModel.removeRowsFromPlaylist(
-                        playlistTargets,
-                        playlistID: sourcePlaylistID,
-                        playlistName: playlistName
-                    )
-                }
+                browserViewModel.startRemovingRowsFromPlaylist(
+                    playlistTargets,
+                    playlistID: sourcePlaylistID,
+                    playlistName: playlistName
+                )
             }
             .disabled(playlistTargets.isEmpty)
         }

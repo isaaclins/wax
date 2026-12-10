@@ -206,6 +206,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `settings.open` | ⌘, opens Settings (Settings on screen) | 99 → 43-53 | 113 → 46-61 | #676 |
 | `menu.pinAfterClick` | ⌥⌘P 0.35 s after a click selected a song (the pin is there) | 42-54 → 31-41 | 43-67 → 34-49 | fixed in #997 (51 once at load 14) |
 | `menu.enqueueAfterClick` | ⌥⌘E 0.35 s after a click selected a song (until the command runs) | 34-42 → 18-21 | 35-46 → 19-21 | fixed in #997 (30 once) |
+| `list.removeSong` | Delete on a selected song in the 1000-song playlist: the song leaves the list before the service answers; its rows are numbered anew in the frame after. Runs where the service can remove songs (Spotify once #1119 is in; measured with it switched on, before against screenshot mode's local stand-in for Spotify, so Spotify's own time comes on top) | 264 → 60 | 274 → 65 | #1121; the rest #1127 |
 | `menu.song` | Right-click a song in the 1000-song playlist (its menu opens) | 18-19 | 20-21 | |
 | `menu.playlist` | Right-click a playlist in the sidebar | 18 | 19-27 | |
 | `menu.album` | Right-click an album on Home | 18-19 | 18-21 | |
