@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.236] - 2026-12-10
+
+### Fixed
+
+- When you removed songs from a playlist, they stayed on screen, still selected, until Apple Music or Spotify had answered and the playlist had reloaded. On a long playlist that could take seconds, and nothing showed that the removal had been taken. Removed songs leave the list right away. If the service refuses, they come back where they were, with the same one-line message as before. ([#1121](https://github.com/isaaclins/wax/issues/1121), [#1129](https://github.com/isaaclins/wax/pull/1129))
+
 ## [0.8.235] - 2026-12-10
 
 ### New
