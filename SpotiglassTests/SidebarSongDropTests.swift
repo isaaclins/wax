@@ -460,13 +460,19 @@ final class SidebarSongDropTests: XCTestCase {
             let expected = rows.map { $0 < 6 ? "spotify:track:song-\($0 + 1)" : "spotify:track:saved-\($0 - 6)" }
             XCTAssertEqual(
                 writers.map { Self.dragged(SongDragTransfer.self, as: .spotiglassSong, by: $0)?.uri }, expected,
-                "the drag of rows \(rows) doesn't carry their songs")
+                "the drag of rows \(rows) doesn't carry their songs: \(writers.map(Self.describe))")
             XCTAssertEqual(
                 writers.map {
                     Self.dragged(PinnedItemTransfer.self, as: .spotiglassPinnedItem, by: $0)?.item.spotifyURI
                 },
                 expected, "dropped anywhere else on the sidebar, they pin")
         }
+    }
+
+    /// What a row handed the table, for a failure: what it is and the types it offers.
+    private static func describe(_ writer: NSPasteboardWriting) -> String {
+        let types = writer.writableTypes(for: NSPasteboard(name: .drag)).map(\.rawValue)
+        return "\(type(of: writer)) offering \(types)"
     }
 
     /// What a dragged row puts on the drag pasteboard for `type`, as the drop decodes it.
