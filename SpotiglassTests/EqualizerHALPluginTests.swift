@@ -14,6 +14,9 @@ import XCTest
 final class EqualizerHALPluginTests: XCTestCase {
     private var halDirectory: URL!
     private var defaultOutputBackupURL: URL!
+    /// Each test's own target file: the real one in /tmp is shared with every other test run and
+    /// with a running Wax, so one run's cleanup used to delete the target another was checking (#1149).
+    private var forwardingTargetURL: URL!
     private var fixtureBundle: URL!
     private var fakeAppBundle: Bundle!
 
@@ -22,6 +25,7 @@ final class EqualizerHALPluginTests: XCTestCase {
         halDirectory = makeTempDirectory()
         defaultOutputBackupURL = makeTempDirectory()
             .appendingPathComponent("eq-default-output.uid")
+        forwardingTargetURL = makeTempDirectory().appendingPathComponent("eq.target")
         // Build a fake .driver bundle in a sibling temp dir so the controller
         // can locate it via Bundle.bundleURL/Contents/Library/Audio/Plug-Ins/HAL.
         let appDir = makeTempDirectory()
@@ -69,7 +73,7 @@ final class EqualizerHALPluginTests: XCTestCase {
     }
 
     override func tearDown() {
-        EqualizerHALPluginController.clearForwardingTarget()
+        try? FileManager.default.removeItem(at: forwardingTargetURL.deletingLastPathComponent())
         try? FileManager.default.removeItem(at: halDirectory)
         try? FileManager.default.removeItem(at: defaultOutputBackupURL.deletingLastPathComponent())
         super.tearDown()
@@ -98,7 +102,8 @@ final class EqualizerHALPluginTests: XCTestCase {
         let controller = EqualizerHALPluginController(
             halDirectory: halDirectory,
             fileManager: .default,
-            bundle: fakeAppBundle
+            bundle: fakeAppBundle,
+            forwardingTargetURL: forwardingTargetURL
         )
         XCTAssertFalse(controller.isInstalled)
         // Use the pure install() entry point so the test doesn't accidentally
@@ -135,7 +140,8 @@ final class EqualizerHALPluginTests: XCTestCase {
         let controller = EqualizerHALPluginController(
             halDirectory: halDirectory,
             fileManager: .default,
-            bundle: fakeAppBundle
+            bundle: fakeAppBundle,
+            forwardingTargetURL: forwardingTargetURL
         )
         try controller.install()
         let userFile = controller.installedDriverURL.appendingPathComponent("UserFile.txt")
@@ -167,7 +173,8 @@ final class EqualizerHALPluginTests: XCTestCase {
         let controller = EqualizerHALPluginController(
             halDirectory: halDirectory,
             fileManager: .default,
-            bundle: emptyAppBundle
+            bundle: emptyAppBundle,
+            forwardingTargetURL: forwardingTargetURL
         )
         XCTAssertThrowsError(try controller.install()) { error in
             guard let driverError = error as? EqualizerHALPluginError else {
@@ -191,6 +198,7 @@ final class EqualizerHALPluginTests: XCTestCase {
         var restoredIDs: [AudioObjectID] = []
         let controller = EqualizerHALPluginController(
             defaultOutputBackupURL: defaultOutputBackupURL,
+            forwardingTargetURL: forwardingTargetURL,
             outputDeviceIDForUID: { $0 == uid ? AudioObjectID(42) : nil },
             defaultOutputSetter: { restoredIDs.append($0) }
         )
@@ -210,6 +218,7 @@ final class EqualizerHALPluginTests: XCTestCase {
         var restoredIDs: [AudioObjectID] = []
         let controller = EqualizerHALPluginController(
             defaultOutputBackupURL: defaultOutputBackupURL,
+            forwardingTargetURL: forwardingTargetURL,
             outputDeviceIDForUID: { $0 == uid ? AudioObjectID(73) : nil },
             defaultOutputSetter: { restoredIDs.append($0) }
         )
@@ -229,6 +238,7 @@ final class EqualizerHALPluginTests: XCTestCase {
         )
         let controller = EqualizerHALPluginController(
             defaultOutputBackupURL: defaultOutputBackupURL,
+            forwardingTargetURL: forwardingTargetURL,
             outputDeviceIDForUID: { _ in nil },
             defaultOutputSetter: { _ in XCTFail("setter must not run for a missing device") }
         )
@@ -250,6 +260,7 @@ final class EqualizerHALPluginTests: XCTestCase {
         )
         let controller = EqualizerHALPluginController(
             defaultOutputBackupURL: defaultOutputBackupURL,
+            forwardingTargetURL: forwardingTargetURL,
             outputDeviceIDForUID: { $0 == uid ? AudioObjectID(91) : nil },
             defaultOutputSetter: { _ in
                 throw EqualizerHALPluginError.coreAudioStatus(-1)
@@ -275,21 +286,13 @@ final class EqualizerHALPluginTests: XCTestCase {
             to: defaultOutputBackupURL
         )
 
-        let forwardingURL = EqualizerHALPluginController.forwardingTargetURL
-        let originalForwardingTarget = try? String(contentsOf: forwardingURL, encoding: .utf8)
-        defer {
-            if let originalForwardingTarget {
-                try? originalForwardingTarget.write(to: forwardingURL, atomically: true, encoding: .utf8)
-            } else {
-                try? FileManager.default.removeItem(at: forwardingURL)
-            }
-        }
-        EqualizerHALPluginController.writeForwardingTarget(uid: "TargetDevice")
+        EqualizerHALPluginController.writeForwardingTarget(uid: "TargetDevice", to: forwardingTargetURL)
 
         var shouldFail = true
         var restoredIDs: [AudioObjectID] = []
         let controller = EqualizerHALPluginController(
             defaultOutputBackupURL: defaultOutputBackupURL,
+            forwardingTargetURL: forwardingTargetURL,
             outputDeviceIDForUID: { $0 == uid ? AudioObjectID(91) : nil },
             defaultOutputSetter: { deviceID in
                 if shouldFail {
@@ -378,6 +381,7 @@ final class EqualizerHALPluginTests: XCTestCase {
     func testRouterReadinessFailureIsSurfacedWithTheLocalizedEQError() {
         let uid = "DisconnectedUSBDevice"
         let controller = EqualizerHALPluginController(
+            forwardingTargetURL: forwardingTargetURL,
             routerStatusURL: makeTempDirectory().appendingPathComponent("router.status"),
             routerStatusReader: {
                 .failed(targetUID: uid, reasonCode: 3)
@@ -414,6 +418,7 @@ final class EqualizerHALPluginTests: XCTestCase {
             halDirectory: halDirectory,
             bundle: fakeAppBundle,
             defaultOutputBackupURL: defaultOutputBackupURL,
+            forwardingTargetURL: forwardingTargetURL,
             outputDeviceUID: { $0 == originalID ? uid : nil },
             defaultOutputDeviceIDProvider: { originalID },
             virtualDeviceIDProvider: { virtualID },
@@ -464,6 +469,7 @@ final class EqualizerHALPluginTests: XCTestCase {
             halDirectory: halDirectory,
             bundle: fakeAppBundle,
             defaultOutputBackupURL: defaultOutputBackupURL,
+            forwardingTargetURL: forwardingTargetURL,
             driverInstaller: driverInstaller,
             outputDeviceIDForUID: { $0 == output.originalUID ? output.originalID : nil },
             outputDeviceUID: { $0 == output.originalID ? output.originalUID : nil },
@@ -612,6 +618,7 @@ final class EqualizerHALPluginTests: XCTestCase {
             halDirectory: halDirectory,
             bundle: fakeAppBundle,
             defaultOutputBackupURL: defaultOutputBackupURL,
+            forwardingTargetURL: forwardingTargetURL,
             driverInstaller: installer,
             outputDeviceIDForUID: { _ in nil },
             outputDeviceUID: { _ in nil },
@@ -650,6 +657,7 @@ final class EqualizerHALPluginTests: XCTestCase {
             halDirectory: halDirectory,
             bundle: fakeAppBundle,
             defaultOutputBackupURL: defaultOutputBackupURL,
+            forwardingTargetURL: forwardingTargetURL,
             driverInstaller: installer,
             outputDeviceIDForUID: { uid in
                 if uid == output.originalUID { return originalIsPlugged ? output.originalID : nil }
@@ -756,6 +764,7 @@ final class EqualizerHALPluginTests: XCTestCase {
             halDirectory: halDirectory,
             bundle: fakeAppBundle,
             defaultOutputBackupURL: defaultOutputBackupURL,
+            forwardingTargetURL: forwardingTargetURL,
             driverInstaller: FailingDriverInstaller(
                 error: EqualizerDriverInstallError.helperUnavailable(message: "connection invalidated")
             ),
@@ -792,6 +801,7 @@ final class EqualizerHALPluginTests: XCTestCase {
             halDirectory: halDirectory,
             bundle: fakeAppBundle,
             defaultOutputBackupURL: defaultOutputBackupURL,
+            forwardingTargetURL: forwardingTargetURL,
             defaultOutputDeviceIDProvider: { output.current },
             virtualDeviceIDProvider: { nil },
             defaultOutputSetter: { output.current = $0 },
@@ -829,6 +839,7 @@ final class EqualizerHALPluginTests: XCTestCase {
             halDirectory: halDirectory,
             bundle: fakeAppBundle,
             defaultOutputBackupURL: defaultOutputBackupURL,
+            forwardingTargetURL: forwardingTargetURL,
             outputDeviceIDForUID: { uid in
                 previousOutputIsConnected && uid == output.originalUID ? output.originalID : nil
             },
@@ -841,7 +852,6 @@ final class EqualizerHALPluginTests: XCTestCase {
             routerReadinessTimeout: 0,
             activeSampleRateObservationStarter: { _ in }
         )
-        defer { EqualizerHALPluginController.clearForwardingTarget() }
         try controller.install()
         let settingsStore = try ViewTestHost.makeSettingsStore()
         let engine = AudioEqualizerEngine(pluginController: controller)
@@ -898,6 +908,7 @@ final class EqualizerHALPluginTests: XCTestCase {
             halDirectory: halDirectory,
             bundle: fakeAppBundle,
             defaultOutputBackupURL: defaultOutputBackupURL,
+            forwardingTargetURL: forwardingTargetURL,
             outputDeviceUID: { $0 == originalID ? uid : nil },
             defaultOutputDeviceIDProvider: { originalID },
             virtualDeviceIDProvider: { virtualID },
@@ -937,6 +948,7 @@ final class EqualizerHALPluginTests: XCTestCase {
             halDirectory: halDirectory,
             bundle: fakeAppBundle,
             defaultOutputBackupURL: defaultOutputBackupURL,
+            forwardingTargetURL: forwardingTargetURL,
             outputDeviceUID: { deviceID in
                 switch deviceID {
                 case originalID: originalUID
@@ -1049,7 +1061,7 @@ final class EqualizerHALPluginTests: XCTestCase {
     }
 
     func testControllerPublishesAChangedDeviceSampleRateOnce() {
-        let controller = EqualizerHALPluginController()
+        let controller = EqualizerHALPluginController(forwardingTargetURL: forwardingTargetURL)
         var received: [UInt32] = []
         controller.activeSampleRateDidChange = { received.append($0) }
 
@@ -1110,6 +1122,7 @@ final class EqualizerHALPluginTests: XCTestCase {
             halDirectory: halDirectory,
             bundle: fakeAppBundle,
             defaultOutputBackupURL: defaultOutputBackupURL,
+            forwardingTargetURL: forwardingTargetURL,
             outputDeviceIDForUID: { uid in
                 uid == originalOutputUID ? originalOutputID : nil
             },
@@ -1129,7 +1142,6 @@ final class EqualizerHALPluginTests: XCTestCase {
             .appendingPathComponent("spotiglass-eq-settings-\(UUID().uuidString).shm")
         defer {
             try? FileManager.default.removeItem(atPath: coefficientPath)
-            EqualizerHALPluginController.clearForwardingTarget()
         }
 
         let publisher = EQCoefficientPublisher(shmPath: coefficientPath)
@@ -1367,10 +1379,17 @@ final class EqualizerHALPluginTests: XCTestCase {
         let starting = Task { try await rig.engine.start() }
         await waitForRoute(of: rig.engine) { $0 == .starting(targetUID: nil) }
 
+        // The notification reaches the engine through main-actor tasks of their own. The engine looks
+        // up the EQ device on the main actor as it takes the change; once it has, the start may go on.
+        // Waiting for that instead of trusting the order of those tasks keeps the change landing while
+        // the route still says "starting" (#1149).
+        let changeReachedTheEngine = expectation(description: "the engine took the output change")
+        rig.output.onEqualizerDeviceLookupOnMainThread = { changeReachedTheEngine.fulfill() }
         rig.macOutput.currentOutputDeviceID = rig.selectedID
         rig.macOutput.emitOutputChange()
-        // The notification is handled on a main-actor task of its own. It is queued before the
-        // start can resume there, so it reaches the engine while the route still says "starting".
+        await fulfillment(of: [changeReachedTheEngine], timeout: 5)
+        rig.output.onEqualizerDeviceLookupOnMainThread = nil
+        XCTAssertEqual(rig.engine.routeState, .starting(targetUID: nil), "the start ended before the change arrived")
         rig.installer.letItFinish()
         try await starting.value
         await waitForRoute(of: rig.engine) { $0 == .live(targetUID: rig.selectedUID, error: nil) }
@@ -1420,12 +1439,20 @@ final class EqualizerHALPluginTests: XCTestCase {
     private final class RigOutput: @unchecked Sendable {
         private let lock = NSLock()
         private var storedCurrent: AudioObjectID
+        private var storedLookupHook: (() -> Void)?
 
         init(current: AudioObjectID) { storedCurrent = current }
 
         var current: AudioObjectID {
             get { lock.withLock { storedCurrent } }
             set { lock.withLock { storedCurrent = newValue } }
+        }
+
+        /// Runs when the engine looks up the EQ device on the main thread, which it does as it takes
+        /// an output change. The start's own lookups run on the route's queue and don't call it.
+        var onEqualizerDeviceLookupOnMainThread: (() -> Void)? {
+            get { lock.withLock { storedLookupHook } }
+            set { lock.withLock { storedLookupHook = newValue } }
         }
     }
 
@@ -1450,20 +1477,25 @@ final class EqualizerHALPluginTests: XCTestCase {
         let uids = [originalID: "OriginalOutputUID", selectedID: "SelectedOutputUID"]
         let installer = HeldDriverInstaller()
         let output = RigOutput(current: originalID)
+        let forwardingTargetURL: URL = self.forwardingTargetURL
         let controller = EqualizerHALPluginController(
             halDirectory: halDirectory,
             bundle: fakeAppBundle,
             defaultOutputBackupURL: defaultOutputBackupURL,
+            forwardingTargetURL: forwardingTargetURL,
             driverInstaller: installer,
             outputDeviceIDForUID: { uid in uids.first { $0.value == uid }?.key },
             outputDeviceUID: { uids[$0] },
             defaultOutputDeviceIDProvider: { output.current },
-            virtualDeviceIDProvider: { virtualID },
+            virtualDeviceIDProvider: {
+                if Thread.isMainThread { output.onEqualizerDeviceLookupOnMainThread?() }
+                return virtualID
+            },
             defaultOutputSetter: { output.current = $0 },
             routerStatusURL: makeTempDirectory().appendingPathComponent("router.status"),
             routerStatusReader: {
                 guard routerOpens else { return nil }
-                let written = try? String(contentsOf: EqualizerHALPluginController.forwardingTargetURL, encoding: .utf8)
+                let written = try? String(contentsOf: forwardingTargetURL, encoding: .utf8)
                 return written.map { .ready(targetUID: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
             },
             routerReadinessTimeout: 0.2,
