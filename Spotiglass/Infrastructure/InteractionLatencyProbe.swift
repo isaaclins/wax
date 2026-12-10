@@ -194,7 +194,8 @@ final class InteractionLatencyProbe {
                     probe.press(.rightArrow, [.command, .shift])
                     return { probe.nowPlayingURI != uri }
                 },
-                finish: { await $0.endSkipWait() }
+                finish: { await $0.endSkipWait() },
+                done: { await $0.endSkipPreview() }
             ),
             Step(
                 id: "playback.previous",
@@ -214,7 +215,8 @@ final class InteractionLatencyProbe {
                             || (probe.playback.currentNowPlaying?.positionMilliseconds ?? .max) < restartsBelow
                     }
                 },
-                finish: { await $0.endSkipWait() }
+                finish: { await $0.endSkipWait() },
+                done: { await $0.endSkipPreview() }
             ),
             Step(id: "playback.seek", title: "⌘→ jumps ahead in the song") { $0.seekAhead() },
             Step(id: "playback.shuffle", title: "⌥⌘S turns shuffle on or off") { probe in
@@ -953,7 +955,9 @@ final class InteractionLatencyProbe {
                     guard probe.chooseInDockMenu(CommandPaletteCommandID.nextTrack) else { return nil }
                     return { probe.nowPlayingURI != uri }
                 },
-                finish: { await $0.endSkipWait() }
+                finish: { await $0.endSkipWait() },
+                // The lyrics hold steps come next: they hold the song on the bar.
+                done: { await $0.endSkipPreview() }
             ),
         ]
     }
@@ -1125,6 +1129,15 @@ final class InteractionLatencyProbe {
         playback.clearPendingSkipCommand()
     }
 
+    /// Untimed, after a skip step's last try: the bar goes back to the song the player plays. That
+    /// player never takes a skip, so the bar showed the skipped-to song until the preview ran out
+    /// 5 s later and the song changed under whatever step ran then. The lyrics hold steps after
+    /// the Dock's Next held the previewed song's lyrics, and the hold ended with that song (#1093).
+    private func endSkipPreview() async {
+        playback.revertSkipPreview()
+        _ = await waitUntil { $0.playback.skipPreview == nil }
+    }
+
     /// The playlist `mock_spotify.py --long-playlist` adds, for scrolling.
     private static let longPlaylist = "Long Mix"
 
@@ -1223,7 +1236,8 @@ final class InteractionLatencyProbe {
         return "key window \(key), window \(size), page \(page), sidebar \(sidebar), "
             + "queue \(StoredFlag.queuePanelVisible.isOn ? "open" : "closed"), "
             + "palette \(palette.isPresented ? "open" : "closed"), "
-            + "player \(isPlaying ? "playing" : "not playing"), skip pending \(playback.isSkipCommandPending), "
+            + "player \(isPlaying ? "playing" : "not playing"), song \(nowPlayingURI ?? "none"), "
+            + "skip pending \(playback.isSkipCommandPending), skip preview \(playback.skipPreview != nil), "
             + "app active \(NSApp.isActive), focus \(Self.focusDescription(NSApp.keyWindow)), "
             + "menu items off: \(Self.disabledMenuShortcuts()), "
             + "songs selected \(browser?.selectedDetailTrackIDs.count ?? 0), "
