@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.223] - 2026-12-10
+
+### Improved
+
+- Picking another sort order in a playlist's sort menu took about 55 ms before the songs showed the new order on a 1,000-song playlist. Most of that time went to working out the new order. The new order is worked out in a few milliseconds instead of about 10, so the list updates a little sooner. ([#1077](https://github.com/isaaclins/wax/issues/1077), [#1105](https://github.com/isaaclins/wax/pull/1105))
+
 ## [0.8.222] - 2026-12-10
 
 ### Fixed
