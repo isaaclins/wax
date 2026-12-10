@@ -126,3 +126,31 @@ struct DetailHeaderActions: View {
         hasPlaybackDevice && isAvailable
     }
 }
+
+/// An album page's Add / In Library button beside Play and Shuffle (#1069), like the Music app's
+/// "+ Add" and Spotify's save button. It reads and changes the same state as the header's
+/// right-click menu, so each follows the other. Pressing it when saved removes the album.
+struct AlbumLibraryHeaderButton: View {
+    let state: TrackSelectionLikedState
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            Label(
+                SpotiglassL10n.string(isSaved ? "browser.album.inLibrary" : "browser.album.add"),
+                systemImage: isSaved ? "checkmark" : "plus"
+            )
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.regular)
+        .disabled(state == .unavailable)
+        .help(actionTitle)
+        .accessibilityLabel(actionTitle)
+    }
+
+    private var isSaved: Bool { state == .remove }
+
+    private var actionTitle: String {
+        SpotiglassL10n.string(isSaved ? "browser.album.removeFromLibrary" : "browser.album.addToLibrary")
+    }
+}

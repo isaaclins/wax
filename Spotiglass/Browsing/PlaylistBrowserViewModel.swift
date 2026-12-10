@@ -62,6 +62,8 @@ final class PlaylistBrowserViewModel: ObservableObject {
     var likedSongsSubscription: AnyCancellable?
     /// Library state keyed by album ID, for providers that can save albums.
     @Published internal(set) var savedAlbumStates: [String: Bool] = [:]
+    /// Each album's saves and removals still going out, one after another (#1069).
+    var albumLibraryEdits: [String: AlbumLibraryEditQueue] = [:]
     /// The playlist whose header should start editing its name when it shows
     /// (``openPlaylistForNameEditing(_:)``). The header clears it once it has.
     @Published var playlistNameEditRequestID: String?

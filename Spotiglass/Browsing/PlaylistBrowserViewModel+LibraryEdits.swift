@@ -447,8 +447,16 @@ extension PlaylistBrowserViewModel {
 
     // MARK: - Albums
 
-    func savedAlbumState(for albumID: String) -> Bool? {
-        savedAlbumStates[albumID]
+    /// What the album page offers, in its header button and its header menu alike (#1069): both
+    /// read this, so a save or removal from one shows in the other. `nil` when the provider can't
+    /// save albums; `.unavailable` while the album's state is not known yet.
+    func albumLibraryState(for albumID: String) -> TrackSelectionLikedState? {
+        guard supportedLibraryEdits.contains(.saveAlbums) else { return nil }
+        switch savedAlbumStates[albumID] {
+        case .some(true): return .remove
+        case .some(false): return .add
+        case .none: return .unavailable
+        }
     }
 
     func loadSavedAlbumState(for albumID: String) async {
@@ -476,19 +484,49 @@ extension PlaylistBrowserViewModel {
         }
         savedAlbumStates[albumID] = !isSaved
         let marks = markOpenAlbumRows(nil, inLibrary: !isSaved, albumID: albumID)
+        // Presses go out one after another (#1069): a quick second press on the header button
+        // would otherwise send its removal while the save is still on its way, and the two could
+        // arrive the other way round. The button shows each press at once all the same.
+        var queue = albumLibraryEdits[albumID] ?? AlbumLibraryEditQueue(confirmed: isSaved)
+        queue.presses += 1
+        let press = queue.presses
+        let previous = queue.last
+        let edit = Task { @MainActor [weak self] in
+            await previous?.value
+            await self?.sendAlbumLibraryEdit(
+                albumID: albumID, albumName: albumName, isSaved: isSaved, press: press, marks: marks)
+        }
+        queue.last = edit
+        albumLibraryEdits[albumID] = queue
+        await edit.value
+        if albumLibraryEdits[albumID]?.presses == press { albumLibraryEdits[albumID] = nil }
+    }
+
+    /// Sends one press's save or removal, once the ones before it have answered. A press that
+    /// asks for what the service already has (a save that failed, then its undo) sends nothing.
+    /// A failure puts the button back to what the service last confirmed, unless a later press
+    /// is still to go out: that one decides.
+    private func sendAlbumLibraryEdit(
+        albumID: String, albumName: String, isSaved: Bool, press: Int, marks: OpenAlbumMarks?
+    ) async {
+        guard let confirmed = albumLibraryEdits[albumID]?.confirmed, confirmed == isSaved else { return }
         do {
             if isSaved {
                 try await api.removeSavedAlbums(ids: [albumID])
             } else {
                 try await api.saveAlbums(ids: [albumID])
             }
-            // The album's songs changed too; their liked state loads again when a menu needs it.
-            forgetSavedTrackStates()
-            // Which songs, the hearts and the other windows don't know: they ask again (#982).
-            shareLikedSongsEdit(ids: [], isSaved: nil)
-            invalidateLikedSongsCache()
-            if isSaved { recountPlaylistTracksAfterLibraryRemoval() }
-            await refreshLikedSongsDetailAfterMutation()
+            albumLibraryEdits[albumID]?.confirmed = !isSaved
+            // Where saving an album saves its songs (Apple Music), the songs changed too; their
+            // liked state loads again when a menu needs it. Spotify keeps albums and Liked Songs apart.
+            if supportedLibraryEdits.contains(.markSavedSongs) {
+                forgetSavedTrackStates()
+                // Which songs, the hearts and the other windows don't know: they ask again (#982).
+                shareLikedSongsEdit(ids: [], isSaved: nil)
+                invalidateLikedSongsCache()
+                if isSaved { recountPlaylistTracksAfterLibraryRemoval() }
+                await refreshLikedSongsDetailAfterMutation()
+            }
             // A nameless album's stand-in is said in the language the note is read in (#571).
             trackMutationToast = .done(
                 LocalizedText(
@@ -497,7 +535,7 @@ extension PlaylistBrowserViewModel {
                         UnnamedMusicItem.displayName(albumName, kind: .album)
                     )))
         } catch {
-            savedAlbumStates[albumID] = isSaved
+            if albumLibraryEdits[albumID]?.presses == press { savedAlbumStates[albumID] = isSaved }
             undoOpenAlbumMarks(marks)
             trackMutationToast = Self.failureToast(error, operation: .saveAlbum)
         }
@@ -516,4 +554,12 @@ extension PlaylistBrowserViewModel {
             await toggleAlbumInLibrary(albumID: id, albumName: name, confirmed: true)
         }
     }
+}
+
+/// One album's saves and removals still going out (#1069): the last one sent, which the next
+/// waits for, how many presses there were, and whether the service last confirmed it saved.
+struct AlbumLibraryEditQueue {
+    var confirmed: Bool
+    var presses = 0
+    var last: Task<Void, Never>?
 }

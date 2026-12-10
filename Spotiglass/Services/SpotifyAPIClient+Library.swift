@@ -3,7 +3,8 @@ import Foundation
 extension SpotifyAPIClient {
     /// Spotify caps playlist item mutations at 100 URIs per request.
     static let playlistTracksMutationBatchSize = 100
-    /// `PUT`/`DELETE /v1/me/library` and `GET /v1/me/library/contains` take up to 40 URIs per call.
+    /// `PUT`/`DELETE /v1/me/library` and `GET /v1/me/library/contains` take up to 40 URIs per call,
+    /// for songs and albums alike.
     /// Spotify removed the `/v1/me/tracks` writes and `/v1/me/tracks/contains` in February 2026
     /// and points to these instead (#1112).
     static let savedTracksMutationBatchSize = 40
@@ -52,7 +53,55 @@ extension SpotifyAPIClient {
 
     /// `uris=spotify:track:<id>,...`, the form `/v1/me/library` takes for songs.
     private static func trackURIsQueryItem(_ ids: [String]) -> URLQueryItem {
-        URLQueryItem(name: "uris", value: ids.map { "spotify:track:\($0)" }.joined(separator: ","))
+        libraryURIsQueryItem(ids, kind: "track")
+    }
+
+    /// `uris=spotify:<kind>:<id>,...`, the form `/v1/me/library` takes.
+    private static func libraryURIsQueryItem(_ ids: [String], kind: String) -> URLQueryItem {
+        URLQueryItem(name: "uris", value: ids.map { "spotify:\(kind):\($0)" }.joined(separator: ","))
+    }
+
+    // MARK: - Saved Albums
+
+    /// Saves the given catalog albums to the user's library ("Your Library ▸ Albums"), through
+    /// `/v1/me/library` with album URIs: Spotify removed the `/v1/me/albums` writes for
+    /// development-mode apps in February 2026, and every Wax install is one (#1069).
+    func saveAlbums(ids: [String]) async throws {
+        try await sendSavedAlbumsWrite(method: "PUT", ids: ids, step: "save album to library")
+    }
+
+    /// Removes the given catalog albums from the user's library.
+    func removeSavedAlbums(ids: [String]) async throws {
+        try await sendSavedAlbumsWrite(method: "DELETE", ids: ids, step: "remove album from library")
+    }
+
+    /// Returns whether each catalog album is saved in the user's library.
+    func savedAlbumStatuses(ids: [String]) async throws -> [Bool] {
+        let unique = uniqueOrderedIDs(ids)
+        guard !unique.isEmpty else { return [] }
+        var statuses: [Bool] = []
+        for chunk in unique.chunked(into: Self.savedTracksMutationBatchSize) {
+            let result: [Bool] = try await send(
+                path: "/v1/me/library/contains",
+                queryItems: [Self.libraryURIsQueryItem(chunk, kind: "album")]
+            )
+            statuses.append(contentsOf: result)
+        }
+        return statuses
+    }
+
+    private func sendSavedAlbumsWrite(method: String, ids: [String], step: String) async throws {
+        let unique = uniqueOrderedIDs(ids)
+        guard !unique.isEmpty else { return }
+        let batches = unique.chunked(into: Self.savedTracksMutationBatchSize)
+        try await MusicLibraryPartialEditError.sendingBatches(batches, step: step) { chunk in
+            try await sendVoidWrite(
+                method: method,
+                path: "/v1/me/library",
+                queryItems: [Self.libraryURIsQueryItem(chunk, kind: "album")],
+                jsonBody: nil
+            )
+        }
     }
 
     // MARK: - Playlist track membership
