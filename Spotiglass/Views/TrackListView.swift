@@ -45,8 +45,9 @@ struct TrackListView<Row: View>: View {
     /// people's playlists). Rows stay draggable to the sidebar either way.
     var moveRows: ((IndexSet, Int) -> Void)? = nil
     /// What the Delete key does with the selected rows: the page's Remove (#1066). `nil` leaves
-    /// Delete doing nothing, as on an album or in Search.
-    var deleteSelection: ((Set<String>) -> Void)? = nil
+    /// Delete doing nothing, as on an album or in Search. The flag is ⌘Delete, which removes
+    /// without the question plain Delete asks first, as in the Music app (#1092).
+    var deleteSelection: ((Set<String>, _ withoutAsking: Bool) -> Void)? = nil
     /// Double-click and the right-click menu of the rows (#689). `nil` offers neither.
     var rowActions: TrackListRowActions? = nil
     /// Everything the rows are built from besides their own track and selection: the list they
@@ -72,7 +73,7 @@ struct TrackListView<Row: View>: View {
         rowBuilder: @escaping (TrackRowViewModel) -> Row,
         playSelection: ((Set<String>) -> Void)? = nil,
         moveRows: ((IndexSet, Int) -> Void)? = nil,
-        deleteSelection: ((Set<String>) -> Void)? = nil,
+        deleteSelection: ((Set<String>, _ withoutAsking: Bool) -> Void)? = nil,
         rowActions: TrackListRowActions? = nil,
         rowContentKey: AnyHashable? = nil,
         headerContent: AnyView? = nil,
@@ -207,7 +208,7 @@ struct TrackListView<Row: View>: View {
             perform: deleteSelection.map { delete in
                 {
                     let selected = liveSelection().wrappedValue
-                    if !selected.isEmpty { delete(selected) }
+                    if !selected.isEmpty { delete(selected, false) }
                 }
             }
         )
@@ -220,7 +221,10 @@ struct TrackListView<Row: View>: View {
                 // with a header and a footer they aren't, and the table keeps its own ⌘A and
                 // shift-click (artist pages, whose top tracks are few).
                 rowsAboveTracks: headerContent == nil
-                    ? .noRows : footerContent == nil && trailingSection == nil ? .allOtherRows : nil
+                    ? .noRows : footerContent == nil && trailingSection == nil ? .allOtherRows : nil,
+                // ⌘Delete removes the selected songs without the question, as in the Music app
+                // (#1092). The list's own key handling never sees it: ⌘ keys go to the menus.
+                deleteSelection: deleteSelection
             ))
     }
 
@@ -822,6 +826,16 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
     let shownSelection: Set<String>
     /// `nil` when the songs' rows aren't known: the table then keeps ⌘A and shift-click.
     let rowsAboveTracks: RowsAboveTracks?
+    /// The list's Delete (#1066), run by ⌘Delete with `withoutAsking` (#1092). `nil` where
+    /// Delete does nothing: ⌘Delete then does nothing either.
+    var deleteSelection: ((Set<String>, _ withoutAsking: Bool) -> Void)? = nil
+
+    /// Delete with ⌘ alone: ⇧⌘Delete and ⌥⌘Delete stay with whatever else wants them.
+    static func isCommandDelete(_ event: NSEvent) -> Bool {
+        let keys = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            .subtracting([.capsLock, .numericPad, .function])
+        return event.type == .keyDown && keys == .command && event.keyCode == 51
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -891,13 +905,18 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
         }
 
         private func handle(_ event: NSEvent) -> NSEvent? {
-            guard isEnabled, let shortcuts, shortcuts.rowsAboveTracks != nil, let window = marker?.window,
-                event.window === window
-            else { return event }
+            guard isEnabled, let shortcuts, let window = marker?.window, event.window === window else { return event }
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             switch event.type {
             case .keyDown:
                 guard let table = window.firstResponder as? NSTableView, isOurs(table) else { return event }
+                if TrackListSelectionShortcuts.isCommandDelete(event), let delete = shortcuts.deleteSelection {
+                    let selected = shortcuts.selection
+                    guard !selected.isEmpty else { return event }
+                    delete(selected, true)
+                    return nil
+                }
+                guard shortcuts.rowsAboveTracks != nil else { return event }
                 let keys = modifiers.subtracting([.capsLock, .numericPad, .function])
                 if let down = TrackListSelectionShortcuts.arrowDirection(of: event), keys.isSubset(of: .shift) {
                     return arrow(down: down, extending: keys == .shift, in: table) ? nil : event
@@ -914,6 +933,7 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
                 return nil
             case .leftMouseDown:
                 swallowsMouseUpIn = nil
+                guard shortcuts.rowsAboveTracks != nil else { return event }
                 // A control-click opens the row's menu: the table leaves the selection and the
                 // song a shift-click starts from as they are.
                 guard !modifiers.contains(.control), let table = table(at: event.locationInWindow, in: window)

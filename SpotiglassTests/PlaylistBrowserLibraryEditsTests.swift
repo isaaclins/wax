@@ -121,7 +121,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
 
         let delete = try XCTUnwrap(
             try listDelete(onPageOf: detail, viewModel: viewModel), "my playlist's list has no Delete")
-        delete([rows[2].id, rows[0].id])
+        delete([rows[2].id, rows[0].id], false)
 
         let happened = await AppKitTestSupport.settle(until: { viewModel.trackMutationToast != nil })
         XCTAssertTrue(happened, "Delete removed nothing from my playlist")
@@ -239,7 +239,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
             tracks: [song])
 
         let delete = try XCTUnwrap(try listDelete(onPageOf: liked, viewModel: viewModel), "Liked Songs has no Delete")
-        delete([song.id])
+        delete([song.id], false)
 
         let happened = await AppKitTestSupport.settle(until: { viewModel.pendingLibraryRemoval != nil })
         XCTAssertTrue(happened, "Delete in Liked Songs didn't ask first")
@@ -254,11 +254,73 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(api.calls, ["removeSavedTracks(699902614)"])
     }
 
+    // MARK: - ⌘Delete (#1092)
+
+    /// The report: in Apple Music's Liked Songs, ⌘Delete did nothing, so the question came every
+    /// time songs left the library. ⌘Delete now takes them out at once, as in the Music app, with
+    /// the same removal and message the answered question gives.
+    func testCommandDeleteInLikedSongsRemovesWithoutAsking() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await makeViewModel(api)
+        let song = row("699902614", position: 1)
+        let liked = PlaylistDetailViewModel(
+            playlist: PlaylistRowViewModel(likedSongsOwnerName: "You", totalTrackCount: 1, artworkURL: nil),
+            tracks: [song])
+
+        let delete = try XCTUnwrap(try listDelete(onPageOf: liked, viewModel: viewModel), "Liked Songs has no Delete")
+        delete([song.id], true)
+
+        let happened = await AppKitTestSupport.settle(until: { viewModel.trackMutationToast != nil })
+        XCTAssertTrue(happened, "⌘Delete in Liked Songs removed nothing")
+        XCTAssertNil(viewModel.pendingLibraryRemoval, "⌘Delete still asked first")
+        XCTAssertEqual(api.calls.filter { $0.hasPrefix("removeSavedTracks") }, ["removeSavedTracks(699902614)"])
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            SpotiglassL10n.format("playlist.mutation.removedFromLikedSongs", Int64(1)))
+    }
+
+    /// In my own playlist ⌘Delete is Delete: the same single removal.
+    func testCommandDeleteInMyPlaylistDoesWhatDeleteDoes() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let mine = playlist("-1", "Spotiglass test")
+        api.playlists = [mine]
+        let viewModel = await makeViewModel(api)
+        let rows = [row("-10", position: 1), row("-20", position: 2)]
+        let detail = PlaylistDetailViewModel(playlist: PlaylistRowViewModel(mine), tracks: rows)
+
+        let delete = try XCTUnwrap(try listDelete(onPageOf: detail, viewModel: viewModel))
+        delete([rows[1].id], true)
+
+        let happened = await AppKitTestSupport.settle(until: { viewModel.trackMutationToast != nil })
+        XCTAssertTrue(happened, "⌘Delete removed nothing from my playlist")
+        XCTAssertEqual(api.calls.filter { $0.hasPrefix("removeTracks") }, ["removeTracks(-1)"])
+        XCTAssertEqual(api.removals.map(\.uri), ["applemusic:song:-20"])
+        XCTAssertNil(viewModel.pendingLibraryRemoval)
+    }
+
+    /// Only ⌘ with Delete is ⌘Delete: Delete alone keeps its question, and ⇧⌘ or ⌥⌘ with Delete
+    /// remove nothing.
+    func testOnlyCommandAloneWithDeleteRemovesWithoutAsking() throws {
+        func delete(_ flags: NSEvent.ModifierFlags, code: UInt16 = 51) throws -> NSEvent {
+            try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                    context: nil, characters: "\u{7F}", charactersIgnoringModifiers: "\u{7F}", isARepeat: false,
+                    keyCode: code))
+        }
+        XCTAssertTrue(TrackListSelectionShortcuts.isCommandDelete(try delete(.command)))
+        XCTAssertTrue(TrackListSelectionShortcuts.isCommandDelete(try delete([.command, .capsLock])))
+        XCTAssertFalse(TrackListSelectionShortcuts.isCommandDelete(try delete([])))
+        XCTAssertFalse(TrackListSelectionShortcuts.isCommandDelete(try delete([.command, .shift])))
+        XCTAssertFalse(TrackListSelectionShortcuts.isCommandDelete(try delete([.command, .option])))
+        XCTAssertFalse(TrackListSelectionShortcuts.isCommandDelete(try delete(.command, code: 117)), "forward delete")
+    }
+
     /// The Delete the playlist page gives its song list (`nil` for none), as the list runs it on
     /// the selected songs when the key is pressed.
     private func listDelete(
         onPageOf detail: PlaylistDetailViewModel, viewModel: PlaylistBrowserViewModel
-    ) throws -> ((Set<String>) -> Void)? {
+    ) throws -> ((Set<String>, Bool) -> Void)? {
         let pins = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
         pins.bind(userID: "delete-key-tests")
         let view = PlaylistDetailContent(
