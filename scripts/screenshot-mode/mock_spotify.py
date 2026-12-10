@@ -414,6 +414,10 @@ def make_handler(lib):
                 self.discard_body()
                 lib.repeat = state
                 return self.send(204)
+            if url.path == "/v1/me/tracks":
+                # Spotify removed liking through /v1/me/tracks (#1112): a request here is a regression.
+                self.discard_body()
+                return self.send(404, {"error": {"status": 404, "message": "not in the screenshot mock"}})
             if url.path == "/v1/me/library":
                 self.discard_body()
                 lib.unliked.difference_update(urllib.parse.parse_qs(url.query).get("uris", [""])[0].split(","))
@@ -438,6 +442,8 @@ def make_handler(lib):
         def do_DELETE(self):
             self.discard_body()
             url = urllib.parse.urlparse(self.path)
+            if url.path == "/v1/me/tracks":
+                return self.send(404, {"error": {"status": 404, "message": "not in the screenshot mock"}})
             if url.path == "/v1/me/library":
                 lib.unliked.update(urllib.parse.parse_qs(url.query).get("uris", [""])[0].split(","))
                 return self.send(200, b"", "application/json")
