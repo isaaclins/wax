@@ -1211,8 +1211,10 @@ final class PartialLibraryEditTests: XCTestCase {
         XCTAssertEqual(requests().map(\.snapshotID), ["x-1", "x-2"], "the first request, then the next removal")
     }
 
-    /// Adding a song makes a new snapshot too: a removal right after it names that one.
-    func testARemovalAfterAnAddNamesTheSnapshotTheAddReturned() async {
+    /// Adding a song makes a new snapshot, but the open playlist isn't read again after an add:
+    /// its rows are the ones read at `x-1`, so a removal right after it names that one. A
+    /// collaborator's song put in above them meanwhile would shift their positions in `x-2`.
+    func testARemovalAfterAnAddNamesTheSnapshotOfTheRowsOnScreen() async {
         let (viewModel, requests) = Self.openedPlaylistAnsweringSnapshots()
 
         await viewModel.addRowsToPlaylist(
@@ -1221,7 +1223,23 @@ final class PartialLibraryEditTests: XCTestCase {
         await viewModel.removeRowsFromPlaylist(
             [viewModel.selectableDetailTracks![0]], playlistID: "X", playlistName: "Road Trip")
 
-        XCTAssertEqual(requests().map(\.snapshotID), ["x-2"])
+        XCTAssertEqual(requests().map(\.snapshotID), ["x-1"])
+        XCTAssertEqual(viewModel.playlistsByID["X"]?.snapshotID, "x-3", "the sidebar has the playlist as it is now")
+    }
+
+    /// The rows on screen still list the song a removal took out (the read after it was left out):
+    /// the next removal counts its positions in those rows, so it names the snapshot they were
+    /// read at, not the one the first removal returned.
+    func testARemovalBeforeTheRowsAreReadAgainNamesTheirSnapshot() async {
+        let (viewModel, requests) = Self.openedPlaylistAnsweringSnapshots(songs: 3)
+        let rows = viewModel.selectableDetailTracks!
+        viewModel.sidebarSelection = .home
+
+        await viewModel.removeRowsFromPlaylist([rows[0]], playlistID: "X", playlistName: "Road Trip")
+        await viewModel.removeRowsFromPlaylist([rows[2]], playlistID: "X", playlistName: "Road Trip")
+
+        XCTAssertEqual(requests().map(\.snapshotID), ["x-1", "x-1"])
+        XCTAssertEqual(requests().last?.items.map(\.positions), [[2]])
     }
 
     /// Playlist X (snapshot `x-1`, songs `s0`, `s1`, ...) open, on a stand-in for Spotify where

@@ -534,6 +534,29 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertEqual(api.reorders.last?.currentTrackIDs, ["t1", "t4", "t2", "t3"])
     }
 
+    /// A song dragged to the top and, before the service has the new order, Delete on it: the
+    /// rows show the new order but the playlist's snapshot still has the old one, where position
+    /// 0 is another song. Nothing is sent, as a second drop during a save does nothing.
+    func testRemoveWhileANewOrderIsSavingSendsNothing() async {
+        let api = ReorderMockAPI()
+        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
+        let gate = LibraryEditsGate()
+        api.reorderGate = gate
+        let viewModel = await makeViewModel(api)
+        let before = shownRows(viewModel)
+
+        let drop = Task { await viewModel.moveTracks(rowIDs: [before[3].id], toOffset: 0, inPlaylist: "pl1") }
+        while viewModel.reorderingPlaylistID == nil { await Task.yield() }
+        XCTAssertEqual(shownTitles(viewModel).first, "Four")
+        await viewModel.removeRowsFromPlaylist(
+            [shownRows(viewModel)[0]], playlistID: "pl1", playlistName: "Spotiglass test")
+        gate.open()
+        await drop.value
+
+        XCTAssertTrue(api.removals.isEmpty)
+        XCTAssertEqual(api.reorders.count, 1)
+    }
+
     func testADropNamesTheSnapshotOfTheRowsOnScreen() async {
         let api = ReorderMockAPI()
         let viewModel = await makeViewModel(api)
@@ -792,6 +815,7 @@ private final class ReorderMockAPI: MusicBrowsingProvider, @unchecked Sendable {
     var lastRead: [MusicPlaylistTrackItem]?
     private(set) var reorders: [MusicPlaylistReorder] = []
     private(set) var reorderSnapshots: [String?] = []
+    private(set) var removals: [[MusicPlaylistTrackRemoval]] = []
 
     var supportedLibraryEdits: MusicLibraryEdits { edits }
 
@@ -807,6 +831,13 @@ private final class ReorderMockAPI: MusicBrowsingProvider, @unchecked Sendable {
         reorderSnapshots.append(snapshotID)
         names = reorder.order.map { names[$0] }
         return "snap-\(reorders.count + 1)"
+    }
+
+    func removeTracksFromPlaylist(
+        playlistID: String, items: [MusicPlaylistTrackRemoval], snapshotID: String?
+    ) async throws -> String? {
+        removals.append(items)
+        return nil
     }
 
     func currentUserPlaylists(limit: Int) async throws -> [MusicPlaylistSummary] { playlists }
