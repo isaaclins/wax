@@ -458,6 +458,21 @@ final class SidebarSongDropTests: XCTestCase {
             }
             XCTAssertEqual(writers.count, rows.count, "rows \(rows) put nothing on the drag")
             let expected = rows.map { $0 < 6 ? "spotify:track:song-\($0 + 1)" : "spotify:track:saved-\($0 - 6)" }
+            // The table's drag of these rows offers a song and a pin for each, which is what makes a
+            // sidebar playlist light up and take the drop. Before, each row offered only SwiftUI's
+            // reorder placeholder.
+            for writer in writers {
+                let types = Set(writer.writableTypes(for: NSPasteboard(name: .drag)).map(\.rawValue))
+                XCTAssertTrue(
+                    types.isSuperset(of: [UTType.spotiglassSong.identifier, UTType.spotiglassPinnedItem.identifier]),
+                    "rows \(rows) don't offer a song and a pin: \(Self.describe(writer))")
+            }
+            // macOS 27 hands each row's bytes out when asked; macOS 26 only to a running drag
+            // session, so there the types above are what can be checked.
+            guard
+                ProcessInfo.processInfo.isOperatingSystemAtLeast(
+                    OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0))
+            else { continue }
             XCTAssertEqual(
                 writers.map { Self.dragged(SongDragTransfer.self, as: .spotiglassSong, by: $0)?.uri }, expected,
                 "the drag of rows \(rows) doesn't carry their songs: \(writers.map(Self.describe))")
