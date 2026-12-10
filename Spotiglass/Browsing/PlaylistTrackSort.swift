@@ -107,8 +107,8 @@ struct PlaylistTrackSort: Hashable {
     private static let digitWidth = 12
 
     /// ``sortKey(_:)`` for a string of ASCII only, most song titles and names, worked out on its
-    /// bytes: the same key without Foundation's folding or a walk by `Character`, which took about
-    /// 10 ms of a pick's 50 for a 1,000-song playlist (#1077). `nil` for any other string.
+    /// bytes: the same key without Foundation's folding or a walk by `Character`, about 2 ms less
+    /// for a pick on a 1,000-song playlist (#1077). `nil` for any other string.
     private static func asciiSortKey(_ string: String) -> String? {
         var key: [UInt8] = []
         key.reserveCapacity(string.utf8.count + 8)
