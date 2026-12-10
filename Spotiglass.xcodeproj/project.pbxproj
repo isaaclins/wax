@@ -54,6 +54,7 @@
 		BB10000000000000000000008 /* ArtistBrowsingModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB10000000000000000000018 /* ArtistBrowsingModels.swift */; };
 		BB10000000000000000000009 /* ArtistFallbackCooldownStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB10000000000000000000019 /* ArtistFallbackCooldownStore.swift */; };
 		C30000000000000000000001 /* MusicDomain.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000011 /* MusicDomain.swift */; };
+		F10670000000000000000001 /* MusicShareLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10670000000000000000011 /* MusicShareLink.swift */; };
 		C30000000000000000000002 /* SpotifyAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000012 /* SpotifyAPIClient.swift */; };
 		SRC0000000000000000000036 /* AppleMusicArtworkRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC0000000000000000080036 /* AppleMusicArtworkRegistry.swift */; };
 		SRC0000000000000000000034 /* AppleMusicSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC0000000000000000080034 /* AppleMusicSession.swift */; };
@@ -303,6 +304,7 @@
 		SPKL00000000000000000003 /* CheckForUpdatesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SPKL00000000000000000013 /* CheckForUpdatesView.swift */; };
 		47E0912BAAC8D6790C9F4C19 /* CollectionContextMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72C82B0ECDF314D658D1466C /* CollectionContextMenu.swift */; };
 		1FBDAC2EC714B59FF282B6DF /* CollectionContextMenuTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF49FF88AE3A6A9C99B13F36 /* CollectionContextMenuTests.swift */; };
+		F10670000000000000000002 /* MusicShareLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10670000000000000000012 /* MusicShareLinkTests.swift */; };
 		SRC0000000000000000000010 /* EqualizerPresets.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC0000000000000000080010 /* EqualizerPresets.swift */; };
 		SRC0000000000000000000011 /* EqualizerSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC0000000000000000080011 /* EqualizerSettingsView.swift */; };
 		3CEDB1EA6D449C819F2B691F /* ErrorReportingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C97802341F9E485AF6209FA7 /* ErrorReportingTests.swift */; };
@@ -618,6 +620,7 @@
 		BB10000000000000000000018 /* ArtistBrowsingModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistBrowsingModels.swift; sourceTree = "<group>"; };
 		BB10000000000000000000019 /* ArtistFallbackCooldownStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistFallbackCooldownStore.swift; sourceTree = "<group>"; };
 		C30000000000000000000011 /* MusicDomain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicDomain.swift; sourceTree = "<group>"; };
+		F10670000000000000000011 /* MusicShareLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicShareLink.swift; sourceTree = "<group>"; };
 		C30000000000000000000012 /* SpotifyAPIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyAPIClient.swift; sourceTree = "<group>"; };
 		SRC0000000000000000080036 /* AppleMusicArtworkRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicArtworkRegistry.swift; sourceTree = "<group>"; };
 		SRC0000000000000000080034 /* AppleMusicSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicSession.swift; sourceTree = "<group>"; };
@@ -865,6 +868,7 @@
 		SPKL00000000000000000013 /* CheckForUpdatesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckForUpdatesView.swift; sourceTree = "<group>"; };
 		72C82B0ECDF314D658D1466C /* CollectionContextMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionContextMenu.swift; sourceTree = "<group>"; };
 		BF49FF88AE3A6A9C99B13F36 /* CollectionContextMenuTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionContextMenuTests.swift; sourceTree = "<group>"; };
+		F10670000000000000000012 /* MusicShareLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicShareLinkTests.swift; sourceTree = "<group>"; };
 		SPKL00000000000000000014 /* SparkleInfo.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = SparkleInfo.plist; sourceTree = "<group>"; };
 		SRC0000000000000000080010 /* EqualizerPresets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerPresets.swift; sourceTree = "<group>"; };
 		SRC0000000000000000080011 /* EqualizerSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerSettingsView.swift; sourceTree = "<group>"; };
@@ -1209,6 +1213,7 @@
 			children = (
 				A10000000000000000000013 /* AppConnectionState.swift */,
 				C30000000000000000000011 /* MusicDomain.swift */,
+				F10670000000000000000011 /* MusicShareLink.swift */,
 			);
 			path = Domain;
 			sourceTree = "<group>";
@@ -1379,6 +1384,7 @@
 				TST000000000000000001012A /* LibraryContinuationRankingTests.swift */,
 				TST0000000000000000010126 /* CatalogSearchViewTests.swift */,
 				BF49FF88AE3A6A9C99B13F36 /* CollectionContextMenuTests.swift */,
+				F10670000000000000000012 /* MusicShareLinkTests.swift */,
 				TST0000000000000000010128 /* SpotiglassComponentsViewTests.swift */,
 				TST0000000000000000010125 /* InactiveWindowAppearanceTests.swift */,
 				E433EF452CC97A5003D17AF3 /* InteractionLatencyTests.swift */,
@@ -2036,6 +2042,7 @@
 				KRS0000000000000000000001 /* KeychainRefreshTokenStore.swift in Sources */,
 				B20000000000000000000007 /* AuthViewModel.swift in Sources */,
 				C30000000000000000000001 /* MusicDomain.swift in Sources */,
+				F10670000000000000000001 /* MusicShareLink.swift in Sources */,
 				C30000000000000000000002 /* SpotifyAPIClient.swift in Sources */,
 				SRC0000000000000000000036 /* AppleMusicArtworkRegistry.swift in Sources */,
 				SRC0000000000000000000034 /* AppleMusicSession.swift in Sources */,
@@ -2334,6 +2341,7 @@
 				TST000000000000000000012A /* LibraryContinuationRankingTests.swift in Sources */,
 				TST0000000000000000000126 /* CatalogSearchViewTests.swift in Sources */,
 				1FBDAC2EC714B59FF282B6DF /* CollectionContextMenuTests.swift in Sources */,
+				F10670000000000000000002 /* MusicShareLinkTests.swift in Sources */,
 				TST0000000000000000000128 /* SpotiglassComponentsViewTests.swift in Sources */,
 				TST0000000000000000000125 /* InactiveWindowAppearanceTests.swift in Sources */,
 				64D76A75763C3C8C216D8865 /* InteractionLatencyTests.swift in Sources */,

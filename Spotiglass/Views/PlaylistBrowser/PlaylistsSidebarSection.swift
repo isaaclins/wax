@@ -166,16 +166,15 @@ struct PlaylistsSidebarSectionContent: View {
             }
         )
         .contextMenu {
-            CollectionMenuItems(
-                menu: CollectionMenu.menu(
-                    for: .playlist(summary),
-                    isPinned: pinned,
-                    canRename: viewModel.canRenamePlaylist(summary),
-                    canDelete: viewModel.canDeletePlaylist(summary),
-                    canPlay: playbackActions != nil
-                ),
-                placement: .sidebar
-            ) { entry in
+            let menu = CollectionMenu.menu(
+                for: .playlist(summary),
+                isPinned: pinned,
+                canRename: viewModel.canRenamePlaylist(summary),
+                canDelete: viewModel.canDeletePlaylist(summary),
+                canPlay: playbackActions != nil,
+                link: MusicShareLink.forPin(.playlist(summary))
+            )
+            CollectionMenuItems(menu: menu, placement: .sidebar) { entry in
                 if let collection = CollectionMenuTarget.playlist(summary).playableCollection,
                     playbackActions?.perform(entry, on: collection) == true
                 {
@@ -188,6 +187,8 @@ struct PlaylistsSidebarSectionContent: View {
                     beginPlaylistNameEditing(for: playlist)
                 case .deletePlaylist:
                     viewModel.requestPlaylistDeletion(summary)
+                case .copyLink:
+                    menu.copyLink()
                 case .pin:
                     pinnedStore?.pin(.playlist(summary))
                 case .unpin:
