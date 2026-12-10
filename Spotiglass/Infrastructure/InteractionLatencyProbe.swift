@@ -989,7 +989,7 @@ final class InteractionLatencyProbe {
                     return { sizes.size != before }
                 },
                 done: { await $0.closePopOut() },
-                // Settled once the window, which never changes size (#993), still holds the whole
+                // Settled once the window, whose height never changes (#993), still holds the whole
                 // glass.
                 followUp: { probe in
                     (
@@ -1000,9 +1000,30 @@ final class InteractionLatencyProbe {
                             else { return false }
                             let glass = popOut.convertToScreen(
                                 LyricsPopOutWindow.glassRect(for: LyricsPopOutSizeStore.shared.size, in: bounds))
-                            return popOut.frame.size == LyricsPopOutWindow.roomSize && visible.contains(glass)
+                            return popOut.frame.height == LyricsPopOutWindow.roomSize.height && visible.contains(glass)
                         }
                     )
+                }
+            ),
+            // Dragging the glass's right edge (#1131): the glass gets wider or narrower inside its
+            // window with every move of the pointer, and the lyrics wrap to the new width.
+            Step(
+                id: "popOut.widen",
+                title: "Drag the pop-out's right edge to make it wider or narrower",
+                prepare: { await $0.showPopOut(.lyrics) },
+                start: { probe in
+                    guard let popOut = probe.popOutWindow else { return nil }
+                    let sizes = LyricsPopOutSizeStore.shared
+                    let before = sizes.width
+                    probe.popOutWidenGrows.toggle()
+                    guard probe.dragPopOutRightEdge(in: popOut, by: probe.popOutWidenGrows ? 160 : -160) else {
+                        return nil
+                    }
+                    return { sizes.width != before }
+                },
+                done: { await $0.closePopOut() },
+                followUp: { probe in
+                    (Self.popOutEdgeDragSeconds + 0.15, { probe.popOutEdgeDrag == nil })
                 }
             ),
         ]
@@ -2586,13 +2607,62 @@ final class InteractionLatencyProbe {
         }
         let sizes = LyricsPopOutSizeStore.shared
         popOutSizeBeforeSteps = popOutSizeBeforeSteps ?? sizes.size
+        popOutWidthBeforeSteps = popOutWidthBeforeSteps ?? sizes.width
         if let size { sizes.size = size }
-        return await waitUntil { $0.popOutWindow?.frame.size == LyricsPopOutWindow.roomSize }
+        return await waitUntil { $0.popOutWindow?.frame.height == LyricsPopOutWindow.roomSize.height }
+    }
+
+    /// How long the edge drag's pointer moves: as long as a quick drag by hand.
+    private static let popOutEdgeDragSeconds = 0.4
+    /// The pop-out's width before the probe dragged it, put back when its steps are done.
+    private var popOutWidthBeforeSteps: CGFloat?
+    /// Which way the widen step's next try drags the right edge.
+    private var popOutWidenGrows = false
+    /// The edge drag under way: its moves, one per trackpad event, until the mouse goes up.
+    private var popOutEdgeDrag: Task<Void, Never>?
+
+    /// A left press on the glass's right edge, the pointer moving `distance` sideways over
+    /// `popOutEdgeDragSeconds` with a move about every 8 ms (a trackpad sends 120 a second), and the
+    /// release, all through the app's event queue as a mouse sends them. The pointer goes where the
+    /// time says, however late a move comes on a busy main thread.
+    private func dragPopOutRightEdge(in window: NSWindow, by distance: CGFloat) -> Bool {
+        guard let bounds = window.contentView?.bounds else { return false }
+        let glass = LyricsPopOutWindow.glassRect(for: LyricsPopOutSizeStore.shared.size, in: bounds)
+        let start = window.convertPoint(toScreen: NSPoint(x: glass.maxX - 1, y: glass.midY))
+        func post(_ type: NSEvent.EventType, at screen: NSPoint) -> Bool {
+            guard
+                let event = NSEvent.mouseEvent(
+                    with: type, location: window.convertPoint(fromScreen: screen), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+            else { return false }
+            NSApp.postEvent(event, atStart: false)
+            return true
+        }
+        let point = { (progress: Double) in NSPoint(x: start.x + distance * CGFloat(progress), y: start.y) }
+        let began = CACurrentMediaTime()
+        let first = 1 / (Self.popOutEdgeDragSeconds * 120)
+        // The press and the first move together: the first move is what shows.
+        guard post(.leftMouseDown, at: start), post(.leftMouseDragged, at: point(first)) else { return false }
+        inputSentAt = CACurrentMediaTime()
+        popOutEdgeDrag = Task { @MainActor [weak self] in
+            var progress = first
+            while progress < 1 {
+                try? await Task.sleep(for: .milliseconds(8))  // try?: only cancelled when the app quits
+                progress = min(1, (CACurrentMediaTime() - began) / Self.popOutEdgeDragSeconds)
+                _ = post(.leftMouseDragged, at: point(progress))
+            }
+            _ = post(.leftMouseUp, at: point(1))
+            self?.popOutEdgeDrag = nil
+        }
+        return true
     }
 
     private func closePopOut() async {
         if let size = popOutSizeBeforeSteps { LyricsPopOutSizeStore.shared.size = size }
         popOutSizeBeforeSteps = nil
+        if let width = popOutWidthBeforeSteps { LyricsPopOutSizeStore.shared.width = width }
+        popOutWidthBeforeSteps = nil
         popOutWindow?.close()
         await waitUntil { $0.popOutWindow == nil }
         window?.makeKeyAndOrderFront(nil)

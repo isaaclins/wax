@@ -530,6 +530,404 @@ final class LyricsPopOutTests: XCTestCase {
         XCTAssertEqual(LyricsPopOutWindow.glassRect(for: .medium, in: frame), saved)
     }
 
+    // MARK: Dragging its edges (#1131)
+
+    /// Each edge takes a drag along a band a little outside and inside it, and the corners take
+    /// both of theirs. The middle of the glass and the clear room beyond the band take none.
+    func testTheGlassEdgesAndCornersTakeADrag() {
+        let glass = NSRect(x: 32, y: 48, width: 320, height: 432)
+        let at = { (x: CGFloat, y: CGFloat) in LyricsPopOutResizeEdges.at(NSPoint(x: x, y: y), glass: glass) }
+        XCTAssertEqual(at(glass.maxX + 3, glass.midY), .right)
+        XCTAssertEqual(at(glass.maxX - 2, glass.midY), .right)
+        XCTAssertEqual(at(glass.maxX - 7, glass.midY), .right, "well inside: the shadow beside it lets presses through")
+        XCTAssertEqual(at(glass.maxX - 10, glass.midY), [])
+        XCTAssertEqual(at(glass.minX - 3, glass.midY), .left)
+        XCTAssertEqual(at(glass.midX, glass.maxY + 3), .top)
+        XCTAssertEqual(at(glass.midX, glass.minY + 1), .bottom)
+        XCTAssertEqual(at(glass.maxX, glass.minY), [.right, .bottom])
+        XCTAssertEqual(at(glass.maxX - 10, glass.minY - 2), [.right, .bottom], "near the corner takes both")
+        XCTAssertEqual(at(glass.minX + 2, glass.maxY - 10), [.left, .top])
+        XCTAssertEqual(at(glass.midX, glass.midY), [], "the glass itself moves the window")
+        XCTAssertEqual(at(glass.maxX + 20, glass.midY), [], "the clear room around it")
+        XCTAssertEqual(at(glass.midX, glass.minY - 40), [])
+    }
+
+    /// A side follows the pointer between the smallest and the biggest width while the other side
+    /// stays, the window keeping its size. The top or bottom edge steps through slim, medium and
+    /// lyrics like the swipe, to the size closest to where the pointer took it, and the opposite
+    /// edge stays.
+    func testDraggingAnEdgeResizesTheGlassFromTheOtherSide() {
+        let start = NSRect(origin: NSPoint(x: 100, y: 300), size: LyricsPopOutWindow.roomSize)
+        let first = LyricsPopOutSize.width
+        let resized = { (size: LyricsPopOutSize, edges: LyricsPopOutResizeEdges, drag: CGVector) in
+            LyricsPopOutWindow.resized(start, showing: size, width: first, edges: edges, by: drag)
+        }
+        let glass = { (result: (frame: NSRect, size: LyricsPopOutSize, width: CGFloat)) in
+            LyricsPopOutWindow.glassRect(for: result.size, width: result.width, in: result.frame)
+        }
+        let before = LyricsPopOutWindow.glassRect(for: .medium, width: first, in: start)
+
+        let wider = resized(.medium, .right, CGVector(dx: 120, dy: -9))
+        XCTAssertEqual(wider.size, .medium)
+        XCTAssertEqual(wider.width, first + 120)
+        XCTAssertEqual(glass(wider).minX, before.minX)
+        XCTAssertEqual(glass(wider).maxY, before.maxY)
+        XCTAssertEqual(wider.frame, start, "a new width never resizes or moves the window (#993)")
+
+        let narrower = resized(.medium, .left, CGVector(dx: 500, dy: 0))
+        XCTAssertEqual(narrower.width, LyricsPopOutSize.minWidth)
+        XCTAssertEqual(glass(narrower).maxX, before.maxX, "the right side stays")
+        XCTAssertEqual(narrower.frame.size, start.size, "the window moves, never resizes")
+        let widest = resized(.medium, .left, CGVector(dx: -900, dy: 0))
+        XCTAssertEqual(widest.width, LyricsPopOutSize.maxWidth)
+        XCTAssertEqual(glass(widest).maxX, before.maxX)
+        XCTAssertEqual(
+            glass(widest).maxX + LyricsPopOutWindow.shadowRoom.right, widest.frame.maxX,
+            "the widest glass fills the window")
+
+        // Down from the bottom edge: a little stays, past halfway to the next size steps.
+        XCTAssertEqual(resized(.medium, .bottom, CGVector(dx: 0, dy: -40)).size, .medium)
+        let grown = resized(.medium, .bottom, CGVector(dx: 0, dy: -200))
+        XCTAssertEqual(grown.size, .lyrics)
+        XCTAssertEqual(grown.frame, start, "it grows downward from where its top is")
+        XCTAssertEqual(resized(.medium, .bottom, CGVector(dx: 0, dy: 60)).size, .slim)
+
+        // Up from the top edge: the bottom edge stays and the window moves up with the glass.
+        let up = resized(.medium, .top, CGVector(dx: 0, dy: 200))
+        XCTAssertEqual(up.size, .lyrics)
+        XCTAssertEqual(glass(up).minY, before.minY)
+
+        // A corner does both.
+        let corner = resized(.slim, [.right, .bottom], CGVector(dx: 60, dy: -90))
+        XCTAssertEqual(corner.size, .medium)
+        XCTAssertEqual(corner.width, first + 60)
+        XCTAssertEqual(glass(corner).maxY, LyricsPopOutWindow.glassRect(for: .slim, width: first, in: start).maxY)
+    }
+
+    /// The width you leave it at opens again, inside the range. A window saved before the glass
+    /// could get wider gets the room for the widest glass, its glass staying where it was.
+    func testASavedWidthOpensAgainInsideTheRange() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "LyricsPopOutTests.width"))
+        defaults.removePersistentDomain(forName: "LyricsPopOutTests.width")
+        defer { defaults.removePersistentDomain(forName: "LyricsPopOutTests.width") }
+        XCTAssertEqual(LyricsPopOutSizeStore(defaults: defaults).width, LyricsPopOutSize.width, "the first width")
+        LyricsPopOutSizeStore(defaults: defaults).width = 500
+        XCTAssertEqual(LyricsPopOutSizeStore(defaults: defaults).width, 500)
+        defaults.set(4_000.0, forKey: LyricsPopOutSize.widthStorageKey)
+        XCTAssertEqual(LyricsPopOutSizeStore(defaults: defaults).width, LyricsPopOutSize.maxWidth)
+
+        let older = NSRect(
+            origin: NSPoint(x: 100, y: 300),
+            size: CGSize(
+                width: LyricsPopOutWindow.roomWidth(forGlassWidth: LyricsPopOutSize.width),
+                height: LyricsPopOutWindow.roomSize.height))
+        XCTAssertEqual(
+            LyricsPopOutWindow.frame(for: .lyrics, from: older, within: nil),
+            NSRect(origin: older.origin, size: LyricsPopOutWindow.roomSize))
+    }
+
+    /// The bug: dragging the pop-out's edge did nothing. Mouse events on the glass's right edge and
+    /// on its bottom edge, sent through the window as AppKit sends a drag, make it wider and then
+    /// a size smaller; the middle of the glass is left to the glass.
+    func testDraggingTheGlassEdgesWithTheMouseResizesThePopOut() throws {
+        let (_, keymap) = makeManager()
+        defer {
+            ViewTestHost.tearDownAll()
+            LyricsPopOutSizeStore.shared.width = LyricsPopOutSize.width
+        }
+        let (playback, _, _, lyrics) = playingWithLyrics()
+        let window = try hostPopOut(
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
+            size: LyricsPopOutSize.lyrics.glassSize,
+            takesClicks: true
+        )
+        waitUntilReady(lyrics)
+        // AppKit hands clicks only to a window on screen (this one, off to the side of it).
+        window.orderFrontRegardless()
+        let sizes = LyricsPopOutSizeStore.shared
+        let content = try XCTUnwrap(window.contentView)
+        // In the window, origin bottom left, where the glass hangs from the top of the content.
+        func glassRect(_ size: LyricsPopOutSize) -> NSRect {
+            LyricsPopOutWindow.glassRect(for: size, in: NSRect(origin: .zero, size: content.bounds.size))
+        }
+        func onScreen(_ point: NSPoint) -> NSPoint { window.convertPoint(toScreen: point) }
+        func drag(from point: NSPoint, by delta: CGVector) {
+            var at = point
+            for (type, step) in [
+                (NSEvent.EventType.leftMouseDown, CGVector.zero), (.leftMouseDragged, delta), (.leftMouseUp, .zero),
+            ] {
+                // Where the pointer is on the screen, in the window as it is now: the window may
+                // have moved under it.
+                let screen = NSPoint(x: at.x + step.dx, y: at.y + step.dy)
+                guard
+                    let event = NSEvent.mouseEvent(
+                        with: type, location: window.convertPoint(fromScreen: screen), modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+                else { return XCTFail("no \(type) event") }
+                // Through the app's queue, as a mouse sends it: AppKit finds the view under the press.
+                NSApp.postEvent(event, atStart: false)
+                while let next = NSApp.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) {
+                    NSApp.sendEvent(next)
+                }
+                at = screen
+            }
+            AppKitTestSupport.settle()
+        }
+        let glass = glassRect(.lyrics)
+        let before = window.frame
+        drag(
+            from: onScreen(NSPoint(x: glass.maxX - 1, y: glass.midY)),
+            by: CGVector(dx: 80, dy: 0))
+        XCTAssertEqual(sizes.width, glass.width + 80, "the right edge follows the pointer")
+        XCTAssertEqual(window.frame, before, "the window neither moves nor resizes")
+        XCTAssertEqual(sizes.size, .lyrics)
+        let wider = glassRect(.lyrics)
+        XCTAssertEqual(wider.minX, glass.minX)
+
+        drag(
+            from: onScreen(NSPoint(x: wider.midX, y: wider.minY + 1)),
+            by: CGVector(dx: 0, dy: 300))
+        XCTAssertEqual(sizes.size, .medium, "up from the bottom edge: one size smaller")
+        XCTAssertEqual(window.frame.maxY, before.maxY, "its top stays")
+
+        // Down from the top edge: one size bigger, and the bottom edge stays where it was.
+        let medium = glassRect(.medium)
+        let bottom = onScreen(NSPoint(x: medium.midX, y: medium.minY)).y
+        drag(from: onScreen(NSPoint(x: medium.midX, y: medium.maxY - 1)), by: CGVector(dx: 0, dy: 300))
+        XCTAssertEqual(sizes.size, .lyrics, "up from the top edge: one size bigger")
+        let pumped = AppKitTestSupport.pumpRunLoop(until: {
+            onScreen(NSPoint(x: 0, y: glassRect(.lyrics).minY)).y == bottom
+        })
+        XCTAssertTrue(pumped, "the bottom edge moved: \(window.frame)")
+
+        // The middle of the glass moves the window instead.
+        let middle = glassRect(.lyrics)
+        let width = window.frame.width
+        let glassWidth = sizes.width
+        drag(from: onScreen(NSPoint(x: middle.midX, y: middle.maxY - 30)), by: CGVector(dx: 40, dy: 0))
+        XCTAssertEqual(window.frame.width, width)
+        XCTAssertEqual(sizes.width, glassWidth, "a drag on the glass never resizes it")
+    }
+
+    /// A top corner dragged on sideways after the glass stepped to a bigger size, on a pop-out low
+    /// on the screen. The window moves with the glass so the bottom edge stays: it doesn't jump at
+    /// the step (a new size used to place it first, down from its top, and lift a glass low on the
+    /// screen at once), the side's moves leave that move alone (they used to put the window at its
+    /// end place at once, and then eased the side along), and it ends where the bottom edge and the
+    /// other side stay. The events go straight to the edge handling, with no time passing between
+    /// them, so the window's own move can't have run yet.
+    func testATopCornerDraggedOnSidewaysKeepsTheBottomAndTheOtherSide() throws {
+        try dragATopCornerOnSideways(reducingMotion: false)
+    }
+
+    /// With Reduce Motion the window goes to its new place at once, as the glass takes its new size
+    /// at once: the bottom edge stays from the step on.
+    func testATopCornerDraggedWithReduceMotionMovesTheWindowAtOnce() throws {
+        try dragATopCornerOnSideways(reducingMotion: true)
+    }
+
+    private func dragATopCornerOnSideways(reducingMotion: Bool) throws {
+        let (_, keymap) = makeManager()
+        LyricsPopOutWindow.followsChosenSize = true
+        LyricsPopOutResizeHandles.HandleView.reducesMotion = { reducingMotion }
+        defer {
+            LyricsPopOutResizeHandles.HandleView.reducesMotion = {
+                NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            }
+            LyricsPopOutWindow.followsChosenSize = false
+            ViewTestHost.tearDownAll()
+            LyricsPopOutSizeStore.shared.width = LyricsPopOutSize.width
+        }
+        let (playback, _, _, lyrics) = playingWithLyrics()
+        let window = try hostPopOut(
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
+            size: LyricsPopOutSize.medium.glassSize
+        )
+        let visible = try XCTUnwrap(NSScreen.main?.visibleFrame)
+        // The medium glass 10 pt above the bottom of the screen: the lyrics size, grown down from
+        // its top, wouldn't fit.
+        let room = LyricsPopOutWindow.roomSize
+        window.setFrameOrigin(
+            NSPoint(
+                x: visible.minX + 200,
+                y: visible.minY + 10 + LyricsPopOutSize.medium.glassSize.height + LyricsPopOutWindow.shadowRoom.top
+                    - room.height))
+        window.orderFrontRegardless()
+        let sizes = LyricsPopOutSizeStore.shared
+        let content = try XCTUnwrap(window.contentView)
+        let handles = try XCTUnwrap(
+            Self.subviews(of: content.superview ?? content).compactMap { $0 as? LyricsPopOutResizeHandles.HandleView }
+                .first)
+        func glass() -> NSRect {
+            window.convertToScreen(LyricsPopOutWindow.glassRect(for: sizes.size, in: content.bounds))
+        }
+        let before = glass()
+        let start = window.frame
+        // Where the window ends: the bottom edge stays as the glass grows by the step.
+        let end = start.minY + LyricsPopOutSize.lyrics.glassSize.height - LyricsPopOutSize.medium.glassSize.height
+        var pointer = NSPoint(x: before.minX + 2, y: before.maxY - 2)
+        func send(_ type: NSEvent.EventType) throws {
+            let event = try XCTUnwrap(
+                NSEvent.mouseEvent(
+                    with: type, location: window.convertPoint(fromScreen: pointer), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+            XCTAssertTrue(handles.handle(event), "the edge handling didn't take the \(type)")
+            // What SwiftUI does with a new size before the next frame, the window's placing included.
+            content.layoutSubtreeIfNeeded()
+        }
+        try send(.leftMouseDown)
+        pointer.y += 300
+        try send(.leftMouseDragged)
+        XCTAssertEqual(sizes.size, .lyrics, "up from the top edge: one size bigger")
+        // Moving with the glass, it hasn't moved before a refresh; with Reduce Motion it is there.
+        let atStep = reducingMotion ? end : start.minY
+        XCTAssertEqual(window.frame.minY, atStep, "the window jumped at the step instead of moving with the glass")
+        for _ in 0..<4 {
+            pointer.x -= 10
+            try send(.leftMouseDragged)
+        }
+        XCTAssertEqual(window.frame.minY, atStep, "the side's moves moved the window up or down")
+        try send(.leftMouseUp)
+        XCTAssertEqual(sizes.width, before.width + 40, "the left side followed the pointer")
+        let settled = AppKitTestSupport.pumpRunLoop(until: {
+            glass().minY == before.minY && glass().maxX == before.maxX
+        })
+        XCTAssertTrue(settled, "the bottom edge or the right side moved: \(glass()), was \(before)")
+        XCTAssertEqual(glass().minX, before.minX - 40)
+    }
+
+    /// Size steps from the top edge add up, each on the glass's curve from when it was asked for,
+    /// as SwiftUI adds up the glass's height animations: a step and straight back leaves the window
+    /// where it was all along (an old move used to run on and lift the glass 284 pt), and a second
+    /// step goes on top of the first rather than starting over from where the window is.
+    func testTopEdgeStepsAddUpLikeTheGlasssAnimations() {
+        let duration = LyricsPopOutSize.resizeDuration
+        let progress = { (time: Double) in CGFloat(LyricsPopOutSize.resizeProgress(at: time / duration)) }
+
+        var there = LyricsPopOutVerticalMove(from: 100)
+        there.add(to: 384, at: 0)
+        XCTAssertEqual(there.y(at: duration / 2), 100 + 284 * progress(duration / 2), accuracy: 0.001)
+        XCTAssertFalse(there.hasEnded(at: duration / 2))
+        XCTAssertEqual(there.y(at: duration), 384, accuracy: 0.001)
+        XCTAssertTrue(there.hasEnded(at: duration))
+
+        var andBack = LyricsPopOutVerticalMove(from: 100)
+        andBack.add(to: 384, at: 0)
+        andBack.add(to: 100, at: 0)
+        for time in stride(from: 0, through: duration, by: duration / 8) {
+            XCTAssertEqual(andBack.y(at: time), 100, accuracy: 0.001, "a step and straight back moves nothing")
+        }
+
+        // Slim to medium, and to lyrics a tenth of a second later.
+        var twoSteps = LyricsPopOutVerticalMove(from: 0)
+        twoSteps.add(to: 84, at: 0)
+        twoSteps.add(to: 368, at: 0.1)
+        XCTAssertEqual(twoSteps.end, 368)
+        XCTAssertEqual(twoSteps.y(at: 0.2), 84 * progress(0.2) + 284 * progress(0.1), accuracy: 0.001)
+        XCTAssertFalse(twoSteps.hasEnded(at: duration), "the second step is still on its way")
+        XCTAssertEqual(twoSteps.y(at: duration + 0.1), 368, accuracy: 0.001)
+    }
+
+    /// The top edge dragged past the next size and straight back before the window could move: once
+    /// it settles the glass is the size it was, where it was.
+    func testATopEdgeDraggedToTheNextSizeAndBackLeavesTheGlassWhereItWas() throws {
+        let (_, keymap) = makeManager()
+        defer {
+            ViewTestHost.tearDownAll()
+            LyricsPopOutSizeStore.shared.width = LyricsPopOutSize.width
+        }
+        let (playback, _, _, lyrics) = playingWithLyrics()
+        let window = try hostPopOut(
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
+            size: LyricsPopOutSize.medium.glassSize
+        )
+        window.orderFrontRegardless()
+        let sizes = LyricsPopOutSizeStore.shared
+        let content = try XCTUnwrap(window.contentView)
+        let handles = try XCTUnwrap(
+            Self.subviews(of: content.superview ?? content).compactMap { $0 as? LyricsPopOutResizeHandles.HandleView }
+                .first)
+        func glass() -> NSRect {
+            window.convertToScreen(LyricsPopOutWindow.glassRect(for: sizes.size, in: content.bounds))
+        }
+        let before = glass()
+        let start = before.maxY - 2
+        func send(_ type: NSEvent.EventType, at y: CGFloat) throws {
+            let event = try XCTUnwrap(
+                NSEvent.mouseEvent(
+                    with: type, location: window.convertPoint(fromScreen: NSPoint(x: before.midX, y: y)),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                    pressure: type == .leftMouseUp ? 0 : 1))
+            XCTAssertTrue(handles.handle(event), "the edge handling didn't take the \(type)")
+        }
+        try send(.leftMouseDown, at: start)
+        try send(.leftMouseDragged, at: start + 300)
+        XCTAssertEqual(sizes.size, .lyrics)
+        try send(.leftMouseDragged, at: start)
+        XCTAssertEqual(sizes.size, .medium)
+        try send(.leftMouseUp, at: start)
+        // Longer than any move runs: the glass never leaves its place.
+        // Within half a point: the parts of a step and back cancel to floating-point rounding.
+        let moved = AppKitTestSupport.pumpRunLoop(
+            until: { abs(glass().minY - before.minY) > 0.5 || glass().size != before.size }, timeout: 1)
+        XCTAssertFalse(moved, "the glass moved: \(glass()), was \(before)")
+    }
+
+    /// A press on the glass's edge takes the drag even before SwiftUI has laid out the view that
+    /// watches the edges: the edges are measured in the window's content, as the glass is laid
+    /// out. Measured in that view, a first press could miss them and move the window instead
+    /// (seen once on CI).
+    func testAPressOnTheEdgeBeforeTheHandlesAreLaidOutStillResizes() throws {
+        let (_, keymap) = makeManager()
+        defer {
+            ViewTestHost.tearDownAll()
+            LyricsPopOutSizeStore.shared.width = LyricsPopOutSize.width
+        }
+        let (playback, _, _, lyrics) = playingWithLyrics()
+        let window = try hostPopOut(
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
+            size: LyricsPopOutSize.lyrics.glassSize
+        )
+        let content = try XCTUnwrap(window.contentView)
+        let handles = try XCTUnwrap(
+            Self.subviews(of: content.superview ?? content).compactMap { $0 as? LyricsPopOutResizeHandles.HandleView }
+                .first)
+        // As before its first layout.
+        handles.frame = .zero
+        // In the window, origin bottom left, where the glass hangs from the top of the content.
+        let glass = LyricsPopOutWindow.glassRect(for: .lyrics, in: NSRect(origin: .zero, size: content.bounds.size))
+        let press = try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: .leftMouseDown, location: NSPoint(x: glass.maxX - 1, y: glass.midY),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        XCTAssertTrue(handles.handle(press), "the press on the right edge went to the glass")
+        let release = try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: .leftMouseUp, location: press.locationInWindow, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 0))
+        XCTAssertTrue(handles.handle(release))
+    }
+
+    /// The window's move with a new size from the top edge runs the glass's own curve: from 0 to 1,
+    /// never back, fast at first.
+    func testTheWindowsMoveFollowsTheGlasssCurve() {
+        XCTAssertEqual(LyricsPopOutSize.resizeProgress(at: 0), 0, accuracy: 1e-9)
+        XCTAssertEqual(LyricsPopOutSize.resizeProgress(at: 1), 1, accuracy: 1e-9)
+        XCTAssertEqual(LyricsPopOutSize.resizeProgress(at: 2), 1, accuracy: 1e-9)
+        let steps = (0...20).map { LyricsPopOutSize.resizeProgress(at: Double($0) / 20) }
+        XCTAssertEqual(steps, steps.sorted())
+        XCTAssertGreaterThan(LyricsPopOutSize.resizeProgress(at: 0.25), 0.5, "fast at first")
+    }
+
+    private static func subviews(of view: NSView) -> [NSView] {
+        view.subviews + view.subviews.flatMap { subviews(of: $0) }
+    }
+
     /// Dragged up, the glass parks flush under the menu bar, as when the window was the glass
     /// (#1045). AppKit keeps a titled window's top under the menu bar, also when the app moves it
     /// as the glass's drag does, which stopped the glass the clear room above it short. Other
@@ -886,11 +1284,12 @@ final class LyricsPopOutTests: XCTestCase {
     /// its window as the pop-out (the configurator in its background).
     /// Hosts the pop-out showing the glass of `size` (its height picks the size), in a window of
     /// the real one's size.
-    private func hostPopOut(_ view: some View, size: CGSize) throws -> NSWindow {
+    private func hostPopOut(_ view: some View, size: CGSize, takesClicks: Bool = false) throws -> NSWindow {
         LyricsPopOutSizeStore.shared.size = .fitting(height: size.height)
+        LyricsPopOutSizeStore.shared.width = LyricsPopOutSize.width
         let room = LyricsPopOutWindow.roomSize
         let settings = try ViewTestHost.makeSettingsStore()
-        let controller = ViewTestHost.host(view.environmentObject(settings), size: room)
+        let controller = ViewTestHost.host(view.environmentObject(settings), size: room, takesClicks: takesClicks)
         let window = try XCTUnwrap(controller.view.window)
         // The real window's size, not the content's smallest fitting size.
         controller.sizingOptions = []

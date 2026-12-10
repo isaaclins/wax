@@ -189,8 +189,11 @@ enum SpotiglassDesign {
         static let lyricsSideColumnMaxWidth: CGFloat = 320
         /// Smallest height the lyrics column keeps in a short window.
         static let lyricsColumnMinHeight: CGFloat = 200
-        /// The pop-out player (#439, #977): one width, three heights (slim, medium, with lyrics).
+        /// The pop-out player (#439, #977): three heights (slim, medium, with lyrics) and a width
+        /// you set by dragging a side (#1131), between the smallest and the biggest here.
         static let lyricsPopOutWidth: CGFloat = 320
+        static let lyricsPopOutMinWidth: CGFloat = 288
+        static let lyricsPopOutMaxWidth: CGFloat = 640
         static let lyricsPopOutSlimHeight: CGFloat = 64
         static let lyricsPopOutMediumHeight: CGFloat = 148
         static let lyricsPopOutLyricsHeight: CGFloat = 432

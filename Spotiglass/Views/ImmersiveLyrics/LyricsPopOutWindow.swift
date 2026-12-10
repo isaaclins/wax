@@ -24,15 +24,20 @@ enum LyricsPopOutWindow {
         bottom: SpotiglassDesign.Layout.lyricsPopOutShadowRoomBottom,
         right: SpotiglassDesign.Layout.lyricsPopOutShadowRoomSide
     )
-    /// The window's one size: room for the biggest glass and its shadow. The glass hangs from the
-    /// top and grows and shrinks inside it, so a new size never resizes the window: a resized
-    /// window gets a new backing, and the frame that waited for it missed a refresh (#993).
-    /// Clicks on the clear room below a smaller glass reach the window behind it.
-    static let roomSize = CGSize(
-        width: LyricsPopOutSize.width + shadowRoom.left + shadowRoom.right,
+    /// The window's one size: room for the biggest and widest glass and its shadow. The glass hangs
+    /// from the top left and grows and shrinks inside it, taller or shorter (#993) and wider or
+    /// narrower (#1131), so neither resizes the window: a resized window gets a new backing, and
+    /// the frame that waited for it missed a refresh. Clicks on the clear room beside and below a
+    /// smaller glass reach the window behind it.
+    nonisolated static let roomSize = CGSize(
+        width: roomWidth(forGlassWidth: LyricsPopOutSize.maxWidth),
         height: LyricsPopOutSize.lyrics.glassSize.height + shadowRoom.top + shadowRoom.bottom
     )
     static let defaultSize = roomSize
+
+    nonisolated static func roomWidth(forGlassWidth width: CGFloat) -> CGFloat {
+        width + shadowRoom.left + shadowRoom.right
+    }
 
     /// The live pop-out window, so key handling can tell it apart from the main windows.
     private static weak var window: NSWindow?
@@ -60,8 +65,9 @@ enum LyricsPopOutWindow {
     }
 
     /// A piece of glass on the desktop (#977): no window buttons, no title bar, no system background
-    /// behind the rounded glass, and no free resizing: it has three sizes, picked with a two-finger
-    /// swipe or its menu. ⌘W still closes it.
+    /// behind the rounded glass. AppKit's own resizing would grab the window's edges out in the
+    /// clear room and stretch the window's height: the glass's own edges resize it instead
+    /// (``LyricsPopOutResizeHandles``, #1131). ⌘W still closes it.
     static func styleAsWidget(_ window: NSWindow) {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -80,25 +86,34 @@ enum LyricsPopOutWindow {
     /// by its chosen size. A test that checks that placing turns it on.
     static var followsChosenSize = !AppMetadata.isRunningUnitTests
 
-    /// Where the glass of `size` is in a window whose content has `bounds` (origin bottom left).
-    nonisolated static func glassRect(for size: LyricsPopOutSize, in bounds: NSRect) -> NSRect {
-        let glass = size.glassSize
+    /// Where the glass of `size`, at the width you left it at, is in a window whose content has
+    /// `bounds` (origin bottom left).
+    static func glassRect(for size: LyricsPopOutSize, in bounds: NSRect) -> NSRect {
+        glassRect(for: size, width: LyricsPopOutSizeStore.shared.width, in: bounds)
+    }
+
+    /// Where the glass of `size` and `width` is in a window whose content has `bounds` (origin
+    /// bottom left): hanging from the top left, past the room for its shadow.
+    nonisolated static func glassRect(for size: LyricsPopOutSize, width: CGFloat, in bounds: NSRect) -> NSRect {
+        let height = size.glassSize.height
         return NSRect(
             x: bounds.minX + shadowRoom.left,
-            y: bounds.maxY - shadowRoom.top - glass.height,
-            width: glass.width,
-            height: glass.height
+            y: bounds.maxY - shadowRoom.top - height,
+            width: width,
+            height: height
         )
     }
 
     /// Where the window goes for `size`: the glass's top edge stays where it is, so it grows and
     /// shrinks downward like a drawer, and the window moves (never resizes) only as far as it must
     /// to keep the whole glass on the screen. A `current` frame of another size is a glass from
-    /// before the window had room around it (a saved frame): its glass stays where it was.
+    /// before the window had room around it (a saved frame): its glass stays where it was. One of
+    /// the right height but another width is a room from before the glass could get wider
+    /// (#1131): it gets the room for the widest glass, its glass staying where it was.
     static func frame(for size: LyricsPopOutSize, from current: NSRect, within visible: NSRect?) -> NSRect {
         let room =
-            current.size == roomSize
-            ? current
+            current.height == roomSize.height
+            ? NSRect(origin: current.origin, size: roomSize)
             : NSRect(
                 x: current.minX - shadowRoom.left,
                 y: current.maxY + shadowRoom.top - roomSize.height,
@@ -148,9 +163,15 @@ enum LyricsPopOutWindow {
         }()
     }
 
+    /// While the glass's top edge is dragged to a new size, which places the window itself so the
+    /// bottom edge stays (#1131): growing downward from its top, as a new size otherwise does,
+    /// would first move a glass low on the screen up, and then the drag would slide it back.
+    static var isPlacedByEdgeDrag = false
+
     /// Puts `window` where the glass of `size` fits. Only a window from before #993 changes size
     /// here; after that the window only moves, which costs no new backing.
     static func place(_ window: NSWindow, for size: LyricsPopOutSize) {
+        guard !isPlacedByEdgeDrag else { return }
         let frame = frame(for: size, from: window.frame, within: window.screen?.visibleFrame)
         guard frame != window.frame else { return }
         window.setFrame(frame, display: true)
@@ -181,6 +202,43 @@ enum LyricsPopOutWindow {
                 }
                 endDrag()
             }
+    }
+
+    /// Where the window goes and which size and width the glass takes when its `edges` are dragged
+    /// `drag` (screen points, y up) from a window at `start` showing `size` at `width` (#1131). A side follows the
+    /// pointer, between the smallest and the biggest width, and the opposite side stays put. The
+    /// top or the bottom picks the size whose height is closest to where the pointer took that
+    /// edge, so a drag steps through slim, medium and lyrics as the swipe does; the opposite edge
+    /// stays put. A drag that moves neither keeps the glass's top where it is.
+    nonisolated static func resized(
+        _ start: NSRect, showing size: LyricsPopOutSize, width startWidth: CGFloat,
+        edges: LyricsPopOutResizeEdges, by drag: CGVector
+    ) -> (frame: NSRect, size: LyricsPopOutSize, width: CGFloat) {
+        let glass = glassRect(for: size, width: startWidth, in: start)
+        var width = glass.width
+        var minX = glass.minX
+        if edges.contains(.right) {
+            width = LyricsPopOutSize.clampedWidth(glass.width + drag.dx)
+        } else if edges.contains(.left) {
+            width = LyricsPopOutSize.clampedWidth(glass.width - drag.dx)
+            minX = glass.maxX - width
+        }
+        var next = size
+        var top = glass.maxY
+        if edges.contains(.bottom) {
+            next = .closest(toHeight: glass.height - drag.dy)
+        } else if edges.contains(.top) {
+            next = .closest(toHeight: glass.height + drag.dy)
+            top = glass.minY + next.glassSize.height
+        }
+        // The window keeps its size (#993); only its place changes, with the glass's left or top.
+        let frame = NSRect(
+            x: minX - shadowRoom.left,
+            y: top + shadowRoom.top - start.height,
+            width: start.width,
+            height: start.height
+        )
+        return (frame, next, width)
     }
 
     /// Moves `window` with a drag that began at `start` (in the window) and has gone `translation`
@@ -256,7 +314,7 @@ enum LyricsPopOutWindow {
 }
 
 /// The pop-out's three sizes (#977), switched with a two-finger swipe (down grows it, up shrinks
-/// it) or from its menu.
+/// it), by dragging the glass's top or bottom edge (#1131) or from its menu.
 enum LyricsPopOutSize: String, CaseIterable, Equatable {
     /// Cover, title and artist (or the line being sung), Play/Pause and Next.
     case slim
@@ -265,8 +323,21 @@ enum LyricsPopOutSize: String, CaseIterable, Equatable {
     /// The medium size with the lyrics between the title and the controls.
     case lyrics
 
+    /// The width it first opens at. Dragging a side makes it wider or narrower, between these.
     static let width = SpotiglassDesign.Layout.lyricsPopOutWidth
+    static let minWidth = SpotiglassDesign.Layout.lyricsPopOutMinWidth
+    static let maxWidth = SpotiglassDesign.Layout.lyricsPopOutMaxWidth
 
+    nonisolated static func clampedWidth(_ width: CGFloat) -> CGFloat {
+        min(max(width, minWidth), maxWidth)
+    }
+
+    /// The size whose height is closest to `height`: where a drag of the top or bottom edge lands.
+    static func closest(toHeight height: CGFloat) -> LyricsPopOutSize {
+        allCases.min { abs($0.glassSize.height - height) < abs($1.glassSize.height - height) } ?? .lyrics
+    }
+
+    /// Its glass at the first width; its height is the same at every width.
     var glassSize: CGSize {
         switch self {
         case .slim: CGSize(width: Self.width, height: SpotiglassDesign.Layout.lyricsPopOutSlimHeight)
@@ -292,10 +363,31 @@ enum LyricsPopOutSize: String, CaseIterable, Equatable {
     }
 
     /// How long the glass takes to grow or shrink; the content fades in step with it.
-    static let resizeDuration: TimeInterval = 0.34
-    /// Fast at first, settling softly.
-    static let resizeAnimation = Animation.timingCurve(0.32, 0.72, 0, 1, duration: resizeDuration)
+    nonisolated static let resizeDuration: TimeInterval = 0.34
+    /// Fast at first, settling softly: the control points of a cubic Bézier from (0, 0) to (1, 1).
+    nonisolated static let resizeCurve = (x1: 0.32, y1: 0.72, x2: 0.0, y2: 1.0)
+    static let resizeAnimation = Animation.timingCurve(
+        resizeCurve.x1, resizeCurve.y1, resizeCurve.x2, resizeCurve.y2, duration: resizeDuration)
+
+    /// How far the resize animation has got `time` (0...1) into it, as the curve runs it: the
+    /// window's move with a new size from the top edge follows the glass with it (#1131).
+    nonisolated static func resizeProgress(at time: Double) -> Double {
+        let time = min(max(time, 0), 1)
+        let curve = resizeCurve
+        func point(_ s: Double, _ a: Double, _ b: Double) -> Double {
+            3 * (1 - s) * (1 - s) * s * a + 3 * (1 - s) * s * s * b + s * s * s
+        }
+        // x grows with s on this curve: halve the range until s gives `time`.
+        var low = 0.0
+        var high = 1.0
+        for _ in 0..<40 {
+            let middle = (low + high) / 2
+            if point(middle, curve.x1, curve.x2) < time { low = middle } else { high = middle }
+        }
+        return point((low + high) / 2, curve.y1, curve.y2)
+    }
     static let storageKey = "lyrics.popOut.size"
+    static let widthStorageKey = "lyrics.popOut.width"
 }
 
 /// The size you picked for the pop-out, remembered between launches (in memory only under the
@@ -314,6 +406,20 @@ final class LyricsPopOutSizeStore: ObservableObject {
     /// made room): it then drew the old size, counted itself up to date and never drew the new one.
     let objectWillChange = ObservableObjectPublisher()
 
+    /// The glass's width, which dragging a side sets (#1131), between the smallest and the
+    /// biggest. The window keeps one width; the glass is as wide as this inside it.
+    var width: CGFloat {
+        get { storedWidth }
+        set {
+            let clamped = LyricsPopOutSize.clampedWidth(newValue)
+            guard clamped != storedWidth else { return }
+            storedWidth = clamped
+            objectWillChange.send()
+            defaults?.set(Double(clamped), forKey: LyricsPopOutSize.widthStorageKey)
+        }
+    }
+    private var storedWidth: CGFloat
+
     var size: LyricsPopOutSize {
         get { stored }
         set {
@@ -329,6 +435,9 @@ final class LyricsPopOutSizeStore: ObservableObject {
         self.defaults = defaults
         stored =
             defaults?.string(forKey: LyricsPopOutSize.storageKey).flatMap(LyricsPopOutSize.init(rawValue:)) ?? .lyrics
+        storedWidth = LyricsPopOutSize.clampedWidth(
+            (defaults?.object(forKey: LyricsPopOutSize.widthStorageKey) as? Double).map { CGFloat($0) }
+                ?? LyricsPopOutSize.width)
     }
 }
 
@@ -502,6 +611,7 @@ struct LyricsPopOutWindowConfigurator: NSViewRepresentable {
 enum LyricsPopOutSwipeArea {
     /// `point` in window coordinates (origin bottom left) of a window with `bounds`. The glass
     /// hangs from the top of the window's room (``LyricsPopOutWindow/glassRect(for:in:)``).
+    @MainActor
     static func resizes(size: LyricsPopOutSize, at point: NSPoint, in bounds: NSRect) -> Bool {
         let glass = LyricsPopOutWindow.glassRect(for: size, in: bounds)
         guard glass.contains(point) else { return false }
@@ -510,6 +620,343 @@ enum LyricsPopOutSwipeArea {
         let fromBottom = point.y - glass.minY
         return fromTop <= SpotiglassDesign.Layout.lyricsPopOutHeaderHeight
             || fromBottom <= SpotiglassDesign.Layout.lyricsPopOutControlsHeight
+    }
+}
+
+/// The edges of the glass a pointer at some point would drag (#1131): a band along each edge,
+/// mostly inside the glass, as a Mac window's edges take a drag. Near a corner it takes both edges.
+struct LyricsPopOutResizeEdges: OptionSet, Hashable {
+    let rawValue: Int
+
+    static let left = Self(rawValue: 1 << 0)
+    static let right = Self(rawValue: 1 << 1)
+    static let top = Self(rawValue: 1 << 2)
+    static let bottom = Self(rawValue: 1 << 3)
+
+    /// How far outside and inside the glass's edge the band reaches. Outside it only takes a press
+    /// where the shadow is dark enough for the window to get it: beside the glass the faint shadow
+    /// lets presses through to the window behind, so the band reaches well inside, short of the
+    /// controls.
+    static let outsideReach: CGFloat = 6
+    static let insideReach: CGFloat = 8
+    /// How far along an edge from a corner it still takes the corner's other edge too.
+    static let cornerReach: CGFloat = 16
+
+    /// The edges at `point`, in the same coordinates as `glass`.
+    static func at(_ point: NSPoint, glass: NSRect) -> Self {
+        guard !glass.isEmpty,
+            glass.insetBy(dx: -outsideReach, dy: -outsideReach).contains(point),
+            !glass.insetBy(dx: insideReach, dy: insideReach).contains(point)
+        else { return [] }
+        let nearLeft = point.x < glass.minX + cornerReach
+        let nearRight = point.x > glass.maxX - cornerReach
+        let nearBottom = point.y < glass.minY + cornerReach
+        let nearTop = point.y > glass.maxY - cornerReach
+        let onSide = point.x < glass.minX + insideReach || point.x > glass.maxX - insideReach
+        let onEnd = point.y < glass.minY + insideReach || point.y > glass.maxY - insideReach
+        var edges: Self = []
+        if (onSide || nearTop || nearBottom) && nearLeft { edges.insert(.left) }
+        if (onSide || nearTop || nearBottom) && nearRight { edges.insert(.right) }
+        if (onEnd || nearLeft || nearRight) && nearBottom { edges.insert(.bottom) }
+        if (onEnd || nearLeft || nearRight) && nearTop { edges.insert(.top) }
+        return edges
+    }
+
+    /// The pointer a Mac window shows over the same edges.
+    var cursor: NSCursor {
+        let position: NSCursor.FrameResizePosition =
+            switch (contains(.top), contains(.bottom), contains(.left), contains(.right)) {
+            case (true, _, true, _): .topLeft
+            case (true, _, _, true): .topRight
+            case (_, true, true, _): .bottomLeft
+            case (_, true, _, true): .bottomRight
+            case (true, _, _, _): .top
+            case (_, true, _, _): .bottom
+            case (_, _, true, _): .left
+            default: .right
+            }
+        return NSCursor.frameResize(position: position, directions: .all)
+    }
+}
+
+/// Where the pop-out's window is on its way up or down with new sizes from the glass's top edge
+/// (#1131): one part per size step, each running the glass's resize curve from when it was asked
+/// for, added up as SwiftUI adds up the glass's own height animations.
+struct LyricsPopOutVerticalMove {
+    private let from: CGFloat
+    private var steps: [(by: CGFloat, startedAt: CFTimeInterval)] = []
+
+    init(from: CGFloat) {
+        self.from = from
+    }
+
+    /// Where the window ends up once every step has run.
+    var end: CGFloat { from + steps.reduce(0) { $0 + $1.by } }
+
+    /// Heads for `target` from where the steps so far end, starting `now`.
+    mutating func add(to target: CGFloat, at now: CFTimeInterval) {
+        guard target != end else { return }
+        steps.append((target - end, now))
+    }
+
+    func y(at time: CFTimeInterval) -> CGFloat {
+        steps.reduce(from) { y, step in
+            y + step.by * LyricsPopOutSize.resizeProgress(at: (time - step.startedAt) / LyricsPopOutSize.resizeDuration)
+        }
+    }
+
+    func hasEnded(at time: CFTimeInterval) -> Bool {
+        steps.allSatisfy { time - $0.startedAt >= LyricsPopOutSize.resizeDuration }
+    }
+}
+
+/// Takes drags on the glass's edges and corners and resizes the pop-out with them (#1131), with a
+/// mouse as with a trackpad. It watches the window's presses before any view gets them: the top
+/// edge lies under the hidden title bar's strip, which takes presses there itself, and the glass's
+/// own drag would move the window along with the resize. A press on an edge's band
+/// (``LyricsPopOutResizeEdges``) and the drag that follows go to the resize alone; every other
+/// press goes on to the glass. The view lies over the whole window and shows the resize pointer
+/// over the edges; it takes no clicks itself.
+struct LyricsPopOutResizeHandles: NSViewRepresentable {
+    func makeNSView(context: Context) -> HandleView {
+        HandleView()
+    }
+
+    func updateNSView(_ nsView: HandleView, context: Context) {}
+
+    static func dismantleNSView(_ nsView: HandleView, coordinator: ()) {
+        nsView.stopWatching()
+    }
+
+    final class HandleView: NSView {
+        private var drag:
+            (frame: NSRect, size: LyricsPopOutSize, width: CGFloat, pointer: NSPoint, edges: LyricsPopOutResizeEdges)?
+        /// Where the drag puts the window and how wide the glass, not shown yet: at most one width
+        /// a display refresh, so the pop-out is laid out once a frame however fast the pointer
+        /// reports (a trackpad 120 times a second).
+        private var pending: (origin: NSPoint, width: CGFloat, edges: LyricsPopOutResizeEdges)?
+        private var shownThisRefresh = false
+        /// The window's move up or down with new sizes from the top edge, so the bottom edge stays.
+        /// Stepped every refresh on the glass's own curve from the same moment, rather than handed
+        /// to a window animation: a side dragged meanwhile (a top corner) then moves the window
+        /// sideways at once without cutting the move short or easing the side along. One part per
+        /// size step, added up, as SwiftUI adds up the glass's height animations: two quick steps,
+        /// or a step and back, keep the window with the glass.
+        private var verticalMove: LyricsPopOutVerticalMove?
+        private var refresh: CADisplayLink?
+        private var refreshTimer: Timer?
+        /// Reduce Motion: the window goes to its new place at once, as the glass takes its new size.
+        /// The system's setting; tests set either.
+        static var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+        private var tracking: NSTrackingArea?
+        private var monitor: Any?
+        private var showsResizePointer = false
+
+        /// The edges under `event`, measured in the window (origin bottom left), whose content the
+        /// glass is laid out in, not in this view: an overlay SwiftUI may not have laid out yet when
+        /// the first press comes, which then missed the edges and moved the window instead.
+        func edges(of event: NSEvent) -> LyricsPopOutResizeEdges {
+            guard let content = window?.contentView else { return [] }
+            return LyricsPopOutResizeEdges.at(
+                event.locationInWindow,
+                glass: LyricsPopOutWindow.glassRect(
+                    for: LyricsPopOutSizeStore.shared.size, in: NSRect(origin: .zero, size: content.bounds.size)))
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { stopWatching() } else { startWatching() }
+        }
+
+        private func startWatching() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) {
+                [weak self] event in
+                guard let self else { return event }
+                return MainActor.assumeIsolated { self.handle(event) } ? nil : event
+            }
+        }
+
+        func stopWatching() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            drag = nil
+            pending = nil
+            verticalMove = nil
+            settle()
+            refresh?.invalidate()
+            refresh = nil
+        }
+
+        /// True when `event` belonged to a resize and nothing else should get it.
+        func handle(_ event: NSEvent) -> Bool {
+            guard let window, event.window === window else { return false }
+            switch event.type {
+            case .leftMouseDown:
+                let edges = edges(of: event)
+                guard !edges.isEmpty else { return false }
+                edges.cursor.set()
+                let sizes = LyricsPopOutSizeStore.shared
+                drag = (window.frame, sizes.size, sizes.width, Self.screenPoint(of: event), edges)
+                startRefresh()
+                return true
+            case .leftMouseDragged:
+                guard let drag else { return false }
+                let pointer = Self.screenPoint(of: event)
+                resize(window, by: CGVector(dx: pointer.x - drag.pointer.x, dy: pointer.y - drag.pointer.y))
+                return true
+            case .leftMouseUp:
+                guard drag != nil else { return false }
+                drag = nil
+                showPending()
+                settle()
+                showPointer(for: event)
+                return true
+            default:
+                return false
+            }
+        }
+
+        /// Where the pointer was on the screen, y up. Not from its place in the window: the window
+        /// moves under it while the left or top edge is dragged.
+        static func screenPoint(of event: NSEvent) -> NSPoint {
+            if let location = event.cgEvent?.location, let screen = NSScreen.screens.first {
+                return NSPoint(x: location.x, y: screen.frame.maxY - location.y)
+            }
+            return event.window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
+        }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let tracking { removeTrackingArea(tracking) }
+            // Always, not only while the app is in front: the pinned pop-out usually floats over
+            // another app, and its edges show the resize pointer there too.
+            let area = NSTrackingArea(
+                rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseMoved, .mouseEnteredAndExited],
+                owner: self, userInfo: nil)
+            addTrackingArea(area)
+            tracking = area
+        }
+
+        override func mouseMoved(with event: NSEvent) {
+            guard drag == nil else { return }
+            showPointer(for: event)
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            guard drag == nil, showsResizePointer else { return }
+            NSCursor.arrow.set()
+            showsResizePointer = false
+        }
+
+        private func showPointer(for event: NSEvent) {
+            let edges = edges(of: event)
+            if !edges.isEmpty {
+                edges.cursor.set()
+                showsResizePointer = true
+            } else if showsResizePointer {
+                NSCursor.arrow.set()
+                showsResizePointer = false
+            }
+        }
+
+        /// Takes the drag `delta` from where it began. A side makes the glass wider or narrower with
+        /// the pointer inside the window, which only moves when the left side is dragged, and never
+        /// resizes: a resized window gets a new backing, and its frames took 25-50 ms. A new height
+        /// goes through the sizes as a swipe does: the glass grows or shrinks in its usual
+        /// animation, and from the top edge the window moves with it so the bottom edge stays.
+        private func resize(_ window: NSWindow, by delta: CGVector) {
+            guard let drag else { return }
+            let sizes = LyricsPopOutSizeStore.shared
+            var (frame, next, width) = LyricsPopOutWindow.resized(
+                drag.frame, showing: drag.size, width: drag.width, edges: drag.edges, by: delta)
+            if let visible = window.screen?.visibleFrame {
+                let glassTop = frame.maxY - LyricsPopOutWindow.shadowRoom.top
+                if glassTop > visible.maxY { frame.origin.y -= glassTop - visible.maxY }
+            }
+            if next != sizes.size {
+                let fromTop = drag.edges.contains(.top)
+                // The window is placed here, from the bottom edge up, not as a new size otherwise
+                // places it (down from its top): until the move ends (``settle()``).
+                if fromTop { LyricsPopOutWindow.isPlacedByEdgeDrag = true }
+                sizes.size = next
+                if fromTop {
+                    if Self.reducesMotion() {
+                        window.setFrameOrigin(NSPoint(x: window.frame.minX, y: frame.minY))
+                    } else {
+                        var move = verticalMove ?? LyricsPopOutVerticalMove(from: window.frame.minY)
+                        move.add(to: frame.minY, at: CACurrentMediaTime())
+                        verticalMove = move
+                    }
+                }
+            }
+            pending = (frame.origin, width, drag.edges)
+            if !shownThisRefresh { showPending() }
+            startRefresh()
+        }
+
+        /// Shows the width and the window's place the drag last asked for. Only a dragged left side
+        /// or top edge moves the window: from the others it stays where a new size placed it (up,
+        /// to keep a growing glass on the screen), and while it moves with a new size, its height
+        /// on the screen is the move's.
+        private func showPending() {
+            guard let window, let pending else { return }
+            self.pending = nil
+            shownThisRefresh = true
+            LyricsPopOutSizeStore.shared.width = pending.width
+            var origin = window.frame.origin
+            if pending.edges.contains(.left) { origin.x = pending.origin.x }
+            if pending.edges.contains(.top), verticalMove == nil { origin.y = pending.origin.y }
+            if origin != window.frame.origin { window.setFrameOrigin(origin) }
+        }
+
+        /// Runs the refreshes from the press on, so the first move doesn't wait for them to start. The
+        /// display link stays made, paused, for the next drag.
+        private func startRefresh() {
+            guard refreshTimer == nil, let window else { return }
+            if let refresh {
+                refresh.isPaused = false
+            } else if window.screen != nil {
+                let link = displayLink(target: self, selector: #selector(refreshed(_:)))
+                link.add(to: .main, forMode: .common)
+                refresh = link
+            } else {
+                // A window on no display gets no refreshes: it steps at a display's pace instead.
+                let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.step(showingAt: CACurrentMediaTime()) }
+                }
+                RunLoop.main.add(timer, forMode: .common)
+                refreshTimer = timer
+            }
+        }
+
+        @objc private func refreshed(_ link: CADisplayLink) {
+            step(showingAt: max(link.targetTimestamp, CACurrentMediaTime()))
+        }
+
+        /// One refresh, for the frame that shows at `shows`.
+        private func step(showingAt shows: CFTimeInterval) {
+            shownThisRefresh = false
+            showPending()
+            if let move = verticalMove, let window {
+                window.setFrameOrigin(NSPoint(x: window.frame.minX, y: move.y(at: shows)))
+                if move.hasEnded(at: shows) { verticalMove = nil }
+            }
+            settle()
+        }
+
+        /// Once the drag is over and the window has stopped: no more refreshes, and new sizes place
+        /// the window again.
+        private func settle() {
+            guard drag == nil, verticalMove == nil, pending == nil else { return }
+            refresh?.isPaused = true
+            refreshTimer?.invalidate()
+            refreshTimer = nil
+            shownThisRefresh = false
+            LyricsPopOutWindow.isPlacedByEdgeDrag = false
+        }
     }
 }
 
