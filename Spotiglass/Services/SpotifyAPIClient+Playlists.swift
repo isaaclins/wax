@@ -43,22 +43,11 @@ extension SpotifyAPIClient {
         guard !playlistID.isEmpty else {
             throw SpotifyAPIError.invalidRequest("Playlist ID is required.")
         }
-        let cap = Self.pageCap(max(1, maxPages))
-        var pagesRead = 0
-        var enough = false
-        func countingPages(_ read: [MusicPlaylistTrackItem]) -> Bool {
-            pagesRead += 1
-            enough = isEnough(read)
-            return enough
-        }
-        let items = try await collectPaged(
-            path: "/v1/playlists/\(playlistID)/items", limit: limit, maxPages: cap, until: countingPages
+        let read = try await collectPaged(
+            path: "/v1/playlists/\(playlistID)/items", limit: limit, maxPages: max(1, maxPages), until: isEnough
         ) { (dto: SpotifyPlaylistTrackItemDTO, index) in
             dto.domainModel(position: index)
         }
-        // A page shorter than asked for is the last one, and running out of pages before having
-        // enough or reaching the cap is the end too. A full page that had enough leaves it open.
-        let lastPageShort = items.count < limit * pagesRead
-        return MusicPlaylistTracksRead(items: items, reachedEnd: lastPageShort || (!enough && pagesRead < cap))
+        return MusicPlaylistTracksRead(items: read.items, reachedEnd: read.reachedEnd)
     }
 }

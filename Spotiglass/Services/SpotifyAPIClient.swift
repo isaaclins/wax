@@ -70,10 +70,27 @@ struct SpotifyAPIClient {
         path: String,
         limit: Int,
         maxPages: Int? = nil,
-        until isEnough: ([Domain]) -> Bool = { _ in false },
         transform: (ItemDTO, Int) -> Domain
     ) async throws -> [Domain] {
+        try await collectPaged(
+            path: path, limit: limit, maxPages: maxPages, until: { _ in false }, transform: transform
+        )
+        .items
+    }
+
+    /// Like ``collectPaged(path:limit:maxPages:transform:)``, but stops after the page where
+    /// `isEnough` holds, and says whether Spotify had no page after the last one read. Only the
+    /// missing `next` link shows that: a page can hold fewer items than asked for although more
+    /// follow, since `null` entries are dropped (#1097).
+    func collectPaged<ItemDTO: Decodable, Domain>(
+        path: String,
+        limit: Int,
+        maxPages: Int?,
+        until isEnough: ([Domain]) -> Bool,
+        transform: (ItemDTO, Int) -> Domain
+    ) async throws -> (items: [Domain], reachedEnd: Bool) {
         var offset = 0
+        var reachedEnd = false
         var results: [Domain] = []
         var nextURL: URL?
         var pagesFetched = 0
@@ -102,6 +119,7 @@ struct SpotifyAPIClient {
                 })
 
             pagesFetched += 1
+            reachedEnd = page.next == nil
             if isEnough(results) { break }
             if pagesFetched >= pageCap {
                 Self.logPageCapIfMore(page.next, path: path, maxPages: maxPages)
@@ -121,7 +139,7 @@ struct SpotifyAPIClient {
             offset += page.limit
         } while nextURL != nil
 
-        return results
+        return (results, reachedEnd)
     }
 
     /// Pages any one list reads at most when the caller sets no cap: 2,000 pages of 50 is

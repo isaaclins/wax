@@ -988,12 +988,15 @@ final class CollectionContextMenuTests: XCTestCase {
         )
     }
 
-    /// Spotify: a 120-song playlist whose 100th playable song is on its short last page was
-    /// read to its end, so it counts as the whole playlist; one stopped on a full page doesn't
-    /// (#1097).
-    func testSpotifyReadEndsOnAShortLastPageEvenWhenItHadEnough() async throws {
-        func page(_ range: ClosedRange<Int>, local: Int, offset: Int, last: Bool) -> QueueHTTPClient.Response {
-            let items = range.map { n in
+    /// Spotify: only a page without a `next` link ends the playlist (#1097). A 120-song
+    /// playlist whose 100th playable song is on its last page was read to its end; one that had
+    /// enough on a page with more after it wasn't, even when a `null` entry (which decoding
+    /// drops) left fewer songs than asked for in the pages read.
+    func testSpotifyReadEndsOnlyOnAPageWithoutANextLink() async throws {
+        func page(_ range: ClosedRange<Int>, local: Int, offset: Int, last: Bool, null: Bool = false)
+            -> QueueHTTPClient.Response
+        {
+            var items = range.map { n in
                 let isLocal = n <= local
                 return """
                     {"added_at": null, "is_local": \(isLocal), "item": {"type": "track", "id": "t\(n)",
@@ -1002,35 +1005,47 @@ final class CollectionContextMenuTests: XCTestCase {
                      "uri": "\(isLocal ? "spotify:local:a:b:song\(n):1" : "spotify:track:t\(n)")", "is_local": \(isLocal)}}
                     """
             }
+            if null { items[0] = "null" }
             let next = last ? "null" : "\"https://api.spotify.com/v1/playlists/p/items?offset=\(offset + 50)&limit=50\""
             return .json(
                 """
                 {"href": "items", "limit": 50, "offset": \(offset), "next": \(next), "previous": null,
-                 "total": 120, "items": [\(items.joined(separator: ","))]}
+                 "total": 200, "items": [\(items.joined(separator: ","))]}
                 """)
         }
         func enough(_ read: [MusicPlaylistTrackItem]) -> Bool {
             TrackRowViewModel.numberedPlaylistRows(read).compactMap(\.playableURI).count >= 100
         }
-        func client(local: Int) -> SpotifyAPIClient {
-            SpotifyAPIClient(
-                tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"),
-                httpClient: QueueHTTPClient([
-                    page(1...50, local: local, offset: 0, last: false),
-                    page(51...100, local: local, offset: 50, last: false),
-                    page(101...120, local: local, offset: 100, last: true),
-                ]))
+        func read(_ pages: [QueueHTTPClient.Response]) async throws -> MusicPlaylistTracksRead {
+            let client = SpotifyAPIClient(
+                tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: QueueHTTPClient(pages))
+            return try await client.playlistTracks(
+                playlistID: "p", limit: 50, maxPages: 200, firstPages: 3, until: enough)
         }
 
-        let shortLast = try await client(local: 20).playlistTracks(
-            playlistID: "p", limit: 50, maxPages: 200, firstPages: 3, until: enough)
+        let shortLast = try await read([
+            page(1...50, local: 20, offset: 0, last: false),
+            page(51...100, local: 20, offset: 50, last: false),
+            page(101...120, local: 20, offset: 100, last: true),
+        ])
         XCTAssertEqual(shortLast.items.count, 120)
         XCTAssertTrue(shortLast.reachedEnd)
 
-        let fullPage = try await client(local: 0).playlistTracks(
-            playlistID: "p", limit: 50, maxPages: 200, firstPages: 3, until: enough)
+        let fullPage = try await read([
+            page(1...50, local: 0, offset: 0, last: false),
+            page(51...100, local: 0, offset: 50, last: false),
+        ])
         XCTAssertEqual(fullPage.items.count, 100)
         XCTAssertFalse(fullPage.reachedEnd)
+
+        // 49 + 50 + 50 songs: fewer than three full pages, but the third has a next link.
+        let withNull = try await read([
+            page(1...50, local: 0, offset: 0, last: false, null: true),
+            page(51...100, local: 0, offset: 50, last: false),
+            page(101...150, local: 0, offset: 100, last: false),
+        ])
+        XCTAssertEqual(withNull.items.count, 149)
+        XCTAssertFalse(withNull.reachedEnd)
     }
 
     /// Apple Music reads a playlist's first tracks in one go, not page by page: the shared
