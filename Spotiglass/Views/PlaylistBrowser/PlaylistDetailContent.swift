@@ -152,15 +152,16 @@ struct PlaylistDetailContent: View {
     }
 
     /// Delete on the selected songs (#1066): the songs' menu's Remove, for the songs in list
-    /// order as the menu gets them. Albums have no Remove, so no Delete either.
-    private func deleteSelection(in shownTracks: [TrackRowViewModel]) -> ((Set<String>) -> Void)? {
+    /// order as the menu gets them. Albums have no Remove, so no Delete either. ⌘Delete removes
+    /// them without the question Delete asks in Liked Songs (#1092).
+    private func deleteSelection(in shownTracks: [TrackRowViewModel]) -> ((Set<String>, Bool) -> Void)? {
         guard !detail.playlist.isAlbumDetail else { return nil }
         let browserViewModel = browserViewModel
         let playlistID = detail.playlist.id
-        return { ids in
+        return { ids, withoutAsking in
             let rows = shownTracks.filter { ids.contains($0.id) }
             guard let removal = browserViewModel.deleteKeyRemoval(of: rows, onPage: playlistID) else { return }
-            Task { await browserViewModel.perform(removal) }
+            Task { await browserViewModel.perform(removal, withoutAsking: withoutAsking) }
         }
     }
 

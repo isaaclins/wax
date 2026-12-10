@@ -106,14 +106,16 @@ extension PlaylistBrowserViewModel {
         return .fromPlaylist(playlistRows, playlistID: playlistID)
     }
 
-    /// Runs a Delete key removal as the songs' menu runs its Remove.
-    func perform(_ removal: TrackDeleteKeyRemoval) async {
+    /// Runs a Delete key removal as the songs' menu runs its Remove. `withoutAsking` is ⌘Delete:
+    /// songs leave Liked Songs without the question, as in the Music app (#1092). Playlists
+    /// don't ask either way.
+    func perform(_ removal: TrackDeleteKeyRemoval, withoutAsking: Bool = false) async {
         switch removal {
         case .fromPlaylist(let rows, let playlistID):
             await removeRowsFromPlaylist(
                 rows, playlistID: playlistID, playlistName: playlistsByID[playlistID]?.name ?? "")
         case .fromLikedSongs(let rows):
-            await unfavoriteRows(rows)
+            await unfavoriteRows(rows, confirmed: withoutAsking)
         }
     }
 

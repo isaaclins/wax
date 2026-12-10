@@ -706,6 +706,85 @@ final class DetailSurfaceRegressionTests: XCTestCase {
             "a shift-click on a row after a click on an artist didn't select from the last clicked song")
     }
 
+    /// ⌘Delete on selected songs runs the list's Delete without the question, as in the Music app
+    /// (#1092). It never reached the list: ⌘ keys go to the menus, and the list's Delete only
+    /// takes the plain key. A list with a header and a footer (a playlist page) gets it too, and
+    /// ⇧⌘Delete or a list without Delete (an album) removes nothing.
+    func testCommandDeleteRemovesTheSelectedSongsWithoutAsking() async throws {
+        let tracks = TrackRowViewModel.numberedTopTracks(
+            (0..<6).map {
+                PlaylistBrowsingTestFixtures.fallbackTrack(id: "t\($0)", name: "Track \($0)", artistId: "a")
+            })
+        final class Record {
+            var selection: Set<String> = []
+            var deletes: [(ids: Set<String>, withoutAsking: Bool)] = []
+        }
+        for hasDelete in [true, false] {
+            ViewTestHost.tearDownAll()
+            let record = Record()
+            let view = TrackListSelectionHarness(record: { record.selection = $0 }) { selection in
+                TrackListView(
+                    tracks: tracks,
+                    selection: selection,
+                    rowBuilder: { row in
+                        TrackListRow(
+                            trackNumber: row.listPosition, track: row, playURI: { _ in }, togglePlayPause: {},
+                            isCurrent: false, isPlaying: false, openArtist: { _ in },
+                            drawsRowHighlights: false, isKeyboardFocusable: false, handlesClicks: false
+                        )
+                    },
+                    deleteSelection: hasDelete ? { record.deletes.append(($0, $1)) } : nil,
+                    rowContentKey: AnyHashable("list"),
+                    headerContent: AnyView(Text("Header").frame(height: 40)),
+                    footerContent: AnyView(Text("Footer").frame(height: 40))
+                )
+            }
+            .pinnedItemsStore(pinnedStore())
+            let controller = ViewTestHost.host(view, size: CGSize(width: 700, height: 400), takesClicks: true)
+            let window = try XCTUnwrap(controller.view.window)
+            window.setContentSize(NSSize(width: 700, height: 400))
+            window.orderFrontRegardless()
+            var found: NSTableView?
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: {
+                    found = Self.firstTableView(in: controller.view)
+                    return found.map { $0.numberOfRows >= tracks.count && $0.visibleRect.height > 0 } ?? false
+                }), "the table never showed the songs")
+            let table = try XCTUnwrap(found)
+            await AppKitTestSupport.settle()
+            // A song a few rows down, past the header.
+            table.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: { record.selection.count == 1 && window.firstResponder === table }
+                ),
+                "no song got selected")
+            let selected = record.selection
+
+            func press(_ flags: NSEvent.ModifierFlags) async throws {
+                let event = try XCTUnwrap(
+                    NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: flags,
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, characters: "\u{7F}", charactersIgnoringModifiers: "\u{7F}", isARepeat: false,
+                        keyCode: 51))
+                NSApp.postEvent(event, atStart: false)
+                while let next = NSApp.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) {
+                    NSApp.sendEvent(next)
+                }
+                await AppKitTestSupport.settle()
+            }
+            try await press([.command, .shift])
+            XCTAssertTrue(record.deletes.isEmpty, "⇧⌘Delete removed songs")
+            try await press(.command)
+            if hasDelete {
+                XCTAssertEqual(record.deletes.map(\.ids), [selected], "⌘Delete didn't remove the selected song")
+                XCTAssertEqual(record.deletes.map(\.withoutAsking), [true], "⌘Delete would still ask")
+            } else {
+                XCTAssertTrue(record.deletes.isEmpty, "⌘Delete removed songs from a list without Delete")
+            }
+        }
+    }
+
     /// A right-click on a selection that reaches past the screen acts on every selected song, not
     /// only on the selected rows the table has on screen (#902). SwiftUI hands the menu just the
     /// rows it realized: selecting all 150 songs of a playlist and adding them to another one added
