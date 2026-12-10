@@ -348,10 +348,10 @@ extension PlaylistBrowserViewModel {
     }
 
     /// Keeps the sidebar's "N tracks" in step with an edit, instead of the count the playlist
-    /// had when the list was loaded (#395). Only for providers with their own playlist edits
-    /// (Apple Music); Spotify's counts stay as they were, refreshed with the next playlist load.
+    /// had when the list was loaded (#395), for every service: Spotify's add and move change the
+    /// playlist too, and its next playlist load replaces this count with the server's (#1082).
     func adjustSidebarTrackCountAfterEdit(playlistID: String, by delta: Int) {
-        guard supportedLibraryEdits.contains(.removeFromPlaylist), delta != 0 else { return }
+        guard delta != 0 else { return }
         // A count run that was already reading the library may have the count from before the
         // edit, or one that already has it: either way the playlist is counted again with the
         // edit, and that count replaces this quick one.
