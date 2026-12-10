@@ -272,7 +272,8 @@ final class SpotifyAPIClientErrorsRefreshAndCacheTests: XCTestCase {
             }
             XCTAssertEqual(requiredScopes, ["user-library-modify"])
             XCTAssertEqual(message, "Spotify denied access to this resource.")
-            XCTAssertTrue(details?.contains("PUT https://api.spotify.com/v1/me/tracks") == true)
+            XCTAssertTrue(
+                details?.contains("PUT https://api.spotify.com/v1/me/library?uris=spotify:track:track-1") == true)
             XCTAssertTrue(details?.contains("HTTP 403") == true)
         }
     }

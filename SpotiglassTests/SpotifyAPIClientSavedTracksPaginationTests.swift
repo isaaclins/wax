@@ -96,22 +96,102 @@ final class SpotifyAPIClientSavedTracksPaginationTests: XCTestCase {
         XCTAssertEqual(httpClient.requests.count, 21)
     }
 
-    func testSavedTrackStatusesUsesContainsEndpoint() async throws {
+    /// Spotify removed `GET /v1/me/tracks/contains` in February 2026: the hearts' state is
+    /// asked with track URIs at `/v1/me/library/contains`,
+    /// 40 per request (#1112).
+    func testSavedTrackStatusesAskLibraryContainsWithTrackURIsFortyAtATime() async throws {
+        let ids = (0..<41).map { "t\($0)" }
         let httpClient = QueueHTTPClient([
-            .json("[true, false]")
+            .json("[" + (0..<40).map { $0 == 1 ? "false" : "true" }.joined(separator: ",") + "]"),
+            .json("[false]"),
         ])
         let client = SpotifyAPIClient(
             tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"),
             httpClient: httpClient
         )
 
-        let statuses = try await client.savedTrackStatuses(ids: ["saved-1", "saved-2"])
+        let statuses = try await client.savedTrackStatuses(ids: ids + ["t0"])
 
-        XCTAssertEqual(statuses, [true, false])
+        XCTAssertEqual(statuses.count, 41)
+        XCTAssertEqual(statuses[0], true)
+        XCTAssertEqual(statuses[1], false)
+        XCTAssertEqual(statuses[40], false)
+        XCTAssertEqual(httpClient.requests.map(\.httpMethod), ["GET", "GET"])
         XCTAssertEqual(
-            httpClient.requests.first?.url?.absoluteString,
-            "https://api.spotify.com/v1/me/tracks/contains?ids=saved-1,saved-2"
+            httpClient.requests.map { $0.url?.absoluteString },
+            [
+                "https://api.spotify.com/v1/me/library/contains?uris="
+                    + ids.prefix(40).map { "spotify:track:\($0)" }.joined(separator: ","),
+                "https://api.spotify.com/v1/me/library/contains?uris=spotify:track:t40",
+            ]
         )
+    }
+
+    /// Liking and unliking go to `PUT`/`DELETE /v1/me/library` with track URIs in the query,
+    /// 40 per request, never to the removed `/v1/me/tracks` writes (#1112).
+    func testLikingAndUnlikingSendTrackURIsToTheLibraryFortyAtATime() async throws {
+        let ids = (0..<41).map { "t\($0)" }
+        let expectedURLs = [
+            "https://api.spotify.com/v1/me/library?uris="
+                + ids.prefix(40).map { "spotify:track:\($0)" }.joined(separator: ","),
+            "https://api.spotify.com/v1/me/library?uris=spotify:track:t40",
+        ]
+        for method in ["PUT", "DELETE"] {
+            let httpClient = QueueHTTPClient([.data(Data()), .data(Data())])
+            let client = SpotifyAPIClient(
+                tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"),
+                httpClient: httpClient
+            )
+
+            if method == "PUT" {
+                try await client.saveTracks(ids: ids + [" t3 "])
+            } else {
+                try await client.removeSavedTracks(ids: ids + [" t3 "])
+            }
+
+            XCTAssertEqual(httpClient.requests.map(\.httpMethod), [method, method])
+            XCTAssertEqual(httpClient.requests.map { $0.url?.absoluteString }, expectedURLs, method)
+            XCTAssertEqual(httpClient.requests.map(\.httpBody), [nil, nil], method)
+        }
+    }
+
+    /// The scope check knows the new endpoints, so a session without `user-library-modify` is
+    /// stopped before an unlike goes out and a 403 there still names the scope (#1112).
+    func testLibraryEndpointsCarryTheLikedSongsScopes() throws {
+        let client = SpotifyAPIClient(
+            tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"),
+            httpClient: QueueHTTPClient([])
+        )
+        func requirement(_ method: String, _ path: String) throws -> SpotifyScopeRequirement {
+            var request = URLRequest(url: try XCTUnwrap(URL(string: "https://api.spotify.com" + path)))
+            request.httpMethod = method
+            return client.scopeRequirement(for: request)
+        }
+        let modify = SpotifyScopeRequirement(allOf: ["user-library-modify"])
+        let read = SpotifyScopeRequirement(allOf: ["user-library-read"])
+        XCTAssertEqual(try requirement("PUT", "/v1/me/library?uris=spotify:track:t1"), modify)
+        XCTAssertEqual(try requirement("DELETE", "/v1/me/library?uris=spotify:track:t1"), modify)
+        XCTAssertEqual(try requirement("GET", "/v1/me/library/contains?uris=spotify:track:t1"), read)
+        XCTAssertEqual(try requirement("GET", "/v1/me/tracks?limit=50"), read)
+    }
+
+    func testMissingLibraryModifyScopeStopsAnUnlikeBeforeHTTP() async throws {
+        let httpClient = QueueHTTPClient([])
+        let client = SpotifyAPIClient(
+            tokenProvider: ScopedSpotifyAccessTokenProvider(token: "token", scopes: ["user-library-read"]),
+            httpClient: httpClient
+        )
+
+        do {
+            try await client.removeSavedTracks(ids: ["t1"])
+            XCTFail("Expected the missing library-modify scope to stop the unlike")
+        } catch let error as SpotifyAPIError {
+            guard case .insufficientScope(let requiredScopes, _, _) = error else {
+                return XCTFail("Expected insufficient scope, got \(error)")
+            }
+            XCTAssertEqual(requiredScopes, ["user-library-modify"])
+        }
+        XCTAssertTrue(httpClient.requests.isEmpty)
     }
 
     func testCurrentUserSavedTracksFailsWhenNextOffsetRepeats() async throws {

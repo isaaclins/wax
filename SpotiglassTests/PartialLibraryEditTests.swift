@@ -304,7 +304,7 @@ final class PartialLibraryEditTests: XCTestCase {
             "the open playlist was read again")
     }
 
-    /// `PUT /v1/me/tracks` in batches of 50: the first goes in, the second fails.
+    /// `PUT /v1/me/library` in batches of 40: the first goes in, the second fails.
     func testALikeThatFailsAfterTheFirstBatchMarksOnlyThoseLiked() async {
         let http = RoutedHTTPClient()
         var puts = 0
@@ -320,19 +320,19 @@ final class PartialLibraryEditTests: XCTestCase {
         let client = SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: http)
         let viewModel = PlaylistBrowserViewModel(api: client, cache: DisabledBrowsingCache())
         let rows = TrackRowViewModel.numberedPlaylistRows(
-            (0..<51).map { PlaylistBrowsingTestFixtures.track(id: "t\($0)") })
+            (0..<41).map { PlaylistBrowsingTestFixtures.track(id: "t\($0)") })
 
         await viewModel.favoriteRows(rows)
 
         XCTAssertEqual(
-            viewModel.trackMutationToast?.text.hasPrefix("Added 50 of 51 tracks to Liked Songs."), true,
+            viewModel.trackMutationToast?.text.hasPrefix("Added 40 of 41 tracks to Liked Songs."), true,
             viewModel.trackMutationToast?.text ?? "no note")
         XCTAssertEqual(viewModel.savedTrackStates["t0"], true)
-        XCTAssertEqual(viewModel.savedTrackStates["t49"], true)
-        XCTAssertNil(viewModel.savedTrackStates["t50"], "the song whose request failed is asked again")
+        XCTAssertEqual(viewModel.savedTrackStates["t39"], true)
+        XCTAssertNil(viewModel.savedTrackStates["t40"], "the song whose request failed is asked again")
     }
 
-    /// `DELETE /v1/me/tracks` in batches of 50: the first goes through, the second fails.
+    /// `DELETE /v1/me/library` in batches of 40: the first goes through, the second fails.
     func testAnUnlikeThatFailsAfterTheFirstBatchMarksOnlyThoseUnliked() async {
         let http = RoutedHTTPClient()
         var deletes = 0
@@ -348,18 +348,18 @@ final class PartialLibraryEditTests: XCTestCase {
         let client = SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: http)
         let viewModel = PlaylistBrowserViewModel(api: client, cache: DisabledBrowsingCache())
         let rows = TrackRowViewModel.numberedPlaylistRows(
-            (0..<51).map { PlaylistBrowsingTestFixtures.track(id: "t\($0)") })
-        for index in 0..<51 { viewModel.savedTrackStates["t\(index)"] = true }
+            (0..<41).map { PlaylistBrowsingTestFixtures.track(id: "t\($0)") })
+        for index in 0..<41 { viewModel.savedTrackStates["t\(index)"] = true }
 
         await viewModel.unfavoriteRows(rows)
 
         XCTAssertEqual(deletes, 2)
         XCTAssertEqual(
-            viewModel.trackMutationToast?.text.hasPrefix("Removed 50 of 51 tracks from Liked Songs."), true,
+            viewModel.trackMutationToast?.text.hasPrefix("Removed 40 of 41 tracks from Liked Songs."), true,
             viewModel.trackMutationToast?.text ?? "no note")
         XCTAssertEqual(viewModel.savedTrackStates["t0"], false)
-        XCTAssertEqual(viewModel.savedTrackStates["t49"], false)
-        XCTAssertNil(viewModel.savedTrackStates["t50"], "the song whose request failed is asked again")
+        XCTAssertEqual(viewModel.savedTrackStates["t39"], false)
+        XCTAssertNil(viewModel.savedTrackStates["t40"], "the song whose request failed is asked again")
     }
 
     /// A new playlist with 101 songs: the first 100 go in, the second request answers 503.

@@ -115,7 +115,7 @@ extension PlaylistBrowserViewModel {
     }
 
     /// Returns the cached saved state for a catalog track, if the menu has
-    /// already resolved it with `/v1/me/tracks/contains`.
+    /// already resolved it with `/v1/me/library/contains`.
     func savedTrackState(for id: String) -> Bool? {
         // A provider may know it before any request (#395: an Apple Music library song read as
         // unknown until the lookup came back, so the menu showed a disabled "Add").
