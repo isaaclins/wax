@@ -462,9 +462,25 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     /// such a song with no artists at all (every row of a real playlist, #1060): its artists come
     /// from the catalog song it is a copy of. The rows on screen find theirs together (#1084): their
     /// catalog IDs from one read of the library, their catalog songs in one catalog request.
+    ///
+    /// A song is read through the song its list loaded. One whose list hasn't loaded yet (or that
+    /// the registry let go of) can't be read now, which isn't the same as having nothing to say:
+    /// it answers incomplete, so it is read again later instead of being kept as having no
+    /// artists (#1051).
     func songLinks(uris: [String]) async throws -> [String: MusicSongLinks] {
-        let songs = uris.compactMap { uri in AppleMusicPlayableRegistry.shared.song(for: uri).map { (uri, $0) } }
+        var songs: [(uri: String, song: Song)] = []
+        var notReadableYet: [String] = []
+        for uri in uris {
+            if let song = AppleMusicPlayableRegistry.shared.song(for: uri) {
+                songs.append((uri, song))
+            } else {
+                notReadableYet.append(uri)
+            }
+        }
         var links = try await ownLinks(of: songs)
+        for uri in notReadableYet {
+            links[uri] = MusicSongLinks(artists: [], album: nil, isComplete: false)
+        }
         let withoutArtists = songs.filter { uri, _ in
             links[uri].map { $0.isComplete && $0.artists.isEmpty } ?? false
         }

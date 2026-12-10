@@ -833,6 +833,44 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertEqual(api.songLinksRequestedURIs.filter { $0 == empty }.count, 1, "an empty answer is asked for once")
     }
 
+    /// A saved song read before its list loaded wasn't in the song registry, and that answer was
+    /// remembered as "no artists": its menu offered only the whole credit ("Bad Bunny & RaiNao")
+    /// for good, so the second artist could never be picked. It's read again once its wait is
+    /// over, and the menu then lists both (#1051).
+    func testASongNotReadableYetIsReadAgainAndItsMenuListsBothArtists() async throws {
+        let clock = ManualPlaybackClock()
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        final class Registry { var hasTheSong = false }
+        let registry = Registry()
+        api.songLinksHandler = { _ in
+            guard registry.hasTheSong else { return MusicSongLinks(artists: [], album: nil, isComplete: false) }
+            return MusicSongLinks(
+                artists: [ArtistTapTarget(id: nil, name: "Bad Bunny"), ArtistTapTarget(id: nil, name: "RaiNao")],
+                album: AlbumTapTarget(id: "l.album", name: "DtMF"))
+        }
+        let browser = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache(), menuPreparationClock: clock)
+        let song = savedAppleMusicSong(artists: ["Bad Bunny & RaiNao"], album: "DtMF")
+        let uri = try XCTUnwrap(song.playableURI)
+
+        let early = await browser.songLinks(for: uri)
+        XCTAssertEqual(early.artists, [])
+        XCTAssertNil(browser.knownSongLinks(for: uri), "a song not readable yet was remembered as having no artists")
+
+        // Its list loads, and once its wait is over its row settles again (or its menu is used).
+        registry.hasTheSong = true
+        clock.advance(by: PlaylistBrowserViewModel.songLinkRetryDelay)
+        let read = await browser.songLinks(for: uri)
+        XCTAssertEqual(read.artists.map(\.name), ["Bad Bunny", "RaiNao"])
+        XCTAssertEqual(api.songLinksRequestedURIs, [uri, uri])
+
+        let log = NavigationLog()
+        let menu = songMenu([song], browser: browser, log: log)
+        ViewTestHost.host(menu)
+        try menu.inspect().find(button: "RaiNao").tap()
+        XCTAssertEqual(log.artists.map(\.0), [ArtistTapTarget(id: nil, name: "RaiNao")])
+        XCTAssertNoThrow(try menu.inspect().find(button: "Bad Bunny"))
+    }
+
     /// A read still on its way when the account is signed out answers for the account that was:
     /// it must not land in the next one's menus.
     func testASongReadFromBeforeASignOutIsNotKept() async {
