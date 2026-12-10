@@ -2,6 +2,13 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.225] - 2026-12-10
+
+### Fixed
+
+- Opening an Apple Music playlist sent two small requests for every visible row at once, so a page of 20 to 30 songs caused a burst of 40 to 60 requests. The artist links for a whole page of playlist rows are read in one batch. ([#1084](https://github.com/isaaclins/wax/issues/1084), [#1114](https://github.com/isaaclins/wax/pull/1114))
+- When an artist link lookup failed, for example while offline, the song was looked up again on every hover for the rest of the session. A failed lookup is retried after a wait that doubles with each failure, up to 10 minutes. ([#1084](https://github.com/isaaclins/wax/issues/1084), [#1114](https://github.com/isaaclins/wax/pull/1114))
+
 ## [0.8.224] - 2026-12-10
 
 ### New
