@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.224] - 2026-12-10
+
+### New
+
+- No menu for songs, albums, playlists or artists in Wax had a way to copy a link, so sharing one meant finding it again in the Music or Spotify app. Right-click a song, album, playlist or artist and choose Copy Link to get its public Apple Music or Spotify link, and items with no public link are greyed out with the reason. ([#1067](https://github.com/isaaclins/wax/issues/1067), [#1107](https://github.com/isaaclins/wax/pull/1107))
+
 ## [0.8.223] - 2026-12-10
 
 ### Improved
