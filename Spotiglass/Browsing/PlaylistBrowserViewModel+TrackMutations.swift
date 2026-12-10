@@ -560,7 +560,22 @@ extension PlaylistBrowserViewModel {
         guard !destinationPlaylistID.isEmpty else { return }
         // The source's order or a removal from it is still saving: the positions on screen count
         // from an order the service doesn't have yet (#1121), so the move waits like a drop does.
-        guard !isSavingEdit(of: sourcePlaylistID) else { return }
+        // So does a second Move while an earlier one still waits for its songs to leave (#1123).
+        guard !isSavingEdit(of: sourcePlaylistID), !isMovingSongsOut(of: sourcePlaylistID) else { return }
+        // Positions count in the rows on screen, so the removal names the snapshot those were
+        // read at, taken with them before anything waits: a library refresh may put a newer one
+        // in the sidebar meanwhile (#1123).
+        let sourceSnapshotID =
+            shownPlaylistDetail(sourcePlaylistID)?.playlist.snapshotID
+            ?? playlistsByID[sourcePlaylistID]?.snapshotID
+            ?? knownPlaylistSummariesByID[sourcePlaylistID]?.snapshotID
+        // Until the songs are out of the source, the source takes no drop, no Remove and no other
+        // Move (#1066, #1123).
+        guard
+            let inFlight = startSongRemoval(
+                sourceIsLikedSongs ? [] : rows.map { "\(sourcePlaylistID)/\($0.id)" })
+        else { return }
+        defer { songRemovalsInFlight.subtract(inFlight) }
         guard await ensureEditAllowed(.moveBetweenPlaylists) else { return }
         let session = detailSession
 
@@ -572,7 +587,8 @@ extension PlaylistBrowserViewModel {
             adjustSidebarTrackCountAfterEdit(playlistID: destinationPlaylistID, by: uris.count)
             guard
                 await removeMovedRows(
-                    removals, from: sourcePlaylistID, to: destinationPlaylistID, destinationName: destinationName)
+                    removals, from: sourcePlaylistID, snapshotID: sourceSnapshotID, to: destinationPlaylistID,
+                    destinationName: destinationName)
             else { return }
             invalidateTracksCache(playlistID: destinationPlaylistID)
             await refreshCurrentPlaylistMutationDetail(
@@ -597,7 +613,8 @@ extension PlaylistBrowserViewModel {
             let moved = Array(movable.prefix(partial.completed))
             guard
                 await removeMovedRows(
-                    playlistTrackRemovals(for: moved), from: sourcePlaylistID, to: destinationPlaylistID,
+                    playlistTrackRemovals(for: moved), from: sourcePlaylistID, snapshotID: sourceSnapshotID,
+                    to: destinationPlaylistID,
                     destinationName: destinationName)
             else { return }
             invalidateTracksCache(playlistID: destinationPlaylistID)
@@ -626,19 +643,18 @@ extension PlaylistBrowserViewModel {
 
     /// Takes the songs a move put in the destination out of its source. When that fails, both
     /// playlists read again, the note says the songs may be in both, and this returns false.
-    /// Liked Songs keeps its songs: a move out of it is an add.
+    /// Liked Songs keeps its songs: a move out of it is an add. `snapshotID` is the one the
+    /// source's rows were read at, where the removals' positions hold.
     private func removeMovedRows(
         _ removals: [MusicPlaylistTrackRemoval],
         from sourcePlaylistID: String,
+        snapshotID: String?,
         to destinationPlaylistID: String,
         destinationName: String
     ) async -> Bool {
         guard !sourcePlaylistID.isEmpty, sourcePlaylistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID,
             !removals.isEmpty
         else { return true }
-        let snapshotID =
-            playlistsByID[sourcePlaylistID]?.snapshotID
-            ?? knownPlaylistSummariesByID[sourcePlaylistID]?.snapshotID
         do {
             let newSnapshotID = try await api.removeTracksFromPlaylist(
                 playlistID: sourcePlaylistID,
