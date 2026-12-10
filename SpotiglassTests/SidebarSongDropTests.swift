@@ -324,6 +324,40 @@ final class SidebarSongDropTests: XCTestCase {
         XCTAssertEqual(notes.last, "Added 3 tracks to Road Trip")
     }
 
+    /// An album as long as one read of its songs (a box set) may have more than were read: the
+    /// songs that were read go in, and the note says only the first ones did instead of the plain
+    /// "Added 300 tracks", which read as if the whole album went in.
+    func testAnAlbumLongerThanOneReadSaysOnlyItsFirstSongsWentIn() async {
+        let limit = PlaylistBrowserViewModel.albumSongsReadLimit
+        let songs = (1...limit).map {
+            PlaylistBrowsingTestFixtures.fallbackTrack(id: "s\($0)", name: "Song \($0)", artistId: "artist")
+        }
+        let playlist = PlaylistBrowsingTestFixtures.playlist(id: "X", name: "Road Trip")
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([playlist])], trackResults: [:],
+            albumTracksHandler: { _, _, _ in songs })
+        let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
+        viewModel.currentUserID = playlist.ownerID
+        viewModel.playlistsByID = [playlist.id: playlist]
+
+        await viewModel.addDroppedAlbums([Self.album], playlistID: playlist.id, playlistName: playlist.name)
+
+        XCTAssertEqual(api.addTracksCalls.first?.uris.count, limit)
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text, "Added the first \(limit) songs of “Album” to Road Trip.")
+
+        // One song short of the limit is the whole album.
+        let shorter = PlaylistBrowserViewModel(
+            api: MockBrowsingAPI(
+                playlistResults: [.success([playlist])], trackResults: [:],
+                albumTracksHandler: { _, _, _ in Array(songs.dropLast()) }),
+            cache: MockBrowsingCache())
+        shorter.currentUserID = playlist.ownerID
+        shorter.playlistsByID = [playlist.id: playlist]
+        await shorter.addDroppedAlbums([Self.album], playlistID: playlist.id, playlistName: playlist.name)
+        XCTAssertEqual(shorter.trackMutationToast?.text, "Added \(limit - 1) tracks to Road Trip")
+    }
+
     /// An album whose songs can't be loaded adds nothing and says so, naming both.
     func testAnAlbumWhoseSongsDontLoadAddsNothingAndSaysSo() async {
         let playlist = PlaylistBrowsingTestFixtures.playlist(id: "X", name: "Road Trip")

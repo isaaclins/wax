@@ -473,17 +473,22 @@ extension PlaylistBrowserViewModel {
 
     /// Albums dropped on a playlist row in the sidebar (#1136): their songs go in, in album order,
     /// as if the album's songs had been dragged there. The songs may have to come from the
-    /// service, so a line says at once that the drop arrived.
+    /// service, so a line says at once that the drop arrived. An album longer than one read of
+    /// its songs goes in only up to that read, and the note says so.
     func addDroppedAlbums(_ albums: [PinnedItem], playlistID: String, playlistName: String) async {
         let collections = albums.compactMap { PlayableCollection(pin: $0, artists: []) }.filter { $0.kind == .album }
         guard let first = collections.first else { return }
         let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
+        let title = { (album: PlayableCollection) in UnnamedMusicItem.displayName(album.title, kind: .album) }
         trackMutationToast = .done(
-            LocalizedText(SpotiglassL10n.format("playlist.mutation.addingAlbum", first.title, name.string)))
+            LocalizedText(SpotiglassL10n.format("playlist.mutation.addingAlbum", title(first), name.string)))
         var uris: [String] = []
+        var cutShort: PlayableCollection?
         for album in collections {
             do {
-                uris += try await playableSongs(of: album).uris
+                let songs = try await playableSongs(of: album)
+                uris += songs.uris
+                if songs.total == nil, cutShort == nil { cutShort = album }
             } catch is CancellationError {
                 return
             } catch {
@@ -491,13 +496,21 @@ extension PlaylistBrowserViewModel {
                 trackMutationToast = Self.failureToast(
                     error, while: "loading an album's songs to add them to a playlist",
                     context: [.private("album", album.id)],
-                    SpotiglassL10n.format("playlist.mutation.albumLoadFailed", album.title, name.string))
+                    SpotiglassL10n.format("playlist.mutation.albumLoadFailed", title(album), name.string))
                 return
             }
         }
         guard !Task.isCancelled else { return }
+        let added: ((Int, LocalizedText) -> LocalizedText)? = cutShort.map { album in
+            { count, playlist in
+                LocalizedText(
+                    SpotiglassL10n.format(
+                        "playlist.mutation.addedAlbumFirstOnly", Int64(count), title(album), playlist.string))
+            }
+        }
         await addToPlaylist(
-            uris: uris.filter(LibraryEditableTrackURI.isEditable), playlistID: playlistID, playlistName: playlistName
+            uris: uris.filter(LibraryEditableTrackURI.isEditable), playlistID: playlistID, playlistName: playlistName,
+            addedText: added
         ) { _ in false }
     }
 
@@ -524,8 +537,11 @@ extension PlaylistBrowserViewModel {
 
     /// `selectLeftOut` gets how many songs went in after an add stopped part way, and returns
     /// whether the ones that didn't are selected now.
+    /// `addedText` words the note after everything went in, from how many songs and the
+    /// playlist's name; without it the note is the usual "Added N tracks".
     private func addToPlaylist(
         uris: [String], playlistID: String, playlistName: String,
+        addedText: ((Int, LocalizedText) -> LocalizedText)? = nil,
         selectLeftOut: (Int) -> Bool
     ) async {
         guard !uris.isEmpty else {
@@ -541,12 +557,13 @@ extension PlaylistBrowserViewModel {
             adjustSidebarTrackCountAfterEdit(playlistID: playlistID, by: uris.count)
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
             trackMutationToast = .done(
-                LocalizedText(
-                    SpotiglassL10n.format(
-                        "playlist.mutation.addedToPlaylist",
-                        Int64(uris.count),
-                        name.string
-                    )))
+                addedText?(uris.count, name)
+                    ?? LocalizedText(
+                        SpotiglassL10n.format(
+                            "playlist.mutation.addedToPlaylist",
+                            Int64(uris.count),
+                            name.string
+                        )))
         } catch let partial as MusicLibraryPartialEditError {
             // The songs that went in stay in; the playlist shows them now (#596).
             logPartialEdit(partial, playlistID: playlistID)
