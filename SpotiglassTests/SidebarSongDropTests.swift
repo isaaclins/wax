@@ -389,6 +389,18 @@ final class SidebarSongDropTests: XCTestCase {
 
         XCTAssertEqual(albumPages, 7, "read from the service, not the open page")
         XCTAssertEqual(posted, (0..<songCount).map { "spotify:track:t\($0)" })
+
+        // Add to Queue on the open page still takes its songs as they are, with no read: it puts
+        // in at most 100 songs, all of them on the page.
+        albumPages = 0
+        var queued: [String] = []
+        let collection = try XCTUnwrap(CollectionMenuTarget.album(box, artists: []).playableCollection)
+        await viewModel.enqueueCollection(collection) { uris in
+            queued = uris
+            return QueueEnqueueResult(requested: uris.count, enqueued: uris.count)
+        }
+        XCTAssertEqual(albumPages, 0, "the open page's songs, not a read")
+        XCTAssertEqual(queued, (0..<PlaylistBrowserViewModel.collectionQueueLimit).map { "spotify:track:t\($0)" })
     }
 
     /// An album whose songs can't be loaded adds nothing and says so, naming both.

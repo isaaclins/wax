@@ -476,9 +476,7 @@ struct ArtistDetailContent: View {
         )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(albumAccessibilityLabel(album, pinned: pinned))
-        .draggable(PinnedItemTransfer(item: pinnedItem)) {
-            PinnedItemDragPill(item: pinnedItem)
-        }
+        .pinDraggable(pinnedItem)
         .collectionContextMenu(menuTarget, browserViewModel: browserViewModel)
     }
 

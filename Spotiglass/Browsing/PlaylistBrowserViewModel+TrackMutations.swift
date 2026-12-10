@@ -484,7 +484,7 @@ extension PlaylistBrowserViewModel {
         var uris: [String] = []
         for album in collections {
             do {
-                uris += try await playableSongs(of: album).uris
+                uris += try await wholeAlbumSongURIs(of: album)
             } catch is CancellationError {
                 return
             } catch {
