@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.229] - 2026-12-10
+
+### Improved
+
+- Every song row in a playlist, album, search or Home list redrew whenever the browser redrew for something unrelated, such as a change in the player. The rows did that extra work even though nothing on them had changed. Song rows stay still when the browser redraws for another reason, so lists do less work while music plays. ([#1094](https://github.com/isaaclins/wax/issues/1094), [#1117](https://github.com/isaaclins/wax/pull/1117))
+
 ## [0.8.228] - 2026-12-10
 
 ### Fixed
