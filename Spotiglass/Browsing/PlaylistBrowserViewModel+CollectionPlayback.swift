@@ -188,11 +188,13 @@ extension PlaylistBrowserViewModel {
     }
 
     /// The rows of the playlist's or album's page when it is the page on screen, in the
-    /// service's order (a sorted page's order is the page's own, #1052).
+    /// service's order (a sorted page's order is the page's own, #1052). Not an album page that
+    /// shows as many songs as the page reads: the album may go on past them (#1136).
     private func openPageTracks(of collection: PlayableCollection) -> [TrackRowViewModel]? {
         guard case .playlist(let detail) = detailState.currentValue, detail.playlist.id == collection.id,
             detail.playlist.isAlbumDetail == (collection.kind == .album), !detail.tracks.isEmpty
         else { return nil }
+        if collection.kind == .album, detail.tracks.count >= MusicBrowsingWholeAlbum.albumPageSongLimit { return nil }
         return detail.tracks
     }
 

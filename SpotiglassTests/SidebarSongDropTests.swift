@@ -367,6 +367,27 @@ final class SidebarSongDropTests: XCTestCase {
         XCTAssertEqual(albumPages, 7)
         XCTAssertEqual(posted, (0..<songCount).map { "spotify:track:t\($0)" })
         XCTAssertEqual(viewModel.trackMutationToast?.text, "Added 301 tracks to Road Trip")
+
+        // With the box set's page open, showing the 300 songs an album page reads: the add still
+        // reads the whole album instead of taking the page's songs.
+        let shown = TrackRowViewModel.numberedTopTracks(
+            (0..<MusicBrowsingWholeAlbum.albumPageSongLimit).map {
+                PlaylistBrowsingTestFixtures.fallbackTrack(id: "t\($0)", name: "S", artistId: "artist")
+            })
+        viewModel.detailState = .loaded(
+            .playlist(
+                PlaylistDetailViewModel(
+                    playlist: PlaylistRowViewModel(
+                        albumDisplayName: "Box Set", artistsDisplay: "Artist", totalTrackCount: shown.count,
+                        artworkURL: nil, albumID: "box"),
+                    tracks: shown)))
+        posted = []
+        albumPages = 0
+
+        await viewModel.addDroppedAlbums([box], playlistID: playlist.id, playlistName: playlist.name)
+
+        XCTAssertEqual(albumPages, 7, "read from the service, not the open page")
+        XCTAssertEqual(posted, (0..<songCount).map { "spotify:track:t\($0)" })
     }
 
     /// An album whose songs can't be loaded adds nothing and says so, naming both.

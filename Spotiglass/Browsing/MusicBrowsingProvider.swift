@@ -454,4 +454,7 @@ enum MusicBrowsingWholeAlbum {
     static let pageSize = 50
     /// Only a guard against a service that never says it is done: no real album comes close.
     static let songLimit = 10_000
+    /// The most songs an album page reads: six pages of 50, on Spotify and Apple Music. A page
+    /// that shows this many may not show the whole album.
+    static let albumPageSongLimit = pageSize * 6
 }
