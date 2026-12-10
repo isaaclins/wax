@@ -27,6 +27,13 @@ struct PinnedItemTransfer: Codable, Equatable, Hashable, Transferable {
         ProxyRepresentation(exporting: { SongDragTransfer(uri: $0.item.spotifyURI ?? "") })
             .exportingCondition { $0.item.kind == .track && $0.item.spotifyURI != nil }
     }
+
+    /// The items a drag carries on `pasteboard`, one per dragged row, as the drag wrote them. The
+    /// sidebar's pin drop reads these: for a song dragged out of a track list, the item providers
+    /// SwiftUI hands the drop carry no types at all, so a song never pinned (#1081).
+    static func items(on pasteboard: NSPasteboard) -> [PinnedItemTransfer] {
+        DragPasteboard.decode(PinnedItemTransfer.self, as: .spotiglassPinnedItem, on: pasteboard)
+    }
 }
 
 /// A dragged song as a playlist row in the sidebar takes it: drop it there to add it (#1058).
@@ -40,10 +47,18 @@ struct SongDragTransfer: Codable, Equatable, Transferable {
 
     /// The songs a drag carries on `pasteboard`, one per dragged row, as the drag wrote them.
     static func songs(on pasteboard: NSPasteboard) -> [SongDragTransfer] {
-        let type = NSPasteboard.PasteboardType(UTType.spotiglassSong.identifier)
+        DragPasteboard.decode(SongDragTransfer.self, as: .spotiglassSong, on: pasteboard)
+    }
+}
+
+private enum DragPasteboard {
+    /// Every item on `pasteboard` that carries `type`, decoded from the JSON the drag's
+    /// `CodableRepresentation` wrote.
+    static func decode<T: Decodable>(_: T.Type, as type: UTType, on pasteboard: NSPasteboard) -> [T] {
+        let pasteboardType = NSPasteboard.PasteboardType(type.identifier)
         return (pasteboard.pasteboardItems ?? []).compactMap { item in
-            // try?: an item that isn't one of our songs is just not a song to add.
-            item.data(forType: type).flatMap { try? JSONDecoder().decode(SongDragTransfer.self, from: $0) }
+            // try?: an item that isn't one of ours is just not one to take.
+            item.data(forType: pasteboardType).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
         }
     }
 }

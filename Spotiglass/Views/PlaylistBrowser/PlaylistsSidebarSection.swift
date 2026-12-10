@@ -124,6 +124,7 @@ struct PlaylistsSidebarSectionContent: View {
         }
         .id(SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID)
         .tag(SidebarSelection.likedSongs)
+        .modifier(SidebarPinDropTarget())
     }
 
     private func playlistSidebarRow(playlist: PlaylistRowViewModel) -> some View {
@@ -155,8 +156,8 @@ struct PlaylistsSidebarSectionContent: View {
             PinnedItemDragPill(item: .playlist(summary))
         }
         // Songs dropped on a playlist the account can edit go into it, as with Add to Playlist
-        // (#1058). This row takes nothing else: an album, an artist, or a song over a playlist
-        // that doesn't take it, falls through to the sidebar list's own drop, which pins it.
+        // (#1058). Anything else dropped on the row (an album, an artist, a playlist, a song on a
+        // playlist that doesn't take songs) is pinned, as on every sidebar row (#1081).
         .modifier(
             PlaylistRowSongDrop(isOn: viewModel.acceptsSongDrops(playlistID: playlist.id)) { [viewModel] songs in
                 Task {
@@ -240,11 +241,13 @@ struct PlaylistsSidebarSectionContent: View {
 
 /// Takes songs dropped on a playlist row (#1058). While songs are over it, the sidebar marks the
 /// row with the system's drop highlight, as Music and Finder do; a highlight of our own drew
-/// under it and never showed. Off for playlists the account can't edit: nothing lights up there,
-/// and a drop pins as anywhere else on the sidebar.
+/// under it and never showed. Off for playlists the account can't edit: a drop there pins, as
+/// anywhere else on the sidebar. A drag that carries no songs (an album, an artist, a playlist)
+/// pins on these rows too (#1081).
 private struct PlaylistRowSongDrop: ViewModifier {
     let isOn: Bool
     let add: ([SongDragTransfer]) -> Void
+    @Environment(\.sidebarPinDrop) private var pin
 
     func body(content: Content) -> some View {
         if isOn {
@@ -253,14 +256,18 @@ private struct PlaylistRowSongDrop: ViewModifier {
                 // of a track list, the providers SwiftUI hands the drop carry no types at all, so
                 // `dropDestination(for: SongDragTransfer.self)` always got an empty list and the
                 // drop did nothing.
-                .onDrop(of: [.spotiglassSong], isTargeted: nil) { _ in
-                    let songs = SongDragTransfer.songs(on: NSPasteboard(name: .drag))
-                    guard !songs.isEmpty else { return false }
-                    add(songs)
-                    return true
+                .onDrop(of: [.spotiglassSong, .spotiglassPinnedItem], isTargeted: nil) { providers in
+                    let pasteboard = NSPasteboard(name: .drag)
+                    let songs = SongDragTransfer.songs(on: pasteboard)
+                    if !songs.isEmpty {
+                        add(songs)
+                        return true
+                    }
+                    guard let pin else { return false }
+                    return SidebarPinDrop.take(providers, pasteboard: pasteboard, pin: pin)
                 }
         } else {
-            content
+            content.modifier(SidebarPinDropTarget())
         }
     }
 }
