@@ -1822,7 +1822,6 @@ extension ListDetailViewsTests {
         isCurrent: Bool,
         isPlaying: Bool,
         store: PinnedItemsStore,
-        surfaceID: String? = nil,
         isSelected: Bool = false
     ) -> some View {
         TrackListRow(
@@ -1833,7 +1832,6 @@ extension ListDetailViewsTests {
             isCurrent: isCurrent,
             isPlaying: isPlaying,
             openArtist: { _ in },
-            tracksSurfaceID: surfaceID,
             isSelected: isSelected
         )
         .pinnedItemsStore(store)
