@@ -12103,29 +12103,6 @@
         }
       }
     },
-    "playlist.mutation.addedAlbumFirstOnly": {
-      "comment": "Toast after an album dropped on a playlist went in only up to the most songs one read of an album returns: songs added, the album's name, the playlist's name.",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Added the first %1$lld songs of “%2$@” to %3$@."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se añadieron a %3$@ las primeras %1$lld canciones de «%2$@»."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die ersten %1$lld Titel aus „%2$@“ zu %3$@ hinzugefügt."
-          }
-        }
-      }
-    },
     "playlist.mutation.albumLoadFailed": {
       "comment": "Toast when the songs of an album dropped on a playlist couldn't be loaded. The first %@ is the album's name, the second the playlist's.",
       "localizations": {

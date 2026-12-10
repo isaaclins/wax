@@ -324,38 +324,49 @@ final class SidebarSongDropTests: XCTestCase {
         XCTAssertEqual(notes.last, "Added 3 tracks to Road Trip")
     }
 
-    /// An album as long as one read of its songs (a box set) may have more than were read: the
-    /// songs that were read go in, and the note says only the first ones did instead of the plain
-    /// "Added 300 tracks", which read as if the whole album went in.
-    func testAnAlbumLongerThanOneReadSaysOnlyItsFirstSongsWentIn() async {
-        let limit = PlaylistBrowserViewModel.albumSongsReadLimit
-        let songs = (1...limit).map {
-            PlaylistBrowsingTestFixtures.fallbackTrack(id: "s\($0)", name: "Song \($0)", artistId: "artist")
+    /// A box set longer than the album page reads (six pages of 50): every song goes in, read page
+    /// after page from Spotify until it says there are no more. Before, the songs past 300 were
+    /// left out and the note still said "Added 300 tracks".
+    func testDroppingAnAlbumLongerThanSixPagesAddsEverySong() async throws {
+        let songCount = 301
+        let http = RoutedHTTPClient()
+        var posted: [String] = []
+        var albumPages = 0
+        http.route = { request in
+            let url = request.url
+            if request.httpMethod == "POST" {
+                let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                posted += body?["uris"] as? [String] ?? []
+                return .json(#"{"snapshot_id": "s2"}"#, statusCode: 201)
+            }
+            guard url?.path == "/v1/albums/box/tracks" else { return .json("{}", statusCode: 404) }
+            albumPages += 1
+            let query = URLComponents(url: url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let offset = Int(query.first { $0.name == "offset" }?.value ?? "0") ?? 0
+            let ids = (offset..<min(offset + 50, songCount)).map { "t\($0)" }
+            let items = ids.map {
+                #"{"id": "\#($0)", "name": "S", "artists": [], "album": {"images": []}, "duration_ms": 1, "explicit": false, "uri": "spotify:track:\#($0)"}"#
+            }
+            let next =
+                offset + 50 < songCount
+                ? "\"https://api.spotify.com/v1/albums/box/tracks?offset=\(offset + 50)&limit=50\"" : "null"
+            return .json(
+                #"{"limit": 50, "offset": \#(offset), "total": \#(songCount), "next": \#(next), "items": [\#(items.joined(separator: ","))]}"#
+            )
         }
+        let client = SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: http)
         let playlist = PlaylistBrowsingTestFixtures.playlist(id: "X", name: "Road Trip")
-        let api = MockBrowsingAPI(
-            playlistResults: [.success([playlist])], trackResults: [:],
-            albumTracksHandler: { _, _, _ in songs })
-        let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
+        let viewModel = PlaylistBrowserViewModel(api: client, cache: DisabledBrowsingCache())
         viewModel.currentUserID = playlist.ownerID
         viewModel.playlistsByID = [playlist.id: playlist]
+        let box = PinnedItem.album(
+            MusicAlbum(id: "box", name: "Box Set", artists: ["Artist"], imageURL: nil, uri: "spotify:album:box"))
 
-        await viewModel.addDroppedAlbums([Self.album], playlistID: playlist.id, playlistName: playlist.name)
+        await viewModel.addDroppedAlbums([box], playlistID: playlist.id, playlistName: playlist.name)
 
-        XCTAssertEqual(api.addTracksCalls.first?.uris.count, limit)
-        XCTAssertEqual(
-            viewModel.trackMutationToast?.text, "Added the first \(limit) songs of “Album” to Road Trip.")
-
-        // One song short of the limit is the whole album.
-        let shorter = PlaylistBrowserViewModel(
-            api: MockBrowsingAPI(
-                playlistResults: [.success([playlist])], trackResults: [:],
-                albumTracksHandler: { _, _, _ in Array(songs.dropLast()) }),
-            cache: MockBrowsingCache())
-        shorter.currentUserID = playlist.ownerID
-        shorter.playlistsByID = [playlist.id: playlist]
-        await shorter.addDroppedAlbums([Self.album], playlistID: playlist.id, playlistName: playlist.name)
-        XCTAssertEqual(shorter.trackMutationToast?.text, "Added \(limit - 1) tracks to Road Trip")
+        XCTAssertEqual(albumPages, 7)
+        XCTAssertEqual(posted, (0..<songCount).map { "spotify:track:t\($0)" })
+        XCTAssertEqual(viewModel.trackMutationToast?.text, "Added 301 tracks to Road Trip")
     }
 
     /// An album whose songs can't be loaded adds nothing and says so, naming both.

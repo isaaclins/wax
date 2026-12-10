@@ -86,6 +86,13 @@ extension SpotifyAPIClient {
         }
     }
 
+    func wholeAlbumTracks(albumID: String, market: String?) async throws -> [MusicTrack] {
+        let pageSize = MusicBrowsingWholeAlbum.pageSize
+        return try await albumTracks(
+            albumID: albumID, market: market, limit: pageSize,
+            maxPages: MusicBrowsingWholeAlbum.songLimit / pageSize)
+    }
+
     /// Single page used by the artist fallback. A selected album never amplifies into multiple HTTP calls.
     func albumTracksFirstPage(albumID: String, market: String?, limit: Int = 10) async throws -> [MusicTrack] {
         try await albumTracksWithMetrics(albumID: albumID, market: market, limit: limit, maxPages: 1).tracks

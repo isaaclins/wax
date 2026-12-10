@@ -137,11 +137,11 @@ extension PlaylistBrowserViewModel {
         }
         switch collection.kind {
         case .album:
-            let tracks = try await albumTracks(albumID: collection.id)
-            let uris = TrackRowViewModel.numberedTopTracks(tracks).compactMap(\.playableURI)
-            // Both services stop reading an album at its first pages: one that filled them may
-            // have more songs, so its size isn't known (#1136).
-            return CollectionSongs(uris: uris, total: tracks.count >= Self.albumSongsReadLimit ? nil : uris.count)
+            // The whole album, not the album page's first six pages: a box set's songs past 300
+            // were left out without a word (#1136).
+            let uris = TrackRowViewModel.numberedTopTracks(try await albumTracks(albumID: collection.id))
+                .compactMap(\.playableURI)
+            return CollectionSongs(uris: uris, total: uris.count)
         case .playlist:
             let summary = playlistsByID[collection.id] ?? knownPlaylistSummariesByID[collection.id]
             if let summary,
@@ -196,15 +196,11 @@ extension PlaylistBrowserViewModel {
         return detail.tracks
     }
 
-    /// The most songs one read of an album returns: six pages of 50, on Spotify and Apple Music.
-    static let albumSongsReadLimit = albumSongsPageSize * 6
-    private static let albumSongsPageSize = 50
-
     private func albumTracks(albumID: String) async throws -> [MusicTrack] {
         // As the album page asks: in the account's market, so Spotify relinks what it can.
         // try?: without the profile the album loads unrelinked, as on the album page.
         let market = try? await api.currentUserProfile().country
-        return try await api.albumTracks(albumID: albumID, market: market, limit: Self.albumSongsPageSize)
+        return try await api.wholeAlbumTracks(albumID: albumID, market: market)
     }
 }
 
