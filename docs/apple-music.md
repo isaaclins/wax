@@ -113,8 +113,8 @@ hidden when it isn't running. If you say no, browsing keeps working and the edit
 hint pointing to System Settings › Privacy & Security › Automation. Every change reaches your other
 devices through iCloud Music Library.
 
-The menu items that Spotify mode doesn't have (Delete playlist…, Add or remove album) appear only
-for a provider that supports them (`MusicLibraryEdits`). Remove from this playlist is in both: on
+Delete playlist… appears only for a provider that supports it (`MusicLibraryEdits`), so Spotify's
+menus don't have it. Remove from this playlist and Add or remove album are in both; Remove is on
 your own playlists, and in Spotify also on the ones you collaborate on.
 
 **Removing from the library asks first.** Liked Songs are your library, so removing a song from

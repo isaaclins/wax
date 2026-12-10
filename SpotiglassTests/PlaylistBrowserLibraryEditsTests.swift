@@ -365,7 +365,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
 
         let delete = try XCTUnwrap(
             try listDelete(onPageOf: detail, viewModel: viewModel), "my Spotify playlist's list has no Delete")
-        delete([rows[0].id, rows[2].id])
+        delete([rows[0].id, rows[2].id], false)
 
         let happened = await AppKitTestSupport.settle(until: { viewModel.trackMutationToast != nil })
         XCTAssertTrue(happened, "Delete removed nothing from my Spotify playlist")
