@@ -789,6 +789,12 @@ final class LyricsOverlayControllerTests: XCTestCase {
             AppKitTestSupport.pumpRunLoop(until: { geometry.last == finalGeometry }),
             "the lyrics never reported their real size: \(String(describing: geometry.last))")
         let scrollView = try XCTUnwrap(Self.firstScrollView(in: controller.view))
+        // Where the list was after each step, for a failure on CI to show what happened.
+        var steps: [String] = []
+        func note(_ step: String) {
+            let visible = scrollView.contentView.bounds
+            steps.append("\(step): top \(Int(visible.minY)) of \(Int(visible.height)), line \(showing.activeLine)")
+        }
         func isCentred() -> Bool {
             // In the list: half its visible height of room before the first line, then the lines.
             let visible = scrollView.contentView.bounds
@@ -798,15 +804,17 @@ final class LyricsOverlayControllerTests: XCTestCase {
         XCTAssertTrue(
             AppKitTestSupport.pumpRunLoop(until: isCentred),
             "the lyrics didn't open on the current line: \(scrollView.contentView.bounds)")
+        note("opened")
 
-        // Until the next line starts, opened lyrics put the current line back in the middle each
-        // time the list changes size (#644). On CI such a change still came after the scroll
-        // below and undid it (#968). The next line starting ends that; once the list sits on the
-        // new line, nothing asked for while opening is left to land.
+        // Until the next line starts (or the user scrolls), opened lyrics put the current line back
+        // in the middle each time the list changes size (#644). On CI such a change still came
+        // after the scroll below and undid it (#968). The next line starting ends that; once the
+        // list sits on the new line, nothing asked for while opening is left to land.
         showing.activeLine += 1
         XCTAssertTrue(
             AppKitTestSupport.pumpRunLoop(until: isCentred),
             "the lyrics didn't follow the next line: \(scrollView.contentView.bounds)")
+        note("next line")
 
         // Scrolled to the top, far from the current line, through the list's own scrolling (a
         // scroll of the AppKit view under it, as before, was taken back by the list's position).
@@ -814,20 +822,26 @@ final class LyricsOverlayControllerTests: XCTestCase {
         proxy.scrollTo(0, anchor: .top)
         XCTAssertTrue(
             AppKitTestSupport.pumpRunLoop(until: { scrollView.contentView.bounds.minY <= size.height }),
-            "the lyrics didn't scroll to the top: \(scrollView.contentView.bounds)")
-        // A size change from here on, like the late one on CI, leaves the list where it is.
-        let window = try XCTUnwrap(controller.view.window)
-        window.setContentSize(CGSize(width: size.width, height: size.height + ReopenProbeLyrics.lineHeight))
+            "the lyrics didn't scroll to the top: \(steps)")
+        // The list reports the new place itself once its own scrolling took it in.
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: {
+                abs((geometry.offset ?? -1) - scrollView.contentView.bounds.minY) < 0.5
+            }),
+            "the lyrics didn't report their scroll to the top: \(String(describing: geometry.offset)) \(steps)")
+        note("scrolled to the top")
         AppKitTestSupport.settle()
-        XCTAssertFalse(isCentred(), "scrolling to the top left the current line in the middle")
+        note("settled")
+        XCTAssertFalse(isCentred(), "scrolling to the top left the current line in the middle: \(steps)")
         showing.isShowing = false
         AppKitTestSupport.settle()
-        XCTAssertFalse(isCentred(), "closing alone scrolled the lyrics")
+        note("closed")
+        XCTAssertFalse(isCentred(), "closing alone scrolled the lyrics: \(steps)")
 
         showing.isShowing = true
-        XCTAssertTrue(
-            AppKitTestSupport.pumpRunLoop(until: isCentred),
-            "opened again, the lyrics are where they were scrolled before closing: \(scrollView.contentView.bounds)")
+        let reopened = AppKitTestSupport.pumpRunLoop(until: isCentred)
+        note("opened again")
+        XCTAssertTrue(reopened, "opened again, the lyrics are where they were scrolled before closing: \(steps)")
     }
 
     private static func firstScrollView(in view: NSView) -> NSScrollView? {
@@ -986,6 +1000,9 @@ private final class ReopenProbeGeometry {
 
     private(set) var last: Sizes?
     func note(_ sizes: Sizes) { last = sizes }
+    /// How far down the list last reported itself scrolled.
+    private(set) var offset: CGFloat?
+    func note(offset: CGFloat) { self.offset = offset }
 }
 
 /// The real lyrics list, opened on line 30 of 60, kept built while it is closed.
@@ -1013,6 +1030,9 @@ private struct ReopenProbeLyrics: View {
             .init(visible: $0.containerSize.height, content: $0.contentSize.height)
         } action: { _, sizes in
             geometry.note(sizes)
+        }
+        .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) { _, offset in
+            geometry.note(offset: offset)
         }
         .environment(\.lyricsAreShowing, showing.isShowing)
     }
