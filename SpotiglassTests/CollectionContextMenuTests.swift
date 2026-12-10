@@ -830,10 +830,108 @@ final class CollectionContextMenuTests: XCTestCase {
         XCTAssertEqual(queued.count, PlaylistBrowserViewModel.collectionQueueLimit)
         XCTAssertEqual(queued.first, "spotify:track:t1")
         XCTAssertEqual(queued.last, "spotify:track:t\(PlaylistBrowserViewModel.collectionQueueLimit)")
+        // The library says 12 songs, fewer than were read: that size is stale, so none is named
+        // rather than the 150 that were read (#1095).
         XCTAssertEqual(
             viewModel.trackMutationToast?.text,
-            "Added the first \(PlaylistBrowserViewModel.collectionQueueLimit) songs of “Road Trip” to the queue (it has 150)."
+            "Added the first \(PlaylistBrowserViewModel.collectionQueueLimit) songs of “Road Trip” to the queue."
         )
+    }
+
+    /// A 2,000-song Search playlist that isn't in the library and was never opened: only its
+    /// first pages are read, and the line named those as its size ("it has 150"). The card
+    /// knows the real size (#1095).
+    func testAddToQueueOfALongSearchPlaylistNamesTheSizeTheCardKnows() async throws {
+        let searchPlaylist = MusicPlaylistSummary(
+            id: "found", name: "Workout Mix", ownerID: "someone", ownerName: "Someone", imageURL: nil,
+            trackCount: 2000, snapshotID: "s9")
+        let firstPages = (1...150).map { PlaylistBrowsingTestFixtures.track(id: "t\($0)") }
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([ownPlaylist])], trackResults: [searchPlaylist.id: [.success(firstPages)]])
+        let viewModel = makeBrowserViewModel(api: api)
+        await viewModel.load()
+        XCTAssertNil(viewModel.playlistsByID[searchPlaylist.id], "the playlist must not be in the library")
+        let playlist = try XCTUnwrap(CollectionMenuTarget.playlist(searchPlaylist).playableCollection)
+
+        await viewModel.enqueueCollection(playlist) { uris in
+            QueueEnqueueResult(requested: uris.count, enqueued: uris.count)
+        }
+
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            SpotiglassL10n.format(
+                "browser.collection.queue.firstOnly", Int64(PlaylistBrowserViewModel.collectionQueueLimit),
+                "Workout Mix", Int64(2000)))
+    }
+
+    /// A pinned playlist that isn't in the library names the size its pin kept (#1095).
+    func testAddToQueueOfALongPinnedPlaylistNamesThePinsSize() async throws {
+        let pinned = MusicPlaylistSummary(
+            id: "pinned", name: "Old Favourites", ownerID: "someone", ownerName: "Someone", imageURL: nil,
+            trackCount: 640, snapshotID: "s3")
+        let firstPages = (1...150).map { PlaylistBrowsingTestFixtures.track(id: "t\($0)") }
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([ownPlaylist])], trackResults: [pinned.id: [.success(firstPages)]])
+        let viewModel = makeBrowserViewModel(api: api)
+        let playlist = try XCTUnwrap(CollectionMenuTarget.pinnable(.playlist(pinned)).playableCollection)
+        XCTAssertEqual(playlist.trackCount, 640)
+
+        await viewModel.enqueueCollection(playlist) { uris in
+            QueueEnqueueResult(requested: uris.count, enqueued: uris.count)
+        }
+
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            SpotiglassL10n.format(
+                "browser.collection.queue.firstOnly", Int64(PlaylistBrowserViewModel.collectionQueueLimit),
+                "Old Favourites", Int64(640)))
+    }
+
+    /// A pin keeps the size its playlist had when it was pinned. When the library knows the
+    /// playlist, its size is the one named, even when the pin's is larger (#1095).
+    func testAddToQueueOfALongPinnedPlaylistInTheLibraryNamesTheLibrarysSize() async throws {
+        let whenPinned = MusicPlaylistSummary(
+            id: "shrunk", name: "Old Favourites", ownerID: "someone", ownerName: "Someone", imageURL: nil,
+            trackCount: 2000, snapshotID: "s3")
+        let now = MusicPlaylistSummary(
+            id: "shrunk", name: "Old Favourites", ownerID: "someone", ownerName: "Someone", imageURL: nil,
+            trackCount: 500, snapshotID: "s4")
+        let firstPages = (1...150).map { PlaylistBrowsingTestFixtures.track(id: "t\($0)") }
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([ownPlaylist])], trackResults: [now.id: [.success(firstPages)]])
+        let viewModel = makeBrowserViewModel(api: api)
+        viewModel.playlistsByID[now.id] = now
+        let playlist = try XCTUnwrap(CollectionMenuTarget.pinnable(.playlist(whenPinned)).playableCollection)
+
+        await viewModel.enqueueCollection(playlist) { uris in
+            QueueEnqueueResult(requested: uris.count, enqueued: uris.count)
+        }
+
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            SpotiglassL10n.format(
+                "browser.collection.queue.firstOnly", Int64(PlaylistBrowserViewModel.collectionQueueLimit),
+                "Old Favourites", Int64(500)))
+    }
+
+    /// A long playlist whose size nothing knows: the line leaves the number out (#1095).
+    func testAddToQueueOfALongPlaylistOfUnknownSizeNamesNoSize() async throws {
+        let unknown = MusicPlaylistSummary(
+            id: "unknown", name: "Radio", ownerID: "someone", ownerName: "Someone", imageURL: nil,
+            trackCount: nil, snapshotID: "s0")
+        let firstPages = (1...150).map { PlaylistBrowsingTestFixtures.track(id: "t\($0)") }
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([ownPlaylist])], trackResults: [unknown.id: [.success(firstPages)]])
+        let viewModel = makeBrowserViewModel(api: api)
+        let playlist = try XCTUnwrap(CollectionMenuTarget.playlist(unknown).playableCollection)
+
+        await viewModel.enqueueCollection(playlist) { uris in
+            QueueEnqueueResult(requested: uris.count, enqueued: uris.count)
+        }
+
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            "Added the first \(PlaylistBrowserViewModel.collectionQueueLimit) songs of “Radio” to the queue.")
     }
 
     /// Apple Music without a subscription can't play: the browser hands no playback actions
