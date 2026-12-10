@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.226] - 2026-12-10
+
+### New
+
+- There was no way to save the playing song to Liked Songs from the Playback menu or the keyboard. The heart in the player bar was the only way. The Playback menu, the command palette and the ⌥⇧B shortcut now like or unlike the playing song, doing exactly what the heart does. ([#1064](https://github.com/isaaclins/wax/issues/1064), [#1106](https://github.com/isaaclins/wax/pull/1106))
+
 ## [0.8.225] - 2026-12-10
 
 ### Fixed
