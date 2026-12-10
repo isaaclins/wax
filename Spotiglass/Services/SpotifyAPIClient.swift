@@ -555,6 +555,7 @@ struct SpotifyAPIClient {
         }
 
         // Liked Songs: read with `/v1/me/tracks`, liked and unliked through `/v1/me/library` (#1112).
+        // Saved albums go through `/v1/me/library` too, with the same scopes (#1069).
         if (path == "/v1/me/tracks" || path == "/v1/me/library/contains") && method == "GET" {
             return SpotifyScopeRequirement(allOf: SpotifyAuthConfiguration.requiredSavedTracksReadScopes)
         }

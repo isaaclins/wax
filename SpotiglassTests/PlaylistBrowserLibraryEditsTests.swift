@@ -31,8 +31,11 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         )
     }
 
-    private func makeViewModel(_ api: LibraryEditsMockAPI) async -> PlaylistBrowserViewModel {
-        let viewModel = PlaylistBrowserViewModel(api: api, cache: DisabledBrowsingCache())
+    private func makeViewModel(
+        _ api: LibraryEditsMockAPI, albumStateRetryClock: any PlaybackClock = ContinuousClock()
+    ) async -> PlaylistBrowserViewModel {
+        let viewModel = PlaylistBrowserViewModel(
+            api: api, cache: DisabledBrowsingCache(), albumStateRetryClock: albumStateRetryClock)
         await viewModel.load()
         return viewModel
     }
@@ -49,7 +52,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         viewModel.requestPlaylistDeletion(playlist("pl1", "Mine"))
         XCTAssertNil(viewModel.playlistPendingDeletion)
         await viewModel.loadSavedAlbumState(for: "album")
-        XCTAssertNil(viewModel.savedAlbumState(for: "album"))
+        XCTAssertNil(viewModel.albumLibraryState(for: "album"))
         XCTAssertEqual(api.calls, [])
     }
 
@@ -555,16 +558,244 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         api.albumSaved = false
         let viewModel = await makeViewModel(api)
         await viewModel.loadSavedAlbumState(for: "1440")
-        XCTAssertEqual(viewModel.savedAlbumState(for: "1440"), false)
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .add)
 
         await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
-        XCTAssertEqual(viewModel.savedAlbumState(for: "1440"), true)
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .remove)
         XCTAssertEqual(api.calls.last, "saveAlbums(1440)")
 
         api.error = AppleMusicLibraryEditError.requestFailed
         await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World", confirmed: true)
-        XCTAssertEqual(viewModel.savedAlbumState(for: "1440"), true, "the failed removal goes back")
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .remove, "the failed removal goes back")
         XCTAssertEqual(viewModel.trackMutationToast?.text, SpotiglassL10n.string("appleMusic.edit.error.requestFailed"))
+    }
+
+    /// The album page's header button and its right-click menu read one state (#1069): a save
+    /// from either shows as "In Library" on both at once, before the service answers, and a
+    /// failed save puts both back to "Add" with a message.
+    func testTheAlbumHeaderButtonAndMenuShowASaveAtOnceAndGoBackWhenItFails() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.albumSaved = false
+        let viewModel = await makeViewModel(api)
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .unavailable, "not known yet: shown, not pressable")
+        await viewModel.loadSavedAlbumState(for: "1440")
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .add)
+
+        let gate = LibraryEditsGate()
+        api.albumGate = gate
+        api.error = URLError(.notConnectedToInternet)
+        let saving = Task { await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World") }
+        await settle { viewModel.albumLibraryState(for: "1440") == .remove }
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .remove, "the button changed before the answer")
+        XCTAssertNil(viewModel.trackMutationToast)
+        gate.open()
+        await saving.value
+
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .add)
+        XCTAssertNotNil(viewModel.trackMutationToast, "a failed save says so")
+    }
+
+    /// Spotify saves albums too (#1069), but an album there is not its songs: saving one leaves
+    /// the songs' Liked state alone and doesn't mark the album page's songs.
+    func testSavingAnAlbumOnSpotifyLeavesItsSongsAlone() async {
+        let api = LibraryEditsMockAPI(edits: [.reorderPlaylistTracks, .saveAlbums])
+        let viewModel = await openAlbum(api, saved: [], uriPrefix: "spotify:track:")
+        await viewModel.loadSavedAlbumState(for: "1440")
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .add)
+
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
+
+        XCTAssertEqual(api.calls.last, "saveAlbums(1440)")
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .remove)
+        XCTAssertEqual(markedSongs(viewModel), [])
+        XCTAssertNil(viewModel.pendingLibraryRemoval)
+    }
+
+    /// A quick second press on the album button, while the save is still on its way (#1069): the
+    /// button shows it at once, but the removal goes out only after the save has answered, so the
+    /// two can't reach the service the other way round.
+    func testASecondPressOnTheAlbumButtonWaitsForTheFirstEdit() async {
+        let api = LibraryEditsMockAPI(edits: [.reorderPlaylistTracks, .saveAlbums])
+        api.albumSaved = false
+        let viewModel = await makeViewModel(api)
+        await viewModel.loadSavedAlbumState(for: "1440")
+        let gate = LibraryEditsGate()
+        api.albumGate = gate
+
+        let save = Task { await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World") }
+        await settle { api.startedAlbumCalls == ["saveAlbums(1440)"] }
+        let removal = Task { await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World") }
+        await settle { viewModel.albumLibraryState(for: "1440") == .add }
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .add, "the second press shows at once")
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(api.startedAlbumCalls, ["saveAlbums(1440)"], "the removal waits for the save")
+
+        gate.open()
+        await save.value
+        await removal.value
+        XCTAssertEqual(api.calls, ["saveAlbums(1440)", "removeSavedAlbums(1440)"])
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .add)
+    }
+
+    /// Add, then In Library at once, on a network that fails both (#1069): the button ends where
+    /// the service is (not saved), not where the second press started, and the removal of an
+    /// album that was never saved isn't sent.
+    func testTwoQuickPressesThatBothFailLeaveTheButtonWhereTheServiceIs() async {
+        let api = LibraryEditsMockAPI(edits: [.reorderPlaylistTracks, .saveAlbums])
+        api.albumSaved = false
+        let viewModel = await makeViewModel(api)
+        await viewModel.loadSavedAlbumState(for: "1440")
+        let gate = LibraryEditsGate()
+        api.albumGate = gate
+        api.error = URLError(.timedOut)
+
+        let save = Task { await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World") }
+        await settle { api.startedAlbumCalls == ["saveAlbums(1440)"] }
+        let removal = Task { await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World") }
+        await settle { viewModel.albumLibraryState(for: "1440") == .add }
+        gate.open()
+        await save.value
+        await removal.value
+
+        XCTAssertEqual(api.startedAlbumCalls, ["saveAlbums(1440)"])
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .add)
+        XCTAssertNotNil(viewModel.trackMutationToast, "the failed save says so")
+        XCTAssertTrue(viewModel.albumLibraryEdits.isEmpty)
+    }
+
+    /// Apple Music, while the first save is still on its way: a confirmed removal, then Add again
+    /// (#1069). The first save fails and the last one goes through: the button ends on In Library
+    /// and the album's songs keep the marks the last press gave them; the failure doesn't take
+    /// them away, and the removal between (of an album that wasn't saved) isn't sent.
+    func testAFailedSaveBeforeALaterOneLeavesTheLaterPressesMarks() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.albumSaved = false
+        let viewModel = await openAlbum(api, saved: [])
+        await viewModel.loadSavedAlbumState(for: "1440")
+        let gate = LibraryEditsGate()
+        api.albumGate = gate
+        api.failingAlbumCalls = 1
+
+        let first = Task { await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World") }
+        await settle { api.startedAlbumCalls == ["saveAlbums(1440)"] }
+        let removal = Task {
+            await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World", confirmed: true)
+        }
+        await settle { viewModel.albumLibraryState(for: "1440") == .add }
+        let last = Task { await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World") }
+        await settle { viewModel.albumLibraryState(for: "1440") == .remove }
+        gate.open()
+        await first.value
+        await removal.value
+        await last.value
+
+        XCTAssertEqual(api.startedAlbumCalls, ["saveAlbums(1440)", "saveAlbums(1440)"])
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .remove)
+        XCTAssertEqual(markedSongs(viewModel), ["Song 101", "Song 102", "Song 103"])
+    }
+
+    /// Liking a song on an album page in Apple Music, where it may change the album's saved state
+    /// (#1069): the album is asked again at once, so its header button doesn't stay off.
+    func testLikingASongOnAnAlbumPageAsksTheAlbumsStateAgainInAppleMusic() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.albumSaved = false
+        let viewModel = await openAlbum(api, saved: [])
+        await viewModel.loadSavedAlbumState(for: "1440")
+        XCTAssertEqual(api.albumStatusChecks, 1)
+        api.albumSaved = true
+
+        await viewModel.favoriteRows([try albumRow(viewModel, "Song 102")])
+        await settle { viewModel.albumLibraryState(for: "1440") == .remove }
+
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .remove, "known again, not left off")
+        XCTAssertEqual(api.albumStatusChecks, 2)
+    }
+
+    /// On Spotify a song like changes no album (#1069): the button keeps its state and nothing is
+    /// asked again.
+    func testLikingASongOnAnAlbumPageLeavesTheAlbumButtonAloneOnSpotify() async throws {
+        let api = LibraryEditsMockAPI(edits: [.reorderPlaylistTracks, .saveAlbums])
+        api.albumSaved = false
+        let viewModel = await openAlbum(api, saved: [], uriPrefix: "spotify:track:")
+        await viewModel.loadSavedAlbumState(for: "1440")
+
+        await viewModel.favoriteRows([try albumRow(viewModel, "Song 102")])
+        for _ in 0..<20 { await Task.yield() }
+
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .add)
+        XCTAssertEqual(api.albumStatusChecks, 1)
+    }
+
+    /// A check whether the album is saved that fails once (#1115): it's tried again 2 s later, and
+    /// the button comes on with the answer instead of staying off until the page is reopened.
+    func testAFailedAlbumCheckIsTriedAgainAndTheButtonComesOn() async {
+        let api = LibraryEditsMockAPI(edits: [.reorderPlaylistTracks, .saveAlbums])
+        api.albumSaved = true
+        api.failingAlbumStatusChecks = 1
+        let clock = ManualPlaybackClock()
+        let viewModel = await makeViewModel(api, albumStateRetryClock: clock)
+
+        let load = Task { await viewModel.loadSavedAlbumState(for: "1440") }
+        let waiting = await clock.waitForSleepers(1)
+        XCTAssertTrue(waiting)
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .unavailable)
+        XCTAssertFalse(viewModel.albumStateCheckFailed(for: "1440"))
+        clock.advance(by: .seconds(2))
+        await load.value
+
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .remove)
+        XCTAssertEqual(api.albumStatusChecks, 2)
+        XCTAssertFalse(viewModel.albumStateCheckFailed(for: "1440"))
+    }
+
+    /// Every try fails (#1115): after the tries 2 s and 6 s later the button stays off and says
+    /// it couldn't find out.
+    func testAnAlbumCheckThatKeepsFailingSaysSo() async {
+        let api = LibraryEditsMockAPI(edits: [.reorderPlaylistTracks, .saveAlbums])
+        api.failingAlbumStatusChecks = 3
+        let clock = ManualPlaybackClock()
+        let viewModel = await makeViewModel(api, albumStateRetryClock: clock)
+
+        let load = Task { await viewModel.loadSavedAlbumState(for: "1440") }
+        var waiting = await clock.waitForSleepers(1)
+        XCTAssertTrue(waiting)
+        clock.advance(by: .seconds(2))
+        waiting = await clock.waitForSleeper(dueAt: clock.now.advanced(by: .seconds(6)))
+        XCTAssertTrue(waiting, "tried again, and waits 6 s before the last try")
+        XCTAssertEqual(api.albumStatusChecks, 2)
+        clock.advance(by: .seconds(6))
+        await load.value
+
+        XCTAssertEqual(api.albumStatusChecks, 3)
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .unavailable)
+        XCTAssertTrue(viewModel.albumStateCheckFailed(for: "1440"))
+    }
+
+    /// Apple Music: Add on the album, then a heart on one of its songs while the save is still on
+    /// its way (#1069). The like has the albums asked again, but this one keeps In Library: Apple
+    /// Music doesn't have it saved yet, and the save sets the state when it's answered.
+    func testALikeWhileAnAlbumSaveIsOnItsWayKeepsTheButtonOnInLibrary() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.albumSaved = false
+        let viewModel = await openAlbum(api, saved: [])
+        await viewModel.loadSavedAlbumState(for: "1440")
+        let gate = LibraryEditsGate()
+        api.albumGate = gate
+
+        let save = Task { await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World") }
+        await settle { api.startedAlbumCalls == ["saveAlbums(1440)"] }
+        await viewModel.favoriteRows([try albumRow(viewModel, "Song 102")])
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .remove, "kept while the save is on its way")
+
+        gate.open()
+        await save.value
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .remove)
+    }
+
+    func testProvidersThatCantSaveAlbumsShowNoAlbumButton() async {
+        let viewModel = await makeViewModel(LibraryEditsMockAPI(edits: [.reorderPlaylistTracks]))
+        XCTAssertNil(viewModel.albumLibraryState(for: "1440"))
     }
 
     // MARK: - Removing from the library asks first
@@ -631,7 +862,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
 
         await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
         XCTAssertEqual(api.calls, [])
-        XCTAssertEqual(viewModel.savedAlbumState(for: "1440"), true, "the menu keeps the state until confirmed")
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .remove, "the menu keeps the state until confirmed")
         guard case .album(let id, let name) = try XCTUnwrap(viewModel.pendingLibraryRemoval) else {
             return XCTFail("expected the album confirmation")
         }
@@ -642,7 +873,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         viewModel.pendingLibraryRemoval = nil
         await viewModel.confirmLibraryRemoval(albumRemoval)
         XCTAssertEqual(api.calls, ["removeSavedAlbums(1440)"])
-        XCTAssertEqual(viewModel.savedAlbumState(for: "1440"), false)
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .add)
 
         await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
         XCTAssertNil(viewModel.pendingLibraryRemoval, "saving needs no confirmation")
@@ -671,17 +902,17 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         api.albumSaved = true
         let viewModel = await makeViewModel(api)
         await viewModel.loadSavedAlbumState(for: "1440")
-        XCTAssertEqual(viewModel.savedAlbumState(for: "1440"), true)
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .remove)
 
         await viewModel.unfavoriteRows([row("11", position: 1)])
         let removal = try XCTUnwrap(viewModel.pendingLibraryRemoval)
         viewModel.pendingLibraryRemoval = nil
         await viewModel.confirmLibraryRemoval(removal)
 
-        XCTAssertNil(viewModel.savedAlbumState(for: "1440"))
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .unavailable)
         api.albumSaved = false
         await viewModel.loadSavedAlbumState(for: "1440")
-        XCTAssertEqual(viewModel.savedAlbumState(for: "1440"), false, "the album menu now offers Add")
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .add, "the album menu now offers Add")
     }
 
     // MARK: - Track counts (#407)
@@ -1060,18 +1291,40 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
         calls.append("deletePlaylist(\(playlistID))")
     }
 
+    /// Holds Add album to library and its removal until `open()`.
+    var albumGate: LibraryEditsGate?
+    /// Album saves and removals as they start, before `albumGate` holds them.
+    private(set) var startedAlbumCalls: [String] = []
+
+    /// The first this many album saves and removals fail, the ones after them go through.
+    var failingAlbumCalls = 0
+
     func saveAlbums(ids: [String]) async throws {
+        startedAlbumCalls.append("saveAlbums(\(ids.joined(separator: ",")))")
+        await albumGate?.wait()
         if let error { throw error }
+        if startedAlbumCalls.count <= failingAlbumCalls { throw URLError(.timedOut) }
         calls.append("saveAlbums(\(ids.joined(separator: ",")))")
     }
 
     func removeSavedAlbums(ids: [String]) async throws {
+        startedAlbumCalls.append("removeSavedAlbums(\(ids.joined(separator: ",")))")
+        await albumGate?.wait()
         if let error { throw error }
+        if startedAlbumCalls.count <= failingAlbumCalls { throw URLError(.timedOut) }
         calls.append("removeSavedAlbums(\(ids.joined(separator: ",")))")
     }
 
+    /// How many times the albums' saved states were asked for.
+    private(set) var albumStatusChecks = 0
+
+    /// The first this many checks whether an album is saved fail.
+    var failingAlbumStatusChecks = 0
+
     func savedAlbumStatuses(ids: [String]) async throws -> [Bool] {
-        ids.map { _ in albumSaved }
+        albumStatusChecks += 1
+        if albumStatusChecks <= failingAlbumStatusChecks { throw URLError(.notConnectedToInternet) }
+        return ids.map { _ in albumSaved }
     }
 
     /// Holds Save to Library until `open()`.

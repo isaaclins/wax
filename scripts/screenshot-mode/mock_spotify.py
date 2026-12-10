@@ -162,6 +162,21 @@ class Library:
     def albums(self):
         return list({t["album"]["id"]: t["album"] for t in self.tracks}.values())
 
+    def saved_albums(self):
+        """The albums in "Your Library": the first twelve until the album page adds or removes one (#1069)."""
+        if not hasattr(self, "_saved_album_ids"):
+            self._saved_album_ids = [a["id"] for a in self.albums()[:12]]
+        by_id = {a["id"]: a for a in self.albums()}
+        return [by_id[i] for i in self._saved_album_ids if i in by_id]
+
+    def set_albums_saved(self, ids, saved):
+        self.saved_albums()
+        for i in ids:
+            if saved and i not in self._saved_album_ids:
+                self._saved_album_ids.insert(0, i)
+            elif not saved and i in self._saved_album_ids:
+                self._saved_album_ids.remove(i)
+
     def player(self):
         now = self.now_playing
         progress = int((time.time() - self.started) * 1000) % now["duration_ms"]
@@ -263,6 +278,12 @@ def sdk_track(t):
 
 # ---------- HTTP ----------
 
+def album_ids_in(url):
+    """The album IDs in a `/v1/me/library` call's `uris` (`spotify:album:<id>,...`)."""
+    uris = urllib.parse.parse_qs(url.query).get("uris", [""])[0].split(",")
+    return [u.rsplit(":", 1)[-1] for u in uris if u.startswith("spotify:album:")]
+
+
 def make_handler(lib):
     base = lib.base
 
@@ -320,7 +341,10 @@ def make_handler(lib):
                          for i, t in enumerate(tracks) if t["uri"] not in lib.unliked]
                 return self.send(200, page(saved, q, base, path))
             if path == "/v1/me/library/contains":
-                return self.send(200, [u not in lib.unliked for u in q.get("uris", [""])[0].split(",")])
+                # Albums answer what the album page saved (#1069); songs start liked (#1112).
+                saved_albums = {"spotify:album:" + a["id"] for a in lib.saved_albums()}
+                return self.send(200, [u in saved_albums if u.startswith("spotify:album:") else u not in lib.unliked
+                                       for u in q.get("uris", [""])[0].split(",")])
             if path.startswith("/v1/playlists/"):
                 playlist = next((p for p in lib.playlists if p["id"] == parts[3]), lib.playlists[0])
                 items = [{"added_at": "2026-09-12T10:00:00Z", "is_local": False, "track": t, "item": t}
@@ -345,7 +369,7 @@ def make_handler(lib):
                 return self.send(200, page(tracks, q, base))
             if path == "/v1/me/albums":
                 saved = [{"added_at": "2026-09-01T10:00:00Z", "album": dict(a, tracks=page([], {}, base))}
-                         for a in lib.albums()[:12]]
+                         for a in lib.saved_albums()]
                 return self.send(200, page(saved, q, base))
             if path == "/v1/me/following":
                 artists = lib.artists()[:12]
@@ -421,6 +445,7 @@ def make_handler(lib):
             if url.path == "/v1/me/library":
                 self.discard_body()
                 lib.unliked.difference_update(urllib.parse.parse_qs(url.query).get("uris", [""])[0].split(","))
+                lib.set_albums_saved(album_ids_in(url), True)  # the album page's Add button (#1069)
                 return self.send(200, b"", "application/json")
             parts = url.path.rstrip("/").split("/")
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -445,7 +470,9 @@ def make_handler(lib):
             if url.path == "/v1/me/tracks":
                 return self.send(404, {"error": {"status": 404, "message": "not in the screenshot mock"}})
             if url.path == "/v1/me/library":
-                lib.unliked.update(urllib.parse.parse_qs(url.query).get("uris", [""])[0].split(","))
+                uris = urllib.parse.parse_qs(url.query).get("uris", [""])[0].split(",")
+                lib.unliked.update(u for u in uris if not u.startswith("spotify:album:"))
+                lib.set_albums_saved(album_ids_in(url), False)
                 return self.send(200, b"", "application/json")
             return self.send(204)
 

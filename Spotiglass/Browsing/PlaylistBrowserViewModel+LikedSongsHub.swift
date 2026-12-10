@@ -45,7 +45,7 @@ extension PlaylistBrowserViewModel {
             savedTrackStates[id] = change.isSaved
             savedTrackStateEdits[id, default: 0] &+= 1
         }
-        savedAlbumStates = [:]
+        forgetSavedAlbumStates()
         if let isSaved = change.isSaved {
             markOpenAlbumRows(Set(change.ids), inLibrary: isSaved)
         }

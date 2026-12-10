@@ -111,11 +111,6 @@
   },
   {
     "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+LibraryEdits.swift",
-    "rule": "catch-drops-error",
-    "code": "} catch {"
-  },
-  {
-    "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+LibraryEdits.swift",
     "rule": "localized-text",
     "code": "(error as? MusicPlaylistChangedElsewhere)?.localizedDescription"
   },

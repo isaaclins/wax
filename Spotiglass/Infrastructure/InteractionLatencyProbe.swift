@@ -106,6 +106,12 @@ final class InteractionLatencyProbe {
         return false
     }
 
+    /// The album page's Add / In Library button's state, when an album page is shown (#1069).
+    private var shownAlbumLibraryState: TrackSelectionLikedState? {
+        guard let detail = browser?.shownPlaylistDetail, detail.playlist.isAlbumDetail else { return nil }
+        return browser?.albumLibraryState(for: detail.playlist.id)
+    }
+
     /// The app's Liked Songs state, which the player bar's heart shows (#1003).
     private var likedSongs: LikedSongsHub? { browser?.likedSongsHub }
     /// The song the player bar's heart is for.
@@ -393,6 +399,41 @@ final class InteractionLatencyProbe {
                     guard let browser = probe.browser else { return nil }
                     probe.press(.l, [.command])
                     return { browser.detailState != .loaded(.home) }
+                }
+            ),
+            Step(
+                id: "album.libraryButton",
+                title: "Click Add / In Library on an album page",
+                // The playing song's album, which ⌘L opens (#1062), once the button knows whether
+                // the album is saved: it is off until then.
+                prepare: { probe in
+                    guard let browser = probe.browser else { return false }
+                    if browser.shownPlaylistDetail?.playlist.isAlbumDetail != true {
+                        guard await probe.showPage(.home) else { return false }
+                        probe.press(.l, [.command])
+                    }
+                    let known = await probe.waitUntil(timeout: 10) { probe in
+                        probe.shownAlbumLibraryState.map { $0 != .unavailable } ?? false
+                    }
+                    browser.trackMutationToast = nil
+                    return known
+                },
+                // Shown once the button turns: it does before the service answers (#1069). The page's
+                // header is a row of a SwiftUI list, which isn't in the in-app accessibility tree, so
+                // the try runs the button's action, as `list.sort` runs the sort picker's.
+                start: { probe in
+                    guard let browser = probe.browser, let album = browser.shownPlaylistDetail?.playlist,
+                        let was = browser.albumLibraryState(for: album.id)
+                    else { return nil }
+                    probe.inputSentAt = CACurrentMediaTime()
+                    Task { await browser.toggleAlbumInLibrary(albumID: album.id, albumName: album.title) }
+                    return { browser.albumLibraryState(for: album.id) != was }
+                },
+                // The service's answer (its note) comes in before the next try, so each try starts
+                // settled; an even number of tries leaves the album as it was.
+                finish: { probe in
+                    _ = await probe.waitUntil { $0.browser?.trackMutationToast != nil }
+                    probe.browser?.trackMutationToast = nil
                 }
             ),
             Step(

@@ -704,8 +704,8 @@ extension PlaylistBrowserViewModel {
             try await editLikedSongsInOrder(ids, isSaved: true, marks: marks) { [api] in
                 try await api.saveTracks(ids: ids, shown: shown)
             }
-            // Albums whose songs these are may have changed too; they load again when shown.
-            savedAlbumStates = [:]
+            // Albums whose songs these are may have changed too (Apple Music); they load again.
+            forgetSavedAlbumStates()
             invalidateLikedSongsCache()
             await refreshLikedSongsDetailAfterMutation()
             trackMutationToast = .done(
@@ -744,8 +744,8 @@ extension PlaylistBrowserViewModel {
             try await editLikedSongsInOrder(ids, isSaved: false, marks: marks) { [api] in
                 try await api.removeSavedTracks(ids: ids)
             }
-            // Albums whose songs these are may have changed too; they load again when shown.
-            savedAlbumStates = [:]
+            // Albums whose songs these are may have changed too (Apple Music); they load again.
+            forgetSavedAlbumStates()
             invalidateLikedSongsCache()
             recountPlaylistTracksAfterLibraryRemoval()
             await refreshLikedSongsDetailAfterMutation()
@@ -897,7 +897,7 @@ extension PlaylistBrowserViewModel {
     /// A like or unlike that stopped part way (``recordPartialLikedSongsEdit(_:ids:isSaved:marks:)``
     /// wrote which songs changed): Liked Songs reloads (#596) and says how far it got.
     private func showPartialLikedSongsEdit(_ partial: MusicLibraryPartialEditError, isSaved: Bool) async {
-        savedAlbumStates = [:]
+        forgetSavedAlbumStates()
         invalidateLikedSongsCache()
         await refreshLikedSongsDetailAfterMutation()
         let operation: PlaylistMutationOperation = isSaved ? .addToLikedSongs : .removeFromLikedSongs

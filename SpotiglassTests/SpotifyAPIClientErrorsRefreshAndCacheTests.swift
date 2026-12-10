@@ -251,6 +251,77 @@ final class SpotifyAPIClientErrorsRefreshAndCacheTests: XCTestCase {
         XCTAssertTrue(httpClient.requests.isEmpty)
     }
 
+    /// Spotify's album page saves, removes and checks the album in "Your Library" (#1069) through
+    /// `/v1/me/library`: the `/v1/me/albums` writes and `contains` are gone for development-mode apps.
+    func testSavedAlbumCallsUseSpotifysAlbumLibraryEndpoints() async throws {
+        let httpClient = QueueHTTPClient([
+            .json("[false]"),
+            .json("", statusCode: 200),
+            .json("", statusCode: 200),
+        ])
+        let client = SpotifyAPIClient(
+            tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"),
+            httpClient: httpClient
+        )
+
+        let statuses = try await client.savedAlbumStatuses(ids: ["album-1"])
+        try await client.saveAlbums(ids: ["album-1"])
+        try await client.removeSavedAlbums(ids: ["album-1"])
+
+        XCTAssertEqual(statuses, [false])
+        XCTAssertEqual(
+            httpClient.requests.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")?\($0.url?.query ?? "")" },
+            [
+                "GET /v1/me/library/contains?uris=spotify:album:album-1",
+                "PUT /v1/me/library?uris=spotify:album:album-1",
+                "DELETE /v1/me/library?uris=spotify:album:album-1",
+            ])
+    }
+
+    /// `/v1/me/library` takes at most 40 URIs per call; 41 albums go out as 40 and 1.
+    func testSavedAlbumCallsSplitAtSpotifysFortyURILimit() async throws {
+        let httpClient = QueueHTTPClient([
+            .json("[\(Array(repeating: "true", count: 40).joined(separator: ","))]"),
+            .json("[false]"),
+            .json("", statusCode: 200),
+            .json("", statusCode: 200),
+        ])
+        let client = SpotifyAPIClient(
+            tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"),
+            httpClient: httpClient
+        )
+        let ids = (1...41).map { "a\($0)" }
+
+        let statuses = try await client.savedAlbumStatuses(ids: ids)
+        try await client.saveAlbums(ids: ids)
+
+        XCTAssertEqual(statuses, Array(repeating: true, count: 40) + [false])
+        let uriCounts = httpClient.requests.map { request in
+            URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
+                .first { $0.name == "uris" }?.value?.split(separator: ",").count ?? 0
+        }
+        XCTAssertEqual(uriCounts, [40, 1, 40, 1])
+    }
+
+    func testSavingAnAlbumWithoutTheLibraryModifyScopeStopsBeforeHTTP() async throws {
+        let httpClient = QueueHTTPClient([])
+        let client = SpotifyAPIClient(
+            tokenProvider: ScopedSpotifyAccessTokenProvider(token: "token", scopes: ["user-library-read"]),
+            httpClient: httpClient
+        )
+
+        do {
+            try await client.saveAlbums(ids: ["album-1"])
+            XCTFail("Expected the missing library-modify scope to stop the request")
+        } catch let error as SpotifyAPIError {
+            guard case .insufficientScope(let requiredScopes, _, _) = error else {
+                return XCTFail("Expected insufficient scope, got \(error)")
+            }
+            XCTAssertEqual(requiredScopes, ["user-library-modify"])
+        }
+        XCTAssertTrue(httpClient.requests.isEmpty)
+    }
+
     func testLibraryWrite403MapsToScopeErrorWithRequestDiagnostics() async throws {
         let httpClient = QueueHTTPClient([
             .json(

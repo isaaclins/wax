@@ -363,6 +363,13 @@ struct PlaylistDetailContent: View {
                         hasPlaybackDevice: hasPlaybackDevice,
                         isAvailable: areHeaderActionsAvailable
                     )
+                    if let albumLibraryState {
+                        AlbumLibraryHeaderButton(
+                            state: albumLibraryState,
+                            checkFailed: browserViewModel.albumStateCheckFailed(for: detail.playlist.id),
+                            toggle: toggleAlbumLibrary
+                        )
+                    }
                     if !detail.playlist.isAlbumDetail, !detail.tracks.isEmpty {
                         PlaylistTrackSortMenu(
                             sort: trackSort,
@@ -387,14 +394,7 @@ struct PlaylistDetailContent: View {
                 deletablePlaylist: deletablePlaylist,
                 onDeletePlaylist: { browserViewModel.requestPlaylistDeletion($0) },
                 albumLibraryState: albumLibraryState,
-                onToggleAlbumLibrary: {
-                    Task {
-                        await browserViewModel.toggleAlbumInLibrary(
-                            albumID: detail.playlist.id,
-                            albumName: detail.playlist.title
-                        )
-                    }
-                }
+                onToggleAlbumLibrary: toggleAlbumLibrary
             )
         )
         .task(id: detail.playlist.id) {
@@ -427,13 +427,16 @@ struct PlaylistDetailContent: View {
 
     /// Add or remove the displayed album, for providers that save albums; `nil` hides the item.
     private var albumLibraryState: TrackSelectionLikedState? {
-        guard detail.playlist.isAlbumDetail,
-            browserViewModel.supportedLibraryEdits.contains(.saveAlbums)
-        else { return nil }
-        switch browserViewModel.savedAlbumState(for: detail.playlist.id) {
-        case .some(true): return .remove
-        case .some(false): return .add
-        case .none: return .unavailable
+        guard detail.playlist.isAlbumDetail else { return nil }
+        return browserViewModel.albumLibraryState(for: detail.playlist.id)
+    }
+
+    private func toggleAlbumLibrary() {
+        Task {
+            await browserViewModel.toggleAlbumInLibrary(
+                albumID: detail.playlist.id,
+                albumName: detail.playlist.title
+            )
         }
     }
 

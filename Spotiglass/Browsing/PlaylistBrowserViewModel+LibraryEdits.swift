@@ -447,21 +447,70 @@ extension PlaylistBrowserViewModel {
 
     // MARK: - Albums
 
-    func savedAlbumState(for albumID: String) -> Bool? {
-        savedAlbumStates[albumID]
+    /// What the album page offers, in its header button and its header menu alike (#1069): both
+    /// read this, so a save or removal from one shows in the other. `nil` when the provider can't
+    /// save albums; `.unavailable` while the album's state is not known yet.
+    func albumLibraryState(for albumID: String) -> TrackSelectionLikedState? {
+        guard supportedLibraryEdits.contains(.saveAlbums) else { return nil }
+        switch savedAlbumStates[albumID] {
+        case .some(true): return .remove
+        case .some(false): return .add
+        case .none: return .unavailable
+        }
     }
 
+    /// After a song was liked or unliked: where saving an album saves its songs (Apple Music), an
+    /// album's saved state may have changed with it, so each is asked again, the album on screen
+    /// at once, so its header button doesn't stay off (#1069). An album with a save or removal
+    /// still going out keeps its state: that edit sets it when it's answered. On Spotify albums
+    /// and Liked Songs are apart, and a like changes no album.
+    func forgetSavedAlbumStates() {
+        guard supportedLibraryEdits.contains(.markSavedSongs) else { return }
+        savedAlbumStates = savedAlbumStates.filter { albumLibraryEdits[$0.key] != nil }
+        albumStateCheckFailures = []
+        guard let album = shownPlaylistDetail?.playlist, album.isAlbumDetail, savedAlbumStates[album.id] == nil
+        else { return }
+        Task { await loadSavedAlbumState(for: album.id) }
+    }
+
+    /// How long a failed check whether an album is saved waits before each try again (#1115).
+    static let albumStateRetryDelays: [Duration] = [.seconds(2), .seconds(6)]
+
+    /// Whether the album's saved state couldn't be found out, after trying again too (#1115).
+    func albumStateCheckFailed(for albumID: String) -> Bool {
+        albumStateCheckFailures.contains(albumID)
+    }
+
+    /// Asks whether the album is saved, unless that's known. A failed check is tried again after
+    /// 2 s and 6 s while the page is open (#1115); after that the button says it couldn't find out.
     func loadSavedAlbumState(for albumID: String) async {
         guard supportedLibraryEdits.contains(.saveAlbums), !albumID.isEmpty, savedAlbumStates[albumID] == nil else {
             return
         }
-        do {
-            let statuses = try await api.savedAlbumStatuses(ids: [albumID])
-            guard !Task.isCancelled, let status = statuses.first else { return }
-            savedAlbumStates[albumID] = status
-        } catch {
-            // Unknown stays unknown; the menu item stays disabled rather than offering the wrong edit.
+        let clock = albumStateRetryClock
+        for attempt in 0...Self.albumStateRetryDelays.count {
+            if attempt > 0 {
+                // try?: the wait only fails when cancelled (the page closed), checked right below.
+                try? await clock.sleep(
+                    until: clock.now.advanced(by: Self.albumStateRetryDelays[attempt - 1]), tolerance: nil)
+                guard !Task.isCancelled, savedAlbumStates[albumID] == nil else { return }
+            }
+            do {
+                let statuses = try await api.savedAlbumStatuses(ids: [albumID])
+                // Known meanwhile (an edit's answer, another check): that one stays.
+                guard !Task.isCancelled, let status = statuses.first, savedAlbumStates[albumID] == nil else { return }
+                albumStateCheckFailures.remove(albumID)
+                savedAlbumStates[albumID] = status
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                SpotiglassLog.info(
+                    .browsing,
+                    "Checking whether an album is saved failed (try \(attempt + 1) of \(Self.albumStateRetryDelays.count + 1)): \(SpotiglassLog.describe(error))"
+                )
+            }
         }
+        albumStateCheckFailures.insert(albumID)
     }
 
     /// Saves the album when it is not in the library, removes it when it is. The menu shows the
@@ -476,19 +525,51 @@ extension PlaylistBrowserViewModel {
         }
         savedAlbumStates[albumID] = !isSaved
         let marks = markOpenAlbumRows(nil, inLibrary: !isSaved, albumID: albumID)
+        // Presses go out one after another (#1069): a quick second press on the header button
+        // would otherwise send its removal while the save is still on its way, and the two could
+        // arrive the other way round. The button shows each press at once all the same.
+        var queue = albumLibraryEdits[albumID] ?? AlbumLibraryEditQueue(confirmed: isSaved)
+        queue.presses += 1
+        let press = queue.presses
+        let previous = queue.last
+        let edit = Task { @MainActor [weak self] in
+            await previous?.value
+            await self?.sendAlbumLibraryEdit(
+                albumID: albumID, albumName: albumName, isSaved: isSaved, press: press, marks: marks)
+        }
+        queue.last = edit
+        albumLibraryEdits[albumID] = queue
+        await edit.value
+        if albumLibraryEdits[albumID]?.presses == press { albumLibraryEdits[albumID] = nil }
+    }
+
+    /// Sends one press's save or removal, once the ones before it have answered. A press that
+    /// asks for what the service already has (a save that failed, then its undo) sends nothing.
+    /// A failure puts the button and the album's song marks back to what the service last
+    /// confirmed, unless a later press is still to go out: that one decides.
+    private func sendAlbumLibraryEdit(
+        albumID: String, albumName: String, isSaved: Bool, press: Int, marks: OpenAlbumMarks?
+    ) async {
+        guard let confirmed = albumLibraryEdits[albumID]?.confirmed, confirmed == isSaved else { return }
         do {
             if isSaved {
                 try await api.removeSavedAlbums(ids: [albumID])
             } else {
                 try await api.saveAlbums(ids: [albumID])
             }
-            // The album's songs changed too; their liked state loads again when a menu needs it.
-            forgetSavedTrackStates()
-            // Which songs, the hearts and the other windows don't know: they ask again (#982).
-            shareLikedSongsEdit(ids: [], isSaved: nil)
-            invalidateLikedSongsCache()
-            if isSaved { recountPlaylistTracksAfterLibraryRemoval() }
-            await refreshLikedSongsDetailAfterMutation()
+            albumLibraryEdits[albumID]?.confirmed = !isSaved
+            // A check that answered while this was on its way may have put the old state back.
+            if albumLibraryEdits[albumID]?.presses == press { savedAlbumStates[albumID] = !isSaved }
+            // Where saving an album saves its songs (Apple Music), the songs changed too; their
+            // liked state loads again when a menu needs it. Spotify keeps albums and Liked Songs apart.
+            if supportedLibraryEdits.contains(.markSavedSongs) {
+                forgetSavedTrackStates()
+                // Which songs, the hearts and the other windows don't know: they ask again (#982).
+                shareLikedSongsEdit(ids: [], isSaved: nil)
+                invalidateLikedSongsCache()
+                if isSaved { recountPlaylistTracksAfterLibraryRemoval() }
+                await refreshLikedSongsDetailAfterMutation()
+            }
             // A nameless album's stand-in is said in the language the note is read in (#571).
             trackMutationToast = .done(
                 LocalizedText(
@@ -497,8 +578,12 @@ extension PlaylistBrowserViewModel {
                         UnnamedMusicItem.displayName(albumName, kind: .album)
                     )))
         } catch {
-            savedAlbumStates[albumID] = isSaved
-            undoOpenAlbumMarks(marks)
+            // A later press already set the button and the songs' marks to what it wants; it
+            // goes out next and decides.
+            if albumLibraryEdits[albumID]?.presses == press {
+                savedAlbumStates[albumID] = isSaved
+                undoOpenAlbumMarks(marks)
+            }
             trackMutationToast = Self.failureToast(error, operation: .saveAlbum)
         }
     }
@@ -516,4 +601,12 @@ extension PlaylistBrowserViewModel {
             await toggleAlbumInLibrary(albumID: id, albumName: name, confirmed: true)
         }
     }
+}
+
+/// One album's saves and removals still going out (#1069): the last one sent, which the next
+/// waits for, how many presses there were, and whether the service last confirmed it saved.
+struct AlbumLibraryEditQueue {
+    var confirmed: Bool
+    var presses = 0
+    var last: Task<Void, Never>?
 }
