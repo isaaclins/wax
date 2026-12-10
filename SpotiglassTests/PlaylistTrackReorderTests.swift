@@ -272,14 +272,14 @@ final class PlaylistTrackReorderTests: XCTestCase {
         }
     }
 
-    func testSpotifyOffersReorderingAndAlbumSavesAndNoOtherNewEdits() {
+    func testSpotifyOffersReorderingRemovingAndAlbumSavesAndNoOtherNewEdits() {
         let client: any MusicBrowsingProvider = SpotifyAPIClient(
             tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"),
             httpClient: QueueHTTPClient([])
         )
-        // Saving albums came with the album page's Add button (#1069); removing from a playlist and
-        // deleting playlists stay as they were.
-        XCTAssertEqual(client.supportedLibraryEdits, [.reorderPlaylistTracks, .saveAlbums])
+        // Saving albums came with the album page's Add button (#1069), removing from a playlist
+        // with #1091; deleting playlists stays as it was.
+        XCTAssertEqual(client.supportedLibraryEdits, [.reorderPlaylistTracks, .removeFromPlaylist, .saveAlbums])
     }
 
     func testSpotifyPlaylistsSayWhenTheyAreCollaborative() throws {

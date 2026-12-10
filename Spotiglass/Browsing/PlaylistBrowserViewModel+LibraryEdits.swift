@@ -15,23 +15,21 @@ enum TrackDeleteKeyRemoval {
 
 /// Library edits only some providers offer (`MusicLibraryEdits`): removing songs from a
 /// playlist, deleting a playlist and saving albums. The menus offer them only when
-/// `supportedLibraryEdits` says so, so Spotify's menus stay as they are.
+/// `supportedLibraryEdits` says so.
 extension PlaylistBrowserViewModel {
     var supportedLibraryEdits: MusicLibraryEdits {
         api.supportedLibraryEdits
     }
 
-    /// True when `playlistID` is one of the signed-in user's own playlists.
-    func isUserOwnedPlaylist(_ playlistID: String?) -> Bool {
-        guard let playlistID, playlistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID,
+    /// Songs come out of the user's own playlists and (Spotify) the ones they collaborate on,
+    /// the same playlists whose songs can be dragged to a new spot (#1091).
+    func canRemoveRows(fromPlaylist playlistID: String?) -> Bool {
+        guard supportedLibraryEdits.contains(.removeFromPlaylist),
+            let playlistID, playlistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID,
             let me = currentUserID, !me.isEmpty,
             let summary = playlistsByID[playlistID] ?? knownPlaylistSummariesByID[playlistID]
         else { return false }
-        return summary.ownerID == me
-    }
-
-    func canRemoveRows(fromPlaylist playlistID: String?) -> Bool {
-        supportedLibraryEdits.contains(.removeFromPlaylist) && isUserOwnedPlaylist(playlistID)
+        return summary.ownerID == me || summary.isCollaborative
     }
 
     /// The user's own playlists can be renamed; Liked Songs and other people's can't. A playlist
@@ -129,6 +127,7 @@ extension PlaylistBrowserViewModel {
         // send them again (#1066).
         guard let inFlight = startSongRemoval(rows.map { "\(playlistID)/\($0.id)" }) else { return }
         defer { songRemovalsInFlight.subtract(inFlight) }
+        guard await ensureEditAllowed(.removeFromPlaylist) else { return }
         let count = removals.reduce(0) { $0 + $1.positions.count }
         do {
             let snapshotID = try await api.removeTracksFromPlaylist(
