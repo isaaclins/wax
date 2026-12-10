@@ -158,8 +158,9 @@ final class PlaylistTrackSortTests: XCTestCase {
         XCTAssertEqual(cache.rows(fewer, sortedBy: .init(key: .title, ascending: false)).map(\.id), ["s2", "s1"])
     }
 
-    /// A plain title's key is worked out on its bytes, which made a 1,000-song pick take 10 ms less
-    /// (#1077): it has to be the key the folding gives, or the order would change with it.
+    /// A plain title's key is worked out on its bytes, part of what made a 1,000-song pick sort in
+    /// 1-4 ms instead of 10 (#1077): it has to be the key the folding gives, or the order would
+    /// change with it.
     func testPlainTitlesGetTheKeysTheFoldingGives() {
         let titles = [
             "Track 2", "TRACK 007", "track 10", "A1b22c333", "0", "000", "Song 12345678901234567",
@@ -176,14 +177,17 @@ final class PlaylistTrackSortTests: XCTestCase {
     func testTheCacheWorksTheKeysOutAgainForNewRows() {
         let cache = PlaylistTrackSortCache()
         let byTitle = PlaylistTrackSort(key: .title)
-        XCTAssertEqual(cache.rows(playlist, sortedBy: byTitle).map(\.id), ["s3", "s5", "s1", "s4", "s2", "local"])
-        XCTAssertEqual(
-            cache.rows(playlist, sortedBy: .init(key: .title, ascending: false)).map(\.id),
-            ["local", "s2", "s4", "s1", "s5", "s3"])
+        let before = TrackRowViewModel.numberedPlaylistRows([
+            song("s1", "Aaa", artist: "U2", album: nil, ms: 1),
+            song("s2", "Bbb", artist: "Zed", album: nil, ms: 1),
+        ])
+        XCTAssertEqual(cache.rows(before, sortedBy: byTitle).map(\.id), ["s1", "s2"])
+        XCTAssertEqual(cache.rows(before, sortedBy: .init(key: .title, ascending: false)).map(\.id), ["s2", "s1"])
 
+        // The same songs, the first one renamed: its old key would keep it first.
         let renamed = TrackRowViewModel.numberedPlaylistRows([
-            song("s1", "zz Last now", artist: "U2", album: nil, ms: 1),
-            song("s2", "Aaa first now", artist: "Zed", album: nil, ms: 1),
+            song("s1", "Zzz", artist: "U2", album: nil, ms: 1),
+            song("s2", "Bbb", artist: "Zed", album: nil, ms: 1),
         ])
         XCTAssertEqual(cache.rows(renamed, sortedBy: byTitle).map(\.id), ["s2", "s1"])
     }

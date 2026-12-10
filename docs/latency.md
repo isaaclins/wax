@@ -106,7 +106,8 @@ first one.
 playlist's own order: a menu runs its own loop, in which the probe doesn't run. It ends at the
 first frame that lists the songs in the new order. A new sort is shown in a new list, with the
 first 100 songs in that frame and the rest right after it. Each column's sort keys are worked out
-once per playlist, plain titles on their bytes, and the sort moves places, not rows: the sort took
+once while the songs stay the same, from the bytes of plain ASCII text, and the sort moves places,
+not rows: the sort took
 about 10 ms of the pick before and 1-4 ms after. 47-51 ms (checked 52-54) on an idle Mac on
 2026-12-10, still listed with #1077: most of the rest is the new list laying out its first screen.
 
