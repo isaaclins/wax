@@ -12,8 +12,8 @@
 //   - selects three songs and drags them onto Gym together,
 //   - presses one row once.
 // After each drop it reads the playlists back from the stand-in: the dropped songs, and only those,
-// must have been added, and Night Drive's order must not have changed. The press must select only
-// the row pressed. Exits 1 at the first drop or press that went wrong.
+// must have been added, and no other playlist (Night Drive's order included) may have changed. The
+// press must select only the row pressed and change no playlist. Exits 1 at the first drop or press that went wrong.
 import AppKit
 import ApplicationServices
 import Foundation
@@ -201,16 +201,27 @@ func drag(from start: CGPoint, to end: CGPoint) {
 
 // MARK: The run
 
-func waitFor(_ what: String, timeout: Double = 6, _ condition: () -> Bool) {
+func waitFor(_ what: @autoclosure () -> String, timeout: Double = 6, _ condition: () -> Bool) {
     let deadline = Date().addingTimeInterval(timeout)
     while !condition() {
-        guard Date() < deadline else { fail(what) }
+        guard Date() < deadline else { fail(what()) }
         pause(0.2)
     }
 }
 
 let order = songs(in: "Night Drive")
 guard order.count == 8 else { fail("Night Drive has \(order.count) songs: run stop, then start, for the sample library") }
+/// Every playlist as it must be now: what it held at the start, plus what each drop added.
+var expected = Dictionary(uniqueKeysWithValues: playlistIDs.keys.map { ($0, songs(in: $0)) })
+
+/// Fails when any playlist differs from `expected`: a drop or press that added or moved a song it
+/// shouldn't have.
+func checkEveryPlaylist(after what: String) {
+    for (playlist, wanted) in expected.sorted(by: { $0.key < $1.key }) {
+        let now = songs(in: playlist)
+        guard now == wanted else { fail("after \(what), \(playlist) is \(now), not \(wanted)") }
+    }
+}
 
 NSRunningApplication(processIdentifier: pid)?.activate()
 pause(1)
@@ -235,13 +246,13 @@ func dropAndCheck(_ dragged: [String], from: String, onto playlist: String) {
     if let already = dragged.first(where: before.contains) {
         fail("\(playlist) already has \(already): run stop, then start, for a fresh sample library")
     }
-    let expected = before + order.filter(dragged.contains)
+    let added = before + order.filter(dragged.contains)
     drag(from: songPoint(from, order: order), to: sidebarRow(playlist))
-    waitFor("dragging \(dragged) onto \(playlist) left it with \(songs(in: playlist)), not \(expected)") {
-        songs(in: playlist) == expected
+    waitFor("dragging \(dragged) onto \(playlist) left it with \(songs(in: playlist)), not \(added)") {
+        songs(in: playlist) == added
     }
-    let now = songs(in: "Night Drive")
-    guard now == order else { fail("after the drop onto \(playlist), Night Drive changed to \(now)") }
+    expected[playlist] = added
+    checkEveryPlaylist(after: "the drop onto \(playlist)")
     print("  \(dragged.joined(separator: " + ")) -> \(playlist): added")
 }
 
@@ -265,5 +276,8 @@ let rowIndex = rows(of: list).firstIndex { row in picked.count == 1 && CFEqual(r
 guard picked.count == 1, rowIndex == order.firstIndex(of: "D.A.N.C.E") else {
     fail("a press on D.A.N.C.E after the drops selected \(picked.count) rows, not that row alone")
 }
-print("  press on D.A.N.C.E: selects that row alone")
+// A press that finished a drag left over would add or move a song a moment later.
+pause(1.5)
+checkEveryPlaylist(after: "the press on D.A.N.C.E")
+print("  press on D.A.N.C.E: selects that row alone, adds and moves nothing")
 print("all drops landed")

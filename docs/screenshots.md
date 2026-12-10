@@ -73,8 +73,8 @@ anything. Without the option, screenshot mode's Apple Music is the stand-in.
 without a click in between: four single songs onto three playlists, then three selected songs onto
 Gym, then one plain press on a row ([`drag_check.swift`](../scripts/screenshot-mode/drag_check.swift)).
 After each drop it reads the playlists back from the stand-in and stops with an error when a drop
-added anything but the dragged songs or Night Drive's order changed; the press must select only its
-row (#1134). A drag between views only runs from the real pointer, so the unit tests can't do this.
+added anything but the dragged songs or any other playlist changed (Night Drive's order too); the
+press must select only its row and change no playlist (#1134). A drag between views only runs from the real pointer, so the unit tests can't do this.
 It needs a fresh `start`, sizes the window so Night Drive's songs fit, and it moves the
 pointer: leave the mouse alone while it runs.
 
