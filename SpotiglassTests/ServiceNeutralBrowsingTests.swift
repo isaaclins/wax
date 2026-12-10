@@ -156,6 +156,8 @@ final class ServiceNeutralBrowsingTests: XCTestCase {
             return XCTFail("Expected a missing scope, got \(String(describing: failure))")
         }
         XCTAssertEqual(Set(missing), Set(SpotifyAuthConfiguration.requiredPlaylistModifyScopes))
+        let removal = await readOnly.missingPermission(for: .removeFromPlaylist)
+        XCTAssertNotNil(removal, "removing songs from a playlist needs the playlist-edit scope too")
         let noScopeNeeded = await readOnly.missingPermission(for: .deletePlaylist)
         XCTAssertNil(noScopeNeeded)
 
@@ -167,7 +169,7 @@ final class ServiceNeutralBrowsingTests: XCTestCase {
                 )))
         for operation: PlaylistMutationOperation in [
             .addToPlaylist, .moveBetweenPlaylists, .renamePlaylist, .createPlaylist, .addToLikedSongs,
-            .removeFromLikedSongs,
+            .removeFromLikedSongs, .removeFromPlaylist,
         ] {
             let allowed = await granted.missingPermission(for: operation)
             XCTAssertNil(allowed, "\(operation)")

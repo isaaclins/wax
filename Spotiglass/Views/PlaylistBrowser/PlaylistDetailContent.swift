@@ -530,7 +530,7 @@ enum TrackOpsMenuAction: Hashable {
     case unpin
     case copyURI
     /// Only for providers that support it (`MusicLibraryEdits.removeFromPlaylist`), on the
-    /// user's own playlists.
+    /// user's own playlists and the ones they collaborate on.
     case removeFromPlaylist
 }
 

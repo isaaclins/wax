@@ -135,7 +135,8 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
 
     /// Delete pressed again while the first removal still waits for the service sends nothing: on
     /// Apple Music the same songs again would take out a second copy or report them missing. The
-    /// menu's Remove and Delete share the guard, and other songs can still go meanwhile.
+    /// menu's Remove and Delete share the guard. Other songs of the playlist wait too: the rows
+    /// still list the first ones, so their positions would count past them (#1119).
     func testASecondRemovalOfTheSameSongsBeforeTheServiceAnswersSendsNothing() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         api.playlists = [playlist("-1", "Spotiglass test")]
@@ -150,21 +151,18 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertTrue(started, "the first removal never started")
         await viewModel.perform(removal)
         await viewModel.removeRowsFromPlaylist([song], playlistID: "-1", playlistName: "Spotiglass test")
+        await viewModel.removeRowsFromPlaylist(
+            [row("-40", position: 2)], playlistID: "-1", playlistName: "Spotiglass test")
         XCTAssertTrue(api.removals.isEmpty, "a second removal went out before the first was answered")
-        let other = Task {
-            await viewModel.removeRowsFromPlaylist(
-                [row("-40", position: 2)], playlistID: "-1", playlistName: "Spotiglass test")
-        }
         gate.open()
         await first.value
-        await other.value
 
-        XCTAssertEqual(Set(api.removals.map(\.uri)), ["applemusic:song:-30", "applemusic:song:-40"])
+        XCTAssertEqual(api.removals.map(\.uri), ["applemusic:song:-30"])
         XCTAssertTrue(viewModel.songRemovalsInFlight.isEmpty)
 
         // Once it answered, the next Delete removes again.
         await viewModel.perform(removal)
-        XCTAssertEqual(api.removals.count, 3)
+        XCTAssertEqual(api.removals.count, 2)
     }
 
     /// In Apple Music's Liked Songs the removal runs after the question: Delete during it asks
@@ -331,6 +329,119 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         ViewTestHost.host(view, size: CGSize(width: 720, height: 520))
         return try view.inspect().find(TrackListView<PlaybackValueReader<TrackRowPlaybackMark, TrackListRow>>.self)
             .actualView().deleteSelection
+    }
+
+    // MARK: - Spotify (#1091)
+
+    private func spotifyPlaylist(_ id: String, owner: String, collaborative: Bool = false) -> MusicPlaylistSummary {
+        MusicPlaylistSummary(
+            id: id, name: "Road trip", ownerID: owner, ownerName: owner, imageURL: nil, trackCount: 3,
+            snapshotID: "snapshot-1", isCollaborative: collaborative)
+    }
+
+    private func spotifyViewModel(
+        _ httpClient: QueueHTTPClient, playlists: [MusicPlaylistSummary],
+        editPermissions: (any MusicLibraryEditPermissions)? = nil
+    ) -> PlaylistBrowserViewModel {
+        let client = SpotifyAPIClient(
+            tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: httpClient)
+        let viewModel = PlaylistBrowserViewModel(
+            api: client, cache: DisabledBrowsingCache(), editPermissions: editPermissions)
+        viewModel.currentUserID = "spotify-me"
+        viewModel.playlistsByID = Dictionary(uniqueKeysWithValues: playlists.map { ($0.id, $0) })
+        return viewModel
+    }
+
+    /// The report: songs selected in my own Spotify playlist, Delete pressed, nothing happened,
+    /// and the song menu had no Remove. Delete now sends the removal to Spotify, by position and
+    /// with the playlist's snapshot, and says so with the same message as Apple Music.
+    func testDeleteOnSelectedSongsOfMySpotifyPlaylistRemovesThem() async throws {
+        let http = QueueHTTPClient([.json(#"{"snapshot_id":"snapshot-1"}"#), .json(#"{"snapshot_id":"snapshot-2"}"#)])
+        let mine = spotifyPlaylist("pl-mine", owner: "spotify-me")
+        let viewModel = spotifyViewModel(http, playlists: [mine])
+        let rows = TrackRowViewModel.numberedPlaylistRows(
+            ["a", "b", "c"].map { PlaylistBrowsingTestFixtures.track(id: $0) })
+        let detail = PlaylistDetailViewModel(playlist: PlaylistRowViewModel(mine), tracks: rows)
+
+        let delete = try XCTUnwrap(
+            try listDelete(onPageOf: detail, viewModel: viewModel), "my Spotify playlist's list has no Delete")
+        delete([rows[0].id, rows[2].id], false)
+
+        let happened = await AppKitTestSupport.settle(until: { viewModel.trackMutationToast != nil })
+        XCTAssertTrue(happened, "Delete removed nothing from my Spotify playlist")
+        XCTAssertEqual(http.requests.count, 2, "the playlist's snapshot, then the removal")
+        let request = try XCTUnwrap(http.requests.last)
+        XCTAssertEqual(request.httpMethod, "DELETE")
+        XCTAssertEqual(request.url?.absoluteString, "https://api.spotify.com/v1/playlists/pl-mine/items")
+        let body = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any])
+        XCTAssertEqual(body["snapshot_id"] as? String, "snapshot-1")
+        let items = try XCTUnwrap(body["items"] as? [[String: Any]])
+        XCTAssertEqual(Set(items.compactMap { $0["uri"] as? String }), ["spotify:track:a", "spotify:track:c"])
+        XCTAssertEqual(Set(items.compactMap { ($0["positions"] as? [Int])?.first }), [0, 2])
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            SpotiglassL10n.format("playlist.mutation.removedFromPlaylist", Int64(2), "Road trip"))
+        XCTAssertEqual(viewModel.playlistsByID["pl-mine"]?.snapshotID, "snapshot-2")
+    }
+
+    /// The rows on screen were read at one snapshot and a library refresh put a newer one in the
+    /// sidebar: their positions only hold at the first, so the removal names that one, as a
+    /// reorder does (Spotify still has it).
+    func testASpotifyRemovalNamesTheSnapshotOfTheRowsOnScreen() async throws {
+        let http = QueueHTTPClient([.json(#"{"snapshot_id":"snapshot-1"}"#), .json(#"{"snapshot_id":"snapshot-3"}"#)])
+        let shown = spotifyPlaylist("pl-mine", owner: "spotify-me")
+        let viewModel = spotifyViewModel(http, playlists: [shown.with(snapshotID: "snapshot-newer")])
+        let rows = TrackRowViewModel.numberedPlaylistRows(
+            ["a", "b", "c"].map { PlaylistBrowsingTestFixtures.track(id: $0) })
+        viewModel.detailState = .loaded(
+            .playlist(PlaylistDetailViewModel(playlist: PlaylistRowViewModel(shown), tracks: rows)))
+
+        await viewModel.removeRowsFromPlaylist([rows[1]], playlistID: "pl-mine", playlistName: "Road trip")
+
+        let request = try XCTUnwrap(http.requests.last, "nothing was sent to Spotify")
+        XCTAssertEqual(request.httpMethod, "DELETE")
+        let body = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any])
+        XCTAssertEqual(body["snapshot_id"] as? String, "snapshot-1")
+    }
+
+    /// Remove is on my own playlists and the ones I collaborate on; someone else's playlist,
+    /// Liked Songs and a playlist the browser doesn't know (Search, an album) have none.
+    func testSpotifyOffersRemoveOnlyWhereIMayEditThePlaylist() {
+        let viewModel = spotifyViewModel(
+            QueueHTTPClient([]),
+            playlists: [
+                spotifyPlaylist("pl-mine", owner: "spotify-me"),
+                spotifyPlaylist("pl-shared", owner: "friend", collaborative: true),
+                spotifyPlaylist("pl-theirs", owner: "friend"),
+            ])
+
+        XCTAssertTrue(viewModel.canRemoveRows(fromPlaylist: "pl-mine"))
+        XCTAssertTrue(viewModel.canRemoveRows(fromPlaylist: "pl-shared"))
+        XCTAssertFalse(viewModel.canRemoveRows(fromPlaylist: "pl-theirs"))
+        XCTAssertFalse(viewModel.canRemoveRows(fromPlaylist: SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID))
+        XCTAssertFalse(viewModel.canRemoveRows(fromPlaylist: "album-or-search"))
+        XCTAssertFalse(viewModel.canRemoveRows(fromPlaylist: nil))
+        XCTAssertFalse(viewModel.supportedLibraryEdits.contains(.deletePlaylist))
+    }
+
+    /// A session authorized without the playlist-edit scope sends nothing and points at Reconnect,
+    /// like adding to a playlist does, instead of Spotify's bare 403.
+    func testASpotifyRemovalWithoutTheEditScopeSendsNothing() async {
+        let http = QueueHTTPClient([])
+        let mine = spotifyPlaylist("pl-mine", owner: "spotify-me")
+        let viewModel = spotifyViewModel(
+            http, playlists: [mine],
+            editPermissions: SpotifyLibraryEditPermissions(
+                scopes: StaticSpotifyScopeProvider(scopes: ["playlist-read-private"])))
+        let rows = TrackRowViewModel.numberedPlaylistRows([PlaylistBrowsingTestFixtures.track(id: "a")])
+
+        await viewModel.removeRowsFromPlaylist(rows, playlistID: "pl-mine", playlistName: "Road trip")
+
+        XCTAssertTrue(http.requests.isEmpty)
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text, SpotiglassL10n.string("playlist.mutation.playlistRequiresReconnect"))
     }
 
     // MARK: - Delete playlist

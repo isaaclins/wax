@@ -77,7 +77,8 @@ final class MusicBrowsingProviderTests: XCTestCase {
                 { try await $0.addTracksToPlaylist(playlistID: "p1", uris: ["spotify:track:t1"]) }
             ),
             (
-                "/v1/playlists/p1/items",
+                // A removal first reads the playlist's snapshot (#1138).
+                "/v1/playlists/p1",
                 {
                     try await $0.removeTracksFromPlaylist(
                         playlistID: "p1",

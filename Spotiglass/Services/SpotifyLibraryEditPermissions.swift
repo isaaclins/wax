@@ -21,13 +21,13 @@ struct SpotifyLibraryEditPermissions: MusicLibraryEditPermissions {
 
     static func requirement(for operation: PlaylistMutationOperation) -> SpotifyScopeRequirement {
         switch operation {
-        case .addToPlaylist, .moveBetweenPlaylists, .renamePlaylist, .reorderPlaylist:
+        case .addToPlaylist, .moveBetweenPlaylists, .renamePlaylist, .reorderPlaylist, .removeFromPlaylist:
             SpotifyScopeRequirement(anyOf: SpotifyAuthConfiguration.requiredPlaylistModifyScopes)
         case .addToLikedSongs, .removeFromLikedSongs, .saveAlbum:
             SpotifyScopeRequirement(allOf: SpotifyAuthConfiguration.requiredSavedTracksModifyScopes)
         case .createPlaylist:
             SpotifyScopeRequirement(allOf: [SpotifyAuthConfiguration.requiredPlaylistModifyScopes[0]])
-        case .generic, .removeFromPlaylist, .deletePlaylist:
+        case .generic, .deletePlaylist:
             SpotifyScopeRequirement()
         }
     }
