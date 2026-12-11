@@ -551,6 +551,7 @@ extension PlaylistBrowserViewModel {
         }
         guard !playlistID.isEmpty else { return }
         guard await ensureEditAllowed(.addToPlaylist) else { return }
+        let account = libraryArrivalGeneration
         // A long playlist the app hasn't saved takes a while to read: a line says at once that
         // the add arrived, until the question or the result replaces it.
         let target = shownPlaylistName(playlistID: playlistID, given: playlistName)
@@ -560,11 +561,14 @@ extension PlaylistBrowserViewModel {
         let duplicates = await positionsAlreadyIn(playlistID: playlistID, of: requested) {
             self.trackMutationToast = adding
         }
+        // Signed out or switched services during the read: this add belongs to the old account.
+        guard account == libraryArrivalGeneration else { return }
         var sending = Array(requested.indices)
         var skipped = 0
         if !duplicates.isEmpty {
-            // The question takes over from "Adding…": nothing is being added while it waits.
-            if trackMutationToast == adding { trackMutationToast = nil }
+            // The question takes over from "Adding…" (an album drop's too): nothing is being added
+            // while it waits.
+            trackMutationToast = nil
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
             switch await askAboutDuplicates(count: duplicates.count, of: requested.count, playlistName: name) {
             case .cancel:
@@ -646,21 +650,32 @@ extension PlaylistBrowserViewModel {
         guard playlistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID else { return [] }
         let summary = playlistsByID[playlistID] ?? knownPlaylistSummariesByID[playlistID]
         var saved: [MusicPlaylistTrackItem]?
-        if let summary, !summary.snapshotID.isEmpty {
+        // Apple Music's playlists all carry the same stand-in snapshot, which never says the rows
+        // changed in the Music app or on another device: their rows always come from the service.
+        if let summary, !summary.snapshotID.isEmpty, summary.snapshotID != AppleMusicItemMapping.playlistSnapshotID {
             // try?: an unreadable cache entry is a miss; the rows are read from the service below.
             saved = try? cache.loadTracksIgnoringAge(playlistID: playlistID, snapshotID: summary.snapshotID)
         }
-        if saved == nil { beforeServiceRead() }
-        // try?: a failed read only means the add can't tell what the playlist has: it goes ahead.
-        let read = saved == nil ? try? await api.playlistTracks(playlistID: playlistID, limit: 50, maxPages: 200) : nil
+        let ids = uris.map(LibraryEditableTrackURI.trackID)
+        // The songs' other IDs as known before the read, and again after it: the read can push
+        // some out of what the service remembers, and it can teach it others (a row naming the
+        // catalog ID of the song it lists).
+        var others = api.otherSavedTrackIDs(ids: ids.compactMap { $0 })
+        var read: [MusicPlaylistTrackItem]?
+        if saved == nil {
+            beforeServiceRead()
+            read = await api.keepingSongs(uris) {
+                // try?: a failed read only means the add can't tell what the playlist has: it goes ahead.
+                try? await api.playlistTracks(playlistID: playlistID, limit: 50, maxPages: 200)
+            }
+        }
         guard let items = saved ?? read else { return [] }
         guard !Task.isCancelled else { return [] }
         let listed = Set(
             TrackRowViewModel.numberedPlaylistRows(items).compactMap { LibraryEditableTrackURI.trackID($0.playableURI) }
         )
         guard !listed.isEmpty else { return [] }
-        let ids = uris.map(LibraryEditableTrackURI.trackID)
-        let others = api.otherSavedTrackIDs(ids: ids.compactMap { $0 })
+        others.merge(api.otherSavedTrackIDs(ids: ids.compactMap { $0 })) { $0.union($1) }
         return Set(
             ids.indices.filter { index in
                 guard let id = ids[index] else { return false }

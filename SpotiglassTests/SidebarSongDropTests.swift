@@ -586,11 +586,14 @@ private struct DragTestList: View {
 final class DuplicatePlaylistAddTests: XCTestCase {
     private let gym = PlaylistBrowsingTestFixtures.playlist(id: "gym", name: "Gym")
 
-    private func makeViewModel(listing: [String]) -> (PlaylistBrowserViewModel, MockBrowsingAPI) {
+    private func makeViewModel(
+        listing: [String], playlist: MusicPlaylistSummary? = nil, cache: MusicBrowsingCache = DisabledBrowsingCache()
+    ) -> (PlaylistBrowserViewModel, MockBrowsingAPI) {
+        let gym = playlist ?? gym
         let api = MockBrowsingAPI(
             playlistResults: [],
             trackResults: [gym.id: [.success(listing.map(PlaylistBrowsingTestFixtures.track(id:)))]])
-        let viewModel = PlaylistBrowserViewModel(api: api, cache: DisabledBrowsingCache())
+        let viewModel = PlaylistBrowserViewModel(api: api, cache: cache)
         viewModel.currentUserID = gym.ownerID
         viewModel.playlistsByID = [gym.id: gym]
         viewModel.playlistState = .loaded([PlaylistRowViewModel(gym)])
@@ -717,5 +720,62 @@ final class DuplicatePlaylistAddTests: XCTestCase {
         viewModel.answerDuplicateAdd(try XCTUnwrap(viewModel.pendingDuplicateAdd), .skip)
         await adding.value
         XCTAssertEqual(viewModel.trackMutationToast?.text, "Added 1 track to Gym. Skipped 1 already in it.")
+    }
+
+    /// The read of Gym keeps the songs being added: on Apple Music a long playlist's read could
+    /// otherwise push them out of what the app remembers, and the add would fail.
+    func testTheReadKeepsTheSongsBeingAdded() async {
+        let (viewModel, api) = makeViewModel(listing: ["a"])
+
+        await viewModel.addDroppedSongs(
+            [SongDragTransfer(uri: "spotify:track:b")], playlistID: gym.id, playlistName: gym.name)
+
+        XCTAssertEqual(api.keptSongs, [["spotify:track:b"]])
+        XCTAssertEqual(api.addTracksCalls.map(\.uris), [["spotify:track:b"]])
+    }
+
+    /// Apple Music's playlists carry one stand-in snapshot that never changes, so saved rows can't
+    /// tell that Nightcall was added in the Music app since: the check reads the playlist again.
+    func testAnAppleMusicPlaylistIsReadAgainRatherThanTrustingSavedRows() async throws {
+        let gym = PlaylistBrowsingTestFixtures.playlist(
+            id: "gym", name: "Gym", snapshotID: AppleMusicItemMapping.playlistSnapshotID)
+        let cache = MockBrowsingCache(
+            cachedPlaylists: [gym], cachedTracks: [gym.id: [PlaylistBrowsingTestFixtures.track(id: "a")]])
+        let (viewModel, api) = makeViewModel(listing: ["a", "nightcall"], playlist: gym, cache: cache)
+        let adding = Task {
+            await viewModel.addDroppedSongs(
+                [SongDragTransfer(uri: "spotify:track:nightcall")], playlistID: gym.id, playlistName: gym.name)
+        }
+        await waitUntil("the question", changes: viewModel.$pendingDuplicateAdd) {
+            viewModel.pendingDuplicateAdd != nil
+        }
+
+        viewModel.answerDuplicateAdd(try XCTUnwrap(viewModel.pendingDuplicateAdd), .skip)
+        await adding.value
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
+    }
+
+    /// Signing out while Gym is read: the add belonged to the old account, so no question shows
+    /// and nothing is sent.
+    func testSigningOutDuringTheReadAddsNothing() async {
+        let (viewModel, api) = makeViewModel(listing: ["nightcall"])
+        let readHeld = AsyncSignal()
+        api.playlistTracksHold = readHeld
+        let reading = AsyncSignal()
+        api.onPlaylistTracksInvocation = { _ in reading.signal() }
+        let gym = gym
+        let adding = Task {
+            await viewModel.addDroppedSongs(
+                [SongDragTransfer(uri: "spotify:track:nightcall")], playlistID: gym.id, playlistName: gym.name)
+        }
+        await reading.wait()
+
+        viewModel.clearForSignOut()
+        readHeld.signal()
+        await adding.value
+
+        XCTAssertNil(viewModel.pendingDuplicateAdd)
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
+        XCTAssertNil(viewModel.trackMutationToast)
     }
 }

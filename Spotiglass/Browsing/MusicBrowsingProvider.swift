@@ -242,6 +242,10 @@ protocol MusicBrowsingProvider {
     /// catalog ID and its library ID), so a like under one and a like under another are one
     /// song's (#989). A song it knows no other ID for is left out.
     func otherSavedTrackIDs(ids: [String]) -> [String: Set<String>]
+    /// Runs `read` so that it doesn't make this provider forget the songs `uris` names, which are
+    /// about to be added (Apple Music remembers a bounded number of songs, and reading a long
+    /// playlist can push them out, #1137).
+    func keepingSongs<T>(_ uris: [String], during read: () async -> T) async -> T
     /// The optional edits this provider supports; the browser hides the others.
     var supportedLibraryEdits: MusicLibraryEdits { get }
     func deletePlaylist(playlistID: String) async throws
@@ -344,6 +348,7 @@ extension MusicBrowsingProvider {
     }
     func knownSavedTrackStatus(id: String) -> Bool? { nil }
     func otherSavedTrackIDs(ids: [String]) -> [String: Set<String>] { [:] }
+    func keepingSongs<T>(_: [String], during read: () async -> T) async -> T { await read() }
     func saveTracks(ids: [String]) async throws {
         throw MusicBrowsingError(unsupportedOperation: "Library save")
     }

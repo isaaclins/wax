@@ -106,6 +106,16 @@ extension AppleMusicBrowsingProvider {
         editor.songReferences.matchKeys(of: ids).compactMapValues { keys in keys.isEmpty ? nil : keys }
     }
 
+    /// The songs being added come back into the bounded registry after `read`, as
+    /// `addTracksToPlaylist` does around its own read: a read of a long playlist can push them out.
+    func keepingSongs<T>(_ uris: [String], during read: () async -> T) async -> T {
+        let adding = uris.compactMap(AppleMusicItemMapping.songID(fromURI:)).compactMap(
+            editor.songReferences.reference(for:))
+        let result = await read()
+        adding.forEach(editor.songReferences.remember)
+        return result
+    }
+
     /// Apple Music has no snapshot, so this returns none.
     @discardableResult
     func addTracksToPlaylist(playlistID: String, uris: [String]) async throws -> String? {

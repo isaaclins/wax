@@ -108,6 +108,7 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
         var removeSavedTracksCalls: [[String]] = []
         var savedTrackStatusesCalls: [[String]] = []
         var otherSavedTrackIDs: [String: Set<String>] = [:]
+        var keptSongs: [[String]] = []
         var onPlaylistTracksInvocation: ((String) -> Void)?
         var onCurrentUserPlaylistsInvocation: (() async -> Void)?
         var recentlyPlayedHandler: ((Int) async throws -> [MusicTrack])?
@@ -166,6 +167,14 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
     var otherSavedTrackIDs: [String: Set<String>] {
         get { locked { $0.otherSavedTrackIDs } }
         set { locked { $0.otherSavedTrackIDs = newValue } }
+    }
+
+    /// The songs each `keepingSongs` call kept while it read.
+    var keptSongs: [[String]] { locked { $0.keptSongs } }
+
+    func keepingSongs<T>(_ uris: [String], during read: () async -> T) async -> T {
+        locked { $0.keptSongs.append(uris) }
+        return await read()
     }
 
     func otherSavedTrackIDs(ids: [String]) -> [String: Set<String>] {

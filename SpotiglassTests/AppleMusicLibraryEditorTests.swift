@@ -2451,6 +2451,47 @@ final class AppleMusicPlaylistEditFixTests: XCTestCase {
                 "playlistEntry(persistentID: \"EF749F4BE5C06047\", playlistPersistentID: \"EFF09BC41F579694\")"), true)
     }
 
+    /// The question before an add (#1137) reads the destination first. With more distinct songs
+    /// than the registry holds, that read must not cost the row being added its playlist either.
+    func testTheDuplicateCheckReadOfALongDestinationKeepsTheRowBeingAdded() async throws {
+        let registry = AppleMusicSongReferenceRegistry()
+        let registryLookup = RegistryLookup(registry: registry, playlists: lookup.playlistsByID)
+        let editor = AppleMusicLibraryEditor(
+            lookup: registryLookup, cloud: cloud, musicApp: musicApp, pending: pending, songReferences: registry
+        )
+        registry.remember(
+            [
+                .song(
+                    try AppleMusicFixtures.song(
+                        id: "-1192152853020385209", title: "Don't Stop The Music", artist: "Rihanna"))
+            ],
+            playlistID: "-1157253837592488300"
+        )
+        var row = try XCTUnwrap(registry.reference(for: "-1192152853020385209"))
+        row.catalogID = nil
+        row.cloudLibraryID = nil
+        registry.remember(row)
+        let source = EditTestContentSource()
+        source.tracksByPlaylistID["-107247429512612591"] = try (1...AppleMusicSongReferenceRegistry.maxEntries).map {
+            .song(try AppleMusicFixtures.song(id: "-\($0)", title: "Song \($0)", artist: "Someone"))
+        }
+        let provider = AppleMusicBrowsingProvider(source: source, editor: editor)
+        let uris = ["applemusic:song:-1192152853020385209"]
+
+        let read = await provider.keepingSongs(uris) {
+            try? await provider.playlistTracks(playlistID: "-107247429512612591", limit: 50, maxPages: 200)
+        }
+        XCTAssertEqual(read?.count, AppleMusicSongReferenceRegistry.maxEntries)
+        XCTAssertEqual(
+            registry.reference(for: "-1192152853020385209")?.sourcePlaylistPersistentID, "EFF09BC41F579694",
+            "the row being added is still known, with the playlist it came from")
+        try await provider.addTracksToPlaylist(playlistID: "-107247429512612591", uris: uris)
+
+        XCTAssertEqual(
+            musicApp.calls.last?.contains(
+                "playlistEntry(persistentID: \"EF749F4BE5C06047\", playlistPersistentID: \"EFF09BC41F579694\")"), true)
+    }
+
     // Item 4
 
     func testALibrarySongReadsAsLikedBeforeAnyLookup() {
