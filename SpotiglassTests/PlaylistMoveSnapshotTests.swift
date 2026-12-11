@@ -158,6 +158,29 @@ final class PlaylistMoveSnapshotTests: XCTestCase {
         XCTAssertEqual(viewModel.trackMutationToast?.text, SpotiglassL10n.string("playlist.mutation.otherCopiesStay"))
     }
 
+    /// The same song twice in a row (A, A, B) and only the first copy picked (#1140). Spotify can't
+    /// tell the copies apart, so if the first one went elsewhere meanwhile, a removal of position 0
+    /// would take the copy I didn't pick. Wax doesn't offer it: Delete and Remove send nothing.
+    func testRemovingTheFirstOfTwoCopiesInARowSendsNothing() async throws {
+        let api = MoveMockAPI()
+        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
+        api.names = ["One", "One", "Two"]
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        XCTAssertEqual(rows.map(\.title), ["One", "One", "Two"])
+        // Meanwhile the first copy goes on another device.
+        api.names = ["One", "Two"]
+
+        XCTAssertTrue(viewModel.removalTakesOtherCopies(of: [rows[0]], fromPlaylist: "pl1"))
+        if let delete = viewModel.deleteKeyRemoval(of: [rows[0]], onPage: "pl1") {
+            await viewModel.start(delete).value
+        }
+        await viewModel.startRemovingRowsFromPlaylist([rows[0]], playlistID: "pl1", playlistName: "Mine").value
+
+        XCTAssertTrue(api.removals.allSatisfy(\.isEmpty), "\(api.removals)")
+        XCTAssertEqual(api.names, ["One", "Two"])
+    }
+
     /// Both copies selected: nothing is left behind that Spotify would take, so they go, and a
     /// song that is there once still goes alone.
     func testRemovingEveryCopyOfASongStillGoesThrough() async {
