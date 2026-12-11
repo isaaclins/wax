@@ -23,8 +23,8 @@ extension QueueViewModel {
         }
     }
 
-    /// A drag in Up next picked up its rows (#1104): the list hands over their places as they
-    /// were now, at the drop, even when songs ended or were skipped in between.
+    /// A drag in Up next picked up its rows (#1104). At the drop the list hands over the rows'
+    /// places from now, the start of the drag, even when songs ended or were skipped in between.
     func noteDragStarted() {
         queueDragStart = QueueSnapshot(current: nowPlayingItem?.uri, upcoming: upcomingItems.map(\.uri))
     }
