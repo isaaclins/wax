@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.251] - 2026-12-11
+
+### Fixed
+
+- Dropping songs onto a big Spotify playlist a second time in a row read the whole playlist again, about 2,000 songs or 40 requests for each drop, so the question about duplicates took a long time to appear. A second drop on the same Spotify playlist asks once for a small status check and skips the full read, unless the playlist was changed somewhere else in between. ([#1175](https://github.com/isaaclins/wax/issues/1175), [#1176](https://github.com/isaaclins/wax/pull/1176))
+
 ## [0.8.250] - 2026-12-11
 
 ### Fixed
