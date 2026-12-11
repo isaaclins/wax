@@ -718,7 +718,8 @@ struct TrackOpsMenuItems: View {
     /// ones its row links once the song was read (#1049, #1165): the song's own and each other
     /// name of its credit, the way its row does; until then the names it came with. Stops once
     /// there are more than the menu lists, so a selection of thousands of songs isn't walked for
-    /// an item that is left out anyway.
+    /// an item that is left out anyway. A song with the same credit as the one before it adds
+    /// nothing new, so an album's or an artist's songs selected together are looked at once.
     private var artistTargets: [SongArtist] {
         var seen: Set<String> = []
         var found: [SongArtist] = []
@@ -726,8 +727,13 @@ struct TrackOpsMenuItems: View {
             if seen.insert(artist.id).inserted { found.append(artist) }
             return found.count <= Self.mostArtistsToOpen
         }
+        var lastCredit: [SongCreditArtist]?
         rows: for row in targets {
             let credit = row.artistRefs.isEmpty ? browserViewModel.knownCreditArtists(for: row) : nil
+            if let credit, !credit.isEmpty {
+                if credit == lastCredit { continue }
+                lastCredit = credit
+            }
             for target in Self.artists(of: row, credit: credit) where !add(SongArtist(target: target, song: row)) {
                 break rows
             }
@@ -736,11 +742,11 @@ struct TrackOpsMenuItems: View {
     }
 
     /// The song's artists: with their IDs as listed, else those its row links once the song was
-    /// read (an artist found to have no page left out), else its names.
+    /// read (an artist found to have no page left out, as the row shows it as plain text: none
+    /// when no artist of the credit has a page), else its names.
     static func artists(of row: TrackRowViewModel, credit: [SongCreditArtist]?) -> [ArtistTapTarget] {
-        if row.artistRefs.isEmpty, let credit {
-            let linked = credit.filter(\.isLinked).map(\.target)
-            if !linked.isEmpty { return linked }
+        if row.artistRefs.isEmpty, let credit, !credit.isEmpty {
+            return credit.filter(\.isLinked).map(\.target)
         }
         return row.artistTargets
     }
