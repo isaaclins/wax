@@ -12103,6 +12103,65 @@
         }
       }
     },
+    "playlist.mutation.addingToPlaylist": {
+      "comment": "Note shown at once after songs are dropped on a playlist or added with Add to Playlist, while the playlist is read to see which of them it already has. %1$lld is how many songs, %2$@ the playlist's name.",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Adding %1$lld track to %2$@…"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Adding %1$lld tracks to %2$@…"
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Añadiendo %1$lld canción a %2$@…"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Añadiendo %1$lld canciones a %2$@…"
+                }
+              }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld Titel wird zu %2$@ hinzugefügt …"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld Titel werden zu %2$@ hinzugefügt …"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "playlist.mutation.albumLoadFailed": {
       "comment": "Toast when the songs of an album dropped on a playlist couldn't be loaded. The first %@ is the album's name, the second the playlist's.",
       "localizations": {

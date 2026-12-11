@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import CoreTransferable
 import SwiftUI
 import UniformTypeIdentifiers
@@ -691,5 +692,30 @@ final class DuplicatePlaylistAddTests: XCTestCase {
         await adding.value
 
         XCTAssertTrue(api.addTracksCalls.isEmpty)
+        XCTAssertNil(viewModel.trackMutationToast, "the note that the add arrived goes when it adds nothing")
+    }
+
+    /// Gym's rows aren't saved, so they come from the service, which can take a while for a long
+    /// playlist: a note says at once that the drop arrived, and the question takes over from it.
+    func testADropThatReadsThePlaylistSaysAtOnceThatItArrived() async throws {
+        let (viewModel, _) = makeViewModel(listing: ["nightcall"])
+        var notes: [String?] = []
+        let watching = viewModel.$trackMutationToast.sink { notes.append($0?.text) }
+        defer { watching.cancel() }
+        let gym = gym
+        let adding = Task {
+            await viewModel.addDroppedSongs(
+                [SongDragTransfer(uri: "spotify:track:nightcall"), SongDragTransfer(uri: "spotify:track:b")],
+                playlistID: gym.id, playlistName: gym.name)
+        }
+        await waitUntil("the question", changes: viewModel.$pendingDuplicateAdd) {
+            viewModel.pendingDuplicateAdd != nil
+        }
+
+        XCTAssertEqual(notes, [nil, "Adding 2 tracks to Gym…", nil])
+
+        viewModel.answerDuplicateAdd(try XCTUnwrap(viewModel.pendingDuplicateAdd), .skip)
+        await adding.value
+        XCTAssertEqual(viewModel.trackMutationToast?.text, "Added 1 track to Gym. Skipped 1 already in it.")
     }
 }

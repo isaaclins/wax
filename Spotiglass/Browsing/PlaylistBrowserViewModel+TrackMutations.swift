@@ -551,10 +551,20 @@ extension PlaylistBrowserViewModel {
         }
         guard !playlistID.isEmpty else { return }
         guard await ensureEditAllowed(.addToPlaylist) else { return }
-        let duplicates = await positionsAlreadyIn(playlistID: playlistID, of: requested)
+        // A long playlist the app hasn't saved takes a while to read: a line says at once that
+        // the add arrived, until the question or the result replaces it.
+        let target = shownPlaylistName(playlistID: playlistID, given: playlistName)
+        let adding = ToastMessage.done(
+            LocalizedText(
+                SpotiglassL10n.format("playlist.mutation.addingToPlaylist", Int64(requested.count), target.string)))
+        let duplicates = await positionsAlreadyIn(playlistID: playlistID, of: requested) {
+            self.trackMutationToast = adding
+        }
         var sending = Array(requested.indices)
         var skipped = 0
         if !duplicates.isEmpty {
+            // The question takes over from "Adding…": nothing is being added while it waits.
+            if trackMutationToast == adding { trackMutationToast = nil }
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
             switch await askAboutDuplicates(count: duplicates.count, of: requested.count, playlistName: name) {
             case .cancel:
@@ -628,8 +638,11 @@ extension PlaylistBrowserViewModel {
     /// The positions in `uris` of songs `playlistID` already lists, under the same ID or another
     /// one the service knows the song by (Apple Music: its catalog and its library ID). Read from
     /// the playlist's saved rows when they are current, else from the service. A read that fails
-    /// finds none: the add goes ahead as before rather than not at all.
-    private func positionsAlreadyIn(playlistID: String, of uris: [String]) async -> Set<Int> {
+    /// finds none: the add goes ahead as before rather than not at all. `beforeServiceRead` runs
+    /// only when the rows have to come from the service.
+    private func positionsAlreadyIn(
+        playlistID: String, of uris: [String], beforeServiceRead: () -> Void
+    ) async -> Set<Int> {
         guard playlistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID else { return [] }
         let summary = playlistsByID[playlistID] ?? knownPlaylistSummariesByID[playlistID]
         var saved: [MusicPlaylistTrackItem]?
@@ -637,6 +650,7 @@ extension PlaylistBrowserViewModel {
             // try?: an unreadable cache entry is a miss; the rows are read from the service below.
             saved = try? cache.loadTracksIgnoringAge(playlistID: playlistID, snapshotID: summary.snapshotID)
         }
+        if saved == nil { beforeServiceRead() }
         // try?: a failed read only means the add can't tell what the playlist has: it goes ahead.
         let read = saved == nil ? try? await api.playlistTracks(playlistID: playlistID, limit: 50, maxPages: 200) : nil
         guard let items = saved ?? read else { return [] }
