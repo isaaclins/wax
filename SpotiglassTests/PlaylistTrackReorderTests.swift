@@ -899,8 +899,11 @@ final class PlaylistTrackReorderTests: XCTestCase {
         await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 4, inPlaylist: "pl1")
         await viewModel.removeRowsFromPlaylist(
             [shownRows(viewModel)[0]], playlistID: "pl1", playlistName: "Spotiglass test")
+        await viewModel.moveRowsBetweenPlaylists(
+            [shownRows(viewModel)[1]], from: "pl1", to: "pl2", destinationName: "Other")
         XCTAssertEqual(api.reorders.count, reordersSoFar, "a drop went out from the guessed order")
         XCTAssertTrue(api.removals.isEmpty, "a removal went out from the guessed order")
+        XCTAssertTrue(api.adds.isEmpty, "a Move went out from the guessed order")
 
         await viewModel.refreshCurrentPlaylistMutationDetail(for: ["pl1"])
         XCTAssertEqual(shownTitles(viewModel), ["Four", "One", "Two", "Three"])
