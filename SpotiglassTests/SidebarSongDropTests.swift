@@ -778,6 +778,112 @@ final class DuplicatePlaylistAddTests: XCTestCase {
         XCTAssertNil(api.playlistTracksInvocationCountByID[gym.id], "no whole read")
     }
 
+    /// Gym on Spotify, with 2,000 songs and nothing saved, read once per whole read with
+    /// `reads` (each read's songs), at snapshot "before".
+    private func makeLongSpotifyGym(reads: [[String]]) -> (PlaylistBrowserViewModel, MockBrowsingAPI) {
+        let gym = gym
+        let api = MockBrowsingAPI(
+            playlistResults: [],
+            trackResults: [gym.id: reads.map { .success($0.map(PlaylistBrowsingTestFixtures.track(id:))) }])
+        let viewModel = PlaylistBrowserViewModel(api: api, cache: DisabledBrowsingCache())
+        viewModel.currentUserID = gym.ownerID
+        viewModel.playlistsByID = [gym.id: gym]
+        viewModel.playlistState = .loaded([PlaylistRowViewModel(gym)])
+        api.currentSnapshotIDs = [gym.id: "before"]
+        return (viewModel, api)
+    }
+
+    private static let twoThousandSongs = (0..<2_000).map { "song\($0)" }
+
+    /// The case in #1175: two drops in a row on a 2,000-song Spotify playlist. The second costs one
+    /// snapshot request, not a second whole read, and a song the first drop put in still asks.
+    func testASecondDropOnTheSameSpotifyPlaylistDoesntReadItAgain() async throws {
+        let (viewModel, api) = makeLongSpotifyGym(reads: [Self.twoThousandSongs, Self.twoThousandSongs])
+        api.snapshotsAfterAdds = ["after-first", "after-second"]
+
+        await viewModel.addDroppedSongs(
+            [SongDragTransfer(uri: "spotify:track:nightcall")], playlistID: gym.id, playlistName: gym.name)
+        await viewModel.addDroppedSongs(
+            [SongDragTransfer(uri: "spotify:track:b")], playlistID: gym.id, playlistName: gym.name)
+
+        XCTAssertEqual(api.addTracksCalls.map(\.uris), [["spotify:track:nightcall"], ["spotify:track:b"]])
+        XCTAssertEqual(api.playlistTracksInvocationCountByID[gym.id], 1, "only the first drop reads Gym")
+        // The first drop asks before and after its read, the second only once.
+        XCTAssertEqual(api.currentSnapshotIDRequests, [gym.id, gym.id, gym.id])
+
+        // Nightcall went in with the first drop: dropping it again asks, still without a read.
+        let question = try await drop(["nightcall", "song5", "c"], on: viewModel, answering: .skip)
+
+        XCTAssertEqual(question.duplicateCount, 2)
+        XCTAssertEqual(api.addTracksCalls.last?.uris, ["spotify:track:c"])
+        XCTAssertEqual(api.playlistTracksInvocationCountByID[gym.id], 1, "no second whole read")
+    }
+
+    /// Nightcall was added to Gym on my phone between two drops: Gym's snapshot on Spotify is no
+    /// longer the one my first drop returned, so the second drop reads Gym fresh and asks.
+    func testADropAfterGymChangedOnAnotherDeviceReadsItFresh() async throws {
+        let (viewModel, api) = makeLongSpotifyGym(reads: [
+            Self.twoThousandSongs, Self.twoThousandSongs + ["b", "nightcall"],
+        ])
+        api.snapshotsAfterAdds = ["after-first"]
+
+        await viewModel.addDroppedSongs(
+            [SongDragTransfer(uri: "spotify:track:b")], playlistID: gym.id, playlistName: gym.name)
+        api.currentSnapshotIDs = [gym.id: "after-the-phone"]
+        let question = try await drop(["nightcall"], on: viewModel, answering: .skip)
+
+        XCTAssertEqual(question.duplicateCount, 1)
+        XCTAssertEqual(api.playlistTracksInvocationCountByID[gym.id], 2, "read fresh")
+        XCTAssertEqual(api.addTracksCalls.map(\.uris), [["spotify:track:b"]])
+    }
+
+    /// Nightcall was added to Gym on my phone while my first drop was still reading it: what that
+    /// read saw no longer holds, so the second drop reads Gym fresh and asks.
+    func testAChangeDuringTheReadMakesTheNextDropReadFresh() async throws {
+        let (viewModel, api) = makeLongSpotifyGym(reads: [
+            Self.twoThousandSongs, Self.twoThousandSongs + ["nightcall", "b"],
+        ])
+        api.snapshotsAfterAdds = ["after-first"]
+        let gym = gym
+        api.onPlaylistTracksInvocation = { [weak api] _ in
+            api?.onPlaylistTracksInvocation = nil
+            api?.currentSnapshotIDs = [gym.id: "after-the-phone"]
+        }
+
+        await viewModel.addDroppedSongs(
+            [SongDragTransfer(uri: "spotify:track:b")], playlistID: gym.id, playlistName: gym.name)
+        let question = try await drop(["nightcall"], on: viewModel, answering: .skip)
+
+        XCTAssertEqual(question.duplicateCount, 1)
+        XCTAssertEqual(api.playlistTracksInvocationCountByID[gym.id], 2, "read fresh")
+        XCTAssertEqual(api.addTracksCalls.map(\.uris), [["spotify:track:b"]])
+    }
+
+    /// Nightcall was added on my phone while the question about the first drop was showing: the
+    /// songs that drop read no longer hold, so the next drop reads Gym fresh.
+    func testAChangeWhileTheQuestionShowsMakesTheNextDropReadFresh() async throws {
+        let (viewModel, api) = makeLongSpotifyGym(reads: [["a"], ["a", "nightcall", "b"]])
+        api.snapshotsAfterAdds = ["after-first"]
+        let gym = gym
+        let adding = Task {
+            await viewModel.addDroppedSongs(
+                ["a", "b"].map { SongDragTransfer(uri: "spotify:track:\($0)") }, playlistID: gym.id,
+                playlistName: gym.name)
+        }
+        await waitUntil("the question", changes: viewModel.$pendingDuplicateAdd) {
+            viewModel.pendingDuplicateAdd != nil
+        }
+        api.currentSnapshotIDs = [gym.id: "after-the-phone"]
+        viewModel.answerDuplicateAdd(try XCTUnwrap(viewModel.pendingDuplicateAdd), .skip)
+        await adding.value
+        XCTAssertEqual(api.addTracksCalls.map(\.uris), [["spotify:track:b"]])
+
+        let question = try await drop(["nightcall"], on: viewModel, answering: .skip)
+
+        XCTAssertEqual(question.duplicateCount, 1)
+        XCTAssertEqual(api.playlistTracksInvocationCountByID[gym.id], 2, "read fresh")
+    }
+
     /// A playlist past Spotify's 10,000 songs (an Apple Music one can be): a song at the very end
     /// still asks.
     func testASongPastTenThousandRowsStillAsks() async throws {
@@ -832,5 +938,34 @@ final class DuplicatePlaylistAddTests: XCTestCase {
         XCTAssertNil(viewModel.pendingDuplicateAdd)
         XCTAssertTrue(api.addTracksCalls.isEmpty)
         XCTAssertNil(viewModel.trackMutationToast)
+    }
+
+    /// Signing out right after Add Anyway, while Gym's snapshot is asked again: the answer was for
+    /// the old account, so nothing is sent.
+    func testSigningOutAfterTheAnswerWhileTheSnapshotIsAskedAddsNothing() async throws {
+        let (viewModel, api) = makeViewModel(listing: ["nightcall"])
+        api.currentSnapshotIDs = [gym.id: "before"]
+        let gym = gym
+        let adding = Task {
+            await viewModel.addDroppedSongs(
+                [SongDragTransfer(uri: "spotify:track:nightcall")], playlistID: gym.id, playlistName: gym.name)
+        }
+        await waitUntil("the question", changes: viewModel.$pendingDuplicateAdd) {
+            viewModel.pendingDuplicateAdd != nil
+        }
+        let asking = AsyncSignal()
+        let answerHeld = AsyncSignal()
+        api.onCurrentSnapshotIDRequest = { _ in
+            asking.signal()
+            await answerHeld.wait()
+        }
+
+        viewModel.answerDuplicateAdd(try XCTUnwrap(viewModel.pendingDuplicateAdd), .addAnyway)
+        await asking.wait()
+        viewModel.clearForSignOut()
+        answerHeld.signal()
+        await adding.value
+
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
     }
 }

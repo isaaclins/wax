@@ -558,7 +558,7 @@ extension PlaylistBrowserViewModel {
         let adding = ToastMessage.done(
             LocalizedText(
                 SpotiglassL10n.format("playlist.mutation.addingToPlaylist", Int64(requested.count), target.string)))
-        let duplicates = await positionsAlreadyIn(playlistID: playlistID, of: requested) {
+        let (duplicates, checkedSnapshotID) = await positionsAlreadyIn(playlistID: playlistID, of: requested) {
             self.trackMutationToast = adding
         }
         // Signed out or switched services during the read: this add belongs to the old account.
@@ -584,6 +584,17 @@ extension PlaylistBrowserViewModel {
                 sending.removeAll(where: duplicates.contains)
                 skipped = duplicates.count
             }
+            // The playlist may have changed elsewhere while the question waited: what the check
+            // read still holds only if its snapshot is still the one the service names (#1175).
+            if let checkedSnapshotID,
+                // try?: without the snapshot the songs read can't be trusted; the next add reads again.
+                (try? await api.currentSnapshotID(playlistID: playlistID)) != checkedSnapshotID
+            {
+                playlistSongsForAddCheck.removeValue(forKey: playlistID)
+            }
+            // Signed out, switched services or stopped while the snapshot was asked: the answer
+            // was for the old account, so nothing goes in.
+            guard account == libraryArrivalGeneration, !Task.isCancelled else { return }
         }
         guard !sending.isEmpty else {
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
@@ -595,8 +606,9 @@ extension PlaylistBrowserViewModel {
         let uris = sending.map { requested[$0] }
         let addedAgain = skipped == 0 ? duplicates.count : 0
         do {
-            rememberSnapshotID(
-                try await api.addTracksToPlaylist(playlistID: playlistID, uris: uris), playlistID: playlistID)
+            let snapshotAfterAdd = try await api.addTracksToPlaylist(playlistID: playlistID, uris: uris)
+            rememberSnapshotID(snapshotAfterAdd, playlistID: playlistID)
+            rememberSongsAdded(uris, to: playlistID, checkedAt: checkedSnapshotID, snapshotAfterAdd: snapshotAfterAdd)
             invalidateTracksCache(playlistID: playlistID)
             adjustSidebarTrackCountAfterEdit(playlistID: playlistID, by: uris.count)
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
@@ -608,6 +620,7 @@ extension PlaylistBrowserViewModel {
             // The songs that went in stay in; the playlist shows them now (#596).
             logPartialEdit(partial, playlistID: playlistID)
             rememberSnapshotID(partial.snapshotID, playlistID: playlistID)
+            playlistSongsForAddCheck.removeValue(forKey: playlistID)
             invalidateTracksCache(playlistID: playlistID)
             adjustSidebarTrackCountAfterEdit(playlistID: playlistID, by: partial.completed)
             await refreshCurrentPlaylistMutationDetail(for: [playlistID])
@@ -645,27 +658,37 @@ extension PlaylistBrowserViewModel {
     }
 
     /// The positions in `uris` of songs `playlistID` already lists, under the same ID or another
-    /// one the service knows the song by (Apple Music: its catalog and its library ID). Saved rows
-    /// count only when they were saved under the snapshot the service names now (one small
-    /// request), as the playlist may have changed in another app or on another device since;
-    /// otherwise the whole playlist is read. A read that fails finds none: the add goes ahead as
-    /// before rather than not at all. `beforeRead` runs before anything goes to the service.
+    /// one the service knows the song by (Apple Music: its catalog and its library ID), and the
+    /// snapshot they were checked at. What is known of the playlist counts only when it was known
+    /// at the snapshot the service names now (one small request), as the playlist may have changed
+    /// in another app or on another device since: the songs the last check read, moved on by this
+    /// app's own adds (#1175), or the saved rows. Otherwise the whole playlist is read, and its
+    /// songs are kept for the next add. A read that fails finds none: the add goes ahead as before
+    /// rather than not at all. `beforeRead` runs before anything goes to the service.
     private func positionsAlreadyIn(
         playlistID: String, of uris: [String], beforeRead: () -> Void
-    ) async -> Set<Int> {
-        guard playlistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID else { return [] }
+    ) async -> (positions: Set<Int>, snapshotID: String?) {
+        guard playlistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID else { return ([], nil) }
+        let account = libraryArrivalGeneration
         let ids = uris.map(LibraryEditableTrackURI.trackID)
         // The songs' other IDs as known before the read, and again after it: the read can push
         // some out of what the service remembers, and it can teach it others (a row naming the
         // catalog ID of the song it lists).
         var others = api.otherSavedTrackIDs(ids: ids.compactMap { $0 })
         beforeRead()
-        // try?: without the current snapshot the saved rows can't be trusted; the whole read follows.
-        if let current = try? await api.currentSnapshotID(playlistID: playlistID),
+        // try?: without the current snapshot nothing known can be trusted; the whole read follows.
+        let current = try? await api.currentSnapshotID(playlistID: playlistID)
+        if let current {
+            if let known = playlistSongsForAddCheck[playlistID], known.snapshotID == current {
+                return (Self.positions(of: ids, others: others, among: known.songs), current)
+            }
             // try?: an unreadable cache entry is a miss; the rows are read from the service below.
-            let saved = try? cache.loadTracksIgnoringAge(playlistID: playlistID, snapshotID: current)
-        {
-            return Self.positions(of: ids, others: others, in: saved, otherIDs: [])
+            if let saved = try? cache.loadTracksIgnoringAge(playlistID: playlistID, snapshotID: current) {
+                let listed = Self.listedSongs(saved, otherIDs: [])
+                // Signed out or switched services while the snapshot was asked: not this account's.
+                if account == libraryArrivalGeneration { playlistSongsForAddCheck[playlistID] = (current, listed) }
+                return (Self.positions(of: ids, others: others, among: listed), current)
+            }
         }
         // To the end of the playlist: a song past a cut-off would go in again without a question.
         guard
@@ -673,19 +696,52 @@ extension PlaylistBrowserViewModel {
             let read = try? await api.playlistRowsForAdd(
                 playlistID: playlistID, limit: Self.duplicateCheckPageSize, maxPages: Self.duplicateCheckMaxPages,
                 adding: uris)
-        else { return [] }
+        else { return ([], nil) }
         others.merge(api.otherSavedTrackIDs(ids: ids.compactMap { $0 })) { $0.union($1) }
-        return Self.positions(of: ids, others: others, in: read.rows, otherIDs: read.otherIDs)
+        let listed = Self.listedSongs(read.rows, otherIDs: read.otherIDs)
+        let positions = Self.positions(of: ids, others: others, among: listed)
+        // A long playlist takes seconds to read: its songs are kept only if the playlist is still
+        // at the snapshot named before the read (one more small request). A change during the
+        // read names another one, and the next add reads again rather than trusting these.
+        guard let current,
+            // try?: without the snapshot the songs read can't be trusted; the next add reads again.
+            (try? await api.currentSnapshotID(playlistID: playlistID)) == current,
+            // Signed out or switched services during the read: the songs belong to the old account.
+            account == libraryArrivalGeneration
+        else { return (positions, nil) }
+        playlistSongsForAddCheck[playlistID] = (current, listed)
+        return (positions, current)
     }
 
-    /// The positions of `ids` among `rows`, by their own ID or one of `others` (a song's other
-    /// IDs), with `otherIDs` the rows' songs also go by.
-    private static func positions(
-        of ids: [String?], others: [String: Set<String>], in rows: [MusicPlaylistTrackItem], otherIDs: Set<String>
-    ) -> Set<Int> {
-        let listed = Set(
+    /// After this app's own add, the songs the check knew plus the ones that went in, at the
+    /// snapshot the add returned (#1175). Only when the check knew the playlist at the snapshot the
+    /// add went in on: otherwise the next add reads it again. A change elsewhere in the moment
+    /// between the last snapshot request and the add is the one this can't see, as the snapshot
+    /// the add returns includes it; at worst a later drop of that song doesn't ask.
+    private func rememberSongsAdded(
+        _ uris: [String], to playlistID: String, checkedAt checkedSnapshotID: String?, snapshotAfterAdd: String?
+    ) {
+        guard let known = playlistSongsForAddCheck.removeValue(forKey: playlistID),
+            let checkedSnapshotID, known.snapshotID == checkedSnapshotID,
+            let snapshotAfterAdd, !snapshotAfterAdd.isEmpty
+        else { return }
+        playlistSongsForAddCheck[playlistID] = (
+            snapshotAfterAdd, known.songs.union(uris.compactMap(LibraryEditableTrackURI.trackID))
+        )
+    }
+
+    /// Every ID the songs of `rows` go by: their own, and `otherIDs` the service knows them by.
+    private static func listedSongs(_ rows: [MusicPlaylistTrackItem], otherIDs: Set<String>) -> Set<String> {
+        Set(
             TrackRowViewModel.numberedPlaylistRows(rows).compactMap { LibraryEditableTrackURI.trackID($0.playableURI) }
         ).union(otherIDs)
+    }
+
+    /// The positions of `ids` among the songs `listed`, by their own ID or one of `others` (a
+    /// song's other IDs).
+    private static func positions(of ids: [String?], others: [String: Set<String>], among listed: Set<String>)
+        -> Set<Int>
+    {
         guard !listed.isEmpty else { return [] }
         return Set(
             ids.indices.filter { index in
