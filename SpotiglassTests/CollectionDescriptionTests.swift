@@ -1,3 +1,5 @@
+import SwiftUI
+import ViewInspector
 import XCTest
 
 @testable import Spotiglass
@@ -44,6 +46,16 @@ final class CollectionDescriptionTextTests: XCTestCase {
         XCTAssertNil(CollectionDescriptionText.plain(""))
         XCTAssertNil(CollectionDescriptionText.plain("   \n "))
         XCTAssertNil(CollectionDescriptionText.plain("<a href=\"x\"></a>&nbsp;"))
+    }
+
+    /// Accents, umlauts and symbols written as named entities read as their characters, as in
+    /// the playlists of a French or German curator.
+    func testNamedEntitiesBeyondTheBasicOnesRead() {
+        XCTAssertEqual(
+            CollectionDescriptionText.plain(
+                "Caf&eacute; &bull; Gr&uuml;ezi &Ouml;sterreich &copy; 2026 &frac12; &euro;5"),
+            "Caf\u{E9} \u{2022} Gr\u{FC}ezi \u{D6}sterreich \u{A9} 2026 \u{BD} \u{20AC}5")
+        XCTAssertEqual(CollectionDescriptionText.plain("&Eacute;t&eacute; &AMP; &yuml;"), "\u{C9}t\u{E9} & \u{FF}")
     }
 }
 
@@ -226,5 +238,58 @@ final class PlaylistPageDescriptionTests: XCTestCase {
         viewModel.clearForSignOut()
 
         XCTAssertNil(viewModel.collectionDescriptions.text(for: "gym"))
+    }
+}
+
+/// Pages that show no songs still show the playlist's description (#1178).
+@MainActor
+final class StatePageDescriptionTests: XCTestCase {
+    override func tearDown() {
+        ViewTestHost.tearDownAll()
+        super.tearDown()
+    }
+
+    /// The report's other half: a playlist I follow in Spotify mode. Spotify won't list its songs
+    /// (403), so the page is the locked one; the description came with the playlist list.
+    func testAFollowedSpotifyPlaylistsLockedPageShowsItsDescription() async throws {
+        let followed = MusicPlaylistSummary(
+            id: "followed", name: "Someone Else's Mix", ownerID: "owner-id", ownerName: "Someone",
+            imageURL: nil, trackCount: 30, snapshotID: "snap",
+            description: "Late-night &amp; slow. <a href=\"spotify:user:someone\">Someone</a>'s picks.")
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([followed])],
+            trackResults: ["followed": [.failure(SpotifyAPIError.forbidden(message: "Forbidden", details: nil))]]
+        )
+        let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
+        await viewModel.load()
+        await viewModel.selectPlaylist(id: "followed")
+        guard case .error(let error) = viewModel.detailState, let locked = error.lockedPlaylist else {
+            return XCTFail("Expected the locked page, got \(viewModel.detailState)")
+        }
+
+        // What the page runs as it shows.
+        let row = PlaylistRowViewModel(try XCTUnwrap(viewModel.playlistsByID[locked.playlistID]))
+        await viewModel.loadDescription(for: row)
+
+        XCTAssertEqual(api.descriptionReads, [], "the playlist list gave it")
+        let view = FollowedPlaylistLockedView(
+            error: error, info: locked,
+            playbackViewModel: PlaybackSessionViewModel(
+                provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI()), defaults: makeEphemeralDefaults()),
+            descriptions: viewModel.collectionDescriptions)
+        ViewTestHost.host(view)
+        XCTAssertNoThrow(try view.inspect().find(text: "Late-night & slow. Someone's picks."))
+    }
+
+    /// An empty playlist's page says it's empty, with its description under that.
+    func testAnEmptyPlaylistsPageShowsItsDescription() throws {
+        let descriptions = CollectionDescriptions()
+        descriptions.set("Songs for the A1 to Geneva.", for: "road-trip")
+        let view = EmptyStateView(title: "No tracks", message: "This playlist is empty.") {
+            DetailHeaderDescription(descriptions: descriptions, id: "road-trip", centered: true)
+        }
+        ViewTestHost.host(view)
+        XCTAssertNoThrow(try view.inspect().find(text: "This playlist is empty."))
+        XCTAssertNoThrow(try view.inspect().find(text: "Songs for the A1 to Geneva."))
     }
 }

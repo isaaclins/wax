@@ -2182,6 +2182,42 @@ final class AppleMusicCollectionDescriptionTests: XCTestCase {
         XCTAssertNil(ambiguous, "two playlists of that name: neither text is shown as this one's")
     }
 
+    /// A playlist I made, found by its name once, is read by itself on the next open: the whole
+    /// list of playlists isn't read again for it.
+    func testAPlaylistFoundByNameIsReadByItselfNextTime() async throws {
+        let source = MockAppleMusicSource()
+        source.playlists = [try AppleMusicFixtures.playlist(id: "6283711546413459231", name: "Road Trip")]
+        cloud.playlistTextsResult = .success([
+            AppleMusicCloudPlaylistText(id: "p.Other", name: "Gym", description: "Push.", canEdit: true),
+            AppleMusicCloudPlaylistText(
+                id: "p.Mx4Hd8Kw2N", name: "Road Trip", description: "Songs for the A1.", canEdit: true),
+        ])
+        let provider = provider(source)
+
+        let first = try await provider.playlistDescription(playlistID: "6283711546413459231")
+        let second = try await provider.playlistDescription(playlistID: "6283711546413459231")
+
+        XCTAssertEqual(first, "Songs for the A1.")
+        XCTAssertEqual(second, "Songs for the A1.")
+        XCTAssertEqual(cloud.calls, ["playlistTexts", "playlistText(p.Mx4Hd8Kw2N)"])
+    }
+
+    /// One I can't edit isn't remembered: an edit must keep saying it can't edit it.
+    func testAPlaylistICantEditIsntRememberedForEdits() async throws {
+        let source = MockAppleMusicSource()
+        let editor = AppleMusicLibraryEditor(cloud: cloud, pending: AppleMusicPendingLibraryEdits())
+        source.playlists = [try AppleMusicFixtures.playlist(id: "6283711546413459231", name: "Late Night Jazz")]
+        cloud.playlistTextsResult = .success([
+            AppleMusicCloudPlaylistText(id: "p.Lk2MnB7xQ4", name: "Late Night Jazz", description: "Smoky.")
+        ])
+
+        let description = try await AppleMusicBrowsingProvider(source: source, editor: editor)
+            .playlistDescription(playlistID: "6283711546413459231")
+
+        XCTAssertEqual(description, "Smoky.")
+        XCTAssertNil(editor.pending.cloudPlaylistID(for: "6283711546413459231"))
+    }
+
     /// When the library on this Mac has the description, the API isn't asked.
     func testTheLibrarysOwnDescriptionNeedsNoRequest() async throws {
         let source = MockAppleMusicSource()

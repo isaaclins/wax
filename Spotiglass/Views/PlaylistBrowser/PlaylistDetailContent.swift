@@ -1023,11 +1023,14 @@ struct TrackOpsMenuItems: View {
 struct DetailHeaderDescription: View {
     @ObservedObject var descriptions: CollectionDescriptions
     let id: String
+    /// Centered under the message of a page that shows no songs: a followed Spotify playlist it
+    /// can't list, or an empty one.
+    var centered = false
 
     var body: some View {
         if let text = descriptions.text(for: id) {
             // A new page starts short again.
-            DetailHeaderDescriptionText(text: text).id(id)
+            DetailHeaderDescriptionText(text: text, centered: centered).id(id)
         }
     }
 }
@@ -1036,6 +1039,7 @@ private struct DetailHeaderDescriptionText: View {
     static let lineLimit = 2
 
     let text: String
+    let centered: Bool
     @State private var shownHeight: CGFloat = 0
     @State private var wholeHeight: CGFloat = 0
     @State private var isShowingAll = false
@@ -1048,12 +1052,14 @@ private struct DetailHeaderDescriptionText: View {
             Text(text)
                 .lineLimit(Self.lineLimit)
                 .truncationMode(.tail)
+                .multilineTextAlignment(centered ? .center : .leading)
                 // Its lines, up to the limit, even where the page is short: the songs scroll instead.
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { shownHeight = $0 }
                 // The same text with no limit, at the same width, tells whether lines were left out.
                 .background(alignment: .topLeading) {
                     Text(text)
+                        .multilineTextAlignment(centered ? .center : .leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .hidden()
                         .onGeometryChange(for: CGFloat.self, of: \.size.height) { wholeHeight = $0 }
@@ -1080,7 +1086,7 @@ private struct DetailHeaderDescriptionText: View {
         .font(.callout)
         .foregroundStyle(.secondary)
         // Wide enough for a sentence, narrow enough to read in one sweep beside the cover.
-        .frame(maxWidth: SpotiglassDesign.Layout.paragraphMaxWidth, alignment: .leading)
+        .frame(maxWidth: SpotiglassDesign.Layout.paragraphMaxWidth, alignment: centered ? .center : .leading)
     }
 }
 

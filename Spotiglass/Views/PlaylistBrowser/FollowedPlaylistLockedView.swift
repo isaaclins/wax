@@ -9,9 +9,13 @@ struct FollowedPlaylistLockedView: View {
     let info: LockedPlaylistInfo
     /// Only its Play button uses the session, so it doesn't observe it (#422).
     let playbackViewModel: PlaybackSessionViewModel
+    /// The playlist's description still comes with the playlist list (#1178).
+    let descriptions: CollectionDescriptions
 
     var body: some View {
         ErrorPage(error: error, systemImage: "lock") {
+            DetailHeaderDescription(descriptions: descriptions, id: info.playlistID, centered: true)
+
             HStack(spacing: SpotiglassDesign.spacingM) {
                 Button {
                     Task { await playbackViewModel.play(contextURI: info.contextURI) }

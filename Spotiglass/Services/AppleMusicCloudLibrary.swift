@@ -31,6 +31,8 @@ struct AppleMusicCloudPlaylistText: Equatable, Sendable {
     let id: String
     let name: String
     let description: String?
+    /// One the user made: an edit may go to it.
+    var canEdit = false
 }
 
 /// The library edits the Apple Music API offers. `MusicDataRequestCloudLibrary` is the live one.
@@ -47,6 +49,8 @@ protocol AppleMusicCloudLibrary: Sendable {
     func playlistTracks(cloudPlaylistID: String) async throws -> [Song]
     /// Every playlist in the user's iCloud Music Library with its description (#1178).
     func playlistTexts() async throws -> [AppleMusicCloudPlaylistText]
+    /// One of them by its cloud library ID (`p.…`); `nil` when the library has none with it.
+    func playlistText(cloudPlaylistID: String) async throws -> AppleMusicCloudPlaylistText?
 }
 
 /// The Apple Music API through `MusicDataRequest`, which signs each request with the developer
@@ -132,16 +136,31 @@ struct MusicDataRequestCloudLibrary: AppleMusicCloudLibrary {
             try Task.checkCancellation()
             let page = try JSONDecoder().decode(
                 ResourceList.self, from: try await send(try Self.pageRequest(path)))
-            playlists += page.data.compactMap { resource in
-                guard let attributes = resource.attributes, let name = attributes.name else { return nil }
-                let text = [attributes.description?.standard, attributes.description?.short].lazy.compactMap { $0 }
-                    .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-                return AppleMusicCloudPlaylistText(id: resource.id, name: name, description: text)
-            }
+            playlists += page.data.compactMap(Self.text(of:))
             next = page.next
             pages += 1
         }
         return playlists
+    }
+
+    func playlistText(cloudPlaylistID: String) async throws -> AppleMusicCloudPlaylistText? {
+        let data: Data
+        do {
+            data = try await send(try Self.pageRequest(AppleMusicCloudRequests.playlistPath(cloudPlaylistID)))
+        } catch AppleMusicLibraryEditError.notFound {
+            // Deleted since it was matched, or never in this library: it has no text to show.
+            SpotiglassLog.debug(.api, "Apple Music playlist read: 404, read as no such playlist")
+            return nil
+        }
+        return try JSONDecoder().decode(ResourceList.self, from: data).data.first.flatMap(Self.text(of:))
+    }
+
+    private static func text(of resource: ResourceList.Resource) -> AppleMusicCloudPlaylistText? {
+        guard let attributes = resource.attributes, let name = attributes.name else { return nil }
+        let text = [attributes.description?.standard, attributes.description?.short].lazy.compactMap { $0 }
+            .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return AppleMusicCloudPlaylistText(
+            id: resource.id, name: name, description: text, canEdit: attributes.canEdit == true)
     }
 
     func playlistTracks(cloudPlaylistID: String) async throws -> [Song] {
@@ -208,6 +227,10 @@ struct MusicDataRequestCloudLibrary: AppleMusicCloudLibrary {
 enum AppleMusicCloudRequests {
     static let baseURL = URL(string: "https://api.music.apple.com")!
     static let libraryPlaylistsPath = "/v1/me/library/playlists?limit=100"
+
+    static func playlistPath(_ cloudPlaylistID: String) -> String {
+        "/v1/me/library/playlists/\(pathComponent(cloudPlaylistID))"
+    }
 
     static func playlistTracksPath(_ cloudPlaylistID: String) -> String {
         "/v1/me/library/playlists/\(pathComponent(cloudPlaylistID))/tracks?limit=100"
