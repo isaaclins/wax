@@ -1373,7 +1373,7 @@ final class RoutedHTTPClient: HTTPClient, @unchecked Sendable {
 }
 
 /// Apple Music access allowed, with the Music sign-in and account changes under the test's control.
-private final class AccountMusicAuthorization: AppleMusicAuthorizing, @unchecked Sendable {
+final class AccountMusicAuthorization: AppleMusicAuthorizing, @unchecked Sendable {
     var signedIn: Bool? = true
     /// The Apple Account signed in to Music, `nil` when it can't be named.
     var account: String?

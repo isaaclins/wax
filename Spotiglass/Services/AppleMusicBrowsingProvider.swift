@@ -135,9 +135,6 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     let editor: AppleMusicLibraryEditor
     /// Saved artists and albums matched to their catalog copy (#658).
     let catalogMatches: AppleMusicCatalogMatches
-    /// The cloud ID each playlist's description was found under (#1178), so its next open reads
-    /// that one playlist. Only for descriptions: an edit finds its playlist its own way.
-    let descriptionCloudIDs = AppleMusicDescriptionCloudIDs()
     /// How long a list waits for its songs' ratings before it shows without them (#518). The
     /// lookups carry on, so the next read of the list has them. Tests replace it.
     var ratingsDeadline: @Sendable () async -> Void = {
@@ -800,25 +797,26 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     /// it; that match is remembered, so its next open reads just it. No match is remembered for a
     /// while too, so its next open reads nothing (#1183).
     private func cloudDescription(playlistID: String, name: String?) async throws -> String? {
-        let known =
-            AppleMusicLibraryEditor.isCloudPlaylistID(playlistID)
-            ? playlistID
-            : descriptionCloudIDs.cloudID(for: playlistID) ?? editor.pending.cloudPlaylistID(for: playlistID)
-        if let known {
-            if let text = try await editor.cloud.playlistText(cloudPlaylistID: known) { return text.description }
-            // Gone from the cloud library under that ID: found by its name again next time.
-            descriptionCloudIDs.forget(playlistID)
-            return nil
+        if AppleMusicLibraryEditor.isCloudPlaylistID(playlistID) {
+            return try await editor.cloud.playlistText(cloudPlaylistID: playlistID)?.description
         }
-        guard let name, !descriptionCloudIDs.isRecentMiss(playlistID, name: name) else { return nil }
+        let pending = editor.pending
+        if let known = pending.descriptionCloudID(for: playlistID) {
+            if let text = try await editor.cloud.playlistText(cloudPlaylistID: known) { return text.description }
+            // Gone from the cloud library under that ID, whether an open or an edit learned it:
+            // forgotten, and found by its name right away (#1181).
+            pending.forgetCloudPlaylistID(known, for: playlistID)
+        }
+        guard let name, !pending.isRecentDescriptionMiss(playlistID, name: name) else { return nil }
+        let mark = pending.playlistsReadMark
         let named = try await editor.cloud.playlistTexts().filter {
             AppleMusicLibraryEditor.isSamePlaylistName($0.name, name)
         }
         guard named.count == 1 else {
-            descriptionCloudIDs.rememberMiss(for: playlistID, name: name)
+            pending.recordDescriptionMiss(for: playlistID, name: name, readSince: mark)
             return nil
         }
-        descriptionCloudIDs.remember(named[0].id, for: playlistID)
+        pending.recordDescriptionCloudID(named[0].id, for: playlistID, readSince: mark)
         return named[0].description
     }
 
