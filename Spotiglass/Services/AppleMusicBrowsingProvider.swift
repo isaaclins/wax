@@ -751,6 +751,61 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
         }
     }
 
+    /// A library playlist's description: the one this Mac's library lists, else the one the
+    /// Apple Music API lists for it (the library on this Mac may not carry it), else its catalog
+    /// copy's for one added from the catalog. A catalog playlist reads the catalog's (#1178).
+    /// A failed API read is passed on unless the catalog copy has a text, so the page keeps
+    /// what it showed rather than losing it to a read that failed.
+    func playlistDescription(playlistID: String) async throws -> String? {
+        guard MusicKitContentSource.isLibraryPlaylistID(playlistID) else {
+            return try await source.catalogPlaylist(id: playlistID).flatMap(AppleMusicItemMapping.description(of:))
+        }
+        let playlist = try await source.libraryPlaylist(id: playlistID)
+        if let playlist, let description = AppleMusicItemMapping.description(of: playlist) { return description }
+        var cloudError: Error?
+        do {
+            if let description = try await cloudDescription(playlistID: playlistID, name: playlist?.name) {
+                return description
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            SpotiglassLog.info(
+                .api,
+                "Apple Music API read of a playlist's description failed (\(MusicKitContentSource.describe(error))); trying its catalog copy"
+            )
+            cloudError = error
+        }
+        if let playlist, let catalogID = AppleMusicItemMapping.catalogID(of: playlist), catalogID != playlistID,
+            let description = try await source.catalogPlaylist(id: catalogID).flatMap(
+                AppleMusicItemMapping.description(of:))
+        {
+            return description
+        }
+        if let cloudError { throw cloudError }
+        return nil
+    }
+
+    /// The API lists the library's playlists under their cloud ID (`p.…`). One this Mac lists
+    /// under the Music app's ID is found by the cloud ID an edit found for it, else by its name
+    /// when no other playlist has it.
+    private func cloudDescription(playlistID: String, name: String?) async throws -> String? {
+        let cloudID =
+            AppleMusicLibraryEditor.isCloudPlaylistID(playlistID)
+            ? playlistID : editor.pending.cloudPlaylistID(for: playlistID)
+        guard cloudID != nil || name != nil else { return nil }
+        let listed = try await editor.cloud.playlistTexts()
+        if let cloudID { return listed.first { $0.id == cloudID }?.description }
+        guard let name else { return nil }
+        let named = listed.filter { AppleMusicLibraryEditor.isSamePlaylistName($0.name, name) }
+        return named.count == 1 ? named[0].description : nil
+    }
+
+    /// The notes of the album the page shows: the catalog's, whichever ID opened it (#1178).
+    func albumNotes(albumID: String) async throws -> String? {
+        AppleMusicItemMapping.notes(of: try await pageAlbum(id: albumID).album)
+    }
+
     /// The page keeps the ID it was opened with, also when it shows the catalog's artist
     /// (#658): its pages of albums, its cache and its pin all go by that ID.
     func artist(id: String, cacheMode: MusicRequestCacheMode) async throws -> MusicArtistDetail {

@@ -57,6 +57,9 @@ protocol AppleMusicContentSource: Sendable {
     /// none with that ID. Cheap next to reading the tracks: it tells whether the playlist changed
     /// since its tracks were last read (`lastModifiedDate`).
     func libraryPlaylist(id: String) async throws -> Playlist?
+    /// One catalog playlist without its tracks, for its description (#1178); `nil` when the
+    /// catalog has none with that ID.
+    func catalogPlaylist(id: String) async throws -> Playlist?
     /// The songs MusicKit lists as the user's library, most recently added first. Songs that are
     /// only in a playlist come with them (#401); `isInLibrary` tells them apart.
     func librarySongs(limit: Int, offset: Int) async throws -> [Song]
@@ -174,6 +177,13 @@ struct MusicKitContentSource: AppleMusicContentSource {
             var request = MusicLibraryRequest<Playlist>()
             request.filter(matching: \.id, equalTo: MusicItemID(id))
             return try await request.response().items.first
+        }
+    }
+
+    func catalogPlaylist(id: String) async throws -> Playlist? {
+        try await Self.logged("catalog playlist read") { () async throws -> Playlist? in
+            try await MusicCatalogResourceRequest<Playlist>(matching: \.id, equalTo: MusicItemID(id))
+                .response().items.first
         }
     }
 

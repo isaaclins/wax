@@ -99,6 +99,9 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// How each playlist page lists its songs (#1052). Not published here: everything that
     /// observes the browser would run again with each pick, the window and the sidebar with it.
     let trackSorts = PlaylistTrackSorts()
+    /// The descriptions and album notes the pages showed (#1178). Not published here, like
+    /// ``trackSorts``: only the header line that shows one observes it.
+    let collectionDescriptions = CollectionDescriptions()
     /// Counts the new orders the service took per playlist, as each save ends (#543): a read of the
     /// playlist that started before one of them ended lists the old order and isn't shown. A save
     /// that changed nothing doesn't count, so a read it crossed (maybe with changes made
@@ -491,6 +494,7 @@ final class PlaylistBrowserViewModel: ObservableObject {
         forgetSavedTrackStates()
         savedAlbumStates = [:]
         albumStateCheckFailures = []
+        collectionDescriptions.removeAll()
         playlistPendingDeletion = nil
         pendingLibraryRemoval = nil
         pendingDuplicateAdd?.answer(.cancel)

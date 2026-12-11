@@ -30,6 +30,17 @@ struct LRUDictionary<Key: Hashable, Value> {
         return entry.value
     }
 
+    /// The value for `key` without marking it as used, for a view reading it while it draws.
+    func peek(_ key: Key) -> Value? {
+        entries[key]?.value
+    }
+
+    var isEmpty: Bool { entries.isEmpty }
+
+    mutating func removeValue(forKey key: Key) {
+        entries.removeValue(forKey: key)
+    }
+
     /// Reads every value, in no order; not a use.
     func forEachValue(_ body: (Value) -> Void) {
         for entry in entries.values { body(entry.value) }

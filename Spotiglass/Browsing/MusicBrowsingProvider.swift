@@ -118,6 +118,13 @@ protocol MusicBrowsingProvider {
     /// such setting, so its default is `false`.
     func playlistLeavesWithTheLibrary(_ playlistID: String) -> Bool
     func playlistTracks(playlistID: String, limit: Int, maxPages: Int) async throws -> [MusicPlaylistTrackItem]
+    /// The description a playlist's owner wrote, for its page's header (#1178); `nil` when it has
+    /// none. As the service sends it (Spotify's is HTML): ``CollectionDescriptionText`` makes it
+    /// plain text. The default has none.
+    func playlistDescription(playlistID: String) async throws -> String?
+    /// An album's notes, the editorial text Apple Music has about it, for its page's header
+    /// (#1178); `nil` when there are none. Spotify has no such text, so its default is `nil`.
+    func albumNotes(albumID: String) async throws -> String?
     /// The playlist's tracks from its start, `limit` per page, read until `isEnough` says the
     /// ones read so far are enough, the playlist ends or `maxPages` were read (#1097). The
     /// default reads `firstPages` pages in one go, then twice as many each time until then;
@@ -355,6 +362,8 @@ extension MusicBrowsingProvider {
     func knownSavedTrackStatus(id: String) -> Bool? { nil }
     func otherSavedTrackIDs(ids: [String]) -> [String: Set<String>] { [:] }
     func currentSnapshotID(playlistID _: String) async throws -> String? { nil }
+    func playlistDescription(playlistID _: String) async throws -> String? { nil }
+    func albumNotes(albumID _: String) async throws -> String? { nil }
     func playlistRowsForAdd(playlistID: String, limit: Int, maxPages: Int, adding _: [String]) async throws
         -> (rows: [MusicPlaylistTrackItem], otherIDs: Set<String>)
     {

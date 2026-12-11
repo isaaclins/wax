@@ -24,6 +24,15 @@ struct AppleMusicCloudPlaylist: Equatable, Sendable {
     let name: String
 }
 
+/// A playlist in the user's iCloud Music Library with the description its owner wrote, as the
+/// Apple Music API lists it (`attributes.description`, #1178). The library on this Mac may not
+/// carry the description at all.
+struct AppleMusicCloudPlaylistText: Equatable, Sendable {
+    let id: String
+    let name: String
+    let description: String?
+}
+
 /// The library edits the Apple Music API offers. `MusicDataRequestCloudLibrary` is the live one.
 protocol AppleMusicCloudLibrary: Sendable {
     func addToLibrary(songCatalogIDs: [String], albumCatalogIDs: [String]) async throws
@@ -36,6 +45,8 @@ protocol AppleMusicCloudLibrary: Sendable {
     /// Every playlist the user can edit, with its cloud library ID.
     func editablePlaylists() async throws -> [AppleMusicCloudPlaylist]
     func playlistTracks(cloudPlaylistID: String) async throws -> [Song]
+    /// Every playlist in the user's iCloud Music Library with its description (#1178).
+    func playlistTexts() async throws -> [AppleMusicCloudPlaylistText]
 }
 
 /// The Apple Music API through `MusicDataRequest`, which signs each request with the developer
@@ -113,6 +124,26 @@ struct MusicDataRequestCloudLibrary: AppleMusicCloudLibrary {
         return playlists
     }
 
+    func playlistTexts() async throws -> [AppleMusicCloudPlaylistText] {
+        var playlists: [AppleMusicCloudPlaylistText] = []
+        var next: String? = AppleMusicCloudRequests.libraryPlaylistsPath
+        var pages = 0
+        while let path = next, pages < Self.maxPlaylistPages {
+            try Task.checkCancellation()
+            let page = try JSONDecoder().decode(
+                ResourceList.self, from: try await send(try Self.pageRequest(path)))
+            playlists += page.data.compactMap { resource in
+                guard let attributes = resource.attributes, let name = attributes.name else { return nil }
+                let text = [attributes.description?.standard, attributes.description?.short].lazy.compactMap { $0 }
+                    .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                return AppleMusicCloudPlaylistText(id: resource.id, name: name, description: text)
+            }
+            next = page.next
+            pages += 1
+        }
+        return playlists
+    }
+
     func playlistTracks(cloudPlaylistID: String) async throws -> [Song] {
         var songs: [Song] = []
         var next: String? = AppleMusicCloudRequests.playlistTracksPath(cloudPlaylistID)
@@ -149,8 +180,14 @@ struct MusicDataRequestCloudLibrary: AppleMusicCloudLibrary {
     private struct ResourceList: Decodable {
         struct Resource: Decodable {
             struct Attributes: Decodable {
+                struct Description: Decodable {
+                    let standard: String?
+                    let short: String?
+                }
+
                 let name: String?
                 let canEdit: Bool?
+                let description: Description?
             }
 
             let id: String

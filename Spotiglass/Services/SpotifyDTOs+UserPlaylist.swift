@@ -35,10 +35,13 @@ struct SpotifyPlaylistDTO: Decodable {
     let items: SpotifyPlaylistTracksReferenceDTO?
     let snapshotID: String
     let collaborative: Bool
+    /// HTML, empty when the playlist has none (#1178).
+    let description: String
 
     enum CodingKeys: String, CodingKey {
         case id
         case name
+        case description
         case owner
         case images
         case items
@@ -63,6 +66,8 @@ struct SpotifyPlaylistDTO: Decodable {
         items = itemsReference ?? tracksReference
         snapshotID = try container.decodeIfPresent(String.self, forKey: .snapshotID) ?? id
         collaborative = (try? container.decodeIfPresent(Bool.self, forKey: .collaborative)) ?? false
+        // try?: a description of another type is as good as none; the playlist still lists.
+        description = (try? container.decodeIfPresent(String.self, forKey: .description)) ?? ""
     }
 
     func domainModel() -> MusicPlaylistSummary {
@@ -74,9 +79,15 @@ struct SpotifyPlaylistDTO: Decodable {
             imageURL: images.largestImageURL,
             trackCount: items?.total,
             snapshotID: snapshotID,
-            isCollaborative: collaborative
+            isCollaborative: collaborative,
+            description: description
         )
     }
+}
+
+/// A playlist read for its description alone (`fields=description`, #1178).
+struct SpotifyPlaylistDescriptionDTO: Decodable {
+    let description: String?
 }
 
 struct SpotifyPlaylistTracksReferenceDTO: Decodable {

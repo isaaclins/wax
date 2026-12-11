@@ -1279,7 +1279,8 @@ extension PlaylistBrowserViewModel {
             imageURL: previous.imageURL,
             trackCount: previous.trackCount,
             snapshotID: previous.snapshotID,
-            isCollaborative: previous.isCollaborative
+            isCollaborative: previous.isCollaborative,
+            description: previous.description
         )
         applyPlaylistName(renamed)
 

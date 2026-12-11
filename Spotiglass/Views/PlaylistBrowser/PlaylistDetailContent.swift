@@ -370,6 +370,9 @@ struct PlaylistDetailContent: View {
                     )
                 }
 
+                // The playlist's description or the album's notes, when it has any (#1178).
+                DetailHeaderDescription(descriptions: browserViewModel.collectionDescriptions, id: detail.playlist.id)
+
                 HStack(spacing: SpotiglassDesign.spacingS) {
                     DetailHeaderActions(
                         play: playHeaderAction,
@@ -414,6 +417,9 @@ struct PlaylistDetailContent: View {
         .task(id: detail.playlist.id) {
             guard detail.playlist.isAlbumDetail else { return }
             await browserViewModel.loadSavedAlbumState(for: detail.playlist.id)
+        }
+        .task(id: detail.playlist.id) {
+            await browserViewModel.loadDescription(for: detail.playlist)
         }
         // "Edit playlist name" on a Home or Search tile opens the playlist and asks for this.
         .onChange(of: browserViewModel.playlistNameEditRequestID, initial: true) { _, _ in
@@ -1007,6 +1013,74 @@ struct TrackOpsMenuItems: View {
     private func copySpotifyURI(_ uri: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(uri, forType: .string)
+    }
+}
+
+/// A playlist's description or an album's notes under the page's title (#1178), reading the texts
+/// itself so an answer doesn't draw the page and its songs again (#797). Nothing at all, not even
+/// spacing, when there is none. A long text keeps to a few lines so the songs stay where they are,
+/// with More to read the whole of it, as in the Music app.
+struct DetailHeaderDescription: View {
+    @ObservedObject var descriptions: CollectionDescriptions
+    let id: String
+
+    var body: some View {
+        if let text = descriptions.text(for: id) {
+            // A new page starts short again.
+            DetailHeaderDescriptionText(text: text).id(id)
+        }
+    }
+}
+
+private struct DetailHeaderDescriptionText: View {
+    static let lineLimit = 2
+
+    let text: String
+    @State private var shownHeight: CGFloat = 0
+    @State private var wholeHeight: CGFloat = 0
+    @State private var isShowingAll = false
+
+    /// More only when the lines shown leave some of the text out.
+    private var isCut: Bool { wholeHeight > shownHeight + 1 }
+
+    var body: some View {
+        HStack(alignment: .lastTextBaseline, spacing: SpotiglassDesign.spacingXS) {
+            Text(text)
+                .lineLimit(Self.lineLimit)
+                .truncationMode(.tail)
+                // Its lines, up to the limit, even where the page is short: the songs scroll instead.
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { shownHeight = $0 }
+                // The same text with no limit, at the same width, tells whether lines were left out.
+                .background(alignment: .topLeading) {
+                    Text(text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .hidden()
+                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { wholeHeight = $0 }
+                        .accessibilityHidden(true)
+                }
+            if isCut {
+                Button(SpotiglassL10n.string("playlist.detail.description.more")) { isShowingAll = true }
+                    .buttonStyle(.link)
+                    .help(SpotiglassL10n.string("playlist.detail.description.moreHelp"))
+                    .accessibilityHint(SpotiglassL10n.string("playlist.detail.description.moreHelp"))
+                    .popover(isPresented: $isShowingAll, arrowEdge: .bottom) {
+                        ScrollView {
+                            Text(text)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(SpotiglassDesign.spacingM)
+                        }
+                        .frame(width: SpotiglassDesign.Layout.paragraphMaxWidth)
+                        .frame(maxHeight: SpotiglassDesign.Layout.textPopoverMaxHeight)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+            }
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        // Wide enough for a sentence, narrow enough to read in one sweep beside the cover.
+        .frame(maxWidth: SpotiglassDesign.Layout.paragraphMaxWidth, alignment: .leading)
     }
 }
 

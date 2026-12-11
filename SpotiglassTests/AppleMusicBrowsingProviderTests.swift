@@ -2136,6 +2136,145 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
 
 // MARK: - Library artwork
 
+/// A playlist's description and an album's notes for the page's header (#1178).
+final class AppleMusicCollectionDescriptionTests: XCTestCase {
+    private let cloud = MockCloudLibrary()
+
+    private func provider(_ source: MockAppleMusicSource) -> AppleMusicBrowsingProvider {
+        AppleMusicBrowsingProvider(
+            source: source, editor: AppleMusicLibraryEditor(cloud: cloud, pending: AppleMusicPendingLibraryEdits()))
+    }
+
+    /// The report: a playlist with a description in Apple Music, none in Wax. The library on
+    /// this Mac lists it without one; the Apple Music API has it (`attributes.description.standard`
+    /// on `/v1/me/library/playlists`).
+    func testALibraryPlaylistShowsTheDescriptionTheAPIHas() async throws {
+        let source = MockAppleMusicSource()
+        source.playlists = [try AppleMusicFixtures.playlist(id: "p.Mx4Hd8Kw2N", name: "Road Trip")]
+        cloud.playlistTextsResult = .success([
+            AppleMusicCloudPlaylistText(id: "p.Other", name: "Gym", description: "Push."),
+            AppleMusicCloudPlaylistText(
+                id: "p.Mx4Hd8Kw2N", name: "Road Trip", description: "Songs for the A1 to Geneva."),
+        ])
+
+        let description = try await provider(source).playlistDescription(playlistID: "p.Mx4Hd8Kw2N")
+
+        XCTAssertEqual(description, "Songs for the A1 to Geneva.")
+    }
+
+    /// This Mac lists the playlist under the Music app's own ID, which the API doesn't know: the
+    /// API's playlist of the same name is it, when only one has that name.
+    func testAPlaylistListedUnderTheMusicAppsIDIsFoundByItsName() async throws {
+        let source = MockAppleMusicSource()
+        source.playlists = [try AppleMusicFixtures.playlist(id: "6283711546413459231", name: "Road Trip")]
+        cloud.playlistTextsResult = .success([
+            AppleMusicCloudPlaylistText(id: "p.Mx4Hd8Kw2N", name: "road trip", description: "Songs for the A1.")
+        ])
+
+        let found = try await provider(source).playlistDescription(playlistID: "6283711546413459231")
+        XCTAssertEqual(found, "Songs for the A1.")
+
+        cloud.playlistTextsResult = .success([
+            AppleMusicCloudPlaylistText(id: "p.A", name: "Road Trip", description: "One."),
+            AppleMusicCloudPlaylistText(id: "p.B", name: "Road Trip", description: "Another."),
+        ])
+        let ambiguous = try await provider(source).playlistDescription(playlistID: "6283711546413459231")
+        XCTAssertNil(ambiguous, "two playlists of that name: neither text is shown as this one's")
+    }
+
+    /// When the library on this Mac has the description, the API isn't asked.
+    func testTheLibrarysOwnDescriptionNeedsNoRequest() async throws {
+        let source = MockAppleMusicSource()
+        source.playlists = [
+            try AppleMusicFixtures.playlist(
+                id: "p.Mx4Hd8Kw2N", name: "Road Trip", description: "Songs for the A1 to Geneva.")
+        ]
+
+        let description = try await provider(source).playlistDescription(playlistID: "p.Mx4Hd8Kw2N")
+
+        XCTAssertEqual(description, "Songs for the A1 to Geneva.")
+        XCTAssertEqual(cloud.calls, [])
+    }
+
+    /// One the user follows, added from the catalog: its catalog copy has the curator's text.
+    func testAFollowedPlaylistShowsItsCuratorsDescriptionFromTheCatalog() async throws {
+        let source = MockAppleMusicSource()
+        source.playlists = [
+            try AppleMusicFixtures.playlist(
+                id: "p.Lk2MnB7xQ4", name: "Late Night Jazz", curator: "Apple Music Jazz", catalogID: "pl.5e1a2b3c4d")
+        ]
+        source.catalogPlaylistsByID["pl.5e1a2b3c4d"] = try AppleMusicFixtures.playlist(
+            id: "pl.5e1a2b3c4d", name: "Late Night Jazz", curator: "Apple Music Jazz",
+            description: "Smoky ballads and quiet trios for after midnight.")
+
+        let description = try await provider(source).playlistDescription(playlistID: "p.Lk2MnB7xQ4")
+
+        XCTAssertEqual(description, "Smoky ballads and quiet trios for after midnight.")
+    }
+
+    /// The API read failing (offline) isn't "no description": the page keeps what it showed.
+    func testAFailedAPIReadIsAFailure() async throws {
+        struct Offline: Error {}
+        let source = MockAppleMusicSource()
+        source.playlists = [try AppleMusicFixtures.playlist(id: "p.Mx4Hd8Kw2N", name: "Road Trip")]
+        cloud.playlistTextsResult = .failure(Offline())
+
+        do {
+            _ = try await provider(source).playlistDescription(playlistID: "p.Mx4Hd8Kw2N")
+            XCTFail("a failed read answered as no description")
+        } catch is Offline {}
+    }
+
+    /// Opened from Home or search by its catalog ID.
+    func testACatalogPlaylistShowsTheCatalogsDescription() async throws {
+        let source = MockAppleMusicSource()
+        source.catalogPlaylistsByID["pl.f523a1b2c3"] = try AppleMusicFixtures.playlist(
+            id: "pl.f523a1b2c3", name: "Pure Focus", description: "Instrumental music to help you concentrate.")
+
+        let description = try await provider(source).playlistDescription(playlistID: "pl.f523a1b2c3")
+
+        XCTAssertEqual(description, "Instrumental music to help you concentrate.")
+    }
+
+    /// No description anywhere is none, not an empty line.
+    func testAPlaylistWithoutADescriptionHasNone() async throws {
+        let source = MockAppleMusicSource()
+        source.playlists = [try AppleMusicFixtures.playlist(id: "p.Mx4Hd8Kw2N", name: "Road Trip")]
+        cloud.playlistTextsResult = .success([
+            AppleMusicCloudPlaylistText(id: "p.Mx4Hd8Kw2N", name: "Road Trip", description: nil)
+        ])
+
+        let description = try await provider(source).playlistDescription(playlistID: "p.Mx4Hd8Kw2N")
+
+        XCTAssertNil(description)
+    }
+
+    /// A saved album opened from the library comes without notes; the catalog release it names
+    /// has Apple's editorial text.
+    func testASavedAlbumShowsItsCatalogReleasesNotes() async throws {
+        let source = MockAppleMusicSource()
+        let libraryID = "-5234476345112937817"
+        source.albumsByID[libraryID] = try AppleMusicFixtures.album(
+            id: libraryID, title: "Migration", catalogID: "1225219991")
+        source.albumsByID["1225219991"] = try AppleMusicFixtures.album(
+            id: "1225219991", title: "Migration",
+            notes: "Simon Green's sixth album folds field recordings into warm, travelling electronica.")
+
+        let notes = try await provider(source).albumNotes(albumID: libraryID)
+
+        XCTAssertEqual(notes, "Simon Green's sixth album folds field recordings into warm, travelling electronica.")
+    }
+
+    func testAnAlbumWithoutNotesHasNone() async throws {
+        let source = MockAppleMusicSource()
+        source.albumsByID["1225219991"] = try AppleMusicFixtures.album(id: "1225219991", title: "Migration")
+
+        let notes = try await provider(source).albumNotes(albumID: "1225219991")
+
+        XCTAssertNil(notes)
+    }
+}
+
 final class AppleMusicArtworkRegistryTests: XCTestCase {
     func testOnlyNonHTTPArtworkNeedsMusicKit() throws {
         XCTAssertFalse(AppleMusicArtworkRegistry.needsMusicKit(try XCTUnwrap(URL(string: "https://example.com/a.jpg"))))
@@ -4031,6 +4170,13 @@ private final class MockAppleMusicSource: AppleMusicContentSource, @unchecked Se
         playlists.first { $0.id.rawValue == id }
     }
 
+    var catalogPlaylistsByID: [String: Playlist] = [:]
+
+    func catalogPlaylist(id: String) async throws -> Playlist? {
+        record("catalogPlaylist(\(id))")
+        return catalogPlaylistsByID[id]
+    }
+
     func playlistTracks(playlistID: String, limit: Int) async throws -> [Track]? {
         record("playlistTracks(\(playlistID),\(limit))")
         await playlistTracksGate?.wait()
@@ -5244,7 +5390,8 @@ enum AppleMusicFixtures {
         artists: [(id: String, name: String)] = [],
         rating: String? = nil,
         releaseDate: String = "2019-01-11",
-        catalogID: String? = nil
+        catalogID: String? = nil,
+        notes: String? = nil
     ) throws -> Album {
         var attributes: [String: Any] = [
             "name": title,
@@ -5256,6 +5403,7 @@ enum AppleMusicFixtures {
             "artwork": artwork(id),
         ]
         if let rating { attributes["contentRating"] = rating }
+        if let notes { attributes["editorialNotes"] = ["standard": notes] }
         // A saved album names its catalog release in its play parameters, and has no rating.
         if let catalogID {
             attributes["playParams"] = ["id": id, "kind": "album", "catalogId": catalogID, "isLibrary": true]
@@ -5301,7 +5449,8 @@ enum AppleMusicFixtures {
         lastModified: String? = nil,
         globalID: String? = nil,
         catalogID: String? = nil,
-        libraryArtwork: Bool = false
+        libraryArtwork: Bool = false,
+        description: String? = nil
     ) throws -> Playlist {
         // The local library gives its covers as `musicKit://` URLs only MusicKit can draw.
         let cover =
@@ -5316,6 +5465,7 @@ enum AppleMusicFixtures {
             attributes["playParams"] = playParams
         }
         if let curator { attributes["curatorName"] = curator }
+        if let description { attributes["description"] = ["standard": description] }
         if let lastModified { attributes["lastModifiedDate"] = lastModified }
         if let kind { attributes["playlistType"] = kind }
         var resource: [String: Any] = ["id": id, "type": "playlists", "attributes": attributes]

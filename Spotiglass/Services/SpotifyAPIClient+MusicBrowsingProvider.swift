@@ -12,4 +12,14 @@ extension SpotifyAPIClient: MusicBrowsingProvider {
     func currentSnapshotID(playlistID: String) async throws -> String? {
         try await playlistSnapshotID(playlistID)
     }
+
+    /// Only the description, for the page's header (#1178): the playlist's other fields come with
+    /// its listing and its songs. Spotify sends it as HTML, or blank when there is none.
+    func playlistDescription(playlistID: String) async throws -> String? {
+        let response: SpotifyPlaylistDescriptionDTO = try await send(
+            path: "/v1/playlists/\(playlistID)",
+            queryItems: [URLQueryItem(name: "fields", value: "description")]
+        )
+        return response.description
+    }
 }

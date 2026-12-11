@@ -182,6 +182,21 @@ enum AppleMusicItemMapping {
         )
     }
 
+    /// The description a playlist's page shows (#1178): the long one, else the short one. A
+    /// playlist the user made has the one they wrote in Music; Apple's and shared ones their
+    /// curator's.
+    static func description(of playlist: Playlist) -> String? {
+        [playlist.standardDescription, playlist.shortDescription].lazy.compactMap { $0 }
+            .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    /// An album's editorial notes, the long ones else the short ones (#1178). Only the catalog's
+    /// album has them: a saved copy comes without.
+    static func notes(of album: Album) -> String? {
+        [album.editorialNotes?.standard, album.editorialNotes?.short].lazy.compactMap { $0 }
+            .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
     /// The catalog ID a shared library playlist carries in its play parameters (`catalogId` from
     /// the local library, `globalId` from the API).
     static func catalogID(of playlist: Playlist) -> String? {
