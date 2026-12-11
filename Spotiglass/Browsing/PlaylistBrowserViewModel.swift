@@ -414,6 +414,17 @@ final class PlaylistBrowserViewModel: ObservableObject {
         )
     }
 
+    /// Stops the reads of songs' own artists and album on their way, and those about to start
+    /// for the rows on screen: a sign-out or a service switch, after which the songs still waiting
+    /// their turn in a read aren't read (#1098). What they bring back isn't kept, so the songs are
+    /// read again when their rows settle or their menus open. Answers already read stay.
+    func stopSongReads() {
+        for task in menuPreparationTasks.values { task.cancel() }
+        menuPreparationTasks = [:]
+        for read in Set(songLinkReadsInFlight.values) { read.cancel() }
+        songLinkReadsInFlight = [:]
+    }
+
     /// The Apple Account left (signed out of Music, or access taken away): what was read
     /// belongs to it, so the next account is read afresh once the browser is back (#654). Liked
     /// Songs is the one list kept under the same ID for every account, so its kept rows go too.
@@ -455,13 +466,8 @@ final class PlaylistBrowserViewModel: ObservableObject {
         completeRowsOnScreen = nil
         likedSongsMutationGeneration += 1
         lastLikedSongsRevalidationAt = nil
-        for task in menuPreparationTasks.values { task.cancel() }
-        menuPreparationTasks = [:]
         songLinks = LRUDictionary(capacity: songLinks.capacity)
-        // The reads on their way stop too: the songs still waiting their turn in one belong to
-        // the account that left (#1098).
-        for read in Set(songLinkReadsInFlight.values) { read.cancel() }
-        songLinkReadsInFlight = [:]
+        stopSongReads()
         songLinkRetries = LRUDictionary(capacity: songLinkRetries.capacity)
         artistPages = LRUDictionary(capacity: artistPages.capacity)
         artistPageLookupsInFlight = [:]

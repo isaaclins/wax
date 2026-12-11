@@ -574,9 +574,13 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     /// ID; a song with no catalog song to read is left out.
     private func catalogLinks(of songs: [Song]) async throws -> [String: MusicSongLinks] {
         let catalogIDs = try await catalogIDs(of: songs)
+        // Stopped while the library was read (a sign-out or a service switch, #1098): no catalog
+        // request goes out for it.
+        try Task.checkCancellation()
         let wanted = Array(Set(catalogIDs.values)).sorted()
         var releases: [String: MusicSongLinks] = [:]
         for batch in MusicKitLibraryLookup.batches(wanted) {
+            try Task.checkCancellation()
             for release in try await source.catalogSongs(ids: batch) {
                 releases[release.id.rawValue] = Self.links(of: release)
             }
@@ -602,6 +606,7 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
         for song in songs where unlisted.contains(song.id.rawValue) {
             let id = song.id.rawValue
             guard MusicKitLibraryLookup.isPersistentID(id) else { continue }
+            try Task.checkCancellation()
             let reference = AppleMusicSongReference(
                 itemID: id, musicAppPersistentID: AppleMusicLibraryEditor.musicAppPersistentID(fromMusicKitID: id),
                 isInLibrary: true, title: song.title)

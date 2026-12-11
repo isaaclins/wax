@@ -4696,6 +4696,51 @@ final class AppleMusicSavedSongRatingTests: XCTestCase {
         XCTAssertEqual(Array(source.calls.dropFirst(earlier)), [], "the stopped read went on to the library or catalog")
     }
 
+    /// A read stopped while the library is read for the songs' catalog IDs (#1098) used to go on
+    /// to the catalog request once that read came back.
+    func testASongReadStoppedDuringTheLibraryReadAsksTheCatalogNothing() async throws {
+        let source = MockAppleMusicSource()
+        source.savedSongs = [
+            try AppleMusicFixtures.song(
+                id: "i.1098001", title: "QLOO*", catalogID: "1098901", persistentID: "-1098000000000000001")
+        ]
+        source.playlistTracksByID["p.1098b"] = [
+            .song(
+                try AppleMusicFixtures.song(
+                    id: "-1098000000000000001", title: "QLOO*", persistentID: "-1098000000000000001"))
+        ]
+        source.catalogSongsByID["1098901"] = try AppleMusicFixtures.song(
+            id: "1098901", title: "QLOO*", artist: "Young Cister", artistRefs: [("1098801", "Young Cister")])
+        let lookup = MockLibraryLookup()
+        var provider = AppleMusicBrowsingProvider(
+            source: source, editor: AppleMusicLibraryEditor(lookup: lookup, pending: AppleMusicPendingLibraryEdits()))
+        provider.ratingsDeadline = { try? await Task.sleep(for: .seconds(3_600)) }
+        provider.songDetails = { $0 }
+        let rows = try await provider.playlistTracks(playlistID: "p.1098b", limit: 100, maxPages: 1)
+        let uris = rows.compactMap { item -> String? in
+            guard case .track(let track) = item.content else { return nil }
+            return track.uri
+        }
+        XCTAssertEqual(uris.count, 1)
+        AppleMusicContentRatings.shared.resetSharedStateForTesting()
+        let libraryAsked = LibraryEditsGate()
+        let libraryAnswers = LibraryEditsGate()
+        source.librarySongsHold = {
+            libraryAsked.open()
+            await libraryAnswers.wait()
+        }
+
+        let batch = Task { [provider] in try await provider.songLinks(uris: uris) }
+        await libraryAsked.wait()
+        batch.cancel()
+        libraryAnswers.open()
+        let result = await batch.result
+
+        XCTAssertThrowsError(try result.get(), "a stopped read answered")
+        XCTAssertEqual(source.calls.filter { $0.hasPrefix("catalogSongs") }, [], "the stopped read asked the catalog")
+        XCTAssertEqual(lookup.libraryIdentityLookups, 0)
+    }
+
     /// MusicKit can also name a song's release only in its identifier set (`meta`), as for a song
     /// it has only on this Mac: a playlist row like that carries its own release, and a library
     /// song like that tells its playlist rows theirs.

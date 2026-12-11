@@ -54,6 +54,9 @@ final class SpotiglassSceneHost: ObservableObject {
     func resetTransientState() {
         commandPaletteManager.detach()
         lyricsOverlayController.detach()
+        // A sign-out or a service switch: the song reads on their way stop, in the browser kept
+        // for switching back as well (#1098).
+        for browser in browserViewModels.values { browser.stopSongReads() }
     }
 
     /// Runs a menu command in this scene. Chosen while the pop-out lyrics window has focus, a
