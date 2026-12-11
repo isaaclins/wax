@@ -2,6 +2,17 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.254] - 2026-12-11
+
+### Fixed
+
+- When a saved album's catalog copy could not be read, for example while offline, the album page dropped the editorial notes it had already shown. The album page keeps its notes when the catalog copy cannot be read, whether the album was opened from the library or from Home. ([#1183](https://github.com/isaaclins/wax/issues/1183), [#1184](https://github.com/isaaclins/wax/pull/1184))
+- An open Spotify playlist kept showing its old description after the description was edited or deleted in Spotify, until the playlist was opened again. A refresh of the playlist list updates the description on the open playlist page. ([#1183](https://github.com/isaaclins/wax/issues/1183), [#1184](https://github.com/isaaclins/wax/pull/1184))
+
+### Improved
+
+- Opening an Apple Music playlist whose name is shared by another playlist re-read the whole playlist list every time, and still showed no description. A failed name match is remembered for an hour, so opening the playlist no longer re-reads the whole list each time. A rename is checked again straight away. ([#1183](https://github.com/isaaclins/wax/issues/1183), [#1184](https://github.com/isaaclins/wax/pull/1184))
+
 ## [0.8.253] - 2026-12-11
 
 ### New
