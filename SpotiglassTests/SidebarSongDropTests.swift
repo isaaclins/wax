@@ -754,11 +754,28 @@ final class DuplicatePlaylistAddTests: XCTestCase {
         let cache = MockBrowsingCache(
             cachedPlaylists: [gym], cachedTracks: [gym.id: [PlaylistBrowsingTestFixtures.track(id: "a")]])
         let (viewModel, api) = makeViewModel(listing: ["a", "nightcall"], playlist: gym, cache: cache)
+        api.currentSnapshotIDs = [gym.id: "after-the-phone"]
 
         let question = try await drop(["nightcall"], on: viewModel, answering: .skip)
 
         XCTAssertEqual(question.duplicateCount, 1)
         XCTAssertTrue(api.addTracksCalls.isEmpty)
+    }
+
+    /// Gym hasn't changed since its rows were saved (its snapshot on Spotify is the saved one):
+    /// the check uses them and asks without reading the whole playlist again.
+    func testUnchangedSavedSpotifyRowsAnswerWithoutAWholeRead() async throws {
+        let gym = PlaylistBrowsingTestFixtures.playlist(id: "gym", name: "Gym", snapshotID: "unchanged")
+        let cache = MockBrowsingCache(
+            cachedPlaylists: [gym],
+            cachedTracks: [gym.id: ["a", "nightcall"].map(PlaylistBrowsingTestFixtures.track(id:))])
+        let (viewModel, api) = makeViewModel(listing: ["a", "nightcall"], playlist: gym, cache: cache)
+        api.currentSnapshotIDs = [gym.id: "unchanged"]
+
+        let question = try await drop(["nightcall"], on: viewModel, answering: .skip)
+
+        XCTAssertEqual(question.duplicateCount, 1)
+        XCTAssertNil(api.playlistTracksInvocationCountByID[gym.id], "no whole read")
     }
 
     /// A playlist past Spotify's 10,000 songs (an Apple Music one can be): a song at the very end

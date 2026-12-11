@@ -645,10 +645,11 @@ extension PlaylistBrowserViewModel {
     }
 
     /// The positions in `uris` of songs `playlistID` already lists, under the same ID or another
-    /// one the service knows the song by (Apple Music: its catalog and its library ID). Always read
-    /// from the service: saved rows can't tell that the playlist changed in another app or on
-    /// another device since. A read that fails finds none: the add goes ahead as before rather
-    /// than not at all. `beforeRead` runs once the read is needed.
+    /// one the service knows the song by (Apple Music: its catalog and its library ID). Saved rows
+    /// count only when they were saved under the snapshot the service names now (one small
+    /// request), as the playlist may have changed in another app or on another device since;
+    /// otherwise the whole playlist is read. A read that fails finds none: the add goes ahead as
+    /// before rather than not at all. `beforeRead` runs before anything goes to the service.
     private func positionsAlreadyIn(
         playlistID: String, of uris: [String], beforeRead: () -> Void
     ) async -> Set<Int> {
@@ -659,6 +660,13 @@ extension PlaylistBrowserViewModel {
         // catalog ID of the song it lists).
         var others = api.otherSavedTrackIDs(ids: ids.compactMap { $0 })
         beforeRead()
+        // try?: without the current snapshot the saved rows can't be trusted; the whole read follows.
+        if let current = try? await api.currentSnapshotID(playlistID: playlistID),
+            // try?: an unreadable cache entry is a miss; the rows are read from the service below.
+            let saved = try? cache.loadTracksIgnoringAge(playlistID: playlistID, snapshotID: current)
+        {
+            return Self.positions(of: ids, others: others, in: saved, otherIDs: [])
+        }
         // To the end of the playlist: a song past a cut-off would go in again without a question.
         guard
             // try?: a failed read only means the add can't tell what the playlist has: it goes ahead.
@@ -666,13 +674,19 @@ extension PlaylistBrowserViewModel {
                 playlistID: playlistID, limit: Self.duplicateCheckPageSize, maxPages: Self.duplicateCheckMaxPages,
                 adding: uris)
         else { return [] }
-        let listed = Set(
-            TrackRowViewModel.numberedPlaylistRows(read.rows).compactMap {
-                LibraryEditableTrackURI.trackID($0.playableURI)
-            }
-        ).union(read.otherIDs)
-        guard !listed.isEmpty else { return [] }
         others.merge(api.otherSavedTrackIDs(ids: ids.compactMap { $0 })) { $0.union($1) }
+        return Self.positions(of: ids, others: others, in: read.rows, otherIDs: read.otherIDs)
+    }
+
+    /// The positions of `ids` among `rows`, by their own ID or one of `others` (a song's other
+    /// IDs), with `otherIDs` the rows' songs also go by.
+    private static func positions(
+        of ids: [String?], others: [String: Set<String>], in rows: [MusicPlaylistTrackItem], otherIDs: Set<String>
+    ) -> Set<Int> {
+        let listed = Set(
+            TrackRowViewModel.numberedPlaylistRows(rows).compactMap { LibraryEditableTrackURI.trackID($0.playableURI) }
+        ).union(otherIDs)
+        guard !listed.isEmpty else { return [] }
         return Set(
             ids.indices.filter { index in
                 guard let id = ids[index] else { return false }

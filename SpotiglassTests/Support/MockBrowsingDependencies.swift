@@ -110,6 +110,7 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
         var otherSavedTrackIDs: [String: Set<String>] = [:]
         var keptSongs: [[String]] = []
         var otherIDsOfListedSongs: Set<String> = []
+        var currentSnapshotIDs: [String: String] = [:]
         var onPlaylistTracksInvocation: ((String) -> Void)?
         var onCurrentUserPlaylistsInvocation: (() async -> Void)?
         var recentlyPlayedHandler: ((Int) async throws -> [MusicTrack])?
@@ -176,6 +177,16 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
     var otherIDsOfListedSongs: Set<String> {
         get { locked { $0.otherIDsOfListedSongs } }
         set { locked { $0.otherIDsOfListedSongs = newValue } }
+    }
+
+    /// The snapshot each playlist has on the service now; none answers `nil`, like Apple Music.
+    var currentSnapshotIDs: [String: String] {
+        get { locked { $0.currentSnapshotIDs } }
+        set { locked { $0.currentSnapshotIDs = newValue } }
+    }
+
+    func currentSnapshotID(playlistID: String) async throws -> String? {
+        locked { $0.currentSnapshotIDs[playlistID] }
     }
 
     func playlistRowsForAdd(playlistID: String, limit: Int, maxPages: Int, adding: [String]) async throws
