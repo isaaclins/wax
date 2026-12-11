@@ -365,11 +365,45 @@ final class TrackListTableFocus {
         guard !ids.isEmpty, let edit = deleteEdit?(ids, withoutAsking) else { return }
         guard edit.showsAtOnce, let table = currentTable(), let rowOfTrack else { return edit.apply() }
         let rows = IndexSet(ids.compactMap { rowOfTrack($0) }.filter { $0 < table.numberOfRows })
-        guard !rows.isEmpty else { return edit.apply() }
-        table.hideRows(at: rows, withAnimation: [])
-        MainRunLoop.afterThisFrame { [weak table] in
-            if let table { table.unhideRows(at: rows.intersection(table.hiddenRowIndexes), withAnimation: []) }
+        guard let closed = Self.closeUp(rows, in: table) else { return edit.apply() }
+        MainRunLoop.afterThisFrame {
+            closed.undo()
             edit.apply()
+        }
+    }
+
+    /// The rows' views hidden and the row views under them moved up over the gap, as the table
+    /// shows the rows once they are gone, without touching the table's rows: hiding a row in the
+    /// table built the rows that come up from below in the same frame, 8 ms each (#1127). The
+    /// space they would fill at the bottom stays empty for that frame. `nil` when a row isn't on
+    /// screen, which leaves it all to the page.
+    static func closeUp(_ rows: IndexSet, in table: NSTableView) -> ClosedUpRows? {
+        guard !rows.isEmpty else { return nil }
+        var hidden: [NSView] = []
+        for row in rows {
+            guard let view = table.rowView(atRow: row, makeIfNecessary: false), !view.isHidden else { return nil }
+            hidden.append(view)
+        }
+        var moved: [(view: NSView, frame: NSRect)] = []
+        table.enumerateAvailableRowViews { view, row in
+            guard !rows.contains(row) else { return }
+            let gap = rows.filteredIndexSet { $0 < row }.reduce(CGFloat(0)) { $0 + table.rect(ofRow: $1).height }
+            guard gap > 0 else { return }
+            moved.append((view, view.frame))
+            view.setFrameOrigin(NSPoint(x: view.frame.minX, y: view.frame.minY - gap))
+        }
+        for view in hidden { view.isHidden = true }
+        return ClosedUpRows(hidden: hidden, moved: moved)
+    }
+
+    /// Row views ``closeUp(_:in:)`` changed, and how to put them back.
+    struct ClosedUpRows {
+        let hidden: [NSView]
+        let moved: [(view: NSView, frame: NSRect)]
+
+        func undo() {
+            for view in hidden { view.isHidden = false }
+            for (view, frame) in moved where view.frame.origin != frame.origin { view.frame = frame }
         }
     }
 

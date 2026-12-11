@@ -146,22 +146,32 @@ final class TrackListRowsEditTests: XCTestCase {
         // The header is the table's first row: song 4 is its fifth.
         select(row: 5, of: table, page: page, window: window)
         let rows = table.numberOfRows
-        let recorder = FrameRecorder { (rows: table.numberOfRows, hidden: table.hiddenRowIndexes) }
+        let deleted = try XCTUnwrap(table.rowView(atRow: 5, makeIfNecessary: false))
+        let below = try XCTUnwrap(table.rowView(atRow: 6, makeIfNecessary: false))
+        let top = deleted.frame.minY
+        let recorder = FrameRecorder {
+            (rows: table.numberOfRows, closedUp: deleted.isHidden && below.frame.minY == top)
+        }
         defer { recorder.stop() }
 
         try pressDelete(on: table, page: page)
 
-        XCTAssertEqual(table.hiddenRowIndexes, IndexSet(integer: 5), "the song's row stayed in the frame of Delete")
+        XCTAssertTrue(deleted.isHidden, "the song's row stayed in the frame of Delete")
+        XCTAssertEqual(below.frame.minY, top, "the rows under it didn't move up in the frame of Delete")
+        XCTAssertEqual(table.numberOfRows, rows, "the table's rows changed in the frame of Delete")
         XCTAssertEqual(page.deletes, [], "the page's songs changed in the frame of Delete")
         let done = await AppKitTestSupport.settle(until: {
-            page.deletes == [["t4"]] && table.numberOfRows == rows - 1 && table.hiddenRowIndexes.isEmpty
+            page.deletes == [["t4"]] && table.numberOfRows == rows - 1
         })
-        XCTAssertTrue(done, "the page never took the song out, or the table kept a row hidden")
+        XCTAssertTrue(done, "the page never took the song out")
         XCTAssertFalse(page.tracks.contains { $0.id == "t4" })
-        // No frame in between showed the row again: hidden while the table still had it, then gone.
-        let shownAgain = recorder.frames.drop { !$0.hidden.isEmpty }.first { $0.rows == rows && $0.hidden.isEmpty }
-        XCTAssertNil(shownAgain, "a frame showed the row again before the page took it out: \(recorder.frames)")
-        XCTAssertEqual(recorder.frames.first?.hidden, IndexSet(integer: 5), "the first frame didn't hide the row")
+        await AppKitTestSupport.settle()
+        XCTAssertFalse(deleted.isHidden, "the row's view stayed hidden for the table to use again")
+        // Every frame showed the song gone: closed up while the table still had its row, then
+        // taken out of the table.
+        XCTAssertEqual(recorder.frames.first?.closedUp, true, "the first frame didn't show the song gone")
+        let shownAgain = recorder.frames.first { $0.rows == rows && !$0.closedUp }
+        XCTAssertNil(shownAgain, "a frame showed the song again before the page took it out: \(recorder.frames)")
     }
 
     /// A Delete the page doesn't make at once (Liked Songs asks first, a refused one shows a
@@ -176,7 +186,9 @@ final class TrackListRowsEditTests: XCTestCase {
         try pressDelete(on: table, page: page)
 
         XCTAssertEqual(page.deletes, [["t4"]], "the page's Delete didn't run with the key")
-        XCTAssertTrue(table.hiddenRowIndexes.isEmpty, "a row was hidden for a Delete the page doesn't show at once")
+        XCTAssertFalse(
+            table.rowView(atRow: 5, makeIfNecessary: false)?.isHidden ?? false,
+            "a row was hidden for a Delete the page doesn't show at once")
     }
 
     // MARK: - A drop

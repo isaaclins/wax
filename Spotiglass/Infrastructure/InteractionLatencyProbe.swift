@@ -706,10 +706,17 @@ final class InteractionLatencyProbe {
                 start: { probe in
                     guard let table = probe.trackList(), probe.window?.firstResponder === table else { return nil }
                     let rows = table.numberOfRows
+                    let selected = table.selectedRowIndexes.first
+                    let row = selected.flatMap { table.rowView(atRow: $0, makeIfNecessary: false) }
+                    let below = selected.flatMap { table.rowView(atRow: $0 + 1, makeIfNecessary: false) }
+                    let top = row?.frame.minY
                     probe.press(.delete)
+                    // The list hides the song's row and moves the rows under it up in the key's
+                    // frame, and the page takes the song out in the next (#1127).
                     return {
                         guard let table = probe.trackList() else { return false }
-                        return table.numberOfRows < rows || !table.hiddenRowIndexes.isEmpty
+                        let closedUp = row?.isHidden == true && below?.frame.minY == top
+                        return table.numberOfRows < rows || closedUp
                     }
                 },
                 // Untimed: the service's answer, so the next try's Delete isn't held back by it.

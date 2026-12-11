@@ -111,6 +111,29 @@ not rows: the sort took about 10 ms of the pick before and 1-4 ms after. 47-51 m
 on an idle Mac on 2026-12-10, still listed with #1077: most of the rest is the new list laying out
 its first screen.
 
+`list.removeSong` and `list.moveSong` change the page's songs (#1127). Whatever changes them,
+SwiftUI's list then goes through all of its rows in that frame: it diffs them and runs each row's
+view, 25-35 ms for 1000 songs, so Delete showed after 60-85 ms and a drop after about 73. Three
+things bring them down:
+
+- A row is built again only when its own song changed. Each row's key held a counter of the whole
+  list, so taking one song out built every row again.
+- The list shows the change before the page makes it. For Delete it hides the song's row and moves
+  the rows under it up, in the key's frame, without touching the table's rows: hiding a row in the
+  table built the rows that come up from below in that frame, about 8 ms each. The space they fill
+  at the bottom stays empty for that one frame. For a drop the table moves the rows itself
+  (`moveRow`), only when every row it moves is on screen: a row it had to build would come from the
+  order the page still has.
+- The page's change follows in the next frame, in the pass that puts the rows back, so both land
+  in one frame (`MainRunLoop.afterThisFrame`). The list does this only when the page says it changes
+  the songs at once (`TrackListRowsEdit.showsAtOnce`): Liked Songs asks first, and a refused removal
+  or drop shows a message, so their rows would come back a frame later.
+
+`TrackListRowsEditTests` records what each frame showed and fails if one shows the song again
+between the two steps. Before and after, Release build on a Mac mini M4 with other agents running,
+2026-12-11: Delete 82.7 ms median (83.5 checked) → 24.1-24.9 (26.8-30.0) in three runs; the drop
+72.5 (73.8) → 18.8-20.0 (21.1-22.0).
+
 Measured on 2026-12-02, Release build of 0.8.118, Mac mini M4 with other builds running, two runs
 (a range where they differ). Median and checked time in ms:
 
@@ -206,7 +229,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `settings.open` | ⌘, opens Settings (Settings on screen) | 99 → 43-53 | 113 → 46-61 | #676 |
 | `menu.pinAfterClick` | ⌥⌘P 0.35 s after a click selected a song (the pin is there) | 42-54 → 31-41 | 43-67 → 34-49 | fixed in #997 (51 once at load 14) |
 | `menu.enqueueAfterClick` | ⌥⌘E 0.35 s after a click selected a song (until the command runs) | 34-42 → 18-21 | 35-46 → 19-21 | fixed in #997 (30 once) |
-| `list.removeSong` | Delete on a selected song in the 1000-song playlist: the song leaves the list before the service answers; its rows are numbered anew in the frame after. Runs where the service can remove songs: in screenshot mode the local stand-in for Spotify (#1119). The before is against that stand-in, so Spotify's own time comes on top of it | 264 → 60 | 274 → 65 | #1121; the rest #1127 |
+| `list.removeSong` | Delete on a selected song in the 1000-song playlist: the song leaves the list before the service answers; its rows are numbered anew in the frame after. Since #1127 the list hides the song's row and moves the rows under it up in the key's frame, and the page takes the song out in the next. Runs where the service can remove songs: in screenshot mode the local stand-in for Spotify (#1119). The before is against that stand-in, so Spotify's own time comes on top of it | 264 → 60-83 → 24-25 | 274 → 65-84 → 27-30 | #1121, #1127 |
+| `list.moveSong` | A drop that moves the second song on screen one place up in the 1000-song playlist (#543). Moving a row with the pointer runs only with the real mouse, so the probe hands the list the drop the table took and times the list and the page, not the drag: the list moves the row in its own frame and the page's new order lands in the next. Only where the service can reorder | 73 → 19-20 | 74 → 21-22 | new in #1127 |
 | `menu.song` | Right-click a song in the 1000-song playlist (its menu opens) | 18-19 | 20-21 | |
 | `menu.playlist` | Right-click a playlist in the sidebar | 18 | 19-27 | |
 | `menu.album` | Right-click an album on Home | 18-19 | 18-21 | |
