@@ -292,7 +292,7 @@ extension PlaylistBrowserViewModel {
             // When Music answered too late to say whether the removal went through, rows put back
             // on screen may list songs it took: nothing counts from them until a read (#1132).
             let read = await showServiceOrder(
-                playlistID: playlistID, holdingEditsIfItFails: Self.mayStillGoThrough(error))
+                playlistID: playlistID, holdingEditsIfItFails: Self.mayHaveChanged(error))
             if read != .shown, error is MusicPlaylistChangedElsewhere {
                 playlistsSavingRemoval.remove(playlistID)
                 await refreshCurrentPlaylistMutationDetail(for: [playlistID])
@@ -458,10 +458,12 @@ extension PlaylistBrowserViewModel {
         detailState = .staleCache(.playlist(detail), shown)
     }
 
-    /// Whether a failed edit may still have changed the playlist: Music didn't answer in time and
-    /// may carry out the rest after the error (#411), so the rows on screen are a guess (#1132).
-    static func mayStillGoThrough(_ error: Error) -> Bool {
-        error as? AppleMusicLibraryEditError == .musicStillBusy
+    /// Whether a failed edit may have changed the playlist, so the rows on screen are a guess
+    /// (#1132): Music didn't answer in time and may carry out the rest after the error (#411), or
+    /// Music quit partway through a drop's moves after it may have moved some songs (#1168).
+    static func mayHaveChanged(_ error: Error) -> Bool {
+        let error = error as? AppleMusicLibraryEditError
+        return error == .musicStillBusy || error == .musicStoppedPartway
     }
 
     /// Whether a Move out of `playlistID` still waits for its songs to leave it (#1123). Not part
@@ -586,9 +588,12 @@ extension PlaylistBrowserViewModel {
             // have found changes: the list is read again, in place, so the screen and every later
             // drag count from the service's order. Offline the read fails and the rows stay back.
             playlistsWithReadLeftOut.remove(playlistID)
-            // When Music answered too late to say how far the moves got, the order on screen may
-            // not be the playlist's: nothing counts from it until a read (#1132).
-            await showServiceOrder(playlistID: playlistID, holdingEditsIfItFails: Self.mayStillGoThrough(error))
+            // When Music answered too late to say how far the moves got, or quit partway through
+            // them, the order on screen may not be the playlist's: nothing counts from it until a
+            // read (#1132, #1168). A read that started before the drop lists the order from before
+            // it, so it doesn't count as that read.
+            if Self.mayHaveChanged(error) { reorderGenerationByPlaylistID[playlistID, default: 0] += 1 }
+            await showServiceOrder(playlistID: playlistID, holdingEditsIfItFails: Self.mayHaveChanged(error))
         }
     }
 

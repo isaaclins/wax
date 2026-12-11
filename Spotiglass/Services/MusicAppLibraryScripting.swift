@@ -189,6 +189,10 @@ enum MusicAppScripts {
     static let lateChangeError = 9006
     /// Music lists a playlist other than the way Spotiglass shows it (`playlistChanged`).
     static let playlistChangedError = 9007
+    /// Music quit or stopped answering partway through a reorder's moves (`musicStoppedPartway`).
+    static let stoppedPartwayError = 9008
+    /// AppleScript's procNotFound and connectionInvalid: Music quit or isn't running.
+    static let musicGoneErrors = [-600, -609]
     /// AppleScript's errAETimeout: Music didn't answer one event in time.
     static let eventTimeoutError = -1712
     /// Slack before the save request for Music's `date added` (the server's clock against this
@@ -434,15 +438,28 @@ enum MusicAppScripts {
             "end repeat",
             "set moved to 0",
         ]
-        lines += changes(
+        lines += moves(
             [
                 "repeat with entryID in movedIDs", "move (track id (contents of entryID) of pl) to pl",
                 "set moved to moved + 1", "end repeat",
-            ],
-            progress: "(moved as text) & \"|\" & (movedIDs as text)"
+            ]
         )
         lines.append("end tell")
         return lines.joined(separator: "\n")
+    }
+
+    /// The moves of `reorderPlaylist`, as `changes` with "moved|movedIDs" as progress. A move that
+    /// fails another way after Music moved a song, or because Music quit while it moved one, ends
+    /// in `stoppedPartwayError`: some songs may sit in new places, so the order is unknown until
+    /// the playlist is read (#1168). A move Music refused before it moved anything stays as it is.
+    static func moves(_ lines: [String]) -> [String] {
+        let gone = musicGoneErrors.map { "errorNumber is \($0)" }.joined(separator: " or ")
+        return ["try"] + lines + ["on error errorMessage number errorNumber"]
+            + lateChange(progress: "(moved as text) & \"|\" & (movedIDs as text)") + [
+                "if moved > 0 or \(gone) then error errorMessage number \(stoppedPartwayError)",
+                "error errorMessage number errorNumber",
+                "end try",
+            ]
     }
 
     /// After a late move in `reorderPlaylist`: moves the entries from the one that answered late
@@ -651,6 +668,7 @@ enum MusicAppScripts {
         case notEditableError: .notEditable
         case stillBusyError: .musicStillBusy
         case playlistChangedError: .playlistChanged
+        case stoppedPartwayError: .musicStoppedPartway
         // errAEEventNotPermitted, errAEEventWouldRequireUserConsent
         case -1743, -1744: .musicControlDenied
         // procNotFound, connectionInvalid, errAETimeout

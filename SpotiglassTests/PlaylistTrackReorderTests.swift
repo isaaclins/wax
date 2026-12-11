@@ -340,6 +340,63 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertTrue(finish.contains("move (track id 15575 of pl) to pl"))
     }
 
+    /// The reorder's moves, run for real with stand-in moves that fail at the `failAt`th move with
+    /// `failNumber`: Music quitting during any move, or any failure once a song moved, says the
+    /// order may have changed partway (#1168). A move Music refused before anything moved, or
+    /// one that answered late, stays what it was.
+    func testAReorderThatStopsAfterMusicMayHaveMovedSongsSaysSo() throws {
+        let script = MusicAppScripts.reorderPlaylist(
+            .persistentID("478301A2DB47CCB3"), expectedPersistentIDs: ["A", "B", "C"], moveToEnd: [0, 1, 2])
+        let start = try XCTUnwrap(script.range(of: "set moved to 0")?.lowerBound)
+        let end = try XCTUnwrap(script.range(of: "end tell", options: .backwards)?.lowerBound)
+        let moves = String(script[start..<end])
+            .replacingOccurrences(
+                of: "move (track id (contents of entryID) of pl) to pl", with: "my standInMove(contents of entryID)")
+        XCTAssertNotEqual(moves, String(script[start..<end]), "the stand-in replaced Music's move")
+        func run(failAt: Int, failNumber: Int) throws -> String? {
+            let source = """
+                global failAt, failNumber, calls
+                on standInMove(entryID)
+                global failAt, failNumber, calls
+                set calls to calls + 1
+                if calls = failAt then error "stand-in" number failNumber
+                end standInMove
+                set failAt to \(failAt)
+                set failNumber to \(failNumber)
+                set calls to 0
+                set movedIDs to {101, 102, 103}
+                \(moves)
+                return "moved"
+                """
+            return try AppleEventMusicAppScriptRunner.executeAppleScript(source)
+        }
+        func error(failAt: Int, failNumber: Int) -> Error? {
+            do {
+                _ = try run(failAt: failAt, failNumber: failNumber)
+                return nil
+            } catch {
+                return error
+            }
+        }
+
+        XCTAssertEqual(try run(failAt: 0, failNumber: 0), "moved")
+        // Music quit (connection invalid, process gone) after it moved a song, or while it moved the first.
+        for (failAt, number) in [(2, -609), (3, -600), (1, -609), (1, -600)] {
+            XCTAssertEqual(
+                error(failAt: failAt, failNumber: number) as? AppleMusicLibraryEditError, .musicStoppedPartway,
+                "move \(failAt) failing with \(number)")
+        }
+        XCTAssertEqual(
+            error(failAt: 2, failNumber: -10000) as? AppleMusicLibraryEditError, .musicStoppedPartway,
+            "a refusal after a song moved")
+        XCTAssertEqual(
+            error(failAt: 1, failNumber: -10000) as? AppleMusicLibraryEditError, .requestFailed,
+            "a refusal before anything moved")
+        XCTAssertEqual(
+            error(failAt: 2, failNumber: MusicAppScripts.eventTimeoutError) as? MusicAppLateChange,
+            MusicAppLateChange(progress: "1|101,102,103"), "a late move is still finished from where it stopped")
+    }
+
     func testTheEditorSendsMusicThePersistentIDsTheRowsCarry() async throws {
         let musicApp = MockMusicApp()
         let editor = AppleMusicLibraryEditor(
@@ -810,6 +867,89 @@ final class PlaylistTrackReorderTests: XCTestCase {
         await viewModel.refreshCurrentPlaylistMutationDetail(for: ["pl1"])
         XCTAssertEqual(shownTitles(viewModel), ["Four", "One", "Two", "Three"])
         XCTAssertFalse(viewModel.holdsEdits(of: "pl1"))
+    }
+
+    /// Music quit partway through a drop's moves and the playlist couldn't be read after it: some
+    /// songs may sit in new places, so the old order put back is a guess and no drop, removal or
+    /// Move goes out from it until a read has replaced the rows (#1168). A drop Music failed
+    /// before it moved anything keeps taking edits.
+    func testADropMusicQuitPartwayThroughWhoseReadFailsSendsNothingUntilThePlaylistIsRead() async {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist, .reorderPlaylistTracks]
+        api.reorderError = AppleMusicLibraryEditError.musicUnavailable
+        let viewModel = await makeViewModel(api)
+        api.failingReads = 1
+        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Two", "Three", "Four"])
+        XCTAssertFalse(viewModel.holdsEdits(of: "pl1"), "a drop that moved nothing holds edits")
+
+        api.reorderError = AppleMusicLibraryEditError.musicStoppedPartway
+        api.namesAfterFailure = ["Four", "One", "Two", "Three"]
+        api.failingReads = 1
+        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Two", "Three", "Four"])
+        XCTAssertTrue(viewModel.holdsEdits(of: "pl1"))
+        // Says that songs may have moved, also when Music answered and refused a later move.
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            SpotiglassL10n.format(
+                "playlist.mutation.reorderFailed",
+                SpotiglassL10n.string("appleMusic.edit.error.musicStoppedPartway"))
+        )
+        guard case .staleCache(_, let readFailure?) = viewModel.detailState else {
+            return XCTFail("the held page doesn't say the playlist couldn't be read")
+        }
+        XCTAssertTrue(readFailure.canRetry)
+        api.reorderError = nil
+        let reordersSoFar = api.reorders.count
+        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 4, inPlaylist: "pl1")
+        await viewModel.removeRowsFromPlaylist(
+            [shownRows(viewModel)[0]], playlistID: "pl1", playlistName: "Spotiglass test")
+        await viewModel.moveRowsBetweenPlaylists(
+            [shownRows(viewModel)[1]], from: "pl1", to: "pl2", destinationName: "Other")
+        XCTAssertEqual(api.reorders.count, reordersSoFar, "a drop went out from the guessed order")
+        XCTAssertTrue(api.removals.isEmpty, "a removal went out from the guessed order")
+        XCTAssertTrue(api.adds.isEmpty, "a Move went out from the guessed order")
+
+        await viewModel.refreshCurrentPlaylistMutationDetail(for: ["pl1"])
+        XCTAssertEqual(shownTitles(viewModel), ["Four", "One", "Two", "Three"])
+        XCTAssertFalse(viewModel.holdsEdits(of: "pl1"))
+    }
+
+    /// A read of the playlist started before a drop Music may have carried out partly (it quit
+    /// partway through, or answered too late) and answered after the drop's own read failed: it
+    /// lists the order from before the drop, so it doesn't lift the hold (#1168).
+    func testAReadFromBeforeADropMusicMayHaveChangedDoesNotLiftTheHold() async throws {
+        for error in [AppleMusicLibraryEditError.musicStoppedPartway, .musicStillBusy] {
+            let api = ReorderMockAPI()
+            api.edits = [.removeFromPlaylist, .reorderPlaylistTracks]
+            let viewModel = await makeViewModel(api)
+            api.lastRead = try await api.playlistTracks(playlistID: "pl1", limit: 50, maxPages: 1)
+            let olderRead = LibraryEditsGate()
+            api.readGate = olderRead
+            let readsBefore = api.reads
+            let refresh = Task { await viewModel.refreshCurrentPlaylistMutationDetail(for: ["pl1"]) }
+            while api.reads < readsBefore + 1 { await Task.yield() }
+
+            api.reorderError = error
+            api.namesAfterFailure = ["Four", "One", "Two", "Three"]
+            api.failingReads = 1
+            await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+            XCTAssertTrue(viewModel.holdsEdits(of: "pl1"), "\(error)")
+            olderRead.open()
+            await refresh.value
+
+            XCTAssertTrue(viewModel.holdsEdits(of: "pl1"), "a read from before the drop lifted the hold: \(error)")
+            api.reorderError = nil
+            await viewModel.removeRowsFromPlaylist(
+                [shownRows(viewModel)[1]], playlistID: "pl1", playlistName: "Spotiglass test")
+            XCTAssertTrue(api.removals.isEmpty, "a removal went out from the rows read before the drop: \(error)")
+
+            await viewModel.refreshCurrentPlaylistMutationDetail(for: ["pl1"])
+            XCTAssertEqual(shownTitles(viewModel), ["Four", "One", "Two", "Three"], "\(error)")
+            XCTAssertFalse(viewModel.holdsEdits(of: "pl1"), "\(error)")
+        }
     }
 
     /// Music didn't answer a removal in time and may still carry it out, and the playlist couldn't

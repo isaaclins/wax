@@ -11,6 +11,9 @@ enum AppleMusicLibraryEditError: LocalizedError, Equatable {
     /// A change answered late and Music still didn't answer after a long wait, so the change
     /// may still go through (#411).
     case musicStillBusy
+    /// Music quit or stopped answering while it moved a playlist's songs into a new order, after
+    /// it may have moved some of them: the playlist's order is unknown until it is read (#1168).
+    case musicStoppedPartway
     /// The item was changed through Apple Music moments ago and the Music app on this Mac has not
     /// received it yet, so Music can't find it to change it again.
     case notInMusicYet
@@ -35,6 +38,8 @@ enum AppleMusicLibraryEditError: LocalizedError, Equatable {
             SpotiglassL10n.string("appleMusic.edit.error.musicControlDenied")
         case .musicUnavailable:
             SpotiglassL10n.string("appleMusic.edit.error.musicUnavailable")
+        case .musicStoppedPartway:
+            SpotiglassL10n.string("appleMusic.edit.error.musicStoppedPartway")
         case .musicStillBusy:
             SpotiglassL10n.string("appleMusic.edit.error.musicStillBusy")
         case .notInMusicYet:
