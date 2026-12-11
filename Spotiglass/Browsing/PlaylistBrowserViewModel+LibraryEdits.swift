@@ -39,17 +39,29 @@ extension PlaylistBrowserViewModel {
     /// Counted in the playlist's rows on screen; a playlist that isn't shown isn't checked here,
     /// and the Spotify client checks the rows again when the playlist changed since.
     func removalTakesOtherCopies(of rows: [TrackRowViewModel], fromPlaylist playlistID: String) -> Bool {
+        !songsWithOtherCopies(in: rows, fromPlaylist: playlistID).isEmpty
+    }
+
+    /// The URIs among `rows` that `playlistID` also lists in rows that aren't among them, where
+    /// removing them would take those copies too (`removalTakesOtherCopies`).
+    func songsWithOtherCopies(in rows: [TrackRowViewModel], fromPlaylist playlistID: String) -> Set<String> {
         guard !supportedLibraryEdits.contains(.removeOneCopy),
             playlistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID,
-            let shown = shownPlaylistTracks(playlistID)
-        else { return false }
-        let removing = Set(playlistTrackRemovals(for: rows).map(\.uri))
-        guard !removing.isEmpty else { return false }
-        let picked = Set(rows.map(\.id))
-        return shown.contains { row in
-            guard !picked.contains(row.id), let uri = row.playableURI else { return false }
-            return removing.contains(uri)
+            var listed = shownPlaylistTracks(playlistID)
+        else { return [] }
+        // A long list shows its first rows a moment before the rest: a copy further down counts.
+        if let complete = completeRowsOnScreen, complete.playlistID == playlistID, complete.tracks.count > listed.count
+        {
+            listed = complete.tracks
         }
+        let removing = Set(playlistTrackRemovals(for: rows).map(\.uri))
+        guard !removing.isEmpty else { return [] }
+        let picked = Set(rows.map(\.id))
+        return Set(
+            listed.compactMap { row in
+                guard !picked.contains(row.id), let uri = row.playableURI, removing.contains(uri) else { return nil }
+                return uri
+            })
     }
 
     /// The note for a Remove, Delete or Move that `removalTakesOtherCopies` stopped.

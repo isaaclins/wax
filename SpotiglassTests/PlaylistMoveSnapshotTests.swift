@@ -176,6 +176,41 @@ final class PlaylistMoveSnapshotTests: XCTestCase {
         XCTAssertEqual(shownRows(viewModel).map(\.title), ["Two", "Four"])
     }
 
+    /// Both copies moved, but only the first reached the destination before the add failed (a
+    /// batch boundary between them). Taking the first out of the source would take the second
+    /// too, which never reached the destination: it stays in both, nothing leaves the source.
+    func testAPartialMoveDoesNotTakeOutACopyThatStayedBehind() async {
+        let api = MoveMockAPI()
+        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
+        api.names = ["One", "Two", "One", "Four"]
+        api.addError = MusicLibraryPartialEditError(
+            step: "add to playlist", completed: 1, total: 2, underlying: URLError(.notConnectedToInternet))
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+
+        await viewModel.moveRowsBetweenPlaylists([rows[0], rows[2]], from: "pl1", to: "pl2", destinationName: "Other")
+
+        XCTAssertEqual(api.adds.count, 1)
+        XCTAssertTrue(api.removals.allSatisfy(\.isEmpty), "\(api.removals)")
+        XCTAssertEqual(shownRows(viewModel).map(\.title), ["One", "Two", "One", "Four"])
+    }
+
+    /// A long playlist shows its first rows a moment before the rest: a copy further down still
+    /// counts.
+    func testACopyBelowTheFirstRowsShownStillCounts() async throws {
+        let api = MoveMockAPI()
+        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
+        api.names = ["One", "Two", "One", "Four"]
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        guard case .playlist(let detail)? = viewModel.detailState.currentValue else { return XCTFail("no playlist") }
+        viewModel.completeRowsOnScreen = (viewModel.detailSession, "pl1", rows)
+        viewModel.detailState = .loaded(
+            .playlist(PlaylistDetailViewModel(playlist: detail.playlist, tracks: Array(rows.prefix(2)))))
+
+        XCTAssertTrue(viewModel.removalTakesOtherCopies(of: [rows[0]], fromPlaylist: "pl1"))
+    }
+
     /// A service that takes out only the copy it is given (Apple Music) keeps offering it.
     func testAServiceThatRemovesOneCopyStillRemovesIt() async {
         let api = MoveMockAPI()
@@ -226,8 +261,12 @@ private final class MoveMockAPI: MusicBrowsingProvider, @unchecked Sendable {
         return "snap-\(snapshot)"
     }
 
+    /// Thrown after the add is recorded: the destination got some of the songs (#596).
+    var addError: Error?
+
     func addTracksToPlaylist(playlistID: String, uris: [String]) async throws -> String? {
         adds.append(uris)
+        if let addError { throw addError }
         return "other-\(adds.count + 1)"
     }
 

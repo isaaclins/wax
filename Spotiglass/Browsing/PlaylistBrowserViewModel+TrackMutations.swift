@@ -651,9 +651,14 @@ extension PlaylistBrowserViewModel {
             adjustSidebarTrackCountAfterEdit(playlistID: destinationPlaylistID, by: partial.completed)
             let movable = playlistMutationRows(for: rows)
             let moved = Array(movable.prefix(partial.completed))
+            // A copy that didn't reach the destination stays in the source, and on Spotify taking
+            // out a song that did would take that copy too (#1139): such songs stay in both.
+            let keptInSource =
+                sourceIsLikedSongs ? [] : songsWithOtherCopies(in: moved, fromPlaylist: sourcePlaylistID)
+            let leaving = moved.filter { row in row.playableURI.map { !keptInSource.contains($0) } ?? true }
             guard
                 await removeMovedRows(
-                    playlistTrackRemovals(for: moved), from: sourcePlaylistID, snapshotID: sourceSnapshotID,
+                    playlistTrackRemovals(for: leaving), from: sourcePlaylistID, snapshotID: sourceSnapshotID,
                     to: destinationPlaylistID,
                     destinationName: destinationName)
             else { return }
@@ -662,7 +667,7 @@ extension PlaylistBrowserViewModel {
             let name = shownPlaylistName(playlistID: destinationPlaylistID, given: destinationName)
             let selected = selectRowsLeftOut(
                 Array(movable.dropFirst(partial.completed)),
-                removedPositions: sourceIsLikedSongs ? [] : moved.map(\.listPosition),
+                removedPositions: sourceIsLikedSongs ? [] : leaving.map(\.listPosition),
                 session: session
             )
             // A move out of Liked Songs never removes anything, so it reads like an add.
