@@ -645,7 +645,8 @@ extension PlaylistBrowserViewModel {
         } catch let partial as MusicLibraryPartialEditError {
             // Some songs reached the destination (#596). Batches go in the order of the rows, so
             // those are the first `completed`: they leave the source now, and the rest stay
-            // selected, so moving again finishes the move without adding any twice (#711).
+            // selected, so moving again finishes the move without adding any twice (#711). A song
+            // kept in both (below) isn't selected again.
             logPartialEdit(partial, playlistID: destinationPlaylistID)
             rememberSnapshotID(partial.snapshotID, playlistID: destinationPlaylistID)
             adjustSidebarTrackCountAfterEdit(playlistID: destinationPlaylistID, by: partial.completed)
@@ -670,14 +671,19 @@ extension PlaylistBrowserViewModel {
             invalidateTracksCache(playlistID: destinationPlaylistID)
             await refreshCurrentPlaylistMutationDetail(for: [sourcePlaylistID, destinationPlaylistID])
             let name = shownPlaylistName(playlistID: destinationPlaylistID, given: destinationName)
+            let retry = notAdded.filter { !isKept($0) }
             let selected = selectRowsLeftOut(
-                notAdded.filter { !isKept($0) },
+                retry,
                 removedPositions: sourceIsLikedSongs ? [] : leaving.map(\.listPosition),
                 session: session
             )
+            // Nothing left to retry: the copies kept in both must not stay selected for a Move
+            // that would add them again.
+            if retry.isEmpty, !keptInSource.isEmpty, detailSession == session { selectedDetailTrackIDs = [] }
             // A move out of Liked Songs never removes anything, so it reads like an add.
             let key =
                 switch (sourceIsLikedSongs, selected) {
+                case _ where !keptInSource.isEmpty && selected: "playlist.mutation.partialMoveKeptCopies.selected"
                 case _ where !keptInSource.isEmpty: "playlist.mutation.partialMoveKeptCopies"
                 case (true, true): "playlist.mutation.partialAddToPlaylist.selected"
                 case (true, false): "playlist.mutation.partialAddToPlaylist"

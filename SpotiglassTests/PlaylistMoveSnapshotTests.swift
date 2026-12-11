@@ -201,6 +201,25 @@ final class PlaylistMoveSnapshotTests: XCTestCase {
             SpotiglassL10n.format("playlist.mutation.partialMoveKeptCopies", Int64(1), Int64(2), "Other"))
     }
 
+    /// The same with the source still open: nothing is left to move again, so neither copy stays
+    /// selected for a Move that would add the song a second time.
+    func testAPartialMoveOnTheSamePageLeavesTheKeptCopiesUnselected() async {
+        let api = MoveMockAPI()
+        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
+        api.names = ["One", "Two", "One", "Four"]
+        api.addError = MusicLibraryPartialEditError(
+            step: "add to playlist", completed: 1, total: 2, underlying: URLError(.notConnectedToInternet))
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        viewModel.selectedDetailTrackIDs = [rows[0].id, rows[2].id]
+
+        await viewModel.moveRowsBetweenPlaylists([rows[0], rows[2]], from: "pl1", to: "pl2", destinationName: "Other")
+
+        XCTAssertTrue(api.removals.allSatisfy(\.isEmpty), "\(api.removals)")
+        XCTAssertEqual(shownRows(viewModel).map(\.title), ["One", "Two", "One", "Four"])
+        XCTAssertEqual(viewModel.selectedDetailTrackIDs, [])
+    }
+
     /// A long playlist shows its first rows a moment before the rest: a copy further down still
     /// counts.
     func testACopyBelowTheFirstRowsShownStillCounts() async throws {
