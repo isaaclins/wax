@@ -20416,7 +20416,7 @@
       }
     },
     "playlist.duplicates.title": {
-      "comment": "Title of the question when songs being added to a playlist are already in it. %1$lld is how many, %2$@ the playlist's name.",
+      "comment": "Title of the question when every song being added to a playlist is already in it. %1$lld is how many, %2$@ the playlist's name.",
       "localizations": {
         "en": {
           "variations": {
@@ -20743,65 +20743,6 @@
         }
       }
     },
-    "drag.songCount": {
-      "comment": "Accessibility label of the badge on a drag that carries several songs.",
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld song"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld songs"
-                }
-              }
-            }
-          }
-        },
-        "es": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld canción"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld canciones"
-                }
-              }
-            }
-          }
-        },
-        "de": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld Titel"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld Titel"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "playlist.mutation.noteWithDetail": {
       "comment": "A note after a playlist edit followed by a second sentence about it: %1$@ is the note (\"Added 2 tracks to Gym\"), %2$@ the second sentence.",
       "localizations": {
@@ -20821,6 +20762,65 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@. %2$@"
+          }
+        }
+      }
+    },
+    "playlist.duplicates.title.some": {
+      "comment": "Title of the question when some, not all, of the songs being added to a playlist are already in it. %1$lld is how many are, %2$@ the playlist's name.",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld of these songs is already in %2$@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld of these songs are already in %2$@"
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld de estas canciones ya está en %2$@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld de estas canciones ya están en %2$@"
+                }
+              }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld dieser Titel ist schon in %2$@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld dieser Titel sind schon in %2$@"
+                }
+              }
+            }
           }
         }
       }

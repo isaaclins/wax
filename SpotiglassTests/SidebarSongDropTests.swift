@@ -692,12 +692,4 @@ final class DuplicatePlaylistAddTests: XCTestCase {
 
         XCTAssertTrue(api.addTracksCalls.isEmpty)
     }
-
-    /// The drag picture counts the songs coming along when the drag starts on one of several
-    /// selected rows; a row outside the selection goes alone.
-    func testTheDragCountsTheSelectedSongsComingAlong() {
-        XCTAssertEqual(TrackListRowDrag.draggedCount(of: "b", selection: ["a", "b", "c"]), 3)
-        XCTAssertEqual(TrackListRowDrag.draggedCount(of: "d", selection: ["a", "b", "c"]), 1)
-        XCTAssertEqual(TrackListRowDrag.draggedCount(of: "a", selection: []), 1)
-    }
 }

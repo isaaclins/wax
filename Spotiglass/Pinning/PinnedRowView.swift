@@ -160,8 +160,6 @@ extension View {
 /// or dragging a pinned row out to unpin. SF Symbol per kind + truncated title.
 struct PinnedItemDragPill: View {
     let item: PinnedItem
-    /// How many items the drag carries; above one, a badge on the corner says so (#1137).
-    var count = 1
     private let artworkSize = SpotiglassDesign.Layout.thumbnailSize
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.spotiglassLocale) private var spotiglassLocale
@@ -191,22 +189,6 @@ struct PinnedItemDragPill: View {
         }
         .frame(maxWidth: SpotiglassDesign.Layout.dragPreviewMaxWidth, alignment: .leading)
         .spotiglassPillBackground(variant: .material(.regularMaterial))
-        .overlay(alignment: .topTrailing) {
-            if count > 1 {
-                Text(count, format: .number.locale(spotiglassLocale))
-                    .font(.caption2.weight(.bold).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, SpotiglassDesign.spacingXS)
-                    .frame(
-                        minWidth: SpotiglassDesign.Layout.dragCountBadgeSize,
-                        minHeight: SpotiglassDesign.Layout.dragCountBadgeSize
-                    )
-                    .background(Capsule().fill(Color.red))
-                    .offset(x: SpotiglassDesign.spacingXS, y: -SpotiglassDesign.spacingXS)
-                    .accessibilityLabel(SpotiglassL10n.format("drag.songCount", Int64(count)))
-            }
-        }
-        .padding([.top, .trailing], count > 1 ? SpotiglassDesign.spacingXS : 0)
     }
 
     @ViewBuilder

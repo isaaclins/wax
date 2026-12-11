@@ -648,7 +648,7 @@ private struct TrackListRows<Row: View>: View, Equatable {
                     trailing: SpotiglassDesign.Layout.insetListContentInset
                 )
             )
-            .modifier(TrackListRowDrag(track: track, isOn: draggableRows, selection: selectionFeed))
+            .modifier(TrackListRowDrag(track: track, isOn: draggableRows))
             .tag(track.id)
             // The table's realized rows, which run one row wide of the visible ones: their menus
             // get what they show from the network before one opens (#689).
@@ -717,7 +717,7 @@ private struct TrackListTrailingRows<Row: View>: View, Equatable {
                     trailing: SpotiglassDesign.Layout.insetListContentInset
                 )
             )
-            .modifier(TrackListRowDrag(track: track, isOn: section.draggableRows, selection: selectionFeed))
+            .modifier(TrackListRowDrag(track: track, isOn: section.draggableRows))
         }
     }
 
@@ -737,43 +737,19 @@ private struct TrackListTrailingRows<Row: View>: View, Equatable {
 /// and SwiftUI's drag ran and dropped inside that wait. The drop took the mouse-up, so the table
 /// went on waiting: the next press didn't start a new drag but ended that one, dragging or
 /// range-selecting from the row of the last drag (#1134).
-///
-/// The table takes every selected row along, but the drag shows only the picture of the row it
-/// started on: that picture counts the songs coming along, like the Music app's badge (#1137).
 struct TrackListRowDrag: ViewModifier {
     let track: TrackRowViewModel
     let isOn: Bool
-    let selection: TrackListSelectionFeed
 
     func body(content: Content) -> some View {
         if isOn, let pinned = track.pinnedTrackItem() {
             content
                 .draggable(PinnedItemTransfer(item: pinned)) {
-                    TrackDragPreview(item: pinned, trackID: track.id, selection: selection)
+                    PinnedItemDragPill(item: pinned)
                 }
         } else {
             content
         }
-    }
-}
-
-/// The picture a song row's drag shows. Its body runs when the drag starts, so it counts the
-/// selection as it is then (#1137).
-private struct TrackDragPreview: View {
-    let item: PinnedItem
-    let trackID: String
-    let selection: TrackListSelectionFeed
-
-    var body: some View {
-        PinnedItemDragPill(item: item, count: TrackListRowDrag.draggedCount(of: trackID, selection: selection.ids))
-    }
-}
-
-extension TrackListRowDrag {
-    /// How many songs a drag that starts on `trackID` carries: the whole selection when the row
-    /// is one of several selected, else the row alone.
-    static func draggedCount(of trackID: String, selection: Set<String>) -> Int {
-        selection.contains(trackID) ? max(selection.count, 1) : 1
     }
 }
 

@@ -241,7 +241,7 @@ struct LibraryRemovalConfirmation: ViewModifier {
 }
 
 /// "This song is already in Gym" when a drop or Add to Playlist brings songs the playlist has,
-/// like the Music app's question (#1137). Skip is the cancel button, so Escape leaves them out.
+/// like the Music app's question (#1137).
 struct DuplicateAddConfirmation: ViewModifier {
     @ObservedObject var viewModel: PlaylistBrowserViewModel
 
@@ -255,14 +255,18 @@ struct DuplicateAddConfirmation: ViewModifier {
     private var title: String {
         guard let pending = viewModel.pendingDuplicateAdd else { return "" }
         return SpotiglassL10n.format(
-            "playlist.duplicates.title", Int64(pending.duplicateCount), pending.playlistName.string)
+            pending.duplicateCount < pending.totalCount
+                ? "playlist.duplicates.title.some" : "playlist.duplicates.title",
+            Int64(pending.duplicateCount), pending.playlistName.string)
     }
 
     func body(content: Content) -> some View {
         // `presenting` hands the question to the button: SwiftUI clears the binding when it
         // dismisses the alert, before the button's action runs.
         content.alert(title, isPresented: isPresented, presenting: viewModel.pendingDuplicateAdd) { pending in
-            Button(SpotiglassL10n.string("playlist.duplicates.addAnyway")) {
+            // Not the default button: Return and Escape both skip, so a second copy goes in only on
+            // a click of Add Anyway.
+            Button(SpotiglassL10n.string("playlist.duplicates.addAnyway"), role: .destructive) {
                 viewModel.answerDuplicateAdd(pending, .addAnyway)
             }
             Button(SpotiglassL10n.string("playlist.duplicates.skip"), role: .cancel) {
