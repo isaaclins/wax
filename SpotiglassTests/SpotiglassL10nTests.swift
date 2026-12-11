@@ -96,6 +96,55 @@ final class SpotiglassL10nTests: XCTestCase {
         }
     }
 
+    /// A 2,000-song playlist read "2000 tracks" in the sidebar and "(it has 2000)" in the
+    /// Add to Queue line: counts were formatted without the app language, so digits never
+    /// grouped (#1124). Spanish writes four-digit numbers without a separator, as its locale
+    /// does, and groups from five digits on.
+    func testCountsOfAThousandOrMoreGroupDigitsTheAppLanguagesWay() throws {
+        let cases: [(language: AppLanguage, sidebar: String, under: String, queueLine: String, playlists: String)] = [
+            (
+                .english, "2,000 tracks", "999 tracks",
+                "Added the first 500 songs of “Mix” to the queue (it has 2,000).",
+                "Loaded 12,000 playlists"
+            ),
+            (
+                .german, "2.000 Titel", "999 Titel",
+                "Die ersten 500 Titel aus „Mix“ zur Warteschlange hinzugefügt (insgesamt 2.000).",
+                "12.000 Playlists geladen"
+            ),
+            (
+                .spanish, "2000 canciones", "999 canciones",
+                "Se añadieron a la cola las primeras 500 canciones de «Mix» (tiene 2000).",
+                "Se cargaron 12.000 listas"
+            ),
+        ]
+        let playlist = PlaylistRowViewModel(
+            MusicPlaylistSummary(
+                id: "p.1", name: "Mix", ownerID: "me", ownerName: "Me",
+                imageURL: nil, trackCount: 2000, snapshotID: "s1"
+            ))
+        for testCase in cases {
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("l10n-\(UUID().uuidString).json")
+            let store = SpotiglassSettingsStore(fileURL: url)
+            try store.mutate { $0.appearance.language = testCase.language }
+            SpotiglassL10n.settingsStore = store
+            let locale = Locale(identifier: testCase.language.rawValue)
+
+            // The sidebar row's track count, as the row renders it and through both overloads.
+            XCTAssertEqual(playlist.localizedTrackCountText(locale: locale), testCase.sidebar)
+            XCTAssertEqual(SpotiglassL10n.format("browser.trackCount", Int64(2000)), testCase.sidebar)
+            // Counts under a thousand read as before.
+            XCTAssertEqual(SpotiglassL10n.format("browser.trackCount", Int64(999)), testCase.under)
+
+            // The Add to Queue line for a 2,000-song playlist.
+            XCTAssertEqual(
+                SpotiglassL10n.format("browser.collection.queue.firstOnly", Int64(500), "Mix", Int64(2000)),
+                testCase.queueLine)
+            XCTAssertEqual(SpotiglassL10n.format("palette.prefetch.loadedAll", Int64(12000)), testCase.playlists)
+        }
+    }
+
     /// Runs `body` on a thread of its own and waits for it. `DispatchQueue.global().sync` would
     /// run it inline on the main thread, where the old main-thread-only lookup already worked.
     private func onBackgroundThread<T: Sendable>(_ body: @escaping @Sendable () -> T) -> T {
