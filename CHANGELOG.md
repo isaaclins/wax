@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.253] - 2026-12-11
+
+### New
+
+- Playlist and album pages showed only the cover, the name, the track count and the buttons. Descriptions were never shown, in Apple Music or Spotify mode. A playlist's description now sits under its name, with long text cut to two lines and a More button to read the rest. Album pages can show their notes the same way. ([#1178](https://github.com/isaaclins/wax/issues/1178), [#1180](https://github.com/isaaclins/wax/pull/1180))
+
 ## [0.8.252] - 2026-12-11
 
 ### Fixed
