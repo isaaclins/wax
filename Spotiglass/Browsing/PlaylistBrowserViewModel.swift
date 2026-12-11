@@ -114,6 +114,11 @@ final class PlaylistBrowserViewModel: ObservableObject {
     @Published var pendingLibraryRemoval: PendingLibraryRemoval?
     /// An add whose songs the playlist already has, waiting for Add Anyway or Skip (#1137).
     @Published var pendingDuplicateAdd: PendingDuplicateAdd?
+    /// The songs each playlist had at a snapshot, from the duplicate check's last read, and moved
+    /// on to the snapshot this app's own add returned (#1175). A drop right after another one on
+    /// the same Spotify playlist then costs one small snapshot request instead of a whole read;
+    /// a playlist changed anywhere else has another snapshot and is read again.
+    var playlistSongsForAddCheck: [String: (snapshotID: String, songs: Set<String>)] = [:]
     /// User-facing toast banner published after a successful track-ops mutation
     /// ("Added 4 tracks to My Workout"). Read+set by views; auto-clears. Looked up when shown,
     /// so a toast on screen follows a language switch (#571).
@@ -490,6 +495,7 @@ final class PlaylistBrowserViewModel: ObservableObject {
         pendingLibraryRemoval = nil
         pendingDuplicateAdd?.answer(.cancel)
         pendingDuplicateAdd = nil
+        playlistSongsForAddCheck = [:]
         sidebarSelection = nil
         trackMutationToast = nil
         playlistsByID = [:]

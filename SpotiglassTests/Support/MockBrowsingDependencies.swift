@@ -111,6 +111,8 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
         var keptSongs: [[String]] = []
         var otherIDsOfListedSongs: Set<String> = []
         var currentSnapshotIDs: [String: String] = [:]
+        var currentSnapshotIDRequests: [String] = []
+        var snapshotsAfterAdds: [String] = []
         var onPlaylistTracksInvocation: ((String) -> Void)?
         var onCurrentUserPlaylistsInvocation: (() async -> Void)?
         var recentlyPlayedHandler: ((Int) async throws -> [MusicTrack])?
@@ -186,7 +188,20 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
     }
 
     func currentSnapshotID(playlistID: String) async throws -> String? {
-        locked { $0.currentSnapshotIDs[playlistID] }
+        locked {
+            $0.currentSnapshotIDRequests.append(playlistID)
+            return $0.currentSnapshotIDs[playlistID]
+        }
+    }
+
+    /// The playlists whose snapshot was asked for, in order: each is one small request.
+    var currentSnapshotIDRequests: [String] { locked { $0.currentSnapshotIDRequests } }
+
+    /// The snapshots the next adds return, in order (Spotify's response to an add); none left
+    /// answers `nil`. Each add also becomes the playlist's current snapshot.
+    var snapshotsAfterAdds: [String] {
+        get { locked { $0.snapshotsAfterAdds } }
+        set { locked { $0.snapshotsAfterAdds = newValue } }
     }
 
     func playlistRowsForAdd(playlistID: String, limit: Int, maxPages: Int, adding: [String]) async throws
@@ -261,7 +276,12 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
     func addTracksToPlaylist(playlistID: String, uris: [String]) async throws -> String? {
         locked { $0.addTracksCalls.append((playlistID: playlistID, uris: uris)) }
         try await addTracksHandler?(playlistID, uris)
-        return nil
+        return locked { state in
+            guard !state.snapshotsAfterAdds.isEmpty else { return nil }
+            let snapshot = state.snapshotsAfterAdds.removeFirst()
+            state.currentSnapshotIDs[playlistID] = snapshot
+            return snapshot
+        }
     }
 
     func removeTracksFromPlaylist(
