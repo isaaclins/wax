@@ -172,13 +172,14 @@ final class PlaylistMoveSnapshotTests: XCTestCase {
         api.names = ["One", "Two"]
 
         XCTAssertTrue(viewModel.removalTakesOtherCopies(of: [rows[0]], fromPlaylist: "pl1"))
-        if let delete = viewModel.deleteKeyRemoval(of: [rows[0]], onPage: "pl1") {
-            await viewModel.start(delete).value
-        }
+        let delete = try XCTUnwrap(viewModel.deleteKeyRemoval(of: [rows[0]], onPage: "pl1"))
+        await viewModel.start(delete).value
         await viewModel.startRemovingRowsFromPlaylist([rows[0]], playlistID: "pl1", playlistName: "Mine").value
 
-        XCTAssertTrue(api.removals.allSatisfy(\.isEmpty), "\(api.removals)")
+        XCTAssertTrue(api.removals.isEmpty, "\(api.removals)")
         XCTAssertEqual(api.names, ["One", "Two"])
+        XCTAssertEqual(shownRows(viewModel).map(\.title), ["One", "One", "Two"])
+        XCTAssertEqual(viewModel.trackMutationToast?.text, SpotiglassL10n.string("playlist.mutation.otherCopiesStay"))
     }
 
     /// Both copies selected: nothing is left behind that Spotify would take, so they go, and a
