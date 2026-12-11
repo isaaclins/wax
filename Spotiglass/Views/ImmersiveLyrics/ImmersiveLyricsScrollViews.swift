@@ -388,8 +388,10 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
         }
     }
 
-    /// Scrolls without motion. It scrolls even when the line asked for is the one the list
-    /// already holds as its position: after a layout change that line can be anywhere (#644).
+    /// Scrolls without motion. It asks even when the line is the one the list already holds as
+    /// its position: after a layout change that line can be anywhere (#644). SwiftUI doesn't
+    /// always act on that unchanged request, so a close lets go of the position first
+    /// (`forgetPosition()`, #1160).
     private func snapTo(_ id: ID) {
         trace("snap to \(id) from \(position.viewID.map { "\($0)" } ?? "none")")
         var transaction = Transaction()

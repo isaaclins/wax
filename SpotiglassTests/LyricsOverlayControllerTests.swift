@@ -815,13 +815,14 @@ final class LyricsOverlayControllerTests: XCTestCase {
             "the lyrics didn't open on the current line: \(scrollView.contentView.bounds)")
         note("opened")
 
-        // Scrolled to the top, far from the current line, through the list's own scrolling. A
-        // scroll of the AppKit view under the list, as before, leaves the list's own position on
-        // the current line, and on CI a later layout put the list back there (#968). This one
-        // moves that position to the top, so nothing pulls the list back. (Starting the next line
-        // before it didn't help: in CI's full run the first reopen after a line change stayed at
-        // the top.) The open's snaps can't land later either: they only follow size reports,
-        // and the list reported its last size above.
+        // Scrolled to the top, far from the current line, through a `ScrollViewReader` proxy. A
+        // scroll of the AppKit view under the list, as before, let a later layout put the list
+        // back on the current line on CI (#968); the proxy scroll doesn't. It doesn't update the
+        // list's `ScrollPosition` either: that still holds the current line (#1160), which the
+        // app now lets go of on close. (Starting the next line before it didn't help: in CI's
+        // full run the first reopen after a line change stayed at the top.) The open's snaps
+        // can't land later either: they only follow size reports, and the list reported its last
+        // size above.
         let proxy = try XCTUnwrap(showing.scrollProxy)
         proxy.scrollTo(0, anchor: .top)
         XCTAssertTrue(
