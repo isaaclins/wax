@@ -686,9 +686,6 @@ extension PlaylistBrowserViewModel {
                 removedPositions: sourceIsLikedSongs ? [] : leaving.map(\.listPosition),
                 session: session
             )
-            // Nothing left to retry: the copies kept in both must not stay selected for a Move
-            // that would add them again.
-            if retry.isEmpty, !keptInSource.isEmpty, detailSession == session { selectedDetailTrackIDs = [] }
             // A move out of Liked Songs never removes anything, so it reads like an add.
             let key =
                 switch (sourceIsLikedSongs, selected) {
@@ -777,18 +774,31 @@ extension PlaylistBrowserViewModel {
     /// finishes the edit. `removedPositions` are the list positions (1-based) the edit took out
     /// of that list, which moved the rows after them up. Only while the same page is open and
     /// every row is where it was counted to be, with the same song; returns whether it selected.
+    /// When it can't on that page (nothing left to retry, or the rows changed meanwhile), the
+    /// selection is cleared instead: it still holds songs that went in, and the same menu item
+    /// would add those a second time (#1157).
     func selectRowsLeftOut(_ rows: [TrackRowViewModel], removedPositions: [Int], session: Int) -> Bool {
-        guard !rows.isEmpty, detailSession == session, let shown = selectableDetailTracks else { return false }
+        guard detailSession == session else { return false }
+        guard let ids = rowsLeftOut(rows, removedPositions: removedPositions) else {
+            selectedDetailTrackIDs = []
+            return false
+        }
+        selectedDetailTrackIDs = ids
+        return true
+    }
+
+    /// The ids `selectRowsLeftOut` selects, or nil when a row isn't where it was counted to be.
+    private func rowsLeftOut(_ rows: [TrackRowViewModel], removedPositions: [Int]) -> Set<String>? {
+        guard !rows.isEmpty, let shown = selectableDetailTracks else { return nil }
         var ids: Set<String> = []
         for row in rows {
             let index = row.listPosition - 1 - removedPositions.count { $0 < row.listPosition }
             guard row.listPosition > 0, shown.indices.contains(index),
                 shown[index].playableURI == row.playableURI
-            else { return false }
+            else { return nil }
             ids.insert(shown[index].id)
         }
-        selectedDetailTrackIDs = ids
-        return true
+        return ids
     }
 
     func favoriteRows(_ rows: [TrackRowViewModel]) async {

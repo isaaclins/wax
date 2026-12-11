@@ -244,6 +244,34 @@ final class PlaylistMoveSnapshotTests: XCTestCase {
         XCTAssertEqual(viewModel.selectedDetailTrackIDs, [])
     }
 
+    /// The report (#1157): a partial move where a collaborator reordered the source while the
+    /// add waited. One (kept in both, #1154) and Two reached the destination; the other One and
+    /// Three didn't. Three isn't where it was counted to be any more, so the rows left out can't
+    /// be selected again, and the old selection must not stay either: it holds One, which a
+    /// second Move would add to the destination again.
+    func testAPartialMoveWhoseRowsChangedLeavesNothingThatWentInSelected() async {
+        let api = MoveMockAPI()
+        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
+        api.names = ["One", "Two", "One", "Three", "Four"]
+        api.addError = MusicLibraryPartialEditError(
+            step: "add to playlist", completed: 2, total: 4, underlying: URLError(.notConnectedToInternet))
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        let moving = Array(rows.prefix(4))
+        viewModel.selectedDetailTrackIDs = Set(moving.map(\.id))
+        api.whileAdding = { api.names.swapAt(3, 4) }
+
+        await viewModel.moveRowsBetweenPlaylists(moving, from: "pl1", to: "pl2", destinationName: "Other")
+
+        XCTAssertEqual(api.adds, [moving.compactMap(\.playableURI)])
+        XCTAssertEqual(api.removals, [[MusicPlaylistTrackRemoval(uri: "spotify:track:t2", positions: [1])]])
+        XCTAssertEqual(shownRows(viewModel).map(\.title), ["One", "One", "Four", "Three"])
+        XCTAssertEqual(viewModel.selectedDetailTrackIDs, [])
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            SpotiglassL10n.format("playlist.mutation.partialMoveKeptCopies", Int64(2), Int64(4), "Other"))
+    }
+
     /// A long playlist shows its first rows a moment before the rest: a copy further down still
     /// counts.
     func testACopyBelowTheFirstRowsShownStillCounts() async throws {
