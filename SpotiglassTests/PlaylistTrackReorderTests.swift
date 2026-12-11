@@ -943,14 +943,14 @@ final class PlaylistTrackReorderTests: XCTestCase {
         api.reorderError = AppleMusicLibraryEditError.musicUnavailable
         let viewModel = await makeViewModel(api)
         api.failingReads = 1
-        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")?.value
         XCTAssertEqual(shownTitles(viewModel), ["One", "Two", "Three", "Four"])
         XCTAssertFalse(viewModel.holdsEdits(of: "pl1"), "a drop that moved nothing holds edits")
 
         api.reorderError = AppleMusicLibraryEditError.musicStoppedPartway
         api.namesAfterFailure = ["Four", "One", "Two", "Three"]
         api.failingReads = 1
-        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")?.value
 
         XCTAssertEqual(shownTitles(viewModel), ["One", "Two", "Three", "Four"])
         XCTAssertTrue(viewModel.holdsEdits(of: "pl1"))
@@ -967,7 +967,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertTrue(readFailure.canRetry)
         api.reorderError = nil
         let reordersSoFar = api.reorders.count
-        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 4, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 4, inPlaylist: "pl1")?.value
         await viewModel.removeRowsFromPlaylist(
             [shownRows(viewModel)[0]], playlistID: "pl1", playlistName: "Spotiglass test")
         await viewModel.moveRowsBetweenPlaylists(
@@ -999,7 +999,8 @@ final class PlaylistTrackReorderTests: XCTestCase {
             api.reorderError = error
             api.namesAfterFailure = ["Four", "One", "Two", "Three"]
             api.failingReads = 1
-            await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+            await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")?
+                .value
             XCTAssertTrue(viewModel.holdsEdits(of: "pl1"), "\(error)")
             olderRead.open()
             await refresh.value
