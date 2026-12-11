@@ -623,6 +623,7 @@ struct PlaylistBrowserView: View {
             }
             .modifier(PlaylistDeletionConfirmation(viewModel: viewModel))
             .modifier(LibraryRemovalConfirmation(viewModel: viewModel))
+            .modifier(DuplicateAddConfirmation(viewModel: viewModel))
     }
 }
 

@@ -577,3 +577,127 @@ private struct DragTestList: View {
         )
     }
 }
+
+/// Adding songs a playlist already has asks once whether to add them anyway or skip them, and the
+/// note counts both (#1137). Before, Nightcall dropped on Gym three times went in three times, each
+/// drop saying only "Added 1 track to Gym".
+@MainActor
+final class DuplicatePlaylistAddTests: XCTestCase {
+    private let gym = PlaylistBrowsingTestFixtures.playlist(id: "gym", name: "Gym")
+
+    private func makeViewModel(listing: [String]) -> (PlaylistBrowserViewModel, MockBrowsingAPI) {
+        let api = MockBrowsingAPI(
+            playlistResults: [],
+            trackResults: [gym.id: [.success(listing.map(PlaylistBrowsingTestFixtures.track(id:)))]])
+        let viewModel = PlaylistBrowserViewModel(api: api, cache: DisabledBrowsingCache())
+        viewModel.currentUserID = gym.ownerID
+        viewModel.playlistsByID = [gym.id: gym]
+        viewModel.playlistState = .loaded([PlaylistRowViewModel(gym)])
+        return (viewModel, api)
+    }
+
+    /// Drops `ids` on Gym and answers the question with `choice` once it shows.
+    private func drop(
+        _ ids: [String], on viewModel: PlaylistBrowserViewModel, answering choice: PendingDuplicateAdd.Choice
+    ) async throws -> PendingDuplicateAdd {
+        let songs = ids.map { SongDragTransfer(uri: "spotify:track:\($0)") }
+        let gym = gym
+        let adding = Task { await viewModel.addDroppedSongs(songs, playlistID: gym.id, playlistName: gym.name) }
+        await waitUntil("the question", changes: viewModel.$pendingDuplicateAdd) {
+            viewModel.pendingDuplicateAdd != nil
+        }
+        let question = try XCTUnwrap(viewModel.pendingDuplicateAdd)
+        viewModel.answerDuplicateAdd(question, choice)
+        await adding.value
+        return question
+    }
+
+    func testDroppingASongThePlaylistHasAsksAndSkipLeavesItOut() async throws {
+        let (viewModel, api) = makeViewModel(listing: ["nightcall", "a"])
+
+        let question = try await drop(["nightcall", "b"], on: viewModel, answering: .skip)
+
+        XCTAssertEqual(question.duplicateCount, 1)
+        XCTAssertEqual(question.totalCount, 2)
+        XCTAssertEqual(api.addTracksCalls.map(\.uris), [["spotify:track:b"]])
+        XCTAssertEqual(viewModel.trackMutationToast?.text, "Added 1 track to Gym. Skipped 1 already in it.")
+        XCTAssertNil(viewModel.pendingDuplicateAdd)
+    }
+
+    func testAddAnywayAddsEverySongAndSaysWhichWereThere() async throws {
+        let (viewModel, api) = makeViewModel(listing: ["nightcall"])
+
+        _ = try await drop(["nightcall", "b"], on: viewModel, answering: .addAnyway)
+
+        XCTAssertEqual(api.addTracksCalls.map(\.uris), [["spotify:track:nightcall", "spotify:track:b"]])
+        XCTAssertEqual(viewModel.trackMutationToast?.text, "Added 2 tracks to Gym. 1 was already in it.")
+    }
+
+    /// The third drop of Nightcall on Gym: skipped, nothing goes in, and the note says so.
+    func testSkippingWhenEverySongIsThereAddsNothing() async throws {
+        let (viewModel, api) = makeViewModel(listing: ["nightcall", "nightcall"])
+
+        let question = try await drop(["nightcall"], on: viewModel, answering: .skip)
+
+        XCTAssertEqual(question.duplicateCount, question.totalCount)
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
+        XCTAssertEqual(viewModel.trackMutationToast?.text, "Skipped 1 track already in Gym")
+    }
+
+    /// Songs the playlist doesn't have go in at once, as before.
+    func testNewSongsGoInWithoutAQuestion() async {
+        let (viewModel, api) = makeViewModel(listing: ["nightcall"])
+
+        await viewModel.addDroppedSongs(
+            [SongDragTransfer(uri: "spotify:track:b")], playlistID: gym.id, playlistName: gym.name)
+
+        XCTAssertNil(viewModel.pendingDuplicateAdd)
+        XCTAssertEqual(api.addTracksCalls.map(\.uris), [["spotify:track:b"]])
+        XCTAssertEqual(viewModel.trackMutationToast?.text, "Added 1 track to Gym")
+    }
+
+    /// Add to Playlist asks the same, and a playlist that lists the song under another ID (Apple
+    /// Music: its library ID, where the row being added has the catalog one) counts as having it.
+    func testAddToPlaylistAsksForASongListedUnderItsOtherID() async throws {
+        let (viewModel, api) = makeViewModel(listing: ["i.library-nightcall"])
+        api.otherSavedTrackIDs = ["nightcall": ["i.library-nightcall"]]
+        let rows = TrackRowViewModel.numberedPlaylistRows([PlaylistBrowsingTestFixtures.track(id: "nightcall")])
+        let gym = gym
+
+        let adding = Task { await viewModel.addRowsToPlaylist(rows, playlistID: gym.id, playlistName: gym.name) }
+        await waitUntil("the question", changes: viewModel.$pendingDuplicateAdd) {
+            viewModel.pendingDuplicateAdd != nil
+        }
+        let question = try XCTUnwrap(viewModel.pendingDuplicateAdd)
+        XCTAssertEqual(question.duplicateCount, 1)
+        viewModel.answerDuplicateAdd(question, .skip)
+        await adding.value
+
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
+    }
+
+    /// A question nobody answers, such as one dropped when the service changes, adds nothing.
+    func testAQuestionDroppedUnansweredAddsNothing() async throws {
+        let (viewModel, api) = makeViewModel(listing: ["nightcall"])
+        let gym = gym
+        let adding = Task {
+            await viewModel.addDroppedSongs(
+                [SongDragTransfer(uri: "spotify:track:nightcall")], playlistID: gym.id, playlistName: gym.name)
+        }
+        await waitUntil("the question", changes: viewModel.$pendingDuplicateAdd) {
+            viewModel.pendingDuplicateAdd != nil
+        }
+        viewModel.pendingDuplicateAdd = nil
+        await adding.value
+
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
+    }
+
+    /// The drag picture counts the songs coming along when the drag starts on one of several
+    /// selected rows; a row outside the selection goes alone.
+    func testTheDragCountsTheSelectedSongsComingAlong() {
+        XCTAssertEqual(TrackListRowDrag.draggedCount(of: "b", selection: ["a", "b", "c"]), 3)
+        XCTAssertEqual(TrackListRowDrag.draggedCount(of: "d", selection: ["a", "b", "c"]), 1)
+        XCTAssertEqual(TrackListRowDrag.draggedCount(of: "a", selection: []), 1)
+    }
+}

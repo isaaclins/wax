@@ -20,7 +20,8 @@ final class PartialLibraryEditTests: XCTestCase {
                     ? .data(Data(), statusCode: 201)
                     : .json(#"{"error":{"status":503,"message":"Service unavailable"}}"#, statusCode: 503)
             }
-            return Self.listing(request, ids: ["already-there"] + (0..<100).map { "t\($0)" })
+            // Before the add the playlist has only its own song; after it, the 100 that went in.
+            return Self.listing(request, ids: ["already-there"] + (posts == 0 ? [] : (0..<100).map { "t\($0)" }))
         }
         let client = SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: http)
         let playlist = PlaylistBrowsingTestFixtures.playlist(id: "X", name: "Road Trip").with(trackCount: 1)

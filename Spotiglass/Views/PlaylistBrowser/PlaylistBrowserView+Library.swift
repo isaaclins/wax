@@ -239,3 +239,40 @@ struct LibraryRemovalConfirmation: ViewModifier {
         }
     }
 }
+
+/// "This song is already in Gym" when a drop or Add to Playlist brings songs the playlist has,
+/// like the Music app's question (#1137). Skip is the cancel button, so Escape leaves them out.
+struct DuplicateAddConfirmation: ViewModifier {
+    @ObservedObject var viewModel: PlaylistBrowserViewModel
+
+    private var isPresented: Binding<Bool> {
+        Binding(
+            get: { viewModel.pendingDuplicateAdd != nil },
+            set: { if !$0 { viewModel.pendingDuplicateAdd = nil } }
+        )
+    }
+
+    private var title: String {
+        guard let pending = viewModel.pendingDuplicateAdd else { return "" }
+        return SpotiglassL10n.format(
+            "playlist.duplicates.title", Int64(pending.duplicateCount), pending.playlistName.string)
+    }
+
+    func body(content: Content) -> some View {
+        // `presenting` hands the question to the button: SwiftUI clears the binding when it
+        // dismisses the alert, before the button's action runs.
+        content.alert(title, isPresented: isPresented, presenting: viewModel.pendingDuplicateAdd) { pending in
+            Button(SpotiglassL10n.string("playlist.duplicates.addAnyway")) {
+                viewModel.answerDuplicateAdd(pending, .addAnyway)
+            }
+            Button(SpotiglassL10n.string("playlist.duplicates.skip"), role: .cancel) {
+                viewModel.answerDuplicateAdd(pending, .skip)
+            }
+        } message: { pending in
+            Text(
+                SpotiglassL10n.string(
+                    pending.duplicateCount < pending.totalCount
+                        ? "playlist.duplicates.message.some" : "playlist.duplicates.message.all"))
+        }
+    }
+}

@@ -112,6 +112,8 @@ final class PlaylistBrowserViewModel: ObservableObject {
     var playlistsRefusingReorder: Set<String> = []
     /// The library removal whose confirmation is showing (`MusicLibraryEdits.confirmLibraryRemoval`).
     @Published var pendingLibraryRemoval: PendingLibraryRemoval?
+    /// An add whose songs the playlist already has, waiting for Add Anyway or Skip (#1137).
+    @Published var pendingDuplicateAdd: PendingDuplicateAdd?
     /// User-facing toast banner published after a successful track-ops mutation
     /// ("Added 4 tracks to My Workout"). Read+set by views; auto-clears. Looked up when shown,
     /// so a toast on screen follows a language switch (#571).
@@ -486,6 +488,8 @@ final class PlaylistBrowserViewModel: ObservableObject {
         albumStateCheckFailures = []
         playlistPendingDeletion = nil
         pendingLibraryRemoval = nil
+        pendingDuplicateAdd?.answer(.cancel)
+        pendingDuplicateAdd = nil
         sidebarSelection = nil
         trackMutationToast = nil
         playlistsByID = [:]

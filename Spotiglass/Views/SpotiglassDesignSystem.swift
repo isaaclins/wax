@@ -162,6 +162,8 @@ enum SpotiglassDesign {
         static let thumbnailSize: CGFloat = 24
         /// Widest a pinned item's drag preview gets before its title truncates.
         static let dragPreviewMaxWidth: CGFloat = 260
+        /// The count badge on a drag preview that carries several songs, like the Music app's (#1137).
+        static let dragCountBadgeSize: CGFloat = 20
         /// Artwork of the up-next rows beside the lyrics.
         static let compactRowArtworkSize: CGFloat = 36
         /// The cover at the leading edge of the player bar. Also the player bar's
