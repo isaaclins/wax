@@ -366,14 +366,38 @@ final class TrackListTableFocus {
     /// which shows them again in the same pass so the two land in one frame.
     func delete(_ ids: Set<String>, withoutAsking: Bool) {
         guard !ids.isEmpty, let edit = deleteEdit?(ids, withoutAsking) else { return }
+        guard !waitsForShownEdit(edit) else { return }
         guard edit.showsAtOnce, let table = currentTable(), let rowOfTrack else { return edit.apply() }
         // Only the songs that leave: a selected song the page keeps would come back a frame later.
         let leaving = edit.leavingIDs.map { ids.intersection($0) } ?? ids
         let rows = IndexSet(leaving.compactMap { rowOfTrack($0) }.filter { $0 < table.numberOfRows })
         guard let closed = Self.closeUp(rows, in: table) else { return edit.apply() }
-        MainRunLoop.afterThisFrame {
-            closed.undo()
+        handToPageNextFrame(edit, after: closed.undo)
+    }
+
+    /// Edits that came while the table shows one a frame ahead of the page: they go to the page
+    /// after it. Delete pressed again in that frame (key repeat) found the song's row hidden and
+    /// changed the page at once, and putting the first one's rows back then left the rows under it
+    /// a row out of place for several frames.
+    private var editsAfterShownEdit: [() -> Void]?
+
+    /// Queues `edit` behind the one the table shows ahead, if there is one.
+    private func waitsForShownEdit(_ edit: TrackListRowsEdit) -> Bool {
+        guard editsAfterShownEdit != nil else { return false }
+        editsAfterShownEdit?.append(edit.apply)
+        return true
+    }
+
+    /// Puts the table's rows back with `undo` and hands `edit` to the page, in the pass after this
+    /// frame, then any edit that came meanwhile.
+    private func handToPageNextFrame(_ edit: TrackListRowsEdit, after undo: @escaping () -> Void) {
+        editsAfterShownEdit = []
+        MainRunLoop.afterThisFrame { [weak self] in
+            undo()
             edit.apply()
+            let waiting = self?.editsAfterShownEdit ?? []
+            self?.editsAfterShownEdit = nil
+            for apply in waiting { apply() }
         }
     }
 
@@ -418,14 +442,13 @@ final class TrackListTableFocus {
     /// that hands the page its new order (#1127). Only rows it has on screen: a row it would have
     /// to build for the move would be built from the order the page still has.
     func move(_ source: IndexSet, to destination: Int) {
-        guard let edit = moveEdit?(source, destination) else { return }
+        guard let edit = moveEdit?(source, destination), !waitsForShownEdit(edit) else { return }
         guard edit.showsAtOnce, let table = currentTable(),
             let moves = Self.rowMoves(of: source, to: destination, above: rowsAboveTracks, shownIn: table)
         else { return edit.apply() }
         Self.perform(moves, in: table)
-        MainRunLoop.afterThisFrame { [weak table] in
+        handToPageNextFrame(edit) { [weak table] in
             if let table { Self.perform(moves.reversed().map { (from: $0.to, to: $0.from) }, in: table) }
-            edit.apply()
         }
     }
 

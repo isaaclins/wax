@@ -222,6 +222,39 @@ final class TrackListRowsEditTests: XCTestCase {
         XCTAssertFalse(recorder.frames.contains(true), "a frame showed the kept song gone: \(recorder.frames)")
     }
 
+    /// Delete pressed again before the list showed the first one's rows again (key repeat): the
+    /// song's row is hidden already, so the second goes to the page at once. The rows the first
+    /// moved up must land where the table has them after that, not a row below.
+    func testDeleteRepeatedBeforeTheRowsAreBackLeavesEveryRowInPlace() async throws {
+        let page = Page(count: 300)
+        let (table, window) = try show(page)
+        await AppKitTestSupport.settle()
+        select(row: 5, of: table, page: page, window: window)
+        let deleted = try XCTUnwrap(table.rowView(atRow: 5, makeIfNecessary: false))
+        // Rows out of place, once the list showed the song's row again for the page's change.
+        func rowsOutOfPlace() -> [Int]? {
+            guard !deleted.isHidden else { return nil }
+            var outOfPlace: [Int] = []
+            table.enumerateAvailableRowViews { view, row in
+                if !view.isHidden, view.frame.minY != table.rect(ofRow: row).minY { outOfPlace.append(row) }
+            }
+            return outOfPlace
+        }
+        let recorder = FrameRecorder { rowsOutOfPlace() }
+        defer { recorder.stop() }
+
+        try pressDelete(on: table, page: page)
+        try pressDelete(on: table, page: page)
+
+        let done = await AppKitTestSupport.settle(until: { page.deletes.count == 2 })
+        XCTAssertTrue(done, "the page never took the song out: \(page.deletes)")
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(page.tracks.prefix(5).map(\.id), ["t0", "t1", "t2", "t3", "t5"])
+        let shown = recorder.frames.compactMap { $0 }
+        XCTAssertFalse(shown.isEmpty)
+        XCTAssertTrue(shown.allSatisfy(\.isEmpty), "rows out of place in a frame: \(recorder.frames)")
+    }
+
     // MARK: - A drop
 
     /// A drop moves the rows in the table in its own frame, and the page's new order lands in the
