@@ -36,10 +36,14 @@ struct MusicLibraryEdits: OptionSet {
     /// An album page marks the songs in the library (#658), and Save or Remove moves the mark
     /// on the open page at once (#668). Spotify's album pages show no mark.
     static let markSavedSongs = MusicLibraryEdits(rawValue: 1 << 5)
+    /// Removing one copy of a song that is in a playlist more than once leaves the other copies
+    /// (Apple Music). Spotify's removal names songs by URI only and takes out every copy (#1139),
+    /// so without this, Remove, Delete and Move skip a selection that leaves a copy behind.
+    static let removeOneCopy = MusicLibraryEdits(rawValue: 1 << 6)
 
     static let all: MusicLibraryEdits = [
         .removeFromPlaylist, .deletePlaylist, .saveAlbums, .confirmLibraryRemoval, .reorderPlaylistTracks,
-        .markSavedSongs,
+        .markSavedSongs, .removeOneCopy,
     ]
 }
 

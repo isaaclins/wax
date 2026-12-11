@@ -592,6 +592,12 @@ extension PlaylistBrowserViewModel {
             return
         }
         guard !destinationPlaylistID.isEmpty else { return }
+        // Spotify would take every copy of these songs out of the source, also ones not selected
+        // (#1139): nothing moves.
+        guard sourceIsLikedSongs || !removalTakesOtherCopies(of: rows, fromPlaylist: sourcePlaylistID) else {
+            trackMutationToast = otherCopiesStayToast
+            return
+        }
         // The source's order or a removal from it is still saving: the positions on screen count
         // from an order the service doesn't have yet (#1121), so the move waits like a drop does.
         // So does a second Move while an earlier one still waits for its songs to leave (#1123).

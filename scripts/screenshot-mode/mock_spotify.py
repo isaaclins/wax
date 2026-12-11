@@ -470,14 +470,14 @@ def make_handler(lib):
             parts = url.path.rstrip("/").split("/")
             playlist = next((p for p in lib.playlists if len(parts) == 5 and parts[4] == "items" and p["id"] == parts[3]), None)
             if playlist is not None:
-                # Remove from this playlist, or Delete on its songs (#1121): the songs at those
-                # positions go, as Spotify does.
+                # Remove from this playlist, or Delete on its songs (#1121): every copy of each
+                # URI goes, as Spotify's removal is documented and reported to do (#1139).
                 try:
                     items = json.loads(body or b"{}").get("items", [])
                 except ValueError:
                     items = []
-                gone = {i for item in items for i in item.get("positions", [])}
-                playlist["_tracks"][:] = [t for i, t in enumerate(playlist["_tracks"]) if i not in gone]
+                gone = {item.get("uri") for item in items}
+                playlist["_tracks"][:] = [t for t in playlist["_tracks"] if t["uri"] not in gone]
                 for key in ("tracks", "items"):
                     playlist[key]["total"] = len(playlist["_tracks"])
                 return self.send(200, {"snapshot_id": "s1"})

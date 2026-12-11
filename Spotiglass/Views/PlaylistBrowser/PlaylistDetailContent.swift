@@ -817,6 +817,11 @@ struct TrackOpsMenuItems: View {
     @ViewBuilder
     private var menuContent: some View {
         let playlistTargets = browserViewModel.playlistMutationRows(for: targets)
+        // Spotify takes out every copy of a song: Remove and Move wait for all of them (#1139).
+        let takesOtherCopies =
+            sourcePlaylistForMove.map {
+                browserViewModel.removalTakesOtherCopies(of: playlistTargets, fromPlaylist: $0)
+            } ?? false
         let likedSongsTargets = self.likedSongsTargets
         let likedSongsLabel = SpotiglassL10n.format(
             "playlist.mutation.trackLabel",
@@ -937,7 +942,7 @@ struct TrackOpsMenuItems: View {
                     }
                 }
             }
-            .disabled(playlistTargets.isEmpty || destinations.isEmpty)
+            .disabled(playlistTargets.isEmpty || destinations.isEmpty || takesOtherCopies)
         }
 
         if actions.contains(.removeFromPlaylist), let sourcePlaylistID = sourcePlaylistForMove {
@@ -949,7 +954,7 @@ struct TrackOpsMenuItems: View {
                     playlistName: playlistName
                 )
             }
-            .disabled(playlistTargets.isEmpty)
+            .disabled(playlistTargets.isEmpty || takesOtherCopies)
         }
 
         let likedSongsState = likedSongsState(for: likedSongsTargets)

@@ -132,6 +132,64 @@ final class PlaylistMoveSnapshotTests: XCTestCase {
         XCTAssertEqual(api.removals, [[MusicPlaylistTrackRemoval(uri: "spotify:track:t1", positions: [0])]])
         XCTAssertEqual(shownRows(viewModel).map(\.title), ["Two", "Three", "Four"])
     }
+
+    // MARK: - A song that is in the playlist twice (#1139)
+
+    /// The report: a song in my Spotify playlist twice, one copy removed. Spotify's removal names
+    /// the song by URI and takes out every copy, so Wax doesn't offer it: Remove, Delete and
+    /// Move skip the selection, say why, and leave both copies on screen and on the service.
+    func testRemovingOneCopyOfASongThatIsThereTwiceSendsNothing() async throws {
+        let api = MoveMockAPI()
+        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
+        api.names = ["One", "Two", "One", "Four"]
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        XCTAssertEqual(rows.map(\.title), ["One", "Two", "One", "Four"])
+
+        XCTAssertTrue(viewModel.removalTakesOtherCopies(of: [rows[0]], fromPlaylist: "pl1"))
+        await viewModel.startRemovingRowsFromPlaylist([rows[0]], playlistID: "pl1", playlistName: "Mine").value
+        let delete = try XCTUnwrap(viewModel.deleteKeyRemoval(of: [rows[2]], onPage: "pl1"))
+        await viewModel.start(delete).value
+        await viewModel.moveRowsBetweenPlaylists([rows[2]], from: "pl1", to: "pl2", destinationName: "Other")
+
+        XCTAssertTrue(api.removals.isEmpty)
+        XCTAssertTrue(api.adds.isEmpty)
+        XCTAssertEqual(shownRows(viewModel).map(\.title), ["One", "Two", "One", "Four"])
+        XCTAssertEqual(viewModel.trackMutationToast?.text, SpotiglassL10n.string("playlist.mutation.otherCopiesStay"))
+    }
+
+    /// Both copies selected: nothing is left behind that Spotify would take, so they go, and a
+    /// song that is there once still goes alone.
+    func testRemovingEveryCopyOfASongStillGoesThrough() async {
+        let api = MoveMockAPI()
+        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
+        api.names = ["One", "Two", "One", "Four"]
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        XCTAssertFalse(viewModel.removalTakesOtherCopies(of: [rows[1]], fromPlaylist: "pl1"))
+
+        await viewModel.startRemovingRowsFromPlaylist(
+            [rows[0], rows[2]], playlistID: "pl1", playlistName: "Mine"
+        ).value
+
+        XCTAssertEqual(api.removals, [[MusicPlaylistTrackRemoval(uri: "spotify:track:t1", positions: [0, 2])]])
+        XCTAssertEqual(shownRows(viewModel).map(\.title), ["Two", "Four"])
+    }
+
+    /// A service that takes out only the copy it is given (Apple Music) keeps offering it.
+    func testAServiceThatRemovesOneCopyStillRemovesIt() async {
+        let api = MoveMockAPI()
+        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist, .removeOneCopy]
+        api.names = ["One", "Two", "One", "Four"]
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        XCTAssertFalse(viewModel.removalTakesOtherCopies(of: [rows[0]], fromPlaylist: "pl1"))
+
+        await viewModel.startRemovingRowsFromPlaylist([rows[0]], playlistID: "pl1", playlistName: "Mine").value
+
+        XCTAssertEqual(api.removals, [[MusicPlaylistTrackRemoval(uri: "spotify:track:t1", positions: [0])]])
+        XCTAssertEqual(shownRows(viewModel).map(\.title), ["Two", "One", "Four"])
+    }
 }
 
 /// A Spotify-like service with one playlist of mine to move songs out of and one to move them
@@ -188,13 +246,15 @@ private final class MoveMockAPI: MusicBrowsingProvider, @unchecked Sendable {
     func currentUserPlaylists(limit: Int) async throws -> [MusicPlaylistSummary] { playlists }
     func playlistTracks(playlistID: String, limit: Int, maxPages: Int) async throws -> [MusicPlaylistTrackItem] {
         guard playlistID == "pl1" else { return [] }
-        return names.map { name in
+        return names.enumerated().map { position, name in
             let number = ["One", "Two", "Three", "Four"].firstIndex(of: name).map { $0 + 1 } ?? 0
             let track = MusicTrack(
                 id: "t\(number)", name: name, artists: ["Artist"], albumArtworkURL: nil, durationMilliseconds: 1000,
                 isExplicit: false, isPlayable: true, linkedFromID: nil, uri: "spotify:track:t\(number)"
             )
-            return MusicPlaylistTrackItem(id: "t\(number)", content: .track(track))
+            // A second copy of a song is its own row, as Spotify's rows are (#1139).
+            let copy = names[..<position].filter { $0 == name }.count
+            return MusicPlaylistTrackItem(id: copy == 0 ? "t\(number)" : "t\(number):\(copy)", content: .track(track))
         }
     }
     func currentUserSavedTracks(limit: Int, maxPages: Int?) async throws -> MusicSavedTracksResult {

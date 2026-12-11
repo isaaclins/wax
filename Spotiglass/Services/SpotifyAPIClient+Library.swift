@@ -138,12 +138,19 @@ extension SpotifyAPIClient {
         return returnedSnapshotID
     }
 
-    /// Removes the exact playlist positions supplied for each URI, batched into
-    /// requests of at most 100 positions. A snapshot protects the mutation from
-    /// deleting the wrong occurrence after the playlist changes: the first request names one the
-    /// positions hold in (`snapshotHolding`). Each request after it names the snapshot the one
-    /// before it returned, and the last one Spotify returned comes back, so the next edit
-    /// counts positions in the playlist as it is now (#893); nil when Spotify returned none.
+    /// Removes the songs at the playlist positions supplied for each URI, batched into
+    /// requests of at most 100 positions. The first request names a snapshot the positions hold
+    /// in (`snapshotHolding`). Each request after it names the snapshot the one before it
+    /// returned, and the last one Spotify returned comes back, so the next edit counts positions
+    /// in the playlist as it is now (#893); nil when Spotify returned none.
+    ///
+    /// What Spotify does with a song that is in the playlist more than once (#1139): its reference
+    /// for `DELETE /v1/playlists/{id}/items` lists only `uri` per item, and developers on its forum
+    /// report that `positions` is ignored and every copy of the URI goes. I couldn't try it on a
+    /// real account, so Wax doesn't rely on `positions` to pick a copy: the browser sends a removal
+    /// only when every copy of the song is selected (`removalTakesOtherCopies`), and
+    /// `snapshotHolding` refuses one where the playlist, read again, has another copy. `positions`
+    /// still goes along, so a Spotify that honours it again takes out the rows on screen.
     @discardableResult
     func removeTracksFromPlaylist(
         playlistID: String,
@@ -269,25 +276,30 @@ extension SpotifyAPIClient {
     /// A snapshot the positions of `removals` hold in. `snapshotID` is the one the rows they were
     /// counted in came with; when Spotify's playlist still has it, that's the one. Otherwise the
     /// rows may have been read under a newer one than they came with (a playlist opened after it
-    /// changed elsewhere, #1138), or the playlist changed after they were read: it is read up to
-    /// the last position, and when each position still lists its song and the snapshot didn't
-    /// change meanwhile, the current snapshot is named. If not, nothing is sent and
+    /// changed elsewhere, #1138), or the playlist changed after they were read: it is read again,
+    /// and when each position still lists its song, no other row lists one of them (Spotify would
+    /// take that copy too, #1139) and the snapshot didn't change meanwhile, the current snapshot
+    /// is named. If not, nothing is sent and
     /// `MusicPlaylistChangedElsewhere` is thrown, as for a reorder.
     private func snapshotHolding(
         _ removals: [MusicPlaylistTrackRemoval], playlistID: String, shownAt snapshotID: String?
     ) async throws -> String? {
         let before = try await playlistSnapshotID(playlistID)
         if let snapshotID, !snapshotID.isEmpty, snapshotID == before { return before }
-        let pageSize = 50
-        let count = (removals.flatMap(\.positions).max() ?? 0) + 1
-        let items = try await playlistTracks(
-            playlistID: playlistID, limit: pageSize, maxPages: max(1, (count + pageSize - 1) / pageSize))
+        // The whole playlist: a copy of a removed song further down would go too (#1139).
+        let items = try await playlistTracks(playlistID: playlistID, limit: 50, maxPages: 200)
         let listed = TrackRowViewModel.numberedPlaylistRows(items).map(\.playableURI)
         let after = try await playlistSnapshotID(playlistID)
         let stillListed = removals.allSatisfy { removal in
             removal.positions.allSatisfy { $0 < listed.count && listed[$0] == removal.uri }
         }
-        guard stillListed, before == after else { throw MusicPlaylistChangedElsewhere() }
+        let positionsByURI = Dictionary(
+            removals.map { ($0.uri, Set($0.positions)) }, uniquingKeysWith: { $0.union($1) })
+        let leavesACopy = listed.enumerated().contains { position, uri in
+            guard let uri, let removing = positionsByURI[uri] else { return false }
+            return !removing.contains(position)
+        }
+        guard stillListed, !leavesACopy, before == after else { throw MusicPlaylistChangedElsewhere() }
         return after
     }
 

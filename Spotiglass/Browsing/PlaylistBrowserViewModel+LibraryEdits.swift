@@ -32,6 +32,31 @@ extension PlaylistBrowserViewModel {
         return summary.ownerID == me || summary.isCollaborative
     }
 
+    /// Whether taking `rows` out of `playlistID` would also take out copies of their songs that
+    /// aren't among them. Spotify's removal names a song by its URI alone and takes out every
+    /// copy of it in the playlist (#1139), so there Remove, Delete and Move skip a selection that
+    /// would leave a copy behind. A provider that removes one copy (`removeOneCopy`) never does.
+    /// Counted in the playlist's rows on screen; a playlist that isn't shown isn't checked here,
+    /// and the Spotify client checks the rows again when the playlist changed since.
+    func removalTakesOtherCopies(of rows: [TrackRowViewModel], fromPlaylist playlistID: String) -> Bool {
+        guard !supportedLibraryEdits.contains(.removeOneCopy),
+            playlistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID,
+            let shown = shownPlaylistTracks(playlistID)
+        else { return false }
+        let removing = Set(playlistTrackRemovals(for: rows).map(\.uri))
+        guard !removing.isEmpty else { return false }
+        let picked = Set(rows.map(\.id))
+        return shown.contains { row in
+            guard !picked.contains(row.id), let uri = row.playableURI else { return false }
+            return removing.contains(uri)
+        }
+    }
+
+    /// The note for a Remove, Delete or Move that `removalTakesOtherCopies` stopped.
+    var otherCopiesStayToast: ToastMessage {
+        .done(LocalizedText(SpotiglassL10n.string("playlist.mutation.otherCopiesStay")))
+    }
+
     /// The user's own playlists can be renamed; Liked Songs and other people's can't. A playlist
     /// the library hasn't loaded yet (made in another app, found through Search) can't either:
     /// renaming goes through the library's copy (`renamePlaylist`).
@@ -132,6 +157,11 @@ extension PlaylistBrowserViewModel {
         let removals = playlistTrackRemovals(for: rows)
         guard !removals.isEmpty else {
             trackMutationToast = .done(LocalizedText(SpotiglassL10n.string("playlist.mutation.noEligibleTracks")))
+            return Task {}
+        }
+        // Spotify would take out every copy of these songs, also ones not selected (#1139).
+        guard !removalTakesOtherCopies(of: rows, fromPlaylist: playlistID) else {
+            trackMutationToast = otherCopiesStayToast
             return Task {}
         }
         // An edit still saving: a removal now would send positions of a playlist the service
