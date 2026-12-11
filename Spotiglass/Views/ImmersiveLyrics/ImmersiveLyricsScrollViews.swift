@@ -212,6 +212,20 @@ final class LyricsAutoCenterController {
     }
 }
 
+#if DEBUG
+    /// What the lyrics' scrolling did, step by step, while a test listens (#1160): so a test can
+    /// wait for the list to have handled a change, and a failure on CI says what the list did.
+    @MainActor
+    enum LyricsScrollTrace {
+        /// The steps so far, or `nil` while nobody listens (the app itself never does).
+        static var events: [String]?
+
+        static func record(_ event: String) {
+            events?.append(event)
+        }
+    }
+#endif
+
 // MARK: - Generic teleprompter scroll core
 
 /// Shared scroll container that locks `activeID` to the vertical center while
@@ -258,6 +272,7 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
                 }
                 .scrollClipDisabled()
                 .onScrollPhaseChange { _, newPhase in
+                    trace("scroll \(newPhase)")
                     switch newPhase {
                     case .tracking, .interacting, .decelerating:
                         isSettlingOpen = false
@@ -267,11 +282,13 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
                     }
                 }
                 .onAppear {
+                    trace("appeared")
                     // First show: snap (no animation) so we don't see a long scroll-in.
                     isSettlingOpen = true
                     snapTo(activeID)
                 }
                 .onChange(of: activeID) { _, new in
+                    trace("line \(new)")
                     isSettlingOpen = false
                     guard controller.isAutoCentering || isHolding else { return }
                     centerOn(new, animated: !reduceMotion)
@@ -285,12 +302,17 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
                 // The lyrics stay built while closed (#674); opened again, they start on the
                 // current line, as they did when each open built them anew.
                 .onChange(of: isShowing) { _, showing in
-                    guard showing else { return }
+                    trace(showing ? "opened" : "closed")
+                    guard showing else {
+                        forgetPosition()
+                        return
+                    }
                     controller.engageImmediately()
                     isSettlingOpen = true
                     snapTo(activeID)
                 }
                 .onChange(of: controller.isAutoCentering) { _, engaged in
+                    trace(engaged ? "follows the song" : "left where scrolled")
                     guard engaged else { return }
                     centerOn(activeID, animated: !reduceMotion)
                 }
@@ -369,11 +391,30 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
     /// Scrolls without motion. It scrolls even when the line asked for is the one the list
     /// already holds as its position: after a layout change that line can be anywhere (#644).
     private func snapTo(_ id: ID) {
+        trace("snap to \(id) from \(position.viewID.map { "\($0)" } ?? "none")")
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             position.scrollTo(id: id, anchor: .center)
         }
+    }
+
+    /// Closed, the list lets go of the line it holds as its position, without moving. Opened
+    /// again, the snap to the current line is then always a new position, as on the first open,
+    /// even when the list was scrolled some way that didn't update the position (#1160).
+    private func forgetPosition() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            position = ScrollPosition()
+        }
+    }
+
+    private func trace(_ event: @autoclosure () -> String) {
+        #if DEBUG
+            // Only built while a test listens.
+            if LyricsScrollTrace.events != nil { LyricsScrollTrace.record(event()) }
+        #endif
     }
 
     private func resnapWhileOpening() {

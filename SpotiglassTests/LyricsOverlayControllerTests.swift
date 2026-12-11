@@ -776,7 +776,11 @@ final class LyricsOverlayControllerTests: XCTestCase {
     /// it closed would open there again. Opened again, it starts on the current line, as when each
     /// open built it anew.
     func testLyricsScrolledAwayBeforeClosingOpenAgainOnTheCurrentLine() throws {
-        defer { ViewTestHost.tearDownAll() }
+        LyricsScrollTrace.events = []
+        defer {
+            LyricsScrollTrace.events = nil
+            ViewTestHost.tearDownAll()
+        }
         let showing = ReopenProbeShowing()
         let size = CGSize(width: 360, height: 420)
         let geometry = ReopenProbeGeometry()
@@ -789,12 +793,16 @@ final class LyricsOverlayControllerTests: XCTestCase {
             AppKitTestSupport.pumpRunLoop(until: { geometry.last == finalGeometry }),
             "the lyrics never reported their real size: \(String(describing: geometry.last))")
         let scrollView = try XCTUnwrap(Self.firstScrollView(in: controller.view))
-        // Where the list was after each step, for a failure on CI to show what happened.
+        // Where the list was after each step and what it did on the way, for a failure on CI to
+        // show what happened.
         var steps: [String] = []
         func note(_ step: String) {
             let visible = scrollView.contentView.bounds
-            steps.append("\(step): top \(Int(visible.minY)) of \(Int(visible.height))")
+            let events = LyricsScrollTrace.events ?? []
+            LyricsScrollTrace.events = []
+            steps.append("\(step): top \(Int(visible.minY)) of \(Int(visible.height)) after \(events)")
         }
+        func listDid(_ event: String) -> Bool { LyricsScrollTrace.events?.contains(event) == true }
         func isCentred() -> Bool {
             // In the list: half its visible height of room before the first line, then the lines.
             let visible = scrollView.contentView.bounds
@@ -830,14 +838,23 @@ final class LyricsOverlayControllerTests: XCTestCase {
         note("settled")
         XCTAssertFalse(isCentred(), "scrolling to the top left the current line in the middle: \(steps)")
         showing.isShowing = false
+        // Opened again before the list took in the close, it never saw it close and rightly stays
+        // where it was: a `settle()` here didn't always get the close to the list on CI (#1160).
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { listDid("closed") }),
+            "the list never took in the close: \(steps)")
         AppKitTestSupport.settle()
         note("closed")
         XCTAssertFalse(isCentred(), "closing alone scrolled the lyrics: \(steps)")
 
         showing.isShowing = true
         let reopened = AppKitTestSupport.pumpRunLoop(until: isCentred)
+        let snappedAnew = listDid("snap to \(ReopenProbeLyrics.activeLine) from none")
         note("opened again")
         XCTAssertTrue(reopened, "opened again, the lyrics are where they were scrolled before closing: \(steps)")
+        // Scrolled through the proxy, the list still held the current line as its position, so
+        // the reopen's snap asked for the place it thought it was at (#1160). Closed, it lets go.
+        XCTAssertTrue(snappedAnew, "opened again, the snap asked for the position the list already held: \(steps)")
     }
 
     private static func firstScrollView(in view: NSView) -> NSScrollView? {
