@@ -511,6 +511,9 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
             }
         }
         var links = try await ownLinks(of: songs)
+        // A sign-out or a service switch meanwhile stopped the read: the songs are another
+        // account's now (#1098).
+        try Task.checkCancellation()
         for uri in notReadableYet {
             links[uri] = MusicSongLinks(artists: [], album: nil, isComplete: false)
         }
@@ -538,13 +541,14 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     }
 
     /// Each song's own artists and album, a few songs at a time. A song whose read failed answers
-    /// with nothing, marked incomplete, so it is read again later.
+    /// with nothing, marked incomplete, so it is read again later. Once the read is cancelled (a
+    /// sign-out or a service switch, #1098), the songs still waiting their turn aren't read.
     private func ownLinks(of songs: [(uri: String, song: Song)]) async throws -> [String: MusicSongLinks] {
         let songDetails = songDetails
         return try await withThrowingTaskGroup(of: (String, MusicSongLinks).self) { group in
             var waiting = songs.makeIterator()
             func addNext() {
-                guard let (uri, song) = waiting.next() else { return }
+                guard !Task.isCancelled, let (uri, song) = waiting.next() else { return }
                 group.addTask {
                     do {
                         return (uri, Self.links(of: try await songDetails(song)))
@@ -570,9 +574,13 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     /// ID; a song with no catalog song to read is left out.
     private func catalogLinks(of songs: [Song]) async throws -> [String: MusicSongLinks] {
         let catalogIDs = try await catalogIDs(of: songs)
+        // Stopped while the library was read (a sign-out or a service switch, #1098): no catalog
+        // request goes out for it.
+        try Task.checkCancellation()
         let wanted = Array(Set(catalogIDs.values)).sorted()
         var releases: [String: MusicSongLinks] = [:]
         for batch in MusicKitLibraryLookup.batches(wanted) {
+            try Task.checkCancellation()
             for release in try await source.catalogSongs(ids: batch) {
                 releases[release.id.rawValue] = Self.links(of: release)
             }
@@ -598,6 +606,7 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
         for song in songs where unlisted.contains(song.id.rawValue) {
             let id = song.id.rawValue
             guard MusicKitLibraryLookup.isPersistentID(id) else { continue }
+            try Task.checkCancellation()
             let reference = AppleMusicSongReference(
                 itemID: id, musicAppPersistentID: AppleMusicLibraryEditor.musicAppPersistentID(fromMusicKitID: id),
                 isInLibrary: true, title: song.title)
