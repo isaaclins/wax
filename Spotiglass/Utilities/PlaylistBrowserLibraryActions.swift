@@ -72,6 +72,31 @@ enum PlaylistBrowserLibraryActions {
         return order
     }
 
+    /// Pins `items` into Library slot `index` of `rows`, a drop in a gap of the section (#1147),
+    /// and returns the new Library row order; `nil` when everything was pinned already. The pins
+    /// go straight into their place in `store`, so the store's order already matches the rows:
+    /// applying it changes nothing and the pins file isn't written a second time inside the drop.
+    @MainActor
+    static func pin(
+        _ items: [PinnedItem],
+        atLibraryRow index: Int,
+        of rows: [LibrarySidebarRow],
+        in store: PinnedItemsStore
+    ) -> [String]? {
+        let pinnedBefore = Set(store.items.map(\.id))
+        var storeIndex = pinnedStoreIndex(forLibraryRow: index, in: rows, pinnedIDs: store.items.map(\.id))
+        var pinnedAny = false
+        for item in items where store.pin(item, at: storeIndex) {
+            pinnedAny = true
+            storeIndex += 1
+        }
+        guard pinnedAny else { return nil }
+        let newIDs = visiblePinnedLibraryItems(from: store.items).map(\.id).filter { !pinnedBefore.contains($0) }
+        let order = libraryRowOrder(inserting: newIDs, at: index, into: rows)
+        store.applyOrder(order.compactMap(LibrarySidebarOrder.pinnedItemID(from:)))
+        return order
+    }
+
     /// Where in the pins store (`pinnedIDs`, in order) a pin dropped at Library row `index` of
     /// `rows` goes: before the first pin at or under that slot, or after every pin when none is.
     static func pinnedStoreIndex(

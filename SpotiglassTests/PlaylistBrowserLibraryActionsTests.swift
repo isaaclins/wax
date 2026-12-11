@@ -139,6 +139,51 @@ final class PlaylistBrowserLibraryActionsTests: XCTestCase {
             PlaylistBrowserLibraryActions.pinnedStoreIndex(forLibraryRow: 9, in: rows, pinnedIDs: storeIDs), 2)
     }
 
+    /// #1147, the whole gap drop: the album dropped under Home, above Two, is pinned there in
+    /// the store and in the rows, and the pins file is written once.
+    @MainActor
+    func testGapDropPinsInTheSlotAndWritesThePinsFileOnce() {
+        let cache = SaveCountingPinnedCache()
+        let store = PinnedItemsStore(cache: cache)
+        store.bind(userID: "gap-drop")
+        let pinA = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p1", name: "One"))
+        let pinB = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p2", name: "Two"))
+        let dropped = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p3", name: "Three"))
+        XCTAssertTrue(store.pin(pinA))
+        XCTAssertTrue(store.pin(pinB))
+        let rows: [LibrarySidebarRow] = [.pinned(pinA), .home, .pinned(pinB)]
+        let savesBefore = cache.saves
+
+        let order = PlaylistBrowserLibraryActions.pin([dropped], atLibraryRow: 2, of: rows, in: store)
+
+        XCTAssertEqual(store.items.map(\.id), [pinA.id, dropped.id, pinB.id])
+        XCTAssertEqual(
+            PlaylistBrowserLibraryActions.libraryRows(order: order ?? [], pinnedItems: store.items),
+            [.pinned(pinA), .home, .pinned(dropped), .pinned(pinB)])
+        XCTAssertEqual(cache.saves - savesBefore, 1)
+        XCTAssertEqual(cache.saved, store.items)
+    }
+
+    /// A gap drop of something pinned already changes nothing and writes nothing, as on a row.
+    @MainActor
+    func testGapDropOfAPinnedItemLeavesEverythingAsItWas() {
+        let cache = SaveCountingPinnedCache()
+        let store = PinnedItemsStore(cache: cache)
+        store.bind(userID: "gap-drop")
+        let pinA = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p1", name: "One"))
+        let pinB = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p2", name: "Two"))
+        XCTAssertTrue(store.pin(pinA))
+        XCTAssertTrue(store.pin(pinB))
+        let savesBefore = cache.saves
+
+        let order = PlaylistBrowserLibraryActions.pin(
+            [pinB], atLibraryRow: 0, of: [.pinned(pinA), .pinned(pinB), .home], in: store)
+
+        XCTAssertNil(order)
+        XCTAssertEqual(store.items.map(\.id), [pinA.id, pinB.id])
+        XCTAssertEqual(cache.saves, savesBefore)
+    }
+
     func testLibraryRowOrderAfterSyncKeepsNewPinsAboveTrailingHome() {
         let synced = PlaylistBrowserLibraryActions.libraryRowOrderAfterSync(
             existing: ["pinned:a", LibrarySidebarOrder.homeToken],
@@ -178,5 +223,18 @@ final class PlaylistBrowserLibraryActionsTests: XCTestCase {
         let summary = PlaylistBrowserLibraryActions.playlistSummaryFromRow(row)
         XCTAssertEqual(summary.id, "x")
         XCTAssertEqual(summary.name, "Title")
+    }
+}
+
+/// Counts the times the pins list is written.
+private final class SaveCountingPinnedCache: PinnedItemsCache {
+    private(set) var saves = 0
+    private(set) var saved: [PinnedItem] = []
+
+    func loadPinnedItems(userID: String) throws -> [PinnedItem] { saved }
+
+    func savePinnedItems(_ items: [PinnedItem], userID: String) throws {
+        saves += 1
+        saved = items
     }
 }
