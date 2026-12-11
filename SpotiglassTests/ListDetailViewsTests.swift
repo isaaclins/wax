@@ -1,4 +1,5 @@
 import AppKit
+import MusicKit
 import SwiftUI
 import ViewInspector
 import XCTest
@@ -712,6 +713,39 @@ final class ListDetailViewsTests: XCTestCase {
 
         try menu.inspect().find(button: SpotiglassL10n.string("browser.track.goToAlbum")).tap()
         XCTAssertEqual(log.albums.map(\.0), [AlbumTapTarget(id: "l.album", name: "DtMF")])
+    }
+
+    /// A saved song still on screen whose entry the song registry let go of (more than 20,000
+    /// songs registered since its list opened) couldn't be read, so its menu kept offering only the
+    /// whole credit, "Bad Bunny & RaiNao" (#1116). It is read by its ID now: the menu lists both.
+    func testASongTheRegistryLetGoOfStillListsEachArtistInItsMenu() async throws {
+        let registry = AppleMusicPlayableRegistry(capacity: 2)
+        let row = savedAppleMusicSong(id: "i.1116menu", artists: ["Bad Bunny & RaiNao"], album: "DtMF")
+        let uri = try XCTUnwrap(row.playableURI)
+        let song = try AppleMusicFixtures.song(
+            id: "i.1116menu", title: "Burn This Down", artist: "Bad Bunny & RaiNao",
+            artistRefs: [("1126808565", "Bad Bunny"), ("1116003", "RaiNao")], albumRefs: [("l.1116", "DtMF")])
+        registry.register(song, for: uri)
+        for n in 1...2 {
+            registry.register(
+                try AppleMusicFixtures.song(id: "i.menuother\(n)", title: "Other"),
+                for: "applemusic:song:i.menuother\(n)")
+        }
+        XCTAssertNil(registry.song(for: uri))
+        var provider = AppleMusicBrowsingProvider()
+        provider.playableRegistry = registry
+        provider.songDetails = { $0 }
+        provider.songByID = { (id: String) in id == "i.1116menu" ? song : nil }
+        let browser = PlaylistBrowserViewModel(api: provider, cache: MockBrowsingCache())
+        browser.prepareTrackMenus(for: [row])
+        _ = await browser.songLinks(for: uri)
+
+        let log = NavigationLog()
+        let menu = songMenu([row], browser: browser, log: log)
+        ViewTestHost.host(menu)
+        try menu.inspect().find(button: "RaiNao").tap()
+        XCTAssertEqual(log.artists.map(\.0), [ArtistTapTarget(id: "1116003", name: "RaiNao")])
+        XCTAssertNoThrow(try menu.inspect().find(button: "Bad Bunny"))
     }
 
     /// Liked Songs is where Apple Music lists saved songs without IDs, but it skipped the menus'

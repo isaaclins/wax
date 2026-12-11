@@ -4582,6 +4582,50 @@ final class AppleMusicSavedSongRatingTests: XCTestCase {
         XCTAssertEqual(source.calls.dropFirst(earlier).filter { $0.hasPrefix("librarySongs") }.count, 1)
     }
 
+    /// A row whose song the registry let go of (20,000 songs registered since its list opened)
+    /// could only answer "not readable yet": it was asked for again every few minutes and its
+    /// menu kept the whole credit (#1116). It is looked up by its ID now and registered again; a
+    /// song no library or catalog has is a full answer of none, so it isn't asked for again.
+    func testASongTheRegistryLetGoOfIsLookedUpByItsID() async throws {
+        let registry = AppleMusicPlayableRegistry(capacity: 2)
+        let uri = "applemusic:song:i.1116"
+        let song = try AppleMusicFixtures.song(
+            id: "i.1116", title: "Burn This Down", artist: "Bad Bunny & RaiNao",
+            artistRefs: [("1126808565", "Bad Bunny"), ("1116002", "RaiNao")], albumRefs: [("l.1116", "DtMF")])
+        registry.register(song, for: uri)
+        for n in 1...2 {
+            registry.register(
+                try AppleMusicFixtures.song(id: "i.other\(n)", title: "Other"), for: "applemusic:song:i.other\(n)")
+        }
+        XCTAssertNil(registry.song(for: uri), "the row's song was not let go of")
+
+        let looked = SongIDLookups()
+        var provider = AppleMusicBrowsingProvider(source: MockAppleMusicSource())
+        provider.playableRegistry = registry
+        provider.songDetails = { $0 }
+        provider.songByID = { id in
+            looked.append(id)
+            return id == "i.1116" ? song : nil
+        }
+
+        let links = try await provider.songLinks(uris: [uri, "applemusic:song:i.gone"])
+        XCTAssertEqual(
+            links[uri],
+            MusicSongLinks(
+                artists: [
+                    ArtistTapTarget(id: "1126808565", name: "Bad Bunny"),
+                    ArtistTapTarget(id: "1116002", name: "RaiNao"),
+                ],
+                album: AlbumTapTarget(id: "l.1116", name: "DtMF")))
+        XCTAssertEqual(links["applemusic:song:i.gone"], MusicSongLinks.none, "a song found nowhere is a full answer")
+        XCTAssertEqual(looked.ids.sorted(), ["i.1116", "i.gone"])
+        XCTAssertEqual(registry.song(for: uri)?.id, song.id, "the song wasn't registered again for playback")
+
+        // Registered again: the next read needs no lookup.
+        _ = try await provider.songLinks(uris: [uri])
+        XCTAssertEqual(looked.ids.count, 2)
+    }
+
     /// Each library playlist row found its catalog song on its own since #1060: a library request
     /// by its title, then a catalog request for that one song. A page of 20-30 rows sent 40-60
     /// requests at once every time a playlist opened (#1084). The rows on screen are read together
@@ -6335,4 +6379,12 @@ final class AppleMusicCatalogFirstPageTests: XCTestCase {
         XCTAssertEqual(appleMusic.libraryTracks.map(\.title), ["Saved"])
         XCTAssertTrue(appleMusic.hasLibrarySection)
     }
+}
+
+/// The IDs a test's song lookup was asked for, from the lookups' own tasks.
+final class SongIDLookups: @unchecked Sendable {
+    private let lock = NSLock()
+    private var asked: [String] = []
+    var ids: [String] { lock.withLock { asked } }
+    func append(_ id: String) { lock.withLock { asked.append(id) } }
 }
