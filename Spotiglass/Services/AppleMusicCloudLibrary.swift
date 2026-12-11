@@ -36,22 +36,56 @@ struct AppleMusicCloudPlaylistText: Equatable, Sendable {
 /// The cloud library ID a playlist this Mac lists under the Music app's own ID was found under
 /// by its name, for reading its description again (#1178). Kept for the session, the most
 /// recent ones only.
+///
+/// A playlist no cloud playlist could be matched to by its name (another one shares it, or
+/// none has it) is remembered as a miss for ``missLifetime`` under that name, so opening it
+/// again doesn't read every playlist in the library again for nothing (#1183). A rename looks
+/// again at once.
 final class AppleMusicDescriptionCloudIDs: @unchecked Sendable {
     static let maxEntries = 500
+    static let missLifetime: TimeInterval = 60 * 60
 
+    private enum Entry {
+        case match(String)
+        case miss(name: String, until: Date)
+    }
+
+    private let now: @Sendable () -> Date
     private let lock = NSLock()
-    private var ids = LRUDictionary<String, String>(capacity: AppleMusicDescriptionCloudIDs.maxEntries)
+    private var entries = LRUDictionary<String, Entry>(capacity: AppleMusicDescriptionCloudIDs.maxEntries)
+
+    init(now: @escaping @Sendable () -> Date = Date.init) {
+        self.now = now
+    }
 
     func cloudID(for playlistID: String) -> String? {
-        lock.withLock { ids.value(forKey: playlistID) }
+        lock.withLock {
+            guard case .match(let cloudID) = entries.value(forKey: playlistID) else { return nil }
+            return cloudID
+        }
     }
 
     func remember(_ cloudID: String, for playlistID: String) {
-        lock.withLock { ids.setValue(cloudID, forKey: playlistID) }
+        lock.withLock { entries.setValue(.match(cloudID), forKey: playlistID) }
     }
 
     func forget(_ playlistID: String) {
-        lock.withLock { ids.removeValue(forKey: playlistID) }
+        lock.withLock { entries.removeValue(forKey: playlistID) }
+    }
+
+    /// No cloud playlist matched this one under `name`.
+    func rememberMiss(for playlistID: String, name: String) {
+        lock.withLock {
+            entries.setValue(.miss(name: name, until: now() + Self.missLifetime), forKey: playlistID)
+        }
+    }
+
+    /// Whether matching this playlist under `name` missed a short while ago.
+    func isRecentMiss(_ playlistID: String, name: String) -> Bool {
+        lock.withLock {
+            guard case .miss(let missedName, let until) = entries.peek(playlistID) else { return false }
+            return missedName == name && until > now()
+        }
     }
 }
 

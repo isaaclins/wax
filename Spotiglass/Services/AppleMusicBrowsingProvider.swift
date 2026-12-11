@@ -3,6 +3,11 @@ import MusicKit
 import os
 
 /// Browsing failures specific to Apple Music.
+/// An album's catalog copy couldn't be read, so its notes are unknown (#1183).
+struct AppleMusicAlbumNotesUnknown: LocalizedError {
+    var errorDescription: String? { "the album's catalog copy couldn't be read" }
+}
+
 enum AppleMusicBrowsingError: LocalizedError, Equatable {
     /// The playlist, album or artist is neither in the library nor in the catalog.
     case notFound
@@ -792,7 +797,8 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     /// The API knows the library's playlists by their cloud ID (`p.…`): with it, that one playlist
     /// is read. One this Mac lists under the Music app's ID is found by the cloud ID an edit or an
     /// earlier open found for it, else among all of them by its name when no other playlist has
-    /// it; that match is remembered, so its next open reads just it.
+    /// it; that match is remembered, so its next open reads just it. No match is remembered for a
+    /// while too, so its next open reads nothing (#1183).
     private func cloudDescription(playlistID: String, name: String?) async throws -> String? {
         let known =
             AppleMusicLibraryEditor.isCloudPlaylistID(playlistID)
@@ -804,18 +810,25 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
             descriptionCloudIDs.forget(playlistID)
             return nil
         }
-        guard let name else { return nil }
+        guard let name, !descriptionCloudIDs.isRecentMiss(playlistID, name: name) else { return nil }
         let named = try await editor.cloud.playlistTexts().filter {
             AppleMusicLibraryEditor.isSamePlaylistName($0.name, name)
         }
-        guard named.count == 1 else { return nil }
+        guard named.count == 1 else {
+            descriptionCloudIDs.rememberMiss(for: playlistID, name: name)
+            return nil
+        }
         descriptionCloudIDs.remember(named[0].id, for: playlistID)
         return named[0].description
     }
 
     /// The notes of the album the page shows: the catalog's, whichever ID opened it (#1178).
+    /// A saved album whose catalog copy couldn't be read this time has unknown notes, not none:
+    /// its saved copy never has any, and the page keeps what it showed (#1183).
     func albumNotes(albumID: String) async throws -> String? {
-        AppleMusicItemMapping.notes(of: try await pageAlbum(id: albumID).album)
+        let read = try await readPageAlbum(id: albumID)
+        if read.catalogUnknown { throw AppleMusicAlbumNotesUnknown() }
+        return AppleMusicItemMapping.notes(of: read.album)
     }
 
     /// The page keeps the ID it was opened with, also when it shows the catalog's artist

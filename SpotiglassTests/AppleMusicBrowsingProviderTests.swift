@@ -2201,6 +2201,44 @@ final class AppleMusicCollectionDescriptionTests: XCTestCase {
         XCTAssertEqual(cloud.calls, ["playlistTexts", "playlistText(p.Mx4Hd8Kw2N)"])
     }
 
+    /// #1183: two playlists share the name, so this one can't be matched. Opening it again
+    /// doesn't read every playlist in the library again; renamed, it is looked up again.
+    func testAPlaylistThatCantBeMatchedByNameIsntLookedUpOnEveryOpen() async throws {
+        let source = MockAppleMusicSource()
+        source.playlists = [try AppleMusicFixtures.playlist(id: "6283711546413459231", name: "Road Trip")]
+        cloud.playlistTextsResult = .success([
+            AppleMusicCloudPlaylistText(id: "p.A", name: "Road Trip", description: "One."),
+            AppleMusicCloudPlaylistText(id: "p.B", name: "Road Trip", description: "Another."),
+            AppleMusicCloudPlaylistText(id: "p.C", name: "Road Trip 2026", description: "Geneva."),
+        ])
+        let provider = provider(source)
+
+        let first = try await provider.playlistDescription(playlistID: "6283711546413459231")
+        let second = try await provider.playlistDescription(playlistID: "6283711546413459231")
+        XCTAssertNil(first)
+        XCTAssertNil(second)
+        XCTAssertEqual(cloud.calls, ["playlistTexts"])
+
+        source.playlists = [try AppleMusicFixtures.playlist(id: "6283711546413459231", name: "Road Trip 2026")]
+        let renamed = try await provider.playlistDescription(playlistID: "6283711546413459231")
+        XCTAssertEqual(renamed, "Geneva.")
+        XCTAssertEqual(cloud.calls, ["playlistTexts", "playlistTexts"])
+    }
+
+    /// A miss is only remembered for a while: a playlist of that name renamed elsewhere since
+    /// can make it a match.
+    func testAMissedNameMatchIsTriedAgainLater() {
+        final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 0) }
+        let clock = Clock()
+        let ids = AppleMusicDescriptionCloudIDs(now: { clock.now })
+        ids.rememberMiss(for: "628", name: "Road Trip")
+
+        XCTAssertTrue(ids.isRecentMiss("628", name: "Road Trip"))
+        XCTAssertFalse(ids.isRecentMiss("628", name: "Road Trip 2026"))
+        clock.now += AppleMusicDescriptionCloudIDs.missLifetime + 1
+        XCTAssertFalse(ids.isRecentMiss("628", name: "Road Trip"))
+    }
+
     /// The match is only for descriptions: an edit still finds its playlist its own way, so one I
     /// can't edit keeps saying so. One gone from the cloud under that ID is looked up by name again.
     func testADescriptionsMatchIsntUsedForEditsAndIsDroppedWhenGone() async throws {
@@ -2309,6 +2347,42 @@ final class AppleMusicCollectionDescriptionTests: XCTestCase {
         let notes = try await provider(source).albumNotes(albumID: libraryID)
 
         XCTAssertEqual(notes, "Simon Green's sixth album folds field recordings into warm, travelling electronica.")
+    }
+
+    /// #1183: a saved album whose catalog read fails shows its saved copy, which has no notes.
+    /// Its notes are unknown then, not none, so the page keeps the notes it showed.
+    func testASavedAlbumsFailedCatalogReadLeavesItsNotesUnknown() async throws {
+        let source = MockAppleMusicSource()
+        let libraryID = "-5234476345112937817"
+        source.albumsByID[libraryID] = try AppleMusicFixtures.album(
+            id: libraryID, title: "Migration", catalogID: "1225219991")
+        source.albumsByID["1225219991"] = try AppleMusicFixtures.album(
+            id: "1225219991", title: "Migration", notes: "Simon Green's sixth album.")
+        let provider = provider(source)
+        let shown = try await provider.albumNotes(albumID: libraryID)
+        XCTAssertEqual(shown, "Simon Green's sixth album.")
+
+        source.albumErrorsByID["1225219991"] = URLError(.notConnectedToInternet)
+        do {
+            let notes = try await provider.albumNotes(albumID: libraryID)
+            XCTFail("a failed catalog read answered as \(String(describing: notes))")
+        } catch is AppleMusicAlbumNotesUnknown {}
+        // The page still opens on the saved copy.
+        let page = try await provider.pageAlbum(id: libraryID)
+        XCTAssertEqual(page.album.id.rawValue, libraryID)
+    }
+
+    /// The same for one opened from Home by its catalog ID that I saved.
+    func testASavedAlbumOpenedByItsCatalogIDKeepsItsNotesUnknownOffline() async throws {
+        let source = MockAppleMusicSource()
+        source.libraryAlbumsByID["1225219991"] = try AppleMusicFixtures.album(
+            id: "-5234476345112937817", title: "Migration", catalogID: "1225219991")
+        source.albumErrorsByID["1225219991"] = URLError(.notConnectedToInternet)
+
+        do {
+            let notes = try await provider(source).albumNotes(albumID: "1225219991")
+            XCTFail("a failed catalog read answered as \(String(describing: notes))")
+        } catch is AppleMusicAlbumNotesUnknown {}
     }
 
     func testAnAlbumWithoutNotesHasNone() async throws {

@@ -397,24 +397,36 @@ extension AppleMusicBrowsingProvider {
     /// when there is one, for the marks on its saved songs. `saved` is `nil` when the page shows
     /// the saved copy itself.
     func pageAlbum(id: String) async throws -> (album: Album, saved: Album?) {
+        let read = try await readPageAlbum(id: id)
+        return (read.album, read.saved)
+    }
+
+    /// `pageAlbum`, and whether the page shows the saved copy only because its catalog copy
+    /// couldn't be read or found this time (offline, say): then what the catalog says about it,
+    /// such as its notes, is unknown rather than none (#1183).
+    func readPageAlbum(id: String) async throws -> (album: Album, saved: Album?, catalogUnknown: Bool) {
         let saved: Album?
         let catalog: Album?
+        var catalogAnswered = true
         if MusicKitLibraryLookup.isCatalogID(id) {
             // Both at once: every album opened from Home or search asks for its saved copy too.
             async let savedRead = catalogItem { try await source.libraryAlbum(id: id) }
-            async let catalogRead = catalogItem { try await source.album(id: id) }
+            async let catalogRead = catalogItemAnswer { try await source.album(id: id) }
             let (savedResult, catalogResult) = try await (savedRead, catalogRead)
             saved = savedResult ?? nil
-            catalog = catalogResult ?? nil
+            catalog = catalogResult.item ?? nil
+            catalogAnswered = catalogResult.answered
         } else {
             saved = try await source.album(id: id)
             let catalogID = try await saved.asyncFlatMap { try await catalogAlbumID(of: $0, pageID: id) }
+            // No catalog copy found may only mean a search for it failed: unknown either way.
+            catalogAnswered = catalogID != nil
             catalog = try await catalogID.asyncFlatMap { catalogID in
-                try await catalogItem { try await source.album(id: catalogID) } ?? nil
+                try await catalogItem(&catalogAnswered, { try await source.album(id: catalogID) }) ?? nil
             }
         }
-        if let catalog { return (catalog, saved) }
-        if let saved { return (saved, nil) }
+        if let catalog { return (catalog, saved, false) }
+        if let saved { return (saved, nil, !catalogAnswered) }
         throw AppleMusicBrowsingError.notFound
     }
 
@@ -494,6 +506,13 @@ extension AppleMusicBrowsingProvider {
     private func catalogItem<T>(_ read: () async throws -> T) async throws -> T? {
         var answered = true
         return try await catalogItem(&answered, read)
+    }
+
+    /// `catalogItem`, and whether the read answered.
+    private func catalogItemAnswer<T>(_ read: () async throws -> T) async throws -> (item: T?, answered: Bool) {
+        var answered = true
+        let item = try await catalogItem(&answered, read)
+        return (item, answered)
     }
 
     /// `catalogItem`, setting `answered` to false when the read failed.

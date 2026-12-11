@@ -199,6 +199,45 @@ final class PlaylistPageDescriptionTests: XCTestCase {
         XCTAssertEqual(api.descriptionReads, [])
     }
 
+    /// #1183: a Spotify playlist's page is open while its description is edited, then deleted,
+    /// in Spotify. Each refresh of the playlist list brings the new text, and the open page shows
+    /// it without being opened again; a playlist no page showed gets nothing stored.
+    func testAPlaylistListRefreshUpdatesTheOpenPage() async throws {
+        func deepFocus(_ description: String) -> MusicPlaylistSummary {
+            MusicPlaylistSummary(
+                id: "deep-focus", name: "Deep Focus", ownerID: "u", ownerName: "Isaac", imageURL: nil,
+                trackCount: 3, snapshotID: "s1", description: description)
+        }
+        let gym = MusicPlaylistSummary(
+            id: "gym", name: "Gym", ownerID: "u", ownerName: "Isaac", imageURL: nil,
+            trackCount: 3, snapshotID: "s1", description: "Push.")
+        let api = MockBrowsingAPI(
+            playlistResults: [
+                .success([deepFocus("Long builds."), gym]),
+                .success([deepFocus("Long builds &amp; no words."), gym]),
+                .success([deepFocus(""), gym]),
+            ],
+            trackResults: [:])
+        let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
+        await viewModel.load()
+        // What the open page ran as it showed.
+        let page = PlaylistRowViewModel(try XCTUnwrap(viewModel.playlistsByID["deep-focus"]))
+        await viewModel.loadDescription(for: page)
+        XCTAssertEqual(viewModel.collectionDescriptions.text(for: "deep-focus"), "Long builds.")
+
+        await viewModel.refreshPlaylists()
+        XCTAssertEqual(viewModel.collectionDescriptions.text(for: "deep-focus"), "Long builds & no words.")
+
+        await viewModel.refreshPlaylists()
+        XCTAssertNil(viewModel.collectionDescriptions.text(for: "deep-focus"), "deleted in Spotify")
+        XCTAssertNil(viewModel.collectionDescriptions.text(for: "gym"), "no page showed it")
+        XCTAssertEqual(api.descriptionReads, [])
+
+        // Going back to the page as it was built before the refreshes shows the latest text.
+        await viewModel.loadDescription(for: page)
+        XCTAssertNil(viewModel.collectionDescriptions.text(for: "deep-focus"))
+    }
+
     /// A description kept in the cache from before this existed is unknown, not none.
     func testACachedPlaylistFromBeforeHasNoListedDescription() throws {
         let old = #"{"id":"a","name":"Deep Focus","ownerID":"u","ownerName":"I","trackCount":3,"snapshotID":"s"}"#
