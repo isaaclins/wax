@@ -2372,6 +2372,29 @@ final class AppleMusicCollectionDescriptionTests: XCTestCase {
         XCTAssertEqual(page.album.id.rawValue, libraryID)
     }
 
+    /// The page itself: it showed the notes, the catalog read fails as it opens again, and the
+    /// notes stay under the name.
+    @MainActor
+    func testAnAlbumPageKeepsItsNotesWhenTheCatalogReadFails() async throws {
+        let source = MockAppleMusicSource()
+        let libraryID = "-5234476345112937817"
+        source.albumsByID[libraryID] = try AppleMusicFixtures.album(
+            id: libraryID, title: "Migration", catalogID: "1225219991")
+        source.albumsByID["1225219991"] = try AppleMusicFixtures.album(
+            id: "1225219991", title: "Migration", notes: "Simon Green's sixth album.")
+        let viewModel = PlaylistBrowserViewModel(api: provider(source), cache: MockBrowsingCache())
+        let page = PlaylistRowViewModel(
+            albumDisplayName: "Migration", artistsDisplay: "Bonobo", totalTrackCount: 12, artworkURL: nil,
+            albumID: libraryID)
+
+        await viewModel.loadDescription(for: page)
+        XCTAssertEqual(viewModel.collectionDescriptions.text(for: libraryID), "Simon Green's sixth album.")
+
+        source.albumErrorsByID["1225219991"] = URLError(.notConnectedToInternet)
+        await viewModel.loadDescription(for: page)
+        XCTAssertEqual(viewModel.collectionDescriptions.text(for: libraryID), "Simon Green's sixth album.")
+    }
+
     /// The same for one opened from Home by its catalog ID that I saved.
     func testASavedAlbumOpenedByItsCatalogIDKeepsItsNotesUnknownOffline() async throws {
         let source = MockAppleMusicSource()
