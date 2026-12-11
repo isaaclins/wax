@@ -25,10 +25,6 @@
       "issue": 837,
       "measuredMs": 46
     },
-    "list.removeSong": {
-      "issue": 1127,
-      "measuredMs": 65
-    },
     "list.sort": {
       "issue": 1077,
       "measuredMs": 54
@@ -157,6 +153,7 @@
     "list.shiftClick": 69,
     "list.selectAll": 98,
     "list.sort": null,
+    "list.moveSong": null,
     "list.removeSong": null,
     "list.shiftDown": 74,
     "list.down": 77,

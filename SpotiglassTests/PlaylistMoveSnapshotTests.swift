@@ -47,7 +47,9 @@ final class PlaylistMoveSnapshotTests: XCTestCase {
         let viewModel = await makeViewModel(api)
         let before = shownRows(viewModel)
 
-        let drop = Task { await viewModel.moveTracks(rowIDs: [before[3].id], toOffset: 0, inPlaylist: "pl1") }
+        let drop = Task {
+            await viewModel.startMovingTracks(rowIDs: [before[3].id], toOffset: 0, inPlaylist: "pl1")?.value
+        }
         while viewModel.reorderingPlaylistID == nil { await Task.yield() }
         XCTAssertEqual(shownRows(viewModel).first?.title, "Four")
         await viewModel.moveRowsBetweenPlaylists(
@@ -95,7 +97,7 @@ final class PlaylistMoveSnapshotTests: XCTestCase {
             await viewModel.moveRowsBetweenPlaylists([rows[0]], from: "pl1", to: "pl2", destinationName: "Other")
         }
         while api.adds.isEmpty { await Task.yield() }
-        await viewModel.moveTracks(rowIDs: [rows[3].id], toOffset: 1, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [rows[3].id], toOffset: 1, inPlaylist: "pl1")?.value
         XCTAssertTrue(api.reorders.isEmpty)
         XCTAssertEqual(shownRows(viewModel).map(\.title), ["One", "Two", "Three", "Four"])
         gate.open()
@@ -103,7 +105,7 @@ final class PlaylistMoveSnapshotTests: XCTestCase {
 
         XCTAssertEqual(api.removalSnapshots, ["snap-1"])
         XCTAssertEqual(shownRows(viewModel).map(\.title), ["Two", "Three", "Four"])
-        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[2].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[2].id], toOffset: 0, inPlaylist: "pl1")?.value
         XCTAssertEqual(api.reorders.count, 1)
     }
 

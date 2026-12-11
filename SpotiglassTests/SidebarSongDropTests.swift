@@ -566,7 +566,7 @@ private struct DragTestList: View {
             tracks: songs,
             selection: $selection,
             rowBuilder: { TrackListTestRows.row(for: $0) },
-            moveRows: { _, _ in },
+            moveRows: { _, _ in nil },
             trailingSection: TrackListTrailingSection(
                 header: AnyView(Text(verbatim: "In your library")),
                 tracks: library,

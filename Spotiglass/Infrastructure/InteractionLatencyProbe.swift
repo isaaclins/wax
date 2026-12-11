@@ -663,11 +663,42 @@ final class InteractionLatencyProbe {
             + removalSteps + appleMusicSteps
     }
 
-    /// Delete on a song of the long playlist (#1121): the song leaves the list before the service
-    /// answers. Each try takes one song out, so it runs after every other step on that playlist.
-    /// Only where the service can remove songs from a playlist.
+    /// A drop that moves a song in the long playlist (#543), and Delete on a song of it (#1121):
+    /// both show at once, before the service answers. Each Delete takes one song out, so these run
+    /// after every other step on that playlist. Only where the service can reorder or remove songs.
     private static var removalSteps: [Step] {
         [
+            Step(
+                id: "list.moveSong",
+                title: "Drop a song one place up in a long playlist",
+                prepare: { probe in
+                    guard await probe.showLongPlaylist() else { return false }
+                    return await probe.waitUntil { $0.browser?.holdsEdits(of: $0.longPlaylistID ?? "") == false }
+                },
+                start: { probe in
+                    guard let shown = probe.visibleSongRows(), let table = probe.trackList(),
+                        let list = TrackListTableFocus.owning(table)
+                    else { return nil }
+                    // The second song row on screen goes one row up.
+                    let row = shown.lowerBound + 1
+                    let place = row - list.rowsAboveTracks
+                    // The list's drop once the table took it (#543): moving a row with the pointer
+                    // runs only with the real mouse, which the probe leaves alone. The time is the
+                    // list's and the page's, not the table's drag.
+                    let rows = table.numberOfRows
+                    let before = table.rowView(atRow: row, makeIfNecessary: false)
+                    probe.inputSentAt = CACurrentMediaTime()
+                    list.move(IndexSet([place]), to: place - 1)
+                    // The moved song's row is one place up: the table moved it, or the page did.
+                    return {
+                        let above = table.rowView(atRow: row - 1, makeIfNecessary: false)
+                        return before != nil && above === before && table.numberOfRows == rows
+                    }
+                },
+                // Untimed: the service's answer, so the next drop isn't refused while it saves.
+                finish: { probe in _ = await probe.waitUntil { $0.browser?.reorderingPlaylistID == nil } },
+                available: { probe in probe.browser?.canReorderTracks(inPlaylist: probe.longPlaylistID) == true }
+            ),
             Step(
                 id: "list.removeSong",
                 title: "Delete on a selected song in a long playlist",
@@ -675,13 +706,23 @@ final class InteractionLatencyProbe {
                 start: { probe in
                     guard let table = probe.trackList(), probe.window?.firstResponder === table else { return nil }
                     let rows = table.numberOfRows
+                    let selected = table.selectedRowIndexes.first
+                    let row = selected.flatMap { table.rowView(atRow: $0, makeIfNecessary: false) }
+                    let below = selected.flatMap { table.rowView(atRow: $0 + 1, makeIfNecessary: false) }
+                    let top = row?.frame.minY
                     probe.press(.delete)
-                    return { (probe.trackList()?.numberOfRows ?? rows) < rows }
+                    // The list hides the song's row and moves the rows under it up in the key's
+                    // frame, and the page takes the song out in the next (#1127).
+                    return {
+                        guard let table = probe.trackList() else { return false }
+                        let closedUp = row?.isHidden == true && below?.frame.minY == top
+                        return table.numberOfRows < rows || closedUp
+                    }
                 },
                 // Untimed: the service's answer, so the next try's Delete isn't held back by it.
                 finish: { probe in _ = await probe.waitUntil { $0.browser?.playlistsSavingRemoval.isEmpty ?? true } },
                 available: { probe in probe.browser?.canRemoveRows(fromPlaylist: probe.longPlaylistID) == true }
-            )
+            ),
         ]
     }
 

@@ -11,6 +11,14 @@ enum PendingLibraryRemoval {
 enum TrackDeleteKeyRemoval {
     case fromPlaylist([TrackRowViewModel], playlistID: String)
     case fromLikedSongs([TrackRowViewModel])
+
+    /// The songs it takes out: the selected ones that can be removed, which may be fewer than
+    /// those selected (a local file, an episode, a song that isn't available).
+    var rowIDs: Set<String> {
+        switch self {
+        case .fromPlaylist(let rows, _), .fromLikedSongs(let rows): Set(rows.map(\.id))
+        }
+    }
 }
 
 /// Library edits only some providers offer (`MusicLibraryEdits`): removing songs from a
@@ -167,22 +175,18 @@ extension PlaylistBrowserViewModel {
         -> Task<Void, Never>
     {
         let removals = playlistTrackRemovals(for: rows)
-        guard !removals.isEmpty else {
+        switch removalRefusal(of: rows, removals: removals, playlistID: playlistID) {
+        case .noEligibleRows?:
             trackMutationToast = .done(LocalizedText(SpotiglassL10n.string("playlist.mutation.noEligibleTracks")))
             return Task {}
-        }
-        // Spotify would take out every copy of these songs, also ones not selected (#1139).
-        guard !removalTakesOtherCopies(of: rows, fromPlaylist: playlistID) else {
+        case .takesOtherCopies?:
             trackMutationToast = otherCopiesStayToast
             return Task {}
+        case .editsHeld?:
+            return Task {}
+        case nil:
+            break
         }
-        // An edit still saving: a removal now would send positions of a playlist the service
-        // doesn't have yet, or the same songs again (#1066).
-        // A Move out of this playlist still waiting for its songs to leave: the rows still list
-        // them, so positions counted here would point at other songs once they're gone (#1123).
-        // After an edit the service took only part of, the rows may be guessed until a read
-        // replaces them (#1132).
-        guard !holdsEdits(of: playlistID), !isMovingSongsOut(of: playlistID) else { return Task {} }
         // Positions count in the rows on screen, so the snapshot is the one they were read at, as
         // for a reorder, taken with them before anything changes: a library refresh may put a
         // newer one in the sidebar meanwhile (#1091).
@@ -340,12 +344,8 @@ extension PlaylistBrowserViewModel {
     /// them out: every row whose number changes costs the list time, about 25 ms for a removal in
     /// the middle of 1000 songs, which put the first frame over 50 ms (#1121).
     private func showRemoval(of rows: [TrackRowViewModel], playlistID: String) -> ShownRemoval? {
-        guard let detail = shownPlaylistDetail(playlistID) else { return nil }
-        if let complete = completeRowsOnScreen, complete.playlistID == playlistID,
-            complete.tracks.count > detail.tracks.count
-        {
-            return nil
-        }
+        guard let detail = shownPlaylistDetail(playlistID), rowsOnScreenAreComplete(detail, playlistID: playlistID)
+        else { return nil }
         let before = detailState
         let gone = Set(rows.map(\.id))
         let remaining = detail.tracks.filter { !gone.contains($0.id) }
@@ -358,6 +358,49 @@ extension PlaylistBrowserViewModel {
         showReorderedTracks(remaining, playlistID: playlistID)
         MainRunLoop.afterThisFrame { [weak self] in self?.numberRows(shown, playlistID: playlistID) }
         return shown
+    }
+
+    /// Why a removal of `rows` from `playlistID` doesn't start.
+    private enum RemovalRefusal {
+        /// None of the rows can be removed.
+        case noEligibleRows
+        /// Spotify would take out every copy of these songs, also ones not selected (#1139).
+        case takesOtherCopies
+        /// An edit still saving: a removal now would send positions of a playlist the service
+        /// doesn't have yet, or the same songs again (#1066). A Move out of this playlist still
+        /// waiting for its songs to leave: the rows still list them, so positions counted here
+        /// would point at other songs once they're gone (#1123). After an edit the service took
+        /// only part of, the rows may be guessed until a read replaces them (#1132).
+        case editsHeld
+    }
+
+    private func removalRefusal(
+        of rows: [TrackRowViewModel], removals: [MusicPlaylistTrackRemoval], playlistID: String
+    ) -> RemovalRefusal? {
+        if removals.isEmpty { return .noEligibleRows }
+        if removalTakesOtherCopies(of: rows, fromPlaylist: playlistID) { return .takesOtherCopies }
+        if holdsEdits(of: playlistID) || isMovingSongsOut(of: playlistID) { return .editsHeld }
+        return nil
+    }
+
+    /// Whether ``start(_:withoutAsking:)`` takes the songs off the open page before it returns:
+    /// a removal from a playlist that isn't refused, of rows the page shows. The list hides them
+    /// a frame ahead of the page's change by itself (#1127), and only for a removal that makes it:
+    /// Liked Songs asks first or waits for the service, and a refused one shows a message.
+    func removalShowsAtOnce(_ removal: TrackDeleteKeyRemoval) -> Bool {
+        guard case .fromPlaylist(let rows, let playlistID) = removal,
+            removalRefusal(of: rows, removals: playlistTrackRemovals(for: rows), playlistID: playlistID) == nil,
+            let detail = shownPlaylistDetail(playlistID), rowsOnScreenAreComplete(detail, playlistID: playlistID)
+        else { return false }
+        let gone = Set(rows.map(\.id))
+        return detail.tracks.contains { gone.contains($0.id) }
+    }
+
+    /// False while a long list shows its first rows a moment before the rest: an edit counted in
+    /// those would leave the rest out.
+    private func rowsOnScreenAreComplete(_ detail: PlaylistDetailViewModel, playlistID: String) -> Bool {
+        guard let complete = completeRowsOnScreen, complete.playlistID == playlistID else { return true }
+        return complete.tracks.count <= detail.tracks.count
     }
 
     /// The rows `shown` left, numbered from 1 again, unless something else replaced them.
@@ -503,26 +546,58 @@ extension PlaylistBrowserViewModel {
     /// is still saving does nothing: the positions on screen count from an order the service
     /// doesn't have yet (#1121). So does a drop while a Move waits for its songs to leave this
     /// playlist: the rows still list them, and the order would count them (#1123).
-    func moveTracks(rowIDs: [String], toOffset offset: Int, inPlaylist playlistID: String) async {
+    ///
+    /// The new order is on screen before this returns, without waiting for a task to start
+    /// (#1127). The task saves it; `nil` when the drop does nothing.
+    @discardableResult
+    func startMovingTracks(rowIDs: [String], toOffset offset: Int, inPlaylist playlistID: String)
+        -> Task<Void, Never>?
+    {
+        guard let plan = plannedReorder(rowIDs: rowIDs, toOffset: offset, inPlaylist: playlistID) else { return nil }
+        let reordered = Self.rows(plan.shown, in: plan.order)
+        showReorderedTracks(reordered, playlistID: playlistID)
+        reorderingPlaylistID = playlistID
+        return Task {
+            defer { reorderingPlaylistID = nil }
+            await saveReorder(plan, reordered: reordered, playlistID: playlistID)
+        }
+    }
+
+    /// Whether ``startMovingTracks(rowIDs:toOffset:inPlaylist:)`` shows a new order: the list
+    /// moves the rows a frame ahead of the page's change by itself, and only for a drop that
+    /// makes one (#1127).
+    func reorderShowsAtOnce(rowIDs: [String], toOffset offset: Int, inPlaylist playlistID: String) -> Bool {
+        plannedReorder(rowIDs: rowIDs, toOffset: offset, inPlaylist: playlistID) != nil
+    }
+
+    private struct PlannedReorder {
+        let detail: PlaylistDetailViewModel
+        let shown: [TrackRowViewModel]
+        let order: [Int]
+    }
+
+    private func plannedReorder(rowIDs: [String], toOffset offset: Int, inPlaylist playlistID: String)
+        -> PlannedReorder?
+    {
         guard reorderingPlaylistID == nil, !holdsEdits(of: playlistID),
             !isMovingSongsOut(of: playlistID),
             canReorderTracks(inPlaylist: playlistID),
-            let detail = shownPlaylistDetail(playlistID)
-        else { return }
+            let detail = shownPlaylistDetail(playlistID),
+            // A long list shows its first rows a moment before the rest; an order counted in those
+            // would leave the rest out.
+            rowsOnScreenAreComplete(detail, playlistID: playlistID)
+        else { return nil }
         let shown = detail.tracks
-        // A long list shows its first rows a moment before the rest; an order counted in those
-        // would leave the rest out.
-        if let complete = completeRowsOnScreen, complete.playlistID == playlistID, complete.tracks.count > shown.count {
-            return
-        }
         let positions = Set(rowIDs.compactMap { id in shown.firstIndex { $0.id == id } })
-        guard !positions.isEmpty else { return }
+        guard !positions.isEmpty else { return nil }
         let order = PlaylistTrackReorder.order(count: shown.count, moving: positions, toOffset: offset)
-        guard !PlaylistTrackReorder.isUnchanged(order) else { return }
-        let reordered = Self.rows(shown, in: order)
-        showReorderedTracks(reordered, playlistID: playlistID)
-        reorderingPlaylistID = playlistID
-        defer { reorderingPlaylistID = nil }
+        guard !PlaylistTrackReorder.isUnchanged(order) else { return nil }
+        return PlannedReorder(detail: detail, shown: shown, order: order)
+    }
+
+    /// Saves the order a drop showed: puts the rows back when it fails.
+    private func saveReorder(_ plan: PlannedReorder, reordered: [TrackRowViewModel], playlistID: String) async {
+        let (detail, shown, order) = (plan.detail, plan.shown, plan.order)
         guard await ensureEditAllowed(.reorderPlaylist) else {
             await putBack(shown, replacing: reordered, playlistID: playlistID)
             return

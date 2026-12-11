@@ -733,7 +733,11 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                             drawsRowHighlights: false, isKeyboardFocusable: false, handlesClicks: false
                         )
                     },
-                    deleteSelection: hasDelete ? { record.deletes.append(($0, $1)) } : nil,
+                    deleteSelection: hasDelete
+                        ? { ids, withoutAsking in
+                            TrackListRowsEdit(
+                                showsAtOnce: false, apply: { record.deletes.append((ids, withoutAsking)) })
+                        } : nil,
                     rowContentKey: AnyHashable("list"),
                     headerContent: AnyView(Text("Header").frame(height: 40)),
                     footerContent: AnyView(Text("Footer").frame(height: 40))

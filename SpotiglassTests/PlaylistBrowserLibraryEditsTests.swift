@@ -392,8 +392,11 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         )
         .pinnedItemsStore(pins)
         ViewTestHost.host(view, size: CGSize(width: 720, height: 520))
-        return try view.inspect().find(TrackListView<PlaybackValueReader<TrackRowPlaybackMark, TrackListRow>>.self)
-            .actualView().deleteSelection
+        let delete = try view.inspect().find(
+            TrackListView<PlaybackValueReader<TrackRowPlaybackMark, TrackListRow>>.self
+        )
+        .actualView().deleteSelection
+        return delete.map { delete in { ids, withoutAsking in delete(ids, withoutAsking)?.apply() } }
     }
 
     // MARK: - Spotify (#1091)

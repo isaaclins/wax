@@ -42,12 +42,14 @@ struct TrackListView<Row: View>: View {
     var playSelection: ((Set<String>) -> Void)? = nil
     /// Drag-to-reorder (#543): the table's own move, with its insertion line and the selected
     /// rows moving together. `nil` offers no reordering at all (Liked Songs, albums, other
-    /// people's playlists). Rows stay draggable to the sidebar either way.
-    var moveRows: ((IndexSet, Int) -> Void)? = nil
+    /// people's playlists). Rows stay draggable to the sidebar either way. What the page does
+    /// with a drop, `nil` when it does nothing with it (#1127).
+    var moveRows: ((IndexSet, Int) -> TrackListRowsEdit?)? = nil
     /// What the Delete key does with the selected rows: the page's Remove (#1066). `nil` leaves
     /// Delete doing nothing, as on an album or in Search. The flag is ⌘Delete, which removes
-    /// without the question plain Delete asks first, as in the Music app (#1092).
-    var deleteSelection: ((Set<String>, _ withoutAsking: Bool) -> Void)? = nil
+    /// without the question plain Delete asks first, as in the Music app (#1092). Returns what the
+    /// page does with those songs, `nil` when nothing (#1127).
+    var deleteSelection: ((Set<String>, _ withoutAsking: Bool) -> TrackListRowsEdit?)? = nil
     /// Double-click and the right-click menu of the rows (#689). `nil` offers neither.
     var rowActions: TrackListRowActions? = nil
     /// Everything the rows are built from besides their own track and selection: the list they
@@ -75,8 +77,8 @@ struct TrackListView<Row: View>: View {
         selection: Binding<Set<String>>,
         rowBuilder: @escaping (TrackRowViewModel) -> Row,
         playSelection: ((Set<String>) -> Void)? = nil,
-        moveRows: ((IndexSet, Int) -> Void)? = nil,
-        deleteSelection: ((Set<String>, _ withoutAsking: Bool) -> Void)? = nil,
+        moveRows: ((IndexSet, Int) -> TrackListRowsEdit?)? = nil,
+        deleteSelection: ((Set<String>, _ withoutAsking: Bool) -> TrackListRowsEdit?)? = nil,
         rowActions: TrackListRowActions? = nil,
         rowContentKey: AnyHashable? = nil,
         headerContent: AnyView? = nil,
@@ -132,6 +134,11 @@ struct TrackListView<Row: View>: View {
         // and the next click only ended that wait instead of selecting its row (#689).
         let _ = tableFocus.setDoubleClick(doubleClickAction)
         let _ = tableFocus.setRowOfTrack(rowOfTrack)
+        let _ = tableFocus.setEdits(
+            delete: deleteSelection, move: moveRows, rowsAboveTracks: headerContent == nil ? 0 : 1)
+        // Read by the rows as they come on screen: a row that stays as it was keeps the one it
+        // was built with, so it reads this one instead of a copy of its own.
+        let _ = realizedRows.setPrepareMenus(rowActions?.prepareMenus)
         List(selection: liveSelection()) {
             if let headerContent {
                 headerContent
@@ -144,12 +151,13 @@ struct TrackListView<Row: View>: View {
             TrackListRows(
                 tracks: tracks,
                 tracksGeneration: tracksGeneration,
+                rowGenerations: realizedRows.tracksGeneration,
                 selectionFeed: selectionFeed,
                 rowContentKey: rowContentKey,
                 rowBuilder: rowBuilder,
-                moveRows: moveRows,
+                moveRows: moveRows == nil ? nil : { [tableFocus] in tableFocus.move($0, to: $1) },
                 draggableRows: draggableRows,
-                setRowRealized: { setRowRealized($0, track: $1) }
+                realizedRows: realizedRows
             )
 
             if let footerContent {
@@ -165,6 +173,7 @@ struct TrackListView<Row: View>: View {
                 TrackListTrailingRows(
                     section: trailingSection,
                     tracksGeneration: trailingGeneration.generation(of: trailingSection.tracks),
+                    rowGenerations: trailingGeneration,
                     selectionFeed: selectionFeed
                 )
                 if let footer = trailingSection.footer {
@@ -211,12 +220,8 @@ struct TrackListView<Row: View>: View {
         // keyboard: a text field keeps its Delete. Read live, like the menu, so a selection the
         // table just made is the one removed.
         .onDeleteCommand(
-            perform: deleteSelection.map { delete in
-                {
-                    let selected = liveSelection().wrappedValue
-                    if !selected.isEmpty { delete(selected, false) }
-                }
-            }
+            perform: deleteSelection == nil
+                ? nil : { [tableFocus] in tableFocus.delete(liveSelection().wrappedValue, withoutAsking: false) }
         )
         .background(
             TrackListSelectionShortcuts(
@@ -230,7 +235,8 @@ struct TrackListView<Row: View>: View {
                     ? .noRows : footerContent == nil && trailingSection == nil ? .allOtherRows : nil,
                 // ⌘Delete removes the selected songs without the question, as in the Music app
                 // (#1092). The list's own key handling never sees it: ⌘ keys go to the menus.
-                deleteSelection: deleteSelection
+                deleteSelection: deleteSelection == nil
+                    ? nil : { [tableFocus] in tableFocus.delete($0, withoutAsking: $1) }
             ))
     }
 
@@ -258,9 +264,17 @@ struct TrackListView<Row: View>: View {
         }
     }
 
-    private func setRowRealized(_ isRealized: Bool, track: TrackRowViewModel) {
-        realizedRows.setRow(track, onScreen: isRealized, prepareMenus: rowActions?.prepareMenus)
-    }
+}
+
+/// What a page does with a Delete or a drop on the songs of a ``TrackListView`` (#1127).
+struct TrackListRowsEdit {
+    /// Whether `apply` changes the page's songs before it returns: the list then shows the change
+    /// a frame ahead. False when it asks first or waits for the service.
+    var showsAtOnce: Bool
+    /// For a Delete: the songs `apply` takes out, when they may be fewer than those selected (a
+    /// local file or an episode stays). `nil` when it takes out all of them.
+    var leavingIDs: Set<String>? = nil
+    let apply: () -> Void
 }
 
 /// Gives the table of a ``TrackListView`` the keyboard (#628, #689), and its double-click.
@@ -277,6 +291,10 @@ final class TrackListTableFocus {
 
     /// Where a song is in the table, handed in as the list's body runs.
     private var rowOfTrack: ((String) -> Int?)?
+    private var deleteEdit: ((Set<String>, Bool) -> TrackListRowsEdit?)?
+    private var moveEdit: ((IndexSet, Int) -> TrackListRowsEdit?)?
+    /// The rows the list has above its songs: its header, when it has one.
+    private(set) var rowsAboveTracks = 0
 
     func setRowOfTrack(_ rowOfTrack: @escaping (String) -> Int?) {
         self.rowOfTrack = rowOfTrack
@@ -327,6 +345,159 @@ final class TrackListTableFocus {
         table.enclosingScrollView?.reflectScrolledClipView(clip)
         focusTable()
     }
+
+    /// What the page does with a Delete and a drop, and how many rows the list has above its
+    /// songs (its header), handed in as the list's body runs.
+    func setEdits(
+        delete: ((Set<String>, Bool) -> TrackListRowsEdit?)?, move: ((IndexSet, Int) -> TrackListRowsEdit?)?,
+        rowsAboveTracks: Int
+    ) {
+        deleteEdit = delete
+        moveEdit = move
+        self.rowsAboveTracks = rowsAboveTracks
+        Self.all.add(self)
+    }
+
+    /// Takes the songs with `ids` out, as the page does with Delete, ⌘Delete with `withoutAsking`.
+    ///
+    /// The page's songs changing costs SwiftUI's list a walk through all of them: Delete on one song
+    /// of 1,000 took 60-85 ms to show (#1127). When the page takes them out at once, the table
+    /// hides their rows itself first, in this frame, and the page's change follows in the next,
+    /// which shows them again in the same pass so the two land in one frame.
+    func delete(_ ids: Set<String>, withoutAsking: Bool) {
+        guard !ids.isEmpty, let edit = deleteEdit?(ids, withoutAsking) else { return }
+        guard !waitsForShownEdit(edit) else { return }
+        guard edit.showsAtOnce, let table = currentTable(), let rowOfTrack else { return edit.apply() }
+        // Only the songs that leave: a selected song the page keeps would come back a frame later.
+        let leaving = edit.leavingIDs.map { ids.intersection($0) } ?? ids
+        let rows = IndexSet(leaving.compactMap { rowOfTrack($0) }.filter { $0 < table.numberOfRows })
+        guard let closed = Self.closeUp(rows, in: table) else { return edit.apply() }
+        handToPageNextFrame(edit, after: closed.undo)
+    }
+
+    /// Edits that came while the table shows one a frame ahead of the page: they go to the page
+    /// after it. Delete pressed again in that frame (key repeat) found the song's row hidden and
+    /// changed the page at once, and putting the first one's rows back then left the rows under it
+    /// a row out of place for several frames.
+    private var editsAfterShownEdit: [() -> Void]?
+
+    /// Queues `edit` behind the one the table shows ahead, if there is one.
+    private func waitsForShownEdit(_ edit: TrackListRowsEdit) -> Bool {
+        guard editsAfterShownEdit != nil else { return false }
+        editsAfterShownEdit?.append(edit.apply)
+        return true
+    }
+
+    /// Puts the table's rows back with `undo` and hands `edit` to the page, in the pass after this
+    /// frame, then any edit that came meanwhile.
+    private func handToPageNextFrame(_ edit: TrackListRowsEdit, after undo: @escaping () -> Void) {
+        editsAfterShownEdit = []
+        MainRunLoop.afterThisFrame { [weak self] in
+            undo()
+            edit.apply()
+            let waiting = self?.editsAfterShownEdit ?? []
+            self?.editsAfterShownEdit = nil
+            for apply in waiting { apply() }
+        }
+    }
+
+    /// The rows' views hidden and the row views under them moved up over the gap, as the table
+    /// shows the rows once they are gone, without touching the table's rows: hiding a row in the
+    /// table built the rows that come up from below in the same frame, 8 ms each (#1127). The
+    /// space they would fill at the bottom stays empty for that frame. `nil` when a row isn't on
+    /// screen, which leaves it all to the page.
+    static func closeUp(_ rows: IndexSet, in table: NSTableView) -> ClosedUpRows? {
+        guard !rows.isEmpty else { return nil }
+        var hidden: [NSView] = []
+        for row in rows {
+            guard let view = table.rowView(atRow: row, makeIfNecessary: false), !view.isHidden else { return nil }
+            hidden.append(view)
+        }
+        var moved: [(view: NSView, frame: NSRect)] = []
+        table.enumerateAvailableRowViews { view, row in
+            guard !rows.contains(row) else { return }
+            let gap = rows.filteredIndexSet { $0 < row }.reduce(CGFloat(0)) { $0 + table.rect(ofRow: $1).height }
+            guard gap > 0 else { return }
+            moved.append((view, view.frame))
+            view.setFrameOrigin(NSPoint(x: view.frame.minX, y: view.frame.minY - gap))
+        }
+        for view in hidden { view.isHidden = true }
+        return ClosedUpRows(hidden: hidden, moved: moved)
+    }
+
+    /// Row views ``closeUp(_:in:)`` changed, and how to put them back.
+    struct ClosedUpRows {
+        let hidden: [NSView]
+        let moved: [(view: NSView, frame: NSRect)]
+
+        func undo() {
+            for view in hidden { view.isHidden = false }
+            for (view, frame) in moved where view.frame.origin != frame.origin { view.frame = frame }
+        }
+    }
+
+    /// Moves the songs at `source` (places among the songs) to before the song at `destination`,
+    /// as the list's drop does (#543). Like ``delete(_:withoutAsking:)``, the table moves the rows
+    /// itself first when the page shows the new order at once, and moves them back in the pass
+    /// that hands the page its new order (#1127). Only rows it has on screen: a row it would have
+    /// to build for the move would be built from the order the page still has.
+    func move(_ source: IndexSet, to destination: Int) {
+        guard let edit = moveEdit?(source, destination), !waitsForShownEdit(edit) else { return }
+        guard edit.showsAtOnce, let table = currentTable(),
+            let moves = Self.rowMoves(of: source, to: destination, above: rowsAboveTracks, shownIn: table)
+        else { return edit.apply() }
+        Self.perform(moves, in: table)
+        handToPageNextFrame(edit) { [weak table] in
+            if let table { Self.perform(moves.reversed().map { (from: $0.to, to: $0.from) }, in: table) }
+        }
+    }
+
+    /// The table's row moves that show a drop of the songs at `source` before `destination`,
+    /// `nil` unless every row from the first to the last it moves is on screen.
+    static func rowMoves(of source: IndexSet, to destination: Int, above: Int, shownIn table: NSTableView)
+        -> [(from: Int, to: Int)]?
+    {
+        let shown = table.rows(in: table.visibleRect)
+        return rowMoves(
+            of: source, to: destination, above: above,
+            onScreen: shown.location..<(shown.location + shown.length))
+    }
+
+    static func rowMoves(of source: IndexSet, to destination: Int, above: Int, onScreen: Range<Int>)
+        -> [(from: Int, to: Int)]?
+    {
+        guard let first = source.first, let last = source.last, destination >= 0 else { return nil }
+        let low = min(first, destination)
+        let high = max(last, destination - 1)
+        guard onScreen.contains(low + above), onScreen.contains(high + above) else { return nil }
+        var target = Array(low...high)
+        target.move(fromOffsets: IndexSet(source.map { $0 - low }), toOffset: destination - low)
+        var now = Array(low...high)
+        var moves: [(from: Int, to: Int)] = []
+        for (place, song) in target.enumerated() where now[place] != song {
+            guard let from = now.firstIndex(of: song) else { return nil }
+            now.insert(now.remove(at: from), at: place)
+            moves.append((from: from + low + above, to: place + low + above))
+        }
+        return moves.isEmpty ? nil : moves
+    }
+
+    private static func perform(_ moves: [(from: Int, to: Int)], in table: NSTableView) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            context.allowsImplicitAnimation = false
+            table.beginUpdates()
+            for move in moves { table.moveRow(at: move.from, to: move.to) }
+            table.endUpdates()
+        }
+    }
+
+    /// The list's object for `table`, for the latency probe's drop (#1127).
+    static func owning(_ table: NSTableView) -> TrackListTableFocus? {
+        all.allObjects.first { $0.currentTable() === table }
+    }
+
+    private static let all = NSHashTable<TrackListTableFocus>.weakObjects()
 
     /// What a double-click on a selected row does, handed in as the list's body runs.
     func setDoubleClick(_ action: (() -> Void)?) {
@@ -471,7 +642,8 @@ final class TrackListRealizedRows {
     /// Whether the rows on screen are about to be handed to the menu preparation.
     var isPreparingMenus = false
 
-    private let tracksGeneration = TrackListTracksGeneration()
+    /// The list's songs and which of them changed, for the rows' keys.
+    let tracksGeneration = TrackListTracksGeneration()
 
     /// Notes `track` coming on or off screen. When one came, hands the rows on screen to
     /// `prepareMenus` once per turn of the run loop, so a scroll that brings many rows at once
@@ -496,21 +668,93 @@ final class TrackListRealizedRows {
     func generation(of tracks: [TrackRowViewModel]) -> Int {
         tracksGeneration.generation(of: tracks)
     }
+
+    /// What a ``TrackListView`` hands the rows on screen to, set as its body runs.
+    private var prepareMenus: (@MainActor ([TrackRowViewModel]) -> Void)?
+
+    func setPrepareMenus(_ prepareMenus: (@MainActor ([TrackRowViewModel]) -> Void)?) {
+        self.prepareMenus = prepareMenus
+    }
+
+    /// Notes a row of the ``TrackListView`` coming on or off screen.
+    func setListRow(_ track: TrackRowViewModel, onScreen: Bool) {
+        setRow(track, onScreen: onScreen, prepareMenus: prepareMenus)
+    }
+}
+
+/// A song's row of a ``TrackListView``: its content at the row's height, noting it on screen.
+/// Equal while its own song and the list's ``TrackListView/rowContentKey`` stay the same, so an
+/// update of the list's songs runs only the rows whose songs changed (#1127).
+private struct TrackListRowCell<Row: View>: View, Equatable {
+    let track: TrackRowViewModel
+    let key: TrackListRowKey
+    let rowBuilder: (TrackRowViewModel) -> Row
+    let selectionFeed: TrackListSelectionFeed
+    let realizedRows: TrackListRealizedRows
+
+    var body: some View {
+        HStack(spacing: 0) {
+            TrackListRowSlot(key: key, track: track, content: rowBuilder)
+                .equatable()
+                // Not handed to the row builder: a row built again for each selection change ran
+                // its whole body and laid out its text, and ↓ after a range changes nine of them
+                // (#837). The row's selection look reads it here instead.
+                .environment(\.trackListRowSelection, TrackListRowSelection(feed: selectionFeed, trackID: track.id))
+        }
+        .frame(height: TrackListRow.listRowHeight)
+        // The table's realized rows, which run one row wide of the visible ones: their menus
+        // get what they show from the network before one opens (#689).
+        // onScrollVisibilityChange would be the precise answer but it never fires inside a
+        // macOS List.
+        .onAppear { realizedRows.setListRow(track, onScreen: true) }
+        .onDisappear { realizedRows.setListRow(track, onScreen: false) }
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.key.list != nil && lhs.key == rhs.key && lhs.selectionFeed === rhs.selectionFeed
+            && lhs.realizedRows === rhs.realizedRows
+    }
 }
 
 /// A counter that moves on when a list's rows change, so a row can tell they did without
-/// comparing all of them.
+/// comparing all of them, and for each song the count at which its own row last changed.
+///
+/// A row is built again only when its own song changed (#1127). With the list's counter in every
+/// row's key, Delete on one song of a 1,000-song playlist built all 1,000 rows again in the frame
+/// that took it out, and so did a drop that moved one (#543).
 final class TrackListTracksGeneration {
     private var generation = 0
     private var lastTracks: [TrackRowViewModel] = []
+    /// The counter at which each song's row last changed: it came into the list or its song did.
+    private var rowGenerations: [String: Int] = [:]
 
     /// The counter for `tracks`, moved on if they are new.
     func generation(of tracks: [TrackRowViewModel]) -> Int {
         if tracks != lastTracks {
-            lastTracks = tracks
             generation &+= 1
+            noteChangedRows(from: lastTracks, to: tracks)
+            lastTracks = tracks
         }
         return generation
+    }
+
+    /// The counter at which the row of the song with `id` last changed. Within it, that id always
+    /// has the same song.
+    func rowGeneration(of id: String) -> Int {
+        rowGenerations[id] ?? generation
+    }
+
+    private func noteChangedRows(from old: [TrackRowViewModel], to new: [TrackRowViewModel]) {
+        var before: [String: TrackRowViewModel] = [:]
+        before.reserveCapacity(old.count)
+        for track in old { before[track.id] = track }
+        var now: [String: Int] = [:]
+        now.reserveCapacity(new.count)
+        for track in new {
+            let kept = before[track.id] == track ? rowGenerations[track.id] : nil
+            now[track.id] = kept ?? generation
+        }
+        rowGenerations = now
     }
 }
 
@@ -610,12 +854,14 @@ private struct TrackListRowActionsModifier: ViewModifier {
 private struct TrackListRows<Row: View>: View, Equatable {
     let tracks: [TrackRowViewModel]
     let tracksGeneration: Int
+    /// Which songs changed at `tracksGeneration`: only their rows are built again.
+    let rowGenerations: TrackListTracksGeneration
     let selectionFeed: TrackListSelectionFeed
     let rowContentKey: AnyHashable?
     let rowBuilder: (TrackRowViewModel) -> Row
     let moveRows: ((IndexSet, Int) -> Void)?
     let draggableRows: Bool
-    let setRowRealized: (Bool, TrackRowViewModel) -> Void
+    let realizedRows: TrackListRealizedRows
 
     var body: some View {
         #if DEBUG
@@ -625,21 +871,21 @@ private struct TrackListRows<Row: View>: View, Equatable {
             // One view per song, whatever the row builder returns: a builder's view
             // isn't known to be one view, so on every play / pause the table walked
             // every song of the list to collect the rows' ids, 20 ms with 2,543 songs (#645).
-            HStack(spacing: 0) {
-                TrackListRowSlot(
-                    key: TrackListRowKey(trackID: track.id, tracks: tracksGeneration, list: rowContentKey),
-                    track: track,
-                    content: rowBuilder
-                )
-                .equatable()
-                // Not handed to the row builder: a row built again for each selection change ran
-                // its whole body and laid out its text, and ↓ after a range changes nine of them
-                // (#837). The row's selection look reads it here instead.
-                .environment(\.trackListRowSelection, TrackListRowSelection(feed: selectionFeed, trackID: track.id))
-            }
-            .frame(height: TrackListRow.listRowHeight)
-            // With the list's own inset the row's edge lands on the
-            // page margin, under the header's artwork and titles.
+            // Compared as a whole: when the songs change, a row whose own song didn't stops
+            // there, instead of running its frame, insets, drag, tag and appearance actions
+            // again, for each of a 1,000-song playlist's rows in the frame of a Delete (#1127).
+            TrackListRowCell(
+                track: track,
+                key: TrackListRowKey(
+                    trackID: track.id, tracks: rowGenerations.rowGeneration(of: track.id), list: rowContentKey),
+                rowBuilder: rowBuilder,
+                selectionFeed: selectionFeed,
+                realizedRows: realizedRows
+            )
+            .equatable()
+            // The list reads these from the row it was handed, not from inside the row's view.
+            // With the list's own inset the row's edge lands on the page margin, under the
+            // header's artwork and titles.
             .listRowInsets(
                 EdgeInsets(
                     top: 0,
@@ -650,12 +896,6 @@ private struct TrackListRows<Row: View>: View, Equatable {
             )
             .modifier(TrackListRowDrag(track: track, isOn: draggableRows))
             .tag(track.id)
-            // The table's realized rows, which run one row wide of the visible ones: their menus
-            // get what they show from the network before one opens (#689).
-            // onScrollVisibilityChange would be the precise answer but it never fires inside a
-            // macOS List.
-            .onAppear { setRowRealized(true, track) }
-            .onDisappear { setRowRealized(false, track) }
         }
         .onMove(perform: moveRows)
     }
@@ -695,13 +935,16 @@ struct TrackListTrailingSection<Row: View> {
 private struct TrackListTrailingRows<Row: View>: View, Equatable {
     let section: TrackListTrailingSection<Row>
     let tracksGeneration: Int
+    let rowGenerations: TrackListTracksGeneration
     let selectionFeed: TrackListSelectionFeed
 
     var body: some View {
         ForEach(section.tracks) { track in
             HStack(spacing: 0) {
                 TrackListRowSlot(
-                    key: TrackListRowKey(trackID: track.id, tracks: tracksGeneration, list: section.rowContentKey),
+                    key: TrackListRowKey(
+                        trackID: track.id, tracks: rowGenerations.rowGeneration(of: track.id),
+                        list: section.rowContentKey),
                     track: track,
                     content: section.rowBuilder
                 )
@@ -754,8 +997,9 @@ struct TrackListRowDrag: ViewModifier {
 }
 
 /// What a row of ``TrackListView`` is built from (#655). The row's id stands for its track:
-/// within one generation of the list's rows an id always has the same track, and comparing
-/// the whole track of every row on each update cost more than the rows it saved. Whether the row
+/// `tracks` is the list's counter at which this row's song last changed, and within it the id
+/// always has the same song (#1127). Comparing the whole track of every row on each update cost
+/// more than the rows it saved. Whether the row
 /// is selected isn't part of it: the row's ``TrackRowSelectionLook`` follows that (#837).
 struct TrackListRowKey: Equatable {
     var trackID: String
