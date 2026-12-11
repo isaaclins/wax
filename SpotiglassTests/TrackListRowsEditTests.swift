@@ -25,6 +25,8 @@ final class TrackListRowsEditTests: XCTestCase {
         @Published var tracks: [TrackRowViewModel]
         @Published var selection: Set<String> = []
         var showsAtOnce = true
+        /// Songs a Delete keeps, as a playlist keeps a local file or an episode.
+        var kept: Set<String> = []
         var deletes: [Set<String>] = []
         var moves: [(source: IndexSet, destination: Int)] = []
 
@@ -36,10 +38,11 @@ final class TrackListRowsEditTests: XCTestCase {
         }
 
         func delete(_ ids: Set<String>) -> TrackListRowsEdit {
-            TrackListRowsEdit(showsAtOnce: showsAtOnce) { [self] in
-                deletes.append(ids)
+            let leaving = ids.subtracting(kept)
+            return TrackListRowsEdit(showsAtOnce: showsAtOnce, leavingIDs: kept.isEmpty ? nil : leaving) { [self] in
+                deletes.append(leaving)
                 selection = []
-                tracks.removeAll { ids.contains($0.id) }
+                tracks.removeAll { leaving.contains($0.id) }
             }
         }
 
@@ -189,6 +192,34 @@ final class TrackListRowsEditTests: XCTestCase {
         XCTAssertFalse(
             table.rowView(atRow: 5, makeIfNecessary: false)?.isHidden ?? false,
             "a row was hidden for a Delete the page doesn't show at once")
+    }
+
+    /// A selection with a song the page keeps (a local file, an episode): only the songs that
+    /// leave are hidden. Hiding every selected row showed the kept one gone for a frame, then back.
+    func testDeleteOfASelectionWithASongThePageKeepsHidesOnlyTheSongsThatLeave() async throws {
+        let page = Page(count: 300)
+        page.kept = ["t5"]
+        let (table, window) = try show(page)
+        await AppKitTestSupport.settle()
+        select(row: 5, of: table, page: page, window: window)
+        table.selectRowIndexes(IndexSet(integer: 6), byExtendingSelection: true)
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { page.selection == ["t4", "t5"] }), "no two songs selected")
+        let deleted = try XCTUnwrap(table.rowView(atRow: 5, makeIfNecessary: false))
+        let kept = try XCTUnwrap(table.rowView(atRow: 6, makeIfNecessary: false))
+        let top = deleted.frame.minY
+        let recorder = FrameRecorder { kept.isHidden }
+        defer { recorder.stop() }
+
+        try pressDelete(on: table, page: page)
+
+        XCTAssertTrue(deleted.isHidden, "the song that leaves stayed in the frame of Delete")
+        XCTAssertFalse(kept.isHidden, "the song the page keeps was hidden in the frame of Delete")
+        XCTAssertEqual(kept.frame.minY, top, "the kept song didn't move up into the gap")
+        let done = await AppKitTestSupport.settle(until: { page.deletes == [["t4"]] })
+        XCTAssertTrue(done, "the page never took the song out")
+        XCTAssertTrue(page.tracks.contains { $0.id == "t5" })
+        XCTAssertFalse(recorder.frames.contains(true), "a frame showed the kept song gone: \(recorder.frames)")
     }
 
     // MARK: - A drop

@@ -271,6 +271,9 @@ struct TrackListRowsEdit {
     /// Whether `apply` changes the page's songs before it returns: the list then shows the change
     /// a frame ahead. False when it asks first or waits for the service.
     var showsAtOnce: Bool
+    /// For a Delete: the songs `apply` takes out, when they may be fewer than those selected (a
+    /// local file or an episode stays). `nil` when it takes out all of them.
+    var leavingIDs: Set<String>? = nil
     let apply: () -> Void
 }
 
@@ -364,7 +367,9 @@ final class TrackListTableFocus {
     func delete(_ ids: Set<String>, withoutAsking: Bool) {
         guard !ids.isEmpty, let edit = deleteEdit?(ids, withoutAsking) else { return }
         guard edit.showsAtOnce, let table = currentTable(), let rowOfTrack else { return edit.apply() }
-        let rows = IndexSet(ids.compactMap { rowOfTrack($0) }.filter { $0 < table.numberOfRows })
+        // Only the songs that leave: a selected song the page keeps would come back a frame later.
+        let leaving = edit.leavingIDs.map { ids.intersection($0) } ?? ids
+        let rows = IndexSet(leaving.compactMap { rowOfTrack($0) }.filter { $0 < table.numberOfRows })
         guard let closed = Self.closeUp(rows, in: table) else { return edit.apply() }
         MainRunLoop.afterThisFrame {
             closed.undo()

@@ -171,6 +171,7 @@ struct PlaylistDetailContent: View {
             guard let removal = browserViewModel.deleteKeyRemoval(of: rows, onPage: playlistID) else { return nil }
             return TrackListRowsEdit(
                 showsAtOnce: browserViewModel.removalShowsAtOnce(removal),
+                leavingIDs: removal.rowIDs,
                 apply: { browserViewModel.start(removal, withoutAsking: withoutAsking) })
         }
     }

@@ -11,6 +11,14 @@ enum PendingLibraryRemoval {
 enum TrackDeleteKeyRemoval {
     case fromPlaylist([TrackRowViewModel], playlistID: String)
     case fromLikedSongs([TrackRowViewModel])
+
+    /// The songs it takes out: the selected ones that can be removed, which may be fewer than
+    /// those selected (a local file, an episode, a song that isn't available).
+    var rowIDs: Set<String> {
+        switch self {
+        case .fromPlaylist(let rows, _), .fromLikedSongs(let rows): Set(rows.map(\.id))
+        }
+    }
 }
 
 /// Library edits only some providers offer (`MusicLibraryEdits`): removing songs from a
