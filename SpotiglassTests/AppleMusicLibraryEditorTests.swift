@@ -1613,8 +1613,12 @@ final class MockCloudLibrary: AppleMusicCloudLibrary, @unchecked Sendable {
 
     var playlistTextsResult: Result<[AppleMusicCloudPlaylistText], Error> = .success([])
 
+    /// Runs while the playlists' texts are loading, before they come back.
+    var whilePlaylistTextsLoad: (() -> Void)?
+
     func playlistTexts() async throws -> [AppleMusicCloudPlaylistText] {
         calls.append("playlistTexts")
+        whilePlaylistTextsLoad?()
         return try playlistTextsResult.get()
     }
 

@@ -34,8 +34,9 @@ struct AppleMusicCloudPlaylistText: Equatable, Sendable {
 }
 
 /// The cloud library ID a playlist this Mac lists under the Music app's own ID was found under
-/// by its name, for reading its description again (#1178). Kept for the session, the most
-/// recent ones only.
+/// by its name, for reading its description again (#1178). The most recent ones only, kept
+/// with the account's pending edits (``AppleMusicPendingLibraryEdits``), so a sign-out or
+/// another Apple Account forgets them (#1181).
 ///
 /// A playlist no cloud playlist could be matched to by its name (another one shares it, or
 /// none has it) is remembered as a miss for ``missLifetime`` under that name, so opening it
@@ -71,6 +72,18 @@ final class AppleMusicDescriptionCloudIDs: @unchecked Sendable {
 
     func forget(_ playlistID: String) {
         lock.withLock { entries.removeValue(forKey: playlistID) }
+    }
+
+    /// Forgets the playlist's match only while it is still `cloudID`: a newer one stays (#1181).
+    func forget(_ playlistID: String, ifStill cloudID: String) {
+        lock.withLock {
+            guard case .match(cloudID) = entries.peek(playlistID) else { return }
+            entries.removeValue(forKey: playlistID)
+        }
+    }
+
+    func forgetAll() {
+        lock.withLock { entries = LRUDictionary(capacity: Self.maxEntries) }
     }
 
     /// No cloud playlist matched this one under `name`.

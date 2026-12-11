@@ -300,6 +300,11 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     private var deletedPlaylists: [String: Date] = [:]
     /// Cloud library IDs (`p.…`) learned for library playlists, by the playlist's MusicKit ID.
     private var cloudPlaylistIDs: [String: (cloudID: String, at: Date)] = [:]
+    /// The cloud ID each playlist's description was found under by its name (#1178), and the
+    /// ones no name matched (#1183), by the playlist's MusicKit ID. Only for descriptions: an edit
+    /// finds its playlist its own way. Kept with the account's edits, so a sign-out or another
+    /// account forgets them too (#1181).
+    private let descriptionCloudIDs: AppleMusicDescriptionCloudIDs
     private var playlistEdits: [String: PlaylistEdits] = [:]
     /// The latest read of each playlist with no record, by the playlist's MusicKit ID (#569).
     private var lastReads: [String: LastRead] = [:]
@@ -325,6 +330,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
 
     init(now: @escaping @Sendable () -> Date = Date.init) {
         self.now = now
+        descriptionCloudIDs = AppleMusicDescriptionCloudIDs(now: now)
     }
 
     // MARK: - Ending an account
@@ -363,6 +369,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         renamedPlaylists = [:]
         deletedPlaylists = [:]
         cloudPlaylistIDs = [:]
+        descriptionCloudIDs.forgetAll()
         playlistEdits = [:]
         lastReads = [:]
         account = nil
@@ -559,6 +566,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     func recordDeletedPlaylist(_ id: String) {
         locked {
             cloudPlaylistIDs[id] = nil
+            descriptionCloudIDs.forget(id)
             createdPlaylists.removeAll { $0.summary.id == id }
             renamedPlaylists[id] = nil
             playlistEdits[id] = nil
@@ -814,6 +822,51 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         locked {
             expire()
             return cloudPlaylistIDs[playlistID]?.cloudID
+        }
+    }
+
+    /// The cloud ID to read a playlist's description by: the one an earlier open found by its
+    /// name, else the one an edit learned (#1178).
+    func descriptionCloudID(for playlistID: String) -> String? {
+        locked {
+            expire()
+            return descriptionCloudIDs.cloudID(for: playlistID) ?? cloudPlaylistIDs[playlistID]?.cloudID
+        }
+    }
+
+    /// `mark` is ``playlistsReadMark`` from before the read that found it: when the account's
+    /// playlists were forgotten meanwhile (a sign-out, another account), the ID may be the old
+    /// account's and isn't kept (#1181).
+    func recordDescriptionCloudID(_ cloudID: String, for playlistID: String, readSince mark: Int) {
+        locked {
+            guard forgottenListings == mark else { return }
+            descriptionCloudIDs.remember(cloudID, for: playlistID)
+        }
+    }
+
+    /// No cloud playlist matched this one under `name` (#1183). Like a match, not kept when the
+    /// account's playlists were forgotten since `mark`: the next account may have it.
+    func recordDescriptionMiss(for playlistID: String, name: String, readSince mark: Int) {
+        locked {
+            guard forgottenListings == mark else { return }
+            descriptionCloudIDs.rememberMiss(for: playlistID, name: name)
+        }
+    }
+
+    /// Whether matching this playlist under `name` missed a short while ago (#1183).
+    func isRecentDescriptionMiss(_ playlistID: String, name: String) -> Bool {
+        locked { descriptionCloudIDs.isRecentMiss(playlistID, name: name) }
+    }
+
+    /// The API has no playlist under `cloudID` any more: whichever map it came from forgets it,
+    /// so the next look finds the playlist by its name again (#1181). A newer ID learned for the
+    /// playlist meanwhile stays.
+    func forgetCloudPlaylistID(_ cloudID: String, for playlistID: String) {
+        locked {
+            descriptionCloudIDs.forget(playlistID, ifStill: cloudID)
+            if cloudPlaylistIDs[playlistID]?.cloudID == cloudID {
+                cloudPlaylistIDs[playlistID] = nil
+            }
         }
     }
 

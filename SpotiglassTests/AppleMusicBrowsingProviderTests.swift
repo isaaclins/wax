@@ -2240,7 +2240,8 @@ final class AppleMusicCollectionDescriptionTests: XCTestCase {
     }
 
     /// The match is only for descriptions: an edit still finds its playlist its own way, so one I
-    /// can't edit keeps saying so. One gone from the cloud under that ID is looked up by name again.
+    /// can't edit keeps saying so. One gone from the cloud under that ID is looked up by name again
+    /// in the same open (#1181).
     func testADescriptionsMatchIsntUsedForEditsAndIsDroppedWhenGone() async throws {
         let source = MockAppleMusicSource()
         let editor = AppleMusicLibraryEditor(cloud: cloud, pending: AppleMusicPendingLibraryEdits())
@@ -2258,12 +2259,145 @@ final class AppleMusicCollectionDescriptionTests: XCTestCase {
         cloud.playlistTextsResult = .success([
             AppleMusicCloudPlaylistText(id: "p.New", name: "Late Night Jazz", description: "Smokier.")
         ])
-        let gone = try await provider.playlistDescription(playlistID: "6283711546413459231")
+        let remade = try await provider.playlistDescription(playlistID: "6283711546413459231")
         let again = try await provider.playlistDescription(playlistID: "6283711546413459231")
-        XCTAssertNil(gone)
+        XCTAssertEqual(remade, "Smokier.")
         XCTAssertEqual(again, "Smokier.")
         XCTAssertEqual(
-            cloud.calls, ["playlistTexts", "playlistText(p.Lk2MnB7xQ4)", "playlistTexts"])
+            cloud.calls,
+            ["playlistTexts", "playlistText(p.Lk2MnB7xQ4)", "playlistTexts", "playlistText(p.New)"])
+    }
+
+    /// I open a playlist, sign out of Music, and sign in to another Apple Account that has its own
+    /// "Late Night Jazz". The cloud ID found for the old account's playlist is forgotten with the
+    /// sign-out, so the new one's description shows on the first open (#1181).
+    @MainActor
+    func testASignOutBetweenTwoOpensForgetsTheRememberedCloudID() async throws {
+        let (provider, editor) = try jazzProvider()
+        let authorization = AccountMusicAuthorization()
+        let session = AppleMusicSession(authorization: authorization, pendingEdits: editor.pending)
+        await session.refresh()
+        let before = try await provider.playlistDescription(playlistID: "6283711546413459231")
+        XCTAssertEqual(before, "Smoky.")
+
+        authorization.signedIn = false
+        await session.refresh()
+        XCTAssertEqual(session.state, .signedOut)
+        cloud.playlistTextsResult = .success([
+            AppleMusicCloudPlaylistText(id: "p.Other", name: "Late Night Jazz", description: "Theirs.")
+        ])
+        authorization.signedIn = true
+        await session.refresh()
+
+        let after = try await provider.playlistDescription(playlistID: "6283711546413459231")
+        XCTAssertEqual(after, "Theirs.")
+        XCTAssertEqual(cloud.calls, ["playlistTexts", "playlistTexts"], "the old account's ID isn't asked for")
+    }
+
+    /// Music switches to another Apple Account without showing signed out (#898): the remembered
+    /// cloud IDs are the old account's and go with its edits (#1181).
+    @MainActor
+    func testASwitchToAnotherAppleAccountForgetsTheRememberedCloudID() async throws {
+        let (provider, editor) = try jazzProvider()
+        let authorization = AccountMusicAuthorization()
+        authorization.account = "account A"
+        let session = AppleMusicSession(authorization: authorization, pendingEdits: editor.pending)
+        await session.refresh()
+        let before = try await provider.playlistDescription(playlistID: "6283711546413459231")
+        XCTAssertEqual(before, "Smoky.")
+
+        authorization.account = "account B"
+        await session.refresh()
+        cloud.playlistTextsResult = .success([
+            AppleMusicCloudPlaylistText(id: "p.Other", name: "Late Night Jazz", description: "Theirs.")
+        ])
+
+        let after = try await provider.playlistDescription(playlistID: "6283711546413459231")
+        XCTAssertEqual(after, "Theirs.")
+        XCTAssertEqual(cloud.calls, ["playlistTexts", "playlistTexts"], "the old account's ID isn't asked for")
+    }
+
+    /// I added songs to "Late Night Jazz", so the edit learned its cloud ID; then I deleted it in
+    /// Music and made it again. The edit's ID answers 404: it is forgotten, the playlist is found
+    /// by its name in the same open and shows its description, not a blank for 12 hours (#1181).
+    func testA404OnAnIDAnEditLearnedFindsThePlaylistByName() async throws {
+        let (provider, editor) = try jazzProvider()
+        editor.pending.recordCloudPlaylistID("p.Lk2MnB7xQ4", for: "6283711546413459231")
+        cloud.playlistTextsResult = .success([
+            AppleMusicCloudPlaylistText(id: "p.New", name: "Late Night Jazz", description: "Smokier.")
+        ])
+
+        let first = try await provider.playlistDescription(playlistID: "6283711546413459231")
+        let again = try await provider.playlistDescription(playlistID: "6283711546413459231")
+
+        XCTAssertEqual(first, "Smokier.")
+        XCTAssertEqual(again, "Smokier.")
+        XCTAssertNil(editor.pending.cloudPlaylistID(for: "6283711546413459231"))
+        XCTAssertEqual(
+            cloud.calls, ["playlistText(p.Lk2MnB7xQ4)", "playlistTexts", "playlistText(p.New)"])
+    }
+
+    /// I sign out of Music while a playlist's description is still being looked up by its name.
+    /// The ID that lookup finds is the old account's: it isn't kept, so the next account's open
+    /// looks the playlist up by its name instead of asking for an ID it doesn't have (#1181).
+    func testASignOutDuringTheNameLookupDoesntKeepTheOldAccountsID() async throws {
+        let (provider, editor) = try jazzProvider()
+        cloud.whilePlaylistTextsLoad = { editor.pending.forgetAccount() }
+
+        let during = try await provider.playlistDescription(playlistID: "6283711546413459231")
+        XCTAssertEqual(during, "Smoky.")
+        XCTAssertNil(editor.pending.descriptionCloudID(for: "6283711546413459231"))
+
+        cloud.whilePlaylistTextsLoad = nil
+        cloud.playlistTextsResult = .success([
+            AppleMusicCloudPlaylistText(id: "p.Other", name: "Late Night Jazz", description: "Theirs.")
+        ])
+        let after = try await provider.playlistDescription(playlistID: "6283711546413459231")
+        XCTAssertEqual(after, "Theirs.")
+        XCTAssertEqual(cloud.calls, ["playlistTexts", "playlistTexts"], "the old account's ID isn't asked for")
+    }
+
+    /// No playlist in the old account had this name, so the next opens didn't look (#1183). After
+    /// a sign-out that miss is the old account's too: the next account's open looks it up (#1181).
+    func testASignOutForgetsANameThatMatchedNothing() async throws {
+        let (provider, editor) = try jazzProvider()
+        cloud.playlistTextsResult = .success([])
+        let missed = try await provider.playlistDescription(playlistID: "6283711546413459231")
+        XCTAssertNil(missed)
+        XCTAssertTrue(editor.pending.isRecentDescriptionMiss("6283711546413459231", name: "Late Night Jazz"))
+
+        editor.pending.forgetAccount()
+        cloud.playlistTextsResult = .success([
+            AppleMusicCloudPlaylistText(id: "p.Other", name: "Late Night Jazz", description: "Theirs.")
+        ])
+        let after = try await provider.playlistDescription(playlistID: "6283711546413459231")
+
+        XCTAssertEqual(after, "Theirs.")
+        XCTAssertEqual(cloud.calls, ["playlistTexts", "playlistTexts"])
+    }
+
+    /// A 404 for an ID that was replaced meanwhile doesn't drop the newer one.
+    func testA404ForAnOlderIDKeepsTheNewerOne() {
+        let pending = AppleMusicPendingLibraryEdits()
+        pending.recordCloudPlaylistID("p.New", for: "6283711546413459231")
+        pending.recordDescriptionCloudID(
+            "p.Named", for: "6283711546413459231", readSince: pending.playlistsReadMark)
+
+        pending.forgetCloudPlaylistID("p.Old", for: "6283711546413459231")
+
+        XCTAssertEqual(pending.cloudPlaylistID(for: "6283711546413459231"), "p.New")
+        XCTAssertEqual(pending.descriptionCloudID(for: "6283711546413459231"), "p.Named")
+    }
+
+    /// "Late Night Jazz", listed on this Mac under the Music app's ID; the API has it as p.Lk2MnB7xQ4.
+    private func jazzProvider() throws -> (AppleMusicBrowsingProvider, AppleMusicLibraryEditor) {
+        let source = MockAppleMusicSource()
+        source.playlists = [try AppleMusicFixtures.playlist(id: "6283711546413459231", name: "Late Night Jazz")]
+        cloud.playlistTextsResult = .success([
+            AppleMusicCloudPlaylistText(id: "p.Lk2MnB7xQ4", name: "Late Night Jazz", description: "Smoky.")
+        ])
+        let editor = AppleMusicLibraryEditor(cloud: cloud, pending: AppleMusicPendingLibraryEdits())
+        return (AppleMusicBrowsingProvider(source: source, editor: editor), editor)
     }
 
     /// When the library on this Mac has the description, the API isn't asked.
