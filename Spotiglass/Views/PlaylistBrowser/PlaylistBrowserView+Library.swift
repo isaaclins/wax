@@ -144,6 +144,21 @@ extension PlaylistBrowserView {
         return pinnedAny
     }
 
+    /// Drag-to-pin drop in a gap of the Library section: the new pins go into the slot the list
+    /// showed, `row` being the index among the Library rows (#1147). Something pinned already
+    /// stays where it is, as on a drop on a row.
+    func pinDroppedTransfers(_ transfers: [PinnedItemTransfer], atLibraryRow row: Int) -> Bool {
+        let rowsBefore = libraryRows
+        let pinnedBefore = Set(pinnedStore.items.map(\.id))
+        guard pinDroppedTransfers(transfers) else { return false }
+        let newIDs = visiblePinnedLibraryItems.map(\.id).filter { !pinnedBefore.contains($0) }
+        libraryRowOrder = PlaylistBrowserLibraryActions.libraryRowOrder(
+            inserting: newIDs, at: row, into: rowsBefore)
+        pinnedStore.applyOrder(libraryRowOrder.compactMap(LibrarySidebarOrder.pinnedItemID(from:)))
+        persistLibraryRowOrder()
+        return true
+    }
+
     func playlistSummaryFromRow(_ row: PlaylistRowViewModel) -> MusicPlaylistSummary {
         PlaylistBrowserLibraryActions.playlistSummaryFromRow(row)
     }

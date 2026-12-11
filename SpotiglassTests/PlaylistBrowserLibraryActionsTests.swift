@@ -76,6 +76,46 @@ final class PlaylistBrowserLibraryActionsTests: XCTestCase {
         )
     }
 
+    /// #1147: an album dropped in the gap just below Home (the list's slot 2 of [pin, Home]) is
+    /// pinned there, under Home, and shows there once the rows are rebuilt from the new order.
+    func testDropInTheGapBelowHomePinsTheItemInThatSlot() {
+        let pinA = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p1", name: "One"))
+        let album = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p2", name: "Two"))
+        let rowsBefore = PlaylistBrowserLibraryActions.libraryRows(
+            order: [LibrarySidebarOrder.pinnedToken(for: pinA.id), LibrarySidebarOrder.homeToken],
+            pinnedItems: [pinA]
+        )
+
+        let order = PlaylistBrowserLibraryActions.libraryRowOrder(
+            inserting: [album.id], at: 2, into: rowsBefore)
+
+        let rows = PlaylistBrowserLibraryActions.libraryRows(order: order, pinnedItems: [pinA, album])
+        XCTAssertEqual(rows, [.pinned(pinA), .home, .pinned(album)])
+    }
+
+    /// #1147: the gap between two rows puts the pin between them, and the gap above the first
+    /// row (under Search) puts it first.
+    func testDropInAGapBetweenRowsPinsTheItemBetweenThem() {
+        let pinA = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p1", name: "One"))
+        let pinB = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p2", name: "Two"))
+        let dropped = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p3", name: "Three"))
+        let rows: [LibrarySidebarRow] = [.pinned(pinA), .pinned(pinB), .home]
+
+        XCTAssertEqual(
+            PlaylistBrowserLibraryActions.libraryRowOrder(inserting: [dropped.id], at: 1, into: rows),
+            [pinA, dropped, pinB].map { LibrarySidebarOrder.pinnedToken(for: $0.id) } + [LibrarySidebarOrder.homeToken]
+        )
+        XCTAssertEqual(
+            PlaylistBrowserLibraryActions.libraryRowOrder(inserting: [dropped.id], at: 0, into: rows).first,
+            LibrarySidebarOrder.pinnedToken(for: dropped.id)
+        )
+        // A slot past the end (the list's index after a row it no longer shows) lands last.
+        XCTAssertEqual(
+            PlaylistBrowserLibraryActions.libraryRowOrder(inserting: [dropped.id], at: 9, into: rows).last,
+            LibrarySidebarOrder.pinnedToken(for: dropped.id)
+        )
+    }
+
     func testLibraryRowOrderAfterSyncKeepsNewPinsAboveTrailingHome() {
         let synced = PlaylistBrowserLibraryActions.libraryRowOrderAfterSync(
             existing: ["pinned:a", LibrarySidebarOrder.homeToken],

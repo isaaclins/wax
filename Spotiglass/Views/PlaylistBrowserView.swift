@@ -206,6 +206,7 @@ struct PlaylistBrowserView: View {
                     moveLibraryRows(fromOffsets: source, toOffset: destination)
                 },
                 pinDroppedTransfers: pinDroppedTransfers,
+                pinDroppedTransfersAtLibraryRow: { pinDroppedTransfers($0, atLibraryRow: $1) },
                 header: sidebarHeader,
                 keymapStore: commandPaletteManager.keymapStore
             )

@@ -74,7 +74,8 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
             onLibraryAppear: {},
             onSidebarListSelectionChange: { _, _ in },
             moveLibraryRows: { _, _ in },
-            pinDroppedTransfers: { _ in false }
+            pinDroppedTransfers: { _ in false },
+            pinDroppedTransfersAtLibraryRow: { _, _ in false }
         )
         .pinnedItemsStore(store)
         ViewTestHost.host(sidebar, size: CGSize(width: 280, height: 480))
@@ -115,7 +116,8 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
                 onLibraryAppear: {},
                 onSidebarListSelectionChange: { _, _ in },
                 moveLibraryRows: { _, _ in },
-                pinDroppedTransfers: { _ in false }
+                pinDroppedTransfers: { _ in false },
+                pinDroppedTransfersAtLibraryRow: { _, _ in false }
             )
             .pinnedItemsStore(store)
         }
@@ -376,7 +378,8 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
             onLibraryAppear: {},
             onSidebarListSelectionChange: { _, _ in },
             moveLibraryRows: { _, _ in },
-            pinDroppedTransfers: { _ in false }
+            pinDroppedTransfers: { _ in false },
+            pinDroppedTransfersAtLibraryRow: { _, _ in false }
         )
         .pinnedItemsStore(store)
         ViewTestHost.host(sidebar, size: CGSize(width: 280, height: 520))

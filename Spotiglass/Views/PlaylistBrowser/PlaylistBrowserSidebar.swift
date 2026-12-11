@@ -33,6 +33,9 @@ struct PlaylistBrowserSidebar: View {
     /// Drag-to-pin: a `PinnedItemTransfer` dropped on a sidebar row pins the item (appended to
     /// the end of the pins group).
     let pinDroppedTransfers: ([PinnedItemTransfer]) -> Bool
+    /// A drop in a gap of the Library section (between two rows, under the last one): pins what
+    /// it carries into that slot, the Library row index the list reports (#1147).
+    let pinDroppedTransfersAtLibraryRow: ([PinnedItemTransfer], Int) -> Bool
     /// Pinned above the list, under the window buttons: the service switcher (#373).
     var header: AnyView? = nil
     /// Where Search reads the shortcut it shows beside it; without one it shows none.
@@ -139,6 +142,14 @@ struct PlaylistBrowserSidebar: View {
         }
         .onMove { source, destination in
             moveLibraryRows(source, destination)
+        }
+        // The rows' own drop only covers the row: a drop in the gap between two rows, or under
+        // the last one, reached no handler and did nothing. The list hands those to the section
+        // with the slot it showed, and the item is pinned there (#1147).
+        .onInsert(of: [.spotiglassPinnedItem]) { index, providers in
+            _ = SidebarPinDrop.take(providers, pasteboard: NSPasteboard(name: .drag)) {
+                pinDroppedTransfersAtLibraryRow($0, index)
+            }
         }
         // The account lookup behind the pinned list failed: the empty Library section says so
         // and offers a retry instead of looking like an account with no pins (#133).

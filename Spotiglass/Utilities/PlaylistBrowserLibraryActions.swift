@@ -58,6 +58,20 @@ enum PlaylistBrowserLibraryActions {
         return moved.map(\.id)
     }
 
+    /// The Library row order with the pins `itemIDs` put in at `index` of `rows`, the slot a drop
+    /// in a gap of the section showed (#1147). Built from the rendered rows, like a move, so stale
+    /// tokens in a stored order can't shift the slot.
+    static func libraryRowOrder(
+        inserting itemIDs: [String],
+        at index: Int,
+        into rows: [LibrarySidebarRow]
+    ) -> [String] {
+        var order = rows.map(\.id)
+        let tokens = itemIDs.map(LibrarySidebarOrder.pinnedToken(for:)).filter { !order.contains($0) }
+        order.insert(contentsOf: tokens, at: max(0, min(index, order.count)))
+        return order
+    }
+
     static func playlistSummaryFromRow(_ row: PlaylistRowViewModel) -> MusicPlaylistSummary {
         MusicPlaylistSummary(
             id: row.id,
