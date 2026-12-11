@@ -177,8 +177,10 @@ final class PlaylistMoveSnapshotTests: XCTestCase {
     }
 
     /// Both copies moved, but only the first reached the destination before the add failed (a
-    /// batch boundary between them). Taking the first out of the source would take the second
-    /// too, which never reached the destination: it stays in both, nothing leaves the source.
+    /// batch boundary between them), and meanwhile I opened another playlist. Taking the first
+    /// out of the source would take the second too, which never reached the destination: the
+    /// song stays in both, nothing leaves the source, and the note says so instead of asking me
+    /// to move the rest again (which would add the song a second time).
     func testAPartialMoveDoesNotTakeOutACopyThatStayedBehind() async {
         let api = MoveMockAPI()
         api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
@@ -187,12 +189,16 @@ final class PlaylistMoveSnapshotTests: XCTestCase {
             step: "add to playlist", completed: 1, total: 2, underlying: URLError(.notConnectedToInternet))
         let viewModel = await makeViewModel(api)
         let rows = shownRows(viewModel)
+        api.whileAdding = { await viewModel.selectPlaylist(id: "pl2") }
 
         await viewModel.moveRowsBetweenPlaylists([rows[0], rows[2]], from: "pl1", to: "pl2", destinationName: "Other")
 
         XCTAssertEqual(api.adds.count, 1)
         XCTAssertTrue(api.removals.allSatisfy(\.isEmpty), "\(api.removals)")
-        XCTAssertEqual(shownRows(viewModel).map(\.title), ["One", "Two", "One", "Four"])
+        XCTAssertEqual(api.names, ["One", "Two", "One", "Four"])
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            SpotiglassL10n.format("playlist.mutation.partialMoveKeptCopies", Int64(1), Int64(2), "Other"))
     }
 
     /// A long playlist shows its first rows a moment before the rest: a copy further down still
@@ -263,9 +269,12 @@ private final class MoveMockAPI: MusicBrowsingProvider, @unchecked Sendable {
 
     /// Thrown after the add is recorded: the destination got some of the songs (#596).
     var addError: Error?
+    /// Runs while the add waits for the service, as the user would meanwhile.
+    var whileAdding: (@MainActor () async -> Void)?
 
     func addTracksToPlaylist(playlistID: String, uris: [String]) async throws -> String? {
         adds.append(uris)
+        await whileAdding?()
         if let addError { throw addError }
         return "other-\(adds.count + 1)"
     }

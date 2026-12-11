@@ -651,11 +651,16 @@ extension PlaylistBrowserViewModel {
             adjustSidebarTrackCountAfterEdit(playlistID: destinationPlaylistID, by: partial.completed)
             let movable = playlistMutationRows(for: rows)
             let moved = Array(movable.prefix(partial.completed))
-            // A copy that didn't reach the destination stays in the source, and on Spotify taking
-            // out a song that did would take that copy too (#1139): such songs stay in both.
-            let keptInSource =
-                sourceIsLikedSongs ? [] : songsWithOtherCopies(in: moved, fromPlaylist: sourcePlaylistID)
-            let leaving = moved.filter { row in row.playableURI.map { !keptInSource.contains($0) } ?? true }
+            let notAdded = Array(movable.dropFirst(partial.completed))
+            // On Spotify, taking out a song that reached the destination would take its copies
+            // that didn't too (#1139): such a song stays in both, counted in the move's own rows
+            // whatever page is open now, and its copies left behind aren't offered for a retry,
+            // which would add the song again.
+            let keptInSource: Set<String> =
+                sourceIsLikedSongs || supportedLibraryEdits.contains(.removeOneCopy)
+                ? [] : Set(moved.compactMap(\.playableURI)).intersection(notAdded.compactMap(\.playableURI))
+            let isKept = { (row: TrackRowViewModel) in row.playableURI.map(keptInSource.contains) ?? false }
+            let leaving = moved.filter { !isKept($0) }
             guard
                 await removeMovedRows(
                     playlistTrackRemovals(for: leaving), from: sourcePlaylistID, snapshotID: sourceSnapshotID,
@@ -666,13 +671,14 @@ extension PlaylistBrowserViewModel {
             await refreshCurrentPlaylistMutationDetail(for: [sourcePlaylistID, destinationPlaylistID])
             let name = shownPlaylistName(playlistID: destinationPlaylistID, given: destinationName)
             let selected = selectRowsLeftOut(
-                Array(movable.dropFirst(partial.completed)),
+                notAdded.filter { !isKept($0) },
                 removedPositions: sourceIsLikedSongs ? [] : leaving.map(\.listPosition),
                 session: session
             )
             // A move out of Liked Songs never removes anything, so it reads like an add.
             let key =
                 switch (sourceIsLikedSongs, selected) {
+                case _ where !keptInSource.isEmpty: "playlist.mutation.partialMoveKeptCopies"
                 case (true, true): "playlist.mutation.partialAddToPlaylist.selected"
                 case (true, false): "playlist.mutation.partialAddToPlaylist"
                 case (false, true): "playlist.mutation.partialMoveAdd.selected"
