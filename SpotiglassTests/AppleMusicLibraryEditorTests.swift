@@ -2452,7 +2452,9 @@ final class AppleMusicPlaylistEditFixTests: XCTestCase {
     }
 
     /// The question before an add (#1137) reads the destination first. With more distinct songs
-    /// than the registry holds, that read must not cost the row being added its playlist either.
+    /// than the registry holds, that read must not cost the row being added its playlist either,
+    /// and the destination's first song, pushed out of the registry by the rest, still counts under
+    /// its catalog ID.
     func testTheDuplicateCheckReadOfALongDestinationKeepsTheRowBeingAdded() async throws {
         let registry = AppleMusicSongReferenceRegistry()
         let registryLookup = RegistryLookup(registry: registry, playlists: lookup.playlistsByID)
@@ -2473,15 +2475,18 @@ final class AppleMusicPlaylistEditFixTests: XCTestCase {
         registry.remember(row)
         let source = EditTestContentSource()
         source.tracksByPlaylistID["-107247429512612591"] = try (1...AppleMusicSongReferenceRegistry.maxEntries).map {
-            .song(try AppleMusicFixtures.song(id: "-\($0)", title: "Song \($0)", artist: "Someone"))
+            .song(
+                try AppleMusicFixtures.song(
+                    id: "-\($0)", title: "Song \($0)", artist: "Someone", catalogID: $0 == 1 ? "1001" : nil))
         }
         let provider = AppleMusicBrowsingProvider(source: source, editor: editor)
         let uris = ["applemusic:song:-1192152853020385209"]
 
-        let read = await provider.keepingSongs(uris) {
-            try? await provider.playlistTracks(playlistID: "-107247429512612591", limit: 50, maxPages: 200)
-        }
-        XCTAssertEqual(read?.count, AppleMusicSongReferenceRegistry.maxEntries)
+        let read = try await provider.playlistRowsForAdd(
+            playlistID: "-107247429512612591", limit: 50, maxPages: 200, adding: uris)
+        XCTAssertEqual(read.rows.count, AppleMusicSongReferenceRegistry.maxEntries)
+        XCTAssertNil(registry.reference(for: "-1"), "the first song is out of the registry")
+        XCTAssertTrue(read.otherIDs.isSuperset(of: ["-1", "1001"]), "and still counts under its catalog ID")
         XCTAssertEqual(
             registry.reference(for: "-1192152853020385209")?.sourcePlaylistPersistentID, "EFF09BC41F579694",
             "the row being added is still known, with the playlist it came from")

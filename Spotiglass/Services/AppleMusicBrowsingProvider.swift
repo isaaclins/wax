@@ -287,6 +287,35 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
         try await playlistItems(playlistID: playlistID, limit: limit, maxPages: maxPages, lookingUpRatings: true)
     }
 
+    /// The other IDs come from the songs as this read lists them, not from the bounded registry:
+    /// a playlist with more distinct songs than it holds pushes its first rows out before the read
+    /// ends. The songs being added come back into the registry afterwards, as
+    /// `addTracksToPlaylist` does around its own read. No ratings: only which songs are there counts.
+    func playlistRowsForAdd(playlistID: String, limit: Int, maxPages: Int, adding: [String]) async throws
+        -> (rows: [MusicPlaylistTrackItem], otherIDs: Set<String>)
+    {
+        let kept = adding.compactMap(AppleMusicItemMapping.songID(fromURI:)).compactMap(
+            editor.songReferences.reference(for:))
+        defer { kept.forEach(editor.songReferences.remember) }
+        let total = max(1, limit) * max(1, maxPages)
+        let start = editor.pending.readStart()
+        guard let (tracks, isKept) = try await readPlaylistTracks(playlistID: playlistID, limit: total) else {
+            // Created moments ago and not listed yet: its rows come from what was sent.
+            return (try await playlistTracks(playlistID: playlistID, limit: limit, maxPages: maxPages), [])
+        }
+        let shownTracks = applyingPendingEdits(
+            toPlaylistTracks: tracks, playlistID: playlistID, isComplete: tracks.count < total,
+            startedAt: isKept ? nil : start)
+        let rows = AppleMusicItemMapping.playlistItems(shownTracks)
+        // Only songs still in the rows: one removed moments ago isn't there any more.
+        let shown = Set(shownTracks.map(\.id))
+        var otherIDs = Set<String>()
+        for case .song(let song) in tracks where shown.contains(song.id.rawValue) {
+            otherIDs.formUnion(editor.songReferences.identity(of: song).keys(itemID: song.id.rawValue))
+        }
+        return (rows, otherIDs)
+    }
+
     /// Reads as the shared reading does, but tells the end from how many songs MusicKit listed:
     /// the rows leave out songs removed moments ago, so fewer rows than asked for don't mean the
     /// playlist ended (#1097).

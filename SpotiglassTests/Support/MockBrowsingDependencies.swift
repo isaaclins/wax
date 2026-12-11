@@ -109,6 +109,7 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
         var savedTrackStatusesCalls: [[String]] = []
         var otherSavedTrackIDs: [String: Set<String>] = [:]
         var keptSongs: [[String]] = []
+        var otherIDsOfListedSongs: Set<String> = []
         var onPlaylistTracksInvocation: ((String) -> Void)?
         var onCurrentUserPlaylistsInvocation: (() async -> Void)?
         var recentlyPlayedHandler: ((Int) async throws -> [MusicTrack])?
@@ -169,12 +170,20 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
         set { locked { $0.otherSavedTrackIDs = newValue } }
     }
 
-    /// The songs each `keepingSongs` call kept while it read.
+    /// The songs each read before an add was told are about to go in.
     var keptSongs: [[String]] { locked { $0.keptSongs } }
+    /// The other IDs the read before an add reports for the playlist's songs.
+    var otherIDsOfListedSongs: Set<String> {
+        get { locked { $0.otherIDsOfListedSongs } }
+        set { locked { $0.otherIDsOfListedSongs = newValue } }
+    }
 
-    func keepingSongs<T>(_ uris: [String], during read: () async -> T) async -> T {
-        locked { $0.keptSongs.append(uris) }
-        return await read()
+    func playlistRowsForAdd(playlistID: String, limit: Int, maxPages: Int, adding: [String]) async throws
+        -> (rows: [MusicPlaylistTrackItem], otherIDs: Set<String>)
+    {
+        locked { $0.keptSongs.append(adding) }
+        let rows = try await playlistTracks(playlistID: playlistID, limit: limit, maxPages: maxPages)
+        return (rows, otherIDsOfListedSongs)
     }
 
     func otherSavedTrackIDs(ids: [String]) -> [String: Set<String>] {

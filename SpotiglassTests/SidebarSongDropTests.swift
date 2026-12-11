@@ -734,6 +734,19 @@ final class DuplicatePlaylistAddTests: XCTestCase {
         XCTAssertEqual(api.addTracksCalls.map(\.uris), [["spotify:track:b"]])
     }
 
+    /// A song the playlist lists under another ID than the one being added (Apple Music: a library
+    /// playlist's persistent ID, where Add to Playlist from search has the catalog ID) counts as
+    /// there when the read says the song goes by both.
+    func testASongTheReadKnowsUnderAnotherIDAsks() async throws {
+        let (viewModel, api) = makeViewModel(listing: ["-17"])
+        api.otherIDsOfListedSongs = ["-17", "nightcall"]
+
+        let question = try await drop(["nightcall"], on: viewModel, answering: .skip)
+
+        XCTAssertEqual(question.duplicateCount, 1)
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
+    }
+
     /// Apple Music's playlists carry one stand-in snapshot that never changes, so saved rows can't
     /// tell that Nightcall was added in the Music app since: the check reads the playlist again.
     func testAnAppleMusicPlaylistIsReadAgainRatherThanTrustingSavedRows() async throws {

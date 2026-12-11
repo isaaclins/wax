@@ -567,8 +567,8 @@ extension PlaylistBrowserViewModel {
         var skipped = 0
         if !duplicates.isEmpty {
             // The question takes over from "Adding…" (an album drop's too): nothing is being added
-            // while it waits.
-            trackMutationToast = nil
+            // while it waits. An error from something else stays until it goes by itself.
+            if trackMutationToast?.isFailure != true { trackMutationToast = nil }
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
             switch await askAboutDuplicates(count: duplicates.count, of: requested.count, playlistName: name) {
             case .cancel:
@@ -661,19 +661,17 @@ extension PlaylistBrowserViewModel {
         // some out of what the service remembers, and it can teach it others (a row naming the
         // catalog ID of the song it lists).
         var others = api.otherSavedTrackIDs(ids: ids.compactMap { $0 })
-        var read: [MusicPlaylistTrackItem]?
+        var read: (rows: [MusicPlaylistTrackItem], otherIDs: Set<String>)?
         if saved == nil {
             beforeServiceRead()
-            read = await api.keepingSongs(uris) {
-                // try?: a failed read only means the add can't tell what the playlist has: it goes ahead.
-                try? await api.playlistTracks(playlistID: playlistID, limit: 50, maxPages: 200)
-            }
+            // try?: a failed read only means the add can't tell what the playlist has: it goes ahead.
+            read = try? await api.playlistRowsForAdd(playlistID: playlistID, limit: 50, maxPages: 200, adding: uris)
         }
-        guard let items = saved ?? read else { return [] }
+        guard let items = saved ?? read?.rows else { return [] }
         guard !Task.isCancelled else { return [] }
         let listed = Set(
             TrackRowViewModel.numberedPlaylistRows(items).compactMap { LibraryEditableTrackURI.trackID($0.playableURI) }
-        )
+        ).union(read?.otherIDs ?? [])
         guard !listed.isEmpty else { return [] }
         others.merge(api.otherSavedTrackIDs(ids: ids.compactMap { $0 })) { $0.union($1) }
         return Set(
