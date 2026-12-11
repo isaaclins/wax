@@ -141,6 +141,29 @@ final class QueueMoveTests: XCTestCase {
         XCTAssertEqual(h.player.upcomingURIs, before)
     }
 
+    /// I press Previous while holding a row: Up next gains the song before at its top, and the
+    /// grabbed song (one row further down now) is the one that moves.
+    func testAPreviousDuringADragStillMovesTheGrabbedSong() async throws {
+        let h = try await playing(songs)
+        try await next(h)
+        await h.session.syncTransportFromSpotify()
+        await h.queue.requestQueueRefresh(trigger: .event, allowsHiddenPanel: false)
+        let (view, host) = hostedPanel(h)
+
+        // Up next lists songs 3-8; its fourth row is song 6.
+        try startDrag(ofUpNextRow: 3, in: host, upNext: songs.count - 2)
+        try await h.provider.skipToPrevious(deviceID: deviceID)
+        h.player.advance(by: 1)
+        await h.session.syncTransportFromSpotify()
+        await h.queue.requestQueueRefresh(trigger: .event, allowsHiddenPanel: false)
+        XCTAssertEqual(h.queue.upcomingItems[3].uri, songs[4], "song 5 slid into the grabbed row's place")
+
+        try upNextRows(view).callOnMove(IndexSet(integer: 3), 0)
+        let order = [songs[5], songs[1], songs[2], songs[3], songs[4], songs[6], songs[7]]
+        XCTAssertEqual(h.queue.upcomingItems.map(\.uri), order, "the grabbed song sits at the top at once")
+        try await settled(h) { h.player.upcomingURIs == order }
+    }
+
     /// Several selected rows (not side by side) dragged down together land one after another in
     /// their order, and the rows between move up.
     func testDraggingASelectionKeepsItsOrderAtTheNewPlace() async throws {
