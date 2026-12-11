@@ -180,7 +180,9 @@ extension PlaylistBrowserViewModel {
         // doesn't have yet, or the same songs again (#1066).
         // A Move out of this playlist still waiting for its songs to leave: the rows still list
         // them, so positions counted here would point at other songs once they're gone (#1123).
-        guard !isSavingEdit(of: playlistID), !isMovingSongsOut(of: playlistID) else { return Task {} }
+        // After an edit the service took only part of, the rows may be guessed until a read
+        // replaces them (#1132).
+        guard !holdsEdits(of: playlistID), !isMovingSongsOut(of: playlistID) else { return Task {} }
         // Positions count in the rows on screen, so the snapshot is the one they were read at, as
         // for a reorder, taken with them before anything changes: a library refresh may put a
         // newer one in the sidebar meanwhile (#1091).
@@ -245,7 +247,10 @@ extension PlaylistBrowserViewModel {
                         name.string
                     )))
         case .failure(let partial as MusicLibraryPartialEditError):
-            // The songs that went stay gone; the playlist shows what it has now (#596).
+            // The songs that went stay gone; the playlist shows what it has now (#596). Until a
+            // read from the service replaces the rows, they are a guess: no edit counts from them,
+            // also when the reads below fail and the page shows the songs read last (#1132).
+            playlistsAwaitingServiceRead.insert(playlistID)
             logPartialEdit(partial, playlistID: playlistID)
             rememberSnapshotID(partial.snapshotID, playlistID: playlistID)
             invalidateTracksCache(playlistID: playlistID)
@@ -422,6 +427,13 @@ extension PlaylistBrowserViewModel {
         reorderingPlaylistID == playlistID || playlistsSavingRemoval.contains(playlistID)
     }
 
+    /// Whether `playlistID` takes no removal, drop or Move now: an edit of it is still saving
+    /// (``isSavingEdit(of:)``), or an edit the service took only part of left rows on screen that
+    /// no read from the service has replaced yet (#1132).
+    func holdsEdits(of playlistID: String) -> Bool {
+        isSavingEdit(of: playlistID) || playlistsAwaitingServiceRead.contains(playlistID)
+    }
+
     /// Whether a Move out of `playlistID` still waits for its songs to leave it (#1123). Not part
     /// of ``isSavingEdit(of:)``: the Move reads the playlist again itself once they're out, and
     /// that read has to be shown.
@@ -460,7 +472,7 @@ extension PlaylistBrowserViewModel {
     /// doesn't have yet (#1121). So does a drop while a Move waits for its songs to leave this
     /// playlist: the rows still list them, and the order would count them (#1123).
     func moveTracks(rowIDs: [String], toOffset offset: Int, inPlaylist playlistID: String) async {
-        guard reorderingPlaylistID == nil, !playlistsSavingRemoval.contains(playlistID),
+        guard reorderingPlaylistID == nil, !holdsEdits(of: playlistID),
             !isMovingSongsOut(of: playlistID),
             canReorderTracks(inPlaylist: playlistID),
             let detail = shownPlaylistDetail(playlistID)
@@ -511,8 +523,10 @@ extension PlaylistBrowserViewModel {
             playlistsWithReadLeftOut.remove(playlistID)
             if shownPlaylistTracks(playlistID) == reordered {
                 showReorderedTracks(Self.rows(shown, in: partial.orderSoFar), playlistID: playlistID)
-            } else {
-                await showServiceOrder(playlistID: playlistID)
+            } else if await showServiceOrder(playlistID: playlistID) == .failed {
+                // Something else replaced the rows meanwhile and they couldn't be read: they may
+                // not be the playlist's order now, so nothing counts from them (#1132).
+                playlistsAwaitingServiceRead.insert(playlistID)
             }
             let service = MusicServiceSelection.current
             trackMutationToast = Self.failureToast(
@@ -623,6 +637,8 @@ extension PlaylistBrowserViewModel {
         else { return .failed }
         // Rows something else put there while this read ran are newer than its answer, empty or not.
         guard shownPlaylistTracks(playlistID) == shown else { return .shown }
+        // The service's songs replace the rows on screen (or its empty playlist does, below).
+        playlistsAwaitingServiceRead.remove(playlistID)
         guard !items.isEmpty else { return .empty }
         invalidateTracksCache(playlistID: playlistID)
         let rows = TrackRowViewModel.numberedPlaylistRows(items)

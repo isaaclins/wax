@@ -130,6 +130,8 @@ extension PlaylistBrowserViewModel {
             }
             invalidateLibraryContinuationCache()
             guard session == detailSession else { return }
+            // The service's songs replace whatever the page showed before (#1132).
+            playlistsAwaitingServiceRead.remove(playlist.id)
             if tracks.isEmpty {
                 detailState = .empty(LocalizedText(SpotiglassL10n.string("browser.noTracks.emptyPlaylist")))
             } else {

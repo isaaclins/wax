@@ -601,7 +601,8 @@ extension PlaylistBrowserViewModel {
         // The source's order or a removal from it is still saving: the positions on screen count
         // from an order the service doesn't have yet (#1121), so the move waits like a drop does.
         // So does a second Move while an earlier one still waits for its songs to leave (#1123).
-        guard !isSavingEdit(of: sourcePlaylistID), !isMovingSongsOut(of: sourcePlaylistID) else { return }
+        // So does a source whose rows may be guessed after a partial edit (#1132).
+        guard !holdsEdits(of: sourcePlaylistID), !isMovingSongsOut(of: sourcePlaylistID) else { return }
         // Positions count in the rows on screen, so the removal names the snapshot those were
         // read at, taken with them before anything waits: a library refresh may put a newer one
         // in the sidebar meanwhile (#1123).
