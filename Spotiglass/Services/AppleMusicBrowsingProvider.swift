@@ -2,12 +2,12 @@ import Foundation
 import MusicKit
 import os
 
-/// Browsing failures specific to Apple Music.
 /// An album's catalog copy couldn't be read, so its notes are unknown (#1183).
 struct AppleMusicAlbumNotesUnknown: LocalizedError {
     var errorDescription: String? { "the album's catalog copy couldn't be read" }
 }
 
+/// Browsing failures specific to Apple Music.
 enum AppleMusicBrowsingError: LocalizedError, Equatable {
     /// The playlist, album or artist is neither in the library nor in the catalog.
     case notFound
