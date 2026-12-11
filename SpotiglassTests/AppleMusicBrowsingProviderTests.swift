@@ -2357,6 +2357,25 @@ final class AppleMusicCollectionDescriptionTests: XCTestCase {
         XCTAssertEqual(cloud.calls, ["playlistTexts", "playlistTexts"], "the old account's ID isn't asked for")
     }
 
+    /// No playlist in the old account had this name, so the next opens didn't look (#1183). After
+    /// a sign-out that miss is the old account's too: the next account's open looks it up (#1181).
+    func testASignOutForgetsANameThatMatchedNothing() async throws {
+        let (provider, editor) = try jazzProvider()
+        cloud.playlistTextsResult = .success([])
+        let missed = try await provider.playlistDescription(playlistID: "6283711546413459231")
+        XCTAssertNil(missed)
+        XCTAssertTrue(editor.pending.isRecentDescriptionMiss("6283711546413459231", name: "Late Night Jazz"))
+
+        editor.pending.forgetAccount()
+        cloud.playlistTextsResult = .success([
+            AppleMusicCloudPlaylistText(id: "p.Other", name: "Late Night Jazz", description: "Theirs.")
+        ])
+        let after = try await provider.playlistDescription(playlistID: "6283711546413459231")
+
+        XCTAssertEqual(after, "Theirs.")
+        XCTAssertEqual(cloud.calls, ["playlistTexts", "playlistTexts"])
+    }
+
     /// A 404 for an ID that was replaced meanwhile doesn't drop the newer one.
     func testA404ForAnOlderIDKeepsTheNewerOne() {
         let pending = AppleMusicPendingLibraryEdits()
