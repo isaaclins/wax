@@ -744,7 +744,7 @@ extension PlaylistBrowserViewModel {
                 (error as? MusicLibraryPartialEditError)?.snapshotID, playlistID: sourcePlaylistID)
             // Some of the songs may have left the source: until a read replaces its rows, nothing
             // counts positions from them, also when the reload below fails (#1132).
-            if error is MusicLibraryPartialEditError || Self.mayStillGoThrough(error) {
+            if error is MusicLibraryPartialEditError || Self.mayHaveChanged(error) {
                 playlistsAwaitingServiceRead.insert(sourcePlaylistID)
             }
             invalidateTracksCache(playlistID: sourcePlaylistID)
