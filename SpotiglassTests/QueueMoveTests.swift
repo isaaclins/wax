@@ -76,6 +76,45 @@ final class QueueMoveTests: XCTestCase {
         XCTAssertEqual(h.player.readState().current?.uri, songs[5], "the dragged song plays next")
     }
 
+    /// The case of #1104: I grab the sixth row of Up next, press Next while still holding it,
+    /// and drop it at the top. The song I grabbed plays next, not the one that slid into its place.
+    func testASkipDuringADragStillMovesTheGrabbedSong() async throws {
+        let h = try await playing(songs)
+        let view = panel(h)
+
+        // Up next lists songs 2-8; its sixth row is song 7. The row's drag starts.
+        h.queue.noteDragStarted()
+        try await next(h)
+        await h.session.syncTransportFromSpotify()
+        await h.queue.requestQueueRefresh(trigger: .event, allowsHiddenPanel: false)
+        XCTAssertEqual(h.queue.upcomingItems[5].uri, songs[7], "song 8 slid into the grabbed row's place")
+
+        // The list hands over the row's place from the start of the drag.
+        try upNextRows(view).callOnMove(IndexSet(integer: 5), 0)
+        let order = [songs[6], songs[2], songs[3], songs[4], songs[5], songs[7]]
+        XCTAssertEqual(h.queue.upcomingItems.map(\.uri), order, "the grabbed song sits at the top at once")
+        try await settled(h) { h.player.upcomingURIs == order }
+        try await next(h)
+        XCTAssertEqual(h.player.readState().current?.uri, songs[6], "the grabbed song plays next")
+    }
+
+    /// The song I grabbed started playing before I dropped it: nothing moves, rather than the song
+    /// that took its row.
+    func testADragWhoseSongStartedPlayingMovesNothing() async throws {
+        let h = try await playing(songs)
+        let view = panel(h)
+        let before = Array(songs[2...])
+
+        h.queue.noteDragStarted()
+        try await next(h)
+        await h.session.syncTransportFromSpotify()
+        await h.queue.requestQueueRefresh(trigger: .event, allowsHiddenPanel: false)
+        try upNextRows(view).callOnMove(IndexSet(integer: 0), 3)
+
+        XCTAssertEqual(h.queue.upcomingItems.map(\.uri), before)
+        XCTAssertEqual(h.player.upcomingURIs, before)
+    }
+
     /// Several selected rows (not side by side) dragged down together land one after another in
     /// their order, and the rows between move up.
     func testDraggingASelectionKeepsItsOrderAtTheNewPlace() async throws {

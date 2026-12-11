@@ -338,6 +338,15 @@ struct QueuePanelView: View {
                     )
                     .modifier(preparesMenu(of: item))
                     .tag(item.id)
+                    // Called when a drag picks the row up: the drop finds the grabbed songs again
+                    // even when one ends meanwhile (#1104).
+                    .itemProvider(
+                        queueViewModel.canEditQueue
+                            ? {
+                                queueViewModel.noteDragStarted()
+                                return NSItemProvider()
+                            } : nil
+                    )
                     .transition(
                         .asymmetric(
                             insertion: .opacity.combined(with: .move(edge: .top)),

@@ -10,7 +10,8 @@ extension QueueViewModel {
     /// moves (a drop on the rows' own place, or a service that can't reorder its queue).
     func startMove(fromOffsets offsets: IndexSet, toOffset destination: Int) -> (() async -> QueueMoveReceipt?)? {
         guard let editing = provider.queueEditing,
-            let plan = QueueMovePlan.drop(offsets, to: destination, count: upcomingItems.count)
+            let grabbed = grabbedPlaces(offsets),
+            let plan = QueueMovePlan.drop(grabbed, to: destination, count: upcomingItems.count)
         else { return nil }
         let seen = QueueSnapshot(current: nowPlayingItem?.uri, upcoming: upcomingItems.map(\.uri))
         let moving = plan.sources.map { QueueRemoval(position: $0, uri: upcomingItems[$0].uri) }
@@ -21,6 +22,32 @@ extension QueueViewModel {
             }
         }
     }
+
+    /// A drag in Up next picked up its rows (#1104): the list hands over their places as they
+    /// were now, at the drop, even when songs ended or were skipped in between.
+    func noteDragStarted() {
+        queueDragStart = (QueueSnapshot(current: nowPlayingItem?.uri, upcoming: upcomingItems.map(\.uri)), clock.now)
+    }
+
+    /// The places, in Up next as it is now, of the rows a drop moves. The list gives them as they
+    /// were when the drag started; when the queue changed since (a song ended, a skip), each is
+    /// found again by its song, and when one of them can't be (it started playing, or the queue
+    /// changed some other way) nothing moves (`nil`) rather than the song now in its place.
+    private func grabbedPlaces(_ offsets: IndexSet) -> [Int]? {
+        defer { queueDragStart = nil }
+        let now = QueueSnapshot(current: nowPlayingItem?.uri, upcoming: upcomingItems.map(\.uri))
+        // A drag dropped outside the list never reaches a move: its start is long gone by the next.
+        guard let start = queueDragStart, clock.now - start.at < Self.dragStartLifetime, start.seen != now
+        else { return Array(offsets) }
+        let grabbed = offsets.filter(start.seen.upcoming.indices.contains)
+            .map { QueueRemoval(position: $0, uri: start.seen.upcoming[$0]) }
+        let places = QueueRemovalPlan.positions(
+            for: grabbed, upcomingURIs: now.upcoming, currentURI: now.current, seen: start.seen)
+        return grabbed.count == offsets.count && places.count == grabbed.count ? places : nil
+    }
+
+    /// How long a drag's start is kept for its drop; a real drag takes a second or two.
+    static let dragStartLifetime: Duration = .seconds(60)
 
     /// Puts the songs of a move back where they were.
     func undoMove(_ receipt: QueueMoveReceipt, file: String = #fileID, line: Int = #line) async {
