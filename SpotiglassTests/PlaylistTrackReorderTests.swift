@@ -846,6 +846,63 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertFalse(viewModel.holdsEdits(of: "pl1"))
     }
 
+    /// The page was loading while Spotify took part of a new order, and both reads of that load
+    /// crossed it: the order they list may be from before the drop, so the second one doesn't lift
+    /// the hold, and the page says it couldn't read the playlist, with Retry (#1132).
+    func testALoadWhoseReadsCrossAPartialDropKeepsTheHold() async {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist, .reorderPlaylistTracks]
+        api.reorderError = MusicPlaylistReorderPartialFailure(
+            orderSoFar: [1, 0, 2, 3], snapshotID: "snap-half", underlying: URLError(.notConnectedToInternet))
+        api.namesAfterFailure = ["Two", "One", "Three", "Four"]
+        let saving = LibraryEditsGate()
+        api.reorderGate = saving
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+
+        let drop = Task {
+            await viewModel.moveTracks(rowIDs: [rows[3].id, rows[1].id], toOffset: 0, inPlaylist: "pl1")
+        }
+        while viewModel.reorderingPlaylistID == nil { await Task.yield() }
+        // The playlist is opened again while the order saves: no rows on screen, both reads cross it.
+        let firstRead = LibraryEditsGate()
+        api.readGate = firstRead
+        let readsBefore = api.reads
+        viewModel.detailState = .loading
+        let load = Task {
+            await viewModel.loadTracks(for: "pl1", refreshCachedData: false, session: viewModel.detailSession)
+        }
+        while api.reads < readsBefore + 1 { await Task.yield() }
+        let secondRead = LibraryEditsGate()
+        api.readGate = secondRead
+        firstRead.open()
+        while api.reads < readsBefore + 2 { await Task.yield() }
+        // Spotify answers while the second read runs: part of the order went through.
+        saving.open()
+        await drop.value
+        XCTAssertTrue(viewModel.holdsEdits(of: "pl1"))
+        secondRead.open()
+        await load.value
+
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Two", "Three", "Four"], "the read from before the drop")
+        XCTAssertTrue(viewModel.holdsEdits(of: "pl1"), "a read that crossed the drop lifted the hold")
+        guard case .staleCache(_, let readFailure?) = viewModel.detailState else {
+            return XCTFail("the held page doesn't say the playlist couldn't be read")
+        }
+        XCTAssertTrue(readFailure.canRetry)
+        api.reorderError = nil
+        let reordersSoFar = api.reorders.count
+        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 4, inPlaylist: "pl1")
+        await viewModel.removeRowsFromPlaylist(
+            [shownRows(viewModel)[0]], playlistID: "pl1", playlistName: "Spotiglass test")
+        XCTAssertEqual(api.reorders.count, reordersSoFar, "a drop went out from rows no read replaced")
+        XCTAssertTrue(api.removals.isEmpty, "a removal went out from rows no read replaced")
+
+        await viewModel.refreshCurrentPlaylistMutationDetail(for: ["pl1"])
+        XCTAssertEqual(shownTitles(viewModel), ["Two", "One", "Three", "Four"])
+        XCTAssertFalse(viewModel.holdsEdits(of: "pl1"))
+    }
+
     /// A Move took one of two songs out of the source and stopped, and the reload of the source
     /// failed, showing the songs read last: no Delete, drop or Move goes out from those rows once
     /// the Move is done, until a read has replaced them (#1132).
@@ -878,6 +935,38 @@ final class PlaylistTrackReorderTests: XCTestCase {
         await viewModel.refreshCurrentPlaylistMutationDetail(for: ["pl1"])
         XCTAssertEqual(shownTitles(viewModel), ["Two", "Three"])
         XCTAssertFalse(viewModel.holdsEdits(of: "pl1"))
+    }
+
+    /// A read of the source started before a Move and answered after the Move's removal stopped
+    /// partway and its reload failed: it lists the songs from before the Move, so it doesn't lift
+    /// the hold (#1132).
+    func testAReadFromBeforeAPartialMoveDoesNotLiftTheHold() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist, .reorderPlaylistTracks]
+        let viewModel = await makeViewModel(api)
+        api.lastRead = try await api.playlistTracks(playlistID: "pl1", limit: 50, maxPages: 1)
+        let olderRead = LibraryEditsGate()
+        api.readGate = olderRead
+        let readsBefore = api.reads
+        let refresh = Task { await viewModel.refreshCurrentPlaylistMutationDetail(for: ["pl1"]) }
+        while api.reads < readsBefore + 1 { await Task.yield() }
+
+        api.removeError = MusicLibraryPartialEditError(
+            step: "remove from playlist", completed: 1, total: 2,
+            underlying: AppleMusicLibraryEditError.musicControlDenied)
+        api.namesAfterFailure = ["Two", "Three"]
+        api.failingReads = 1
+        let rows = shownRows(viewModel)
+        await viewModel.moveRowsBetweenPlaylists([rows[0], rows[3]], from: "pl1", to: "pl2", destinationName: "Other")
+        XCTAssertTrue(viewModel.holdsEdits(of: "pl1"))
+        olderRead.open()
+        await refresh.value
+
+        XCTAssertTrue(viewModel.holdsEdits(of: "pl1"), "a read from before the Move lifted the hold")
+        api.removeError = nil
+        await viewModel.removeRowsFromPlaylist(
+            [shownRows(viewModel)[1]], playlistID: "pl1", playlistName: "Spotiglass test")
+        XCTAssertTrue(api.removals.isEmpty, "a removal went out from the rows read before the Move")
     }
 
     /// One song removed, and meanwhile the rest went on another device: the service has none left,

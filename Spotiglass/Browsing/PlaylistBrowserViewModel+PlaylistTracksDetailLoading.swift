@@ -143,6 +143,11 @@ extension PlaylistBrowserViewModel {
                     ),
                     session: session
                 )
+                // Rows from a read that crossed an edit, on a playlist waiting for a read: the page
+                // says so, with Retry, as Delete and drag take nothing from them (#1132).
+                if crossed, session == detailSession, playlistsAwaitingServiceRead.contains(playlist.id) {
+                    holdEditsUntilRead(playlist.id, readFailure: nil)
+                }
             }
         } catch is CancellationError {
             return

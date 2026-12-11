@@ -440,15 +440,22 @@ extension PlaylistBrowserViewModel {
 
     /// Holds edits of `playlistID` until a read replaces its rows (#1132). When its page is open, the
     /// page says the playlist couldn't be read, with Retry: Delete, drag and Move doing nothing
-    /// would otherwise go unexplained.
-    private func holdEditsUntilRead(_ playlistID: String, readFailure: Error) {
+    /// would otherwise go unexplained. `readFailure` is why the read failed; `nil` when a read
+    /// answered but may list the playlist as it was before an edit.
+    func holdEditsUntilRead(_ playlistID: String, readFailure: Error?) {
         playlistsAwaitingServiceRead.insert(playlistID)
         guard let detail = shownPlaylistDetail(playlistID) else { return }
-        detailState = .staleCache(
-            .playlist(detail),
-            Self.reportedError(
-                readFailure, while: "reading a playlist again after an edit",
-                context: [.private("playlist", playlistID)]))
+        let operation = "reading a playlist again after an edit"
+        let context: [LogField] = [.private("playlist", playlistID)]
+        let shown =
+            readFailure.map { Self.reportedError($0, while: operation, context: context) }
+            ?? ErrorReporting.report(
+                nil, while: operation, in: .browsing, context: context, level: .info,
+                showing: ErrorMessage(
+                    title: SpotiglassL10n.string("error.browsing.generic.title"),
+                    message: SpotiglassL10n.string("error.generic.tryAgain"),
+                    canRetry: true))
+        detailState = .staleCache(.playlist(detail), shown)
     }
 
     /// Whether a failed edit may still have changed the playlist: Music didn't answer in time and

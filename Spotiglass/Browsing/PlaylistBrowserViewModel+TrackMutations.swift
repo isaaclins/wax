@@ -713,14 +713,24 @@ extension PlaylistBrowserViewModel {
         guard !sourcePlaylistID.isEmpty, sourcePlaylistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID,
             !removals.isEmpty
         else { return true }
+        // A read of the source that started before the service answered lists the songs as they
+        // were: it must not replace the rows or lift a hold afterwards (#1132), as after a removal.
+        let outcome: Result<String?, Error>
         do {
-            let newSnapshotID = try await api.removeTracksFromPlaylist(
-                playlistID: sourcePlaylistID,
-                items: removals,
-                snapshotID: snapshotID
-            )
-            rememberSnapshotID(newSnapshotID, playlistID: sourcePlaylistID)
+            outcome = .success(
+                try await api.removeTracksFromPlaylist(
+                    playlistID: sourcePlaylistID,
+                    items: removals,
+                    snapshotID: snapshotID
+                ))
         } catch {
+            outcome = .failure(error)
+        }
+        reorderGenerationByPlaylistID[sourcePlaylistID, default: 0] += 1
+        switch outcome {
+        case .success(let newSnapshotID):
+            rememberSnapshotID(newSnapshotID, playlistID: sourcePlaylistID)
+        case .failure(let error):
             // Songs a removal that stopped part way took out made a new snapshot too.
             rememberSnapshotID(
                 (error as? MusicLibraryPartialEditError)?.snapshotID, playlistID: sourcePlaylistID)
