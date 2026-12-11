@@ -809,8 +809,9 @@ final class MusicKitApplicationPlayer: AppleMusicPlayerControlling {
 
     /// One song by id: library first, then the catalog. One request per id, because a library
     /// request answers with songs whose ids differ from the ones asked for, so a batch's
-    /// answers can't be matched back to its ids.
-    private static func song(id: String) async throws -> Song? {
+    /// answers can't be matched back to its ids. The browser reads a song the registry let go of
+    /// this way too (#1116).
+    static func song(id: String) async throws -> Song? {
         let itemID = MusicItemID(id)
         var request = MusicLibraryRequest<Song>()
         request.filter(matching: \.id, equalTo: itemID)

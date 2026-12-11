@@ -140,6 +140,11 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     /// Reads a song's own artists and albums (#1049). Tests replace it: a decoded song can't be
     /// read from MusicKit.
     var songDetails: @Sendable (Song) async throws -> Song = { try await $0.with([.artists, .albums]) }
+    /// The songs behind the rows on screen, as their lists were mapped. Tests replace it.
+    var playableRegistry: AppleMusicPlayableRegistry = .shared
+    /// Finds a song by its ID, as playback does for a song the registry let go of (#1116). Tests
+    /// replace it.
+    var songByID: @Sendable (String) async throws -> Song? = { try await MusicKitApplicationPlayer.song(id: $0) }
     /// Called once album ratings that came after their artist page was shown are kept for its
     /// next read. Tests replace it.
     var lateAlbumRatingsStored: @Sendable () -> Void = {}
@@ -496,26 +501,33 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     /// from the catalog song it is a copy of. The rows on screen find theirs together (#1084): their
     /// catalog IDs from one read of the library, their catalog songs in one catalog request.
     ///
-    /// A song is read through the song its list loaded. One whose list hasn't loaded yet (or that
-    /// the registry let go of) can't be read now, which isn't the same as having nothing to say:
-    /// it answers incomplete, so it is read again later instead of being kept as having no
-    /// artists (#1051).
+    /// A song is read through the song its list loaded. One the registry doesn't have (its list
+    /// hasn't loaded yet, or the registry let go of it while its row is still on screen) is found
+    /// by its ID first, as playback finds it, and registered again (#1116). One that lookup
+    /// couldn't reach (offline, say) answers incomplete, so it is read again later instead of
+    /// being kept as having no artists (#1051); one no library or catalog has is a full answer
+    /// of none.
     func songLinks(uris: [String]) async throws -> [String: MusicSongLinks] {
         var songs: [(uri: String, song: Song)] = []
-        var notReadableYet: [String] = []
+        var unregistered: [String] = []
         for uri in uris {
-            if let song = AppleMusicPlayableRegistry.shared.song(for: uri) {
+            if let song = playableRegistry.song(for: uri) {
                 songs.append((uri, song))
             } else {
-                notReadableYet.append(uri)
+                unregistered.append(uri)
             }
         }
+        let found = try await songsByID(unregistered)
+        songs += found.songs
         var links = try await ownLinks(of: songs)
         // A sign-out or a service switch meanwhile stopped the read: the songs are another
         // account's now (#1098).
         try Task.checkCancellation()
-        for uri in notReadableYet {
+        for uri in found.notReadableYet {
             links[uri] = MusicSongLinks(artists: [], album: nil, isComplete: false)
+        }
+        for uri in found.nowhere {
+            links[uri] = MusicSongLinks.none
         }
         let withoutArtists = songs.filter { uri, _ in
             links[uri].map { $0.isComplete && $0.artists.isEmpty } ?? false
@@ -538,6 +550,52 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
             }
         }
         return links
+    }
+
+    /// The songs behind `uris` that the registry doesn't have, each looked up by its ID, a few at
+    /// a time, and registered again so playback has them too (#1116). A lookup that failed
+    /// leaves its song not readable yet; one that found nothing, nowhere.
+    private func songsByID(_ uris: [String]) async throws -> (
+        songs: [(uri: String, song: Song)], notReadableYet: [String], nowhere: [String]
+    ) {
+        guard !uris.isEmpty else { return ([], [], []) }
+        let songByID = songByID
+        let registry = playableRegistry
+        enum Lookup {
+            case found(Song)
+            case nowhere, failed
+        }
+        return try await withThrowingTaskGroup(of: (String, Lookup).self) { group in
+            var waiting = uris.makeIterator()
+            func addNext() {
+                guard !Task.isCancelled, let uri = waiting.next() else { return }
+                group.addTask {
+                    guard let id = AppleMusicItemMapping.songID(fromURI: uri) else { return (uri, .nowhere) }
+                    do {
+                        guard let song = try await songByID(id) else { return (uri, .nowhere) }
+                        registry.register(song, for: uri)
+                        return (uri, .found(song))
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        SpotiglassLog.error(.api, "song lookup by ID failed: \(SpotiglassLog.describe(error))")
+                        return (uri, .failed)
+                    }
+                }
+            }
+            for _ in 0..<Self.songDetailReadsAtOnce { addNext() }
+            var result: (songs: [(uri: String, song: Song)], notReadableYet: [String], nowhere: [String]) = ([], [], [])
+            while let (uri, lookup) = try await group.next() {
+                switch lookup {
+                case .found(let song): result.songs.append((uri, song))
+                case .nowhere: result.nowhere.append(uri)
+                case .failed: result.notReadableYet.append(uri)
+                }
+                addNext()
+            }
+            try Task.checkCancellation()
+            return result
+        }
     }
 
     /// Each song's own artists and album, a few songs at a time. A song whose read failed answers
