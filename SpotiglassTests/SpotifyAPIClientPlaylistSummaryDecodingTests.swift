@@ -224,6 +224,32 @@ final class SpotifyAPIClientPlaylistSummaryDecodingTests: XCTestCase {
         XCTAssertFalse(httpClient.requests.contains { $0.httpMethod == "DELETE" })
     }
 
+    /// The rows were read as A, A, B and both copies of A are removed (the only removal of A Wax
+    /// offers there, #1139). Meanwhile the first A went on another device, so Spotify lists A, B:
+    /// position 1 is B now, and naming the current snapshot would take out a copy that was never
+    /// at a picked position. Nothing is sent (#1140).
+    func testARemovalOfTwoCopiesInARowAfterOneWentElsewhereSendsNothing() async throws {
+        let httpClient = QueueHTTPClient([
+            .json(#"{"snapshot_id": "snapshot-2"}"#),
+            .json(Self.itemsPage(["a", "b"])),
+            .json(#"{"snapshot_id": "snapshot-2"}"#),
+        ])
+        let client = SpotifyAPIClient(
+            tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: httpClient)
+
+        do {
+            try await client.removeTracksFromPlaylist(
+                playlistID: "playlist-1",
+                items: [MusicPlaylistTrackRemoval(uri: "spotify:track:a", positions: [0, 1])],
+                snapshotID: "snapshot-1"
+            )
+            XCTFail("the removal went out")
+        } catch {
+            XCTAssertEqual(error as? MusicPlaylistChangedElsewhere, MusicPlaylistChangedElsewhere())
+        }
+        XCTAssertFalse(httpClient.requests.contains { $0.httpMethod == "DELETE" })
+    }
+
     private static func itemsPage(_ ids: [String]) -> String {
         let items = ids.map { id in
             #"{"is_local": false, "item": {"type": "track", "id": "\#(id)", "name": "\#(id)", "artists": [{"name": "Artist"}], "album": {"name": "Album", "images": []}, "duration_ms": 1000, "explicit": false, "is_playable": true, "uri": "spotify:track:\#(id)"}}"#
