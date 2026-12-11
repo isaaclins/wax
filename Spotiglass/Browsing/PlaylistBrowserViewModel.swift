@@ -245,6 +245,10 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// The artist page each artist named without an ID opens, by name, for the artist links in
     /// song rows (#1060). An artist with no page is remembered too, so it's looked up once.
     var artistPages = LRUDictionary<String, ArtistPageLookup>(capacity: 1_000)
+    /// The artists a song row links, for each credit and read artists seen (#1167): a menu over a
+    /// selection of thousands of read songs works each credit out once, not once a song. Forgotten
+    /// whenever an artist page lookup finishes, which can change what they open.
+    var creditArtistsByCredit = LRUDictionary<SongCreditKey, [SongCreditArtist]>(capacity: 2_000)
     /// Artist names a page lookup is on its way for.
     var artistPageLookupsInFlight: [String: Task<ArtistPageLookup?, Never>] = [:]
     /// The next read of a library that is still arriving (#654).
@@ -470,6 +474,7 @@ final class PlaylistBrowserViewModel: ObservableObject {
         stopSongReads()
         songLinkRetries = LRUDictionary(capacity: songLinkRetries.capacity)
         artistPages = LRUDictionary(capacity: artistPages.capacity)
+        creditArtistsByCredit = LRUDictionary(capacity: creditArtistsByCredit.capacity)
         artistPageLookupsInFlight = [:]
         forgetSavedTrackStates()
         savedAlbumStates = [:]

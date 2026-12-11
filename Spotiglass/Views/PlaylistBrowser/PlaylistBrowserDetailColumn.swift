@@ -89,7 +89,6 @@ struct QueuePanelColumn: View {
                         sourcePlaylistID: nil,
                         onRequestCreatePlaylist: onRequestCreatePlaylist,
                         onRequestLibraryContinuation: onRequestLibraryContinuation,
-                        artistTargetsOverride: items.flatMap(\.artistTapTargets),
                         // Remove from Queue is the queue panel's own item (#628); Add to Queue is
                         // meaningless for a row already in it.
                         copyableURI: items.first?.uri

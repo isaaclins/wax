@@ -599,9 +599,6 @@ struct TrackOpsMenuItems: View {
     let openAlbum: ((AlbumTapTarget) -> Void)?
     /// On an album's own page Go to Album would lead to the page already open (#1049).
     let isOnAlbumPage: Bool
-    /// Queue occurrences retain artist names even when Spotify omitted an ID.
-    /// Other surfaces derive this list from their row's artist references.
-    let artistTargetsOverride: [ArtistTapTarget]?
     /// Adds all playable target rows to the queue. Queue rows leave this nil
     /// because they are already in the queue.
     let addToQueue: ((String) async -> Void)?
@@ -623,7 +620,6 @@ struct TrackOpsMenuItems: View {
         openArtist: ((ArtistTapTarget) -> Void)? = nil,
         openAlbum: ((AlbumTapTarget) -> Void)? = nil,
         isOnAlbumPage: Bool = false,
-        artistTargetsOverride: [ArtistTapTarget]? = nil,
         addToQueue: ((String) async -> Void)? = nil,
         hasPlaybackDevice: Bool = false,
         copyableURI: String? = nil,
@@ -637,7 +633,6 @@ struct TrackOpsMenuItems: View {
         self.openArtist = openArtist
         self.openAlbum = openAlbum
         self.isOnAlbumPage = isOnAlbumPage
-        self.artistTargetsOverride = artistTargetsOverride
         self.addToQueue = addToQueue
         self.hasPlaybackDevice = hasPlaybackDevice
         self.copyableURI = copyableURI
@@ -720,27 +715,38 @@ struct TrackOpsMenuItems: View {
     }
 
     /// The artists of the targets, each once. A song listed without its artists' IDs lists the
-    /// ones read from the song itself once they are known, else the names it came with (#1049).
+    /// ones its row links once the song was read (#1049, #1165): the song's own and each other
+    /// name of its credit, the way its row does; until then the names it came with. Stops once
+    /// there are more than the menu lists, so a selection of thousands of songs isn't walked for
+    /// an item that is left out anyway. A song with the same credit as the one before it adds
+    /// nothing new, so an album's or an artist's songs selected together are looked at once.
     private var artistTargets: [SongArtist] {
         var seen: Set<String> = []
-        let supplied: [SongArtist]
-        if let artistTargetsOverride, let first = targets.first {
-            supplied = artistTargetsOverride.map { SongArtist(target: $0, song: first) }
-        } else {
-            supplied = targets.flatMap { row in
-                Self.artists(
-                    of: row, links: row.artistRefs.isEmpty ? browserViewModel.knownSongLinks(for: row.playableURI) : nil
-                )
-                .map { SongArtist(target: $0, song: row) }
+        var found: [SongArtist] = []
+        func add(_ artist: SongArtist) -> Bool {
+            if seen.insert(artist.id).inserted { found.append(artist) }
+            return found.count <= Self.mostArtistsToOpen
+        }
+        var lastCredit: [SongCreditArtist]?
+        rows: for row in targets {
+            let credit = row.artistRefs.isEmpty ? browserViewModel.knownCreditArtists(for: row) : nil
+            if let credit, !credit.isEmpty {
+                if credit == lastCredit { continue }
+                lastCredit = credit
+            }
+            for target in Self.artists(of: row, credit: credit) where !add(SongArtist(target: target, song: row)) {
+                break rows
             }
         }
-        return supplied.filter { seen.insert($0.id).inserted }
+        return found
     }
 
-    /// The song's artists: with their IDs as listed, else as read from the song, else its names.
-    static func artists(of row: TrackRowViewModel, links: MusicSongLinks?) -> [ArtistTapTarget] {
-        if row.artistRefs.isEmpty, let links, !links.artists.isEmpty {
-            return links.artists
+    /// The song's artists: with their IDs as listed, else those its row links once the song was
+    /// read (an artist found to have no page left out, as the row shows it as plain text: none
+    /// when no artist of the credit has a page), else its names.
+    static func artists(of row: TrackRowViewModel, credit: [SongCreditArtist]?) -> [ArtistTapTarget] {
+        if row.artistRefs.isEmpty, let credit, !credit.isEmpty {
+            return credit.filter(\.isLinked).map(\.target)
         }
         return row.artistTargets
     }

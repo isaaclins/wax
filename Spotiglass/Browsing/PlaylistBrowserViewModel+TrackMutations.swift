@@ -297,8 +297,13 @@ extension PlaylistBrowserViewModel {
     /// anything: `nil` until the song was read (#1060). An artist whose page wasn't looked up yet
     /// is a link, which looks it up when clicked.
     func knownCreditArtists(for row: TrackRowViewModel) -> [SongCreditArtist]? {
-        knownSongLinks(for: row.playableURI).map { links in Self.creditTargets(of: row, links: links).map(creditArtist)
-        }
+        guard let links = knownSongLinks(for: row.playableURI) else { return nil }
+        let key = SongCreditKey(
+            credit: row.subtitle, artistIDs: links.artists.map(\.id), artistNames: links.artists.map(\.name))
+        if let known = creditArtistsByCredit.value(forKey: key) { return known }
+        let artists = Self.creditTargets(of: row, links: links).map(creditArtist)
+        creditArtistsByCredit.setValue(artists, forKey: key)
+        return artists
     }
 
     /// The artists a song row links: the song's own, then each name of its credit the song didn't
@@ -367,7 +372,10 @@ extension PlaylistBrowserViewModel {
         // A sign-out or a service switch meanwhile forgot the lookups on their way.
         guard artistPageLookupsInFlight[key] == lookup else { return }
         artistPageLookupsInFlight[key] = nil
-        if let found { artistPages.setValue(found, forKey: key) }
+        if let found {
+            artistPages.setValue(found, forKey: key)
+            creditArtistsByCredit = LRUDictionary(capacity: creditArtistsByCredit.capacity)
+        }
     }
 
     /// Resolves the missing saved states for a menu's catalog rows. The Liked
@@ -1285,4 +1293,15 @@ extension PlaylistBrowserViewModel {
         try? cache.savePlaylists(playlistsInSidebarOrder(), cachedAt: now())
         invalidateLibraryContinuationCache()
     }
+}
+
+/// A song's credit and the artists its read named: what the artists its row links follow from.
+/// Only compared and hashed, as a key, never read.
+struct SongCreditKey: Hashable {
+    // periphery:ignore
+    let credit: String
+    // periphery:ignore
+    let artistIDs: [String?]
+    // periphery:ignore
+    let artistNames: [String]
 }

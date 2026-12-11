@@ -557,7 +557,6 @@ final class ListDetailViewsTests: XCTestCase {
                     TrackOpsMenuItems(
                         targets: [row], browserViewModel: browserViewModel,
                         openArtist: openArtist,
-                        artistTargetsOverride: [ArtistTapTarget(id: "ar1", name: "Artist")],
                         copyableURI: row.playableURI
                     ).pinnedItemsStore(store)),
                 false
@@ -746,6 +745,104 @@ final class ListDetailViewsTests: XCTestCase {
         try menu.inspect().find(button: "RaiNao").tap()
         XCTAssertEqual(log.artists.map(\.0), [ArtistTapTarget(id: "1116003", name: "RaiNao")])
         XCTAssertNoThrow(try menu.inspect().find(button: "Bad Bunny"))
+    }
+
+    /// A saved song in my real library: Liked Songs lists only its credit, and the song's own read
+    /// names just its first artist ("La Santa" is listed by Bad Bunny alone, credited "Bad Bunny &
+    /// Daddy Yankee"). Its row linked every name of the credit, but the menu took the read's
+    /// artists only, so it kept offering a single Go to Artist, even once the row had looked the
+    /// other names up (#1165).
+    func testASongWhoseReadNamesOneOfItsCreditedArtistsOffersEachOfThem() async throws {
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        api.songLinksHandler = { _ in
+            MusicSongLinks(
+                artists: [ArtistTapTarget(id: nil, name: "Bad Bunny")],
+                album: AlbumTapTarget(id: "l.album", name: "Nadie Sabe"))
+        }
+        let browser = browser(api)
+        let song = savedAppleMusicSong(
+            id: "i.trio", artists: ["Bad Bunny, Daddy Yankee & Arcángel"], album: "Nadie Sabe")
+        let log = NavigationLog()
+
+        // Before the song was read, its menu has only what the list said: the credit, once.
+        let early = songMenu([song], browser: browser, log: log)
+        ViewTestHost.host(early)
+        XCTAssertNoThrow(try early.inspect().find(button: SpotiglassL10n.string("browser.track.openArtist")))
+
+        browser.prepareTrackMenus(for: [song])
+        _ = await browser.songLinks(for: song.playableURI!)
+
+        let menu = songMenu([song], browser: browser, log: log)
+        ViewTestHost.host(menu)
+        XCTAssertThrowsError(
+            try menu.inspect().find(button: SpotiglassL10n.string("browser.track.openArtist")),
+            "a song by three artists still offers a single Go to Artist")
+        XCTAssertNoThrow(try menu.inspect().find(button: "Bad Bunny"))
+        XCTAssertNoThrow(try menu.inspect().find(button: "Arcángel"))
+        try menu.inspect().find(button: "Daddy Yankee").tap()
+        XCTAssertEqual(log.artists.map(\.0), [ArtistTapTarget(id: nil, name: "Daddy Yankee")])
+        XCTAssertEqual(log.artists.map(\.1), [song.id])
+
+        // The row looks each name up for its links; the menu then opens the pages it found, and
+        // leaves out a name that has none, as the row shows it as plain text.
+        _ = await browser.creditArtists(for: song) { name in
+            ["Bad Bunny": "1126808565", "Daddy Yankee": "1203816"][name]
+        }
+        let looked = songMenu([song], browser: browser, log: log)
+        ViewTestHost.host(looked)
+        try looked.inspect().find(button: "Daddy Yankee").tap()
+        XCTAssertEqual(log.artists.last?.0, ArtistTapTarget(id: "1203816", name: "Daddy Yankee"))
+        XCTAssertThrowsError(try looked.inspect().find(button: "Arcángel"), "a name with no artist page opens nothing")
+        XCTAssertEqual(api.songLinksRequestedURIs, [song.playableURI!], "opening the menu again reads nothing")
+    }
+
+    /// A song whose credited artists were all looked up and none has a page: its row shows the
+    /// names as plain text, so its menu has no Go to Artist that would open nothing (#1165).
+    func testASongWhoseCreditedArtistsHaveNoPageOffersNoGoToArtist() async throws {
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        api.songLinksHandler = { _ in
+            MusicSongLinks(artists: [ArtistTapTarget(id: nil, name: "Mira")], album: nil)
+        }
+        let browser = browser(api)
+        let song = savedAppleMusicSong(id: "i.duo", artists: ["Mira & Ostro"], album: nil)
+        _ = await browser.creditArtists(for: song) { _ in nil }
+
+        let menu = songMenu([song], browser: browser, log: NavigationLog())
+        ViewTestHost.host(menu)
+        XCTAssertThrowsError(try menu.inspect().find(button: SpotiglassL10n.string("browser.track.openArtist")))
+        XCTAssertThrowsError(try menu.inspect().find(button: "Mira"))
+        XCTAssertThrowsError(try menu.inspect().find(button: "Mira & Ostro"))
+    }
+
+    /// A selection of read songs lists each artist of every credit once, whether songs next to
+    /// each other share a credit or not (#1165): an album's songs selected together, then one by
+    /// someone else, then the album's again.
+    func testASelectionOfReadSongsListsEachCreditsArtistsOnce() async throws {
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        api.songLinksHandler = { uri in
+            uri.hasSuffix("solo")
+                ? MusicSongLinks(artists: [ArtistTapTarget(id: nil, name: "Ostro")], album: nil)
+                : MusicSongLinks(artists: [ArtistTapTarget(id: nil, name: "Mira")], album: nil)
+        }
+        let browser = browser(api)
+        let songs = [
+            savedAppleMusicSong(id: "i.a1", artists: ["Mira & Lune"], album: nil),
+            savedAppleMusicSong(id: "i.a2", artists: ["Mira & Lune"], album: nil),
+            savedAppleMusicSong(id: "i.solo", artists: ["Ostro"], album: nil),
+            savedAppleMusicSong(id: "i.a3", artists: ["Mira & Lune"], album: nil),
+        ]
+        await browser.readSongLinks(songs.compactMap(\.playableURI))
+        let log = NavigationLog()
+
+        let menu = songMenu(songs, browser: browser, log: log)
+        ViewTestHost.host(menu)
+        for name in ["Mira", "Lune", "Ostro"] {
+            XCTAssertEqual(
+                try menu.inspect().findAll(ViewType.Button.self, where: { try $0.labelView().text().string() == name })
+                    .count, 1, name)
+        }
+        try menu.inspect().find(button: "Ostro").tap()
+        XCTAssertEqual(log.artists.map(\.1), [songs[2].id])
     }
 
     /// Liked Songs is where Apple Music lists saved songs without IDs, but it skipped the menus'
