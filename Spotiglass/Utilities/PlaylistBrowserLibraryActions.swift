@@ -72,6 +72,20 @@ enum PlaylistBrowserLibraryActions {
         return order
     }
 
+    /// Where in the pins store (`pinnedIDs`, in order) a pin dropped at Library row `index` of
+    /// `rows` goes: before the first pin at or under that slot, or after every pin when none is.
+    static func pinnedStoreIndex(
+        forLibraryRow index: Int,
+        in rows: [LibrarySidebarRow],
+        pinnedIDs: [String]
+    ) -> Int {
+        let slot = max(0, min(index, rows.count))
+        for case .pinned(let item) in rows[slot...] {
+            if let storeIndex = pinnedIDs.firstIndex(of: item.id) { return storeIndex }
+        }
+        return pinnedIDs.count
+    }
+
     static func playlistSummaryFromRow(_ row: PlaylistRowViewModel) -> MusicPlaylistSummary {
         MusicPlaylistSummary(
             id: row.id,

@@ -150,7 +150,17 @@ extension PlaylistBrowserView {
     func pinDroppedTransfers(_ transfers: [PinnedItemTransfer], atLibraryRow row: Int) -> Bool {
         let rowsBefore = libraryRows
         let pinnedBefore = Set(pinnedStore.items.map(\.id))
-        guard pinDroppedTransfers(transfers) else { return false }
+        // Pinned straight into the slot (before the first pin under it), so the store's order is
+        // right as it is made: applying the row order below then changes nothing and the pins
+        // file isn't written a second time inside the drop.
+        var storeIndex = PlaylistBrowserLibraryActions.pinnedStoreIndex(
+            forLibraryRow: row, in: rowsBefore, pinnedIDs: pinnedStore.items.map(\.id))
+        var pinnedAny = false
+        for transfer in transfers where pinnedStore.pin(transfer.item, at: storeIndex) {
+            pinnedAny = true
+            storeIndex += 1
+        }
+        guard pinnedAny else { return false }
         let newIDs = visiblePinnedLibraryItems.map(\.id).filter { !pinnedBefore.contains($0) }
         libraryRowOrder = PlaylistBrowserLibraryActions.libraryRowOrder(
             inserting: newIDs, at: row, into: rowsBefore)

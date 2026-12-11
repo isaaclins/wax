@@ -116,6 +116,29 @@ final class PlaylistBrowserLibraryActionsTests: XCTestCase {
         )
     }
 
+    /// #1147: a gap drop pins into the store where the slot is, before the first pin under it,
+    /// so the store's order already matches the rows and isn't rewritten inside the drop.
+    func testGapDropPinsIntoTheStoreBeforeThePinUnderTheSlot() {
+        let pinA = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p1", name: "One"))
+        let pinB = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p2", name: "Two"))
+        let rows: [LibrarySidebarRow] = [.home, .pinned(pinB), .pinned(pinA)]
+        let storeIDs = [pinA.id, pinB.id]
+
+        // Under Home, above Two: before Two in the store, whatever its own order.
+        XCTAssertEqual(
+            PlaylistBrowserLibraryActions.pinnedStoreIndex(forLibraryRow: 1, in: rows, pinnedIDs: storeIDs), 1)
+        // Above Home: Home isn't a pin, so the first pin under it decides.
+        XCTAssertEqual(
+            PlaylistBrowserLibraryActions.pinnedStoreIndex(forLibraryRow: 0, in: rows, pinnedIDs: storeIDs), 1)
+        XCTAssertEqual(
+            PlaylistBrowserLibraryActions.pinnedStoreIndex(forLibraryRow: 2, in: rows, pinnedIDs: storeIDs), 0)
+        // Under the last row, or a slot past the end: after every pin.
+        XCTAssertEqual(
+            PlaylistBrowserLibraryActions.pinnedStoreIndex(forLibraryRow: 3, in: rows, pinnedIDs: storeIDs), 2)
+        XCTAssertEqual(
+            PlaylistBrowserLibraryActions.pinnedStoreIndex(forLibraryRow: 9, in: rows, pinnedIDs: storeIDs), 2)
+    }
+
     func testLibraryRowOrderAfterSyncKeepsNewPinsAboveTrailingHome() {
         let synced = PlaylistBrowserLibraryActions.libraryRowOrderAfterSync(
             existing: ["pinned:a", LibrarySidebarOrder.homeToken],
