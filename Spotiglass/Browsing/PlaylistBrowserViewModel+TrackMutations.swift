@@ -724,6 +724,11 @@ extension PlaylistBrowserViewModel {
             // Songs a removal that stopped part way took out made a new snapshot too.
             rememberSnapshotID(
                 (error as? MusicLibraryPartialEditError)?.snapshotID, playlistID: sourcePlaylistID)
+            // Some of the songs may have left the source: until a read replaces its rows, nothing
+            // counts positions from them, also when the reload below fails (#1132).
+            if error is MusicLibraryPartialEditError || Self.mayStillGoThrough(error) {
+                playlistsAwaitingServiceRead.insert(sourcePlaylistID)
+            }
             invalidateTracksCache(playlistID: sourcePlaylistID)
             invalidateTracksCache(playlistID: destinationPlaylistID)
             await refreshCurrentPlaylistMutationDetail(

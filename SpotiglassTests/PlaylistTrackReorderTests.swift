@@ -794,6 +794,11 @@ final class PlaylistTrackReorderTests: XCTestCase {
 
         XCTAssertEqual(shownTitles(viewModel), ["One", "Two", "Three", "Four"])
         XCTAssertTrue(viewModel.holdsEdits(of: "pl1"))
+        // The page says it couldn't read the playlist, with Retry, so edits doing nothing are explained.
+        guard case .staleCache(_, let readFailure?) = viewModel.detailState else {
+            return XCTFail("the held page doesn't say the playlist couldn't be read")
+        }
+        XCTAssertTrue(readFailure.canRetry)
         api.reorderError = nil
         let reordersSoFar = api.reorders.count
         await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 4, inPlaylist: "pl1")
@@ -838,6 +843,40 @@ final class PlaylistTrackReorderTests: XCTestCase {
 
         await viewModel.refreshCurrentPlaylistMutationDetail(for: ["pl1"])
         XCTAssertEqual(shownTitles(viewModel), ["Two", "Three", "Four"])
+        XCTAssertFalse(viewModel.holdsEdits(of: "pl1"))
+    }
+
+    /// A Move took one of two songs out of the source and stopped, and the reload of the source
+    /// failed, showing the songs read last: no Delete, drop or Move goes out from those rows once
+    /// the Move is done, until a read has replaced them (#1132).
+    func testAMoveWhoseSourceRemovalStopsPartwaySendsNothingFromTheGuessedRows() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist, .reorderPlaylistTracks]
+        api.removeError = MusicLibraryPartialEditError(
+            step: "remove from playlist", completed: 1, total: 2,
+            underlying: AppleMusicLibraryEditError.musicControlDenied)
+        api.namesAfterFailure = ["Two", "Three"]
+        let viewModel = await makeViewModel(api)
+        api.lastRead = try await api.playlistTracks(playlistID: "pl1", limit: 50, maxPages: 1)
+        api.failingReads = 1
+
+        let rows = shownRows(viewModel)
+        await viewModel.moveRowsBetweenPlaylists([rows[0], rows[3]], from: "pl1", to: "pl2", destinationName: "Other")
+
+        XCTAssertEqual(api.adds.count, 1)
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Two", "Three", "Four"])
+        XCTAssertTrue(viewModel.holdsEdits(of: "pl1"))
+        api.removeError = nil
+        let guessed = shownRows(viewModel)
+        await viewModel.removeRowsFromPlaylist([guessed[1]], playlistID: "pl1", playlistName: "Spotiglass test")
+        await viewModel.moveTracks(rowIDs: [guessed[3].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.moveRowsBetweenPlaylists([guessed[2]], from: "pl1", to: "pl2", destinationName: "Other")
+        XCTAssertTrue(api.removals.isEmpty, "a removal went out from the guessed rows")
+        XCTAssertTrue(api.reorders.isEmpty, "a drop went out from the guessed rows")
+        XCTAssertEqual(api.adds.count, 1, "a Move went out from the guessed rows")
+
+        await viewModel.refreshCurrentPlaylistMutationDetail(for: ["pl1"])
+        XCTAssertEqual(shownTitles(viewModel), ["Two", "Three"])
         XCTAssertFalse(viewModel.holdsEdits(of: "pl1"))
     }
 
@@ -1356,6 +1395,12 @@ private final class ReorderMockAPI: MusicBrowsingProvider, @unchecked Sendable {
         removals += items
         let gone = Set(items.flatMap(\.positions))
         names = names.enumerated().filter { !gone.contains($0.offset) }.map(\.element)
+        return nil
+    }
+
+    private(set) var adds: [[String]] = []
+    func addTracksToPlaylist(playlistID: String, uris: [String]) async throws -> String? {
+        adds.append(uris)
         return nil
     }
 

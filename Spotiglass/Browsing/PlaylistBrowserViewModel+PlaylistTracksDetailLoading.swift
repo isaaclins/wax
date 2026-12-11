@@ -130,8 +130,9 @@ extension PlaylistBrowserViewModel {
             }
             invalidateLibraryContinuationCache()
             guard session == detailSession else { return }
-            // The service's songs replace whatever the page showed before (#1132).
-            playlistsAwaitingServiceRead.remove(playlist.id)
+            // The service's songs replace whatever the page showed before (#1132), unless the read
+            // crossed an edit and may list the order from before it.
+            if !crossed { playlistsAwaitingServiceRead.remove(playlist.id) }
             if tracks.isEmpty {
                 detailState = .empty(LocalizedText(SpotiglassL10n.string("browser.noTracks.emptyPlaylist")))
             } else {
