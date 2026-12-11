@@ -642,8 +642,6 @@ final class LyricsPopOutTests: XCTestCase {
             takesClicks: true
         )
         waitUntilReady(lyrics)
-        // AppKit hands clicks only to a window on screen (this one, off to the side of it).
-        window.orderFrontRegardless()
         let sizes = LyricsPopOutSizeStore.shared
         let content = try XCTUnwrap(window.contentView)
         // In the window, origin bottom left, where the glass hangs from the top of the content.
@@ -665,11 +663,13 @@ final class LyricsPopOutTests: XCTestCase {
                         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                         context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
                 else { return XCTFail("no \(type) event") }
-                // Through the app's queue, as a mouse sends it: AppKit finds the view under the press.
-                NSApp.postEvent(event, atStart: false)
-                while let next = NSApp.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) {
-                    NSApp.sendEvent(next)
-                }
+                // Handed to the app as its run loop hands a mouse event on: the app's event monitors,
+                // the edges' among them, see it first, then the window finds the view under it. Not
+                // posted to the app's queue: nothing in a test hands queued mouse events on but a
+                // loop like the one this used to run, and on a busy machine an event could miss that
+                // loop and sit there, the drag never reaching the edge (#1151). Straight in, it
+                // doesn't matter which window is in front either: this one is never on screen.
+                NSApp.sendEvent(event)
                 at = screen
             }
             AppKitTestSupport.settle()
@@ -843,7 +843,9 @@ final class LyricsPopOutTests: XCTestCase {
             LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
             size: LyricsPopOutSize.medium.glassSize
         )
-        window.orderFrontRegardless()
+        // Left off screen: the edge handling gets the events straight, and nothing but the drag
+        // has a reason to move a window no one can see (ordered on screen, it once ended up on a
+        // display mid-test, #1151).
         let sizes = LyricsPopOutSizeStore.shared
         let content = try XCTUnwrap(window.contentView)
         let handles = try XCTUnwrap(
