@@ -779,6 +779,68 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertFalse(viewModel.holdsEdits(of: "pl1"))
     }
 
+    /// Music didn't answer a drop in time and may still carry it out, and the playlist couldn't be
+    /// read after it: the old order back on screen may not be the playlist's, so no drop or removal
+    /// goes out from it until a read has replaced the rows (#1132).
+    func testADropMusicMayStillCarryOutWhoseReadFailsSendsNothingUntilThePlaylistIsRead() async {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist, .reorderPlaylistTracks]
+        api.reorderError = AppleMusicLibraryEditError.musicStillBusy
+        api.namesAfterFailure = ["Four", "One", "Two", "Three"]
+        let viewModel = await makeViewModel(api)
+        api.failingReads = 1
+
+        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Two", "Three", "Four"])
+        XCTAssertTrue(viewModel.holdsEdits(of: "pl1"))
+        api.reorderError = nil
+        let reordersSoFar = api.reorders.count
+        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 4, inPlaylist: "pl1")
+        await viewModel.removeRowsFromPlaylist(
+            [shownRows(viewModel)[0]], playlistID: "pl1", playlistName: "Spotiglass test")
+        XCTAssertEqual(api.reorders.count, reordersSoFar, "a drop went out from the guessed order")
+        XCTAssertTrue(api.removals.isEmpty, "a removal went out from the guessed order")
+
+        await viewModel.refreshCurrentPlaylistMutationDetail(for: ["pl1"])
+        XCTAssertEqual(shownTitles(viewModel), ["Four", "One", "Two", "Three"])
+        XCTAssertFalse(viewModel.holdsEdits(of: "pl1"))
+    }
+
+    /// Music didn't answer a removal in time and may still carry it out, and the playlist couldn't
+    /// be read after it: the songs put back may be gone, so nothing counts from them (#1132). A
+    /// removal that failed outright and changed nothing keeps taking edits.
+    func testARemovalMusicMayStillCarryOutWhoseReadFailsSendsNothingFromThePutBackRows() async {
+        let api = ReorderMockAPI()
+        api.edits = [.removeFromPlaylist, .reorderPlaylistTracks]
+        api.removeError = AppleMusicLibraryEditError.musicUnavailable
+        let viewModel = await makeViewModel(api)
+        api.failingReads = 1
+        await viewModel.removeRowsFromPlaylist(
+            [shownRows(viewModel)[0]], playlistID: "pl1", playlistName: "Spotiglass test")
+        XCTAssertFalse(viewModel.holdsEdits(of: "pl1"), "a removal that changed nothing holds edits")
+
+        api.removeError = AppleMusicLibraryEditError.musicStillBusy
+        api.namesAfterFailure = ["Two", "Three", "Four"]
+        api.failingReads = 1
+        await viewModel.removeRowsFromPlaylist(
+            [shownRows(viewModel)[0]], playlistID: "pl1", playlistName: "Spotiglass test")
+
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Two", "Three", "Four"])
+        XCTAssertTrue(viewModel.holdsEdits(of: "pl1"))
+        api.removeError = nil
+        let removalsSoFar = api.removals.count
+        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.removeRowsFromPlaylist(
+            [shownRows(viewModel)[1]], playlistID: "pl1", playlistName: "Spotiglass test")
+        XCTAssertTrue(api.reorders.isEmpty, "a drop went out from the put-back rows")
+        XCTAssertEqual(api.removals.count, removalsSoFar, "a removal went out from the put-back rows")
+
+        await viewModel.refreshCurrentPlaylistMutationDetail(for: ["pl1"])
+        XCTAssertEqual(shownTitles(viewModel), ["Two", "Three", "Four"])
+        XCTAssertFalse(viewModel.holdsEdits(of: "pl1"))
+    }
+
     /// One song removed, and meanwhile the rest went on another device: the service has none left,
     /// so the page shows the empty playlist instead of the songs that are gone.
     func testARemovalShowsTheEmptyPlaylistWhenTheRestWentElsewhere() async throws {

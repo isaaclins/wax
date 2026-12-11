@@ -289,7 +289,11 @@ extension PlaylistBrowserViewModel {
             // have found changes: the list is read again, in place, as after a failed reorder, so
             // the next try counts in the playlist as it is now. Offline the read fails and the rows
             // stay; a page that didn't show the rows loads again when the playlist changed elsewhere.
-            if await showServiceOrder(playlistID: playlistID) != .shown, error is MusicPlaylistChangedElsewhere {
+            let read = await showServiceOrder(playlistID: playlistID)
+            // Music answered too late to say whether the removal went through: rows put back on
+            // screen may list songs it took, so nothing counts from them until a read (#1132).
+            if read == .failed, Self.mayStillGoThrough(error) { playlistsAwaitingServiceRead.insert(playlistID) }
+            if read != .shown, error is MusicPlaylistChangedElsewhere {
                 playlistsSavingRemoval.remove(playlistID)
                 await refreshCurrentPlaylistMutationDetail(for: [playlistID])
                 return
@@ -434,6 +438,12 @@ extension PlaylistBrowserViewModel {
         isSavingEdit(of: playlistID) || playlistsAwaitingServiceRead.contains(playlistID)
     }
 
+    /// Whether a failed edit may still have changed the playlist: Music didn't answer in time and
+    /// may carry out the rest after the error (#411), so the rows on screen are a guess (#1132).
+    static func mayStillGoThrough(_ error: Error) -> Bool {
+        error as? AppleMusicLibraryEditError == .musicStillBusy
+    }
+
     /// Whether a Move out of `playlistID` still waits for its songs to leave it (#1123). Not part
     /// of ``isSavingEdit(of:)``: the Move reads the playlist again itself once they're out, and
     /// that read has to be shown.
@@ -556,7 +566,11 @@ extension PlaylistBrowserViewModel {
             // have found changes: the list is read again, in place, so the screen and every later
             // drag count from the service's order. Offline the read fails and the rows stay back.
             playlistsWithReadLeftOut.remove(playlistID)
-            await showServiceOrder(playlistID: playlistID)
+            if await showServiceOrder(playlistID: playlistID) == .failed, Self.mayStillGoThrough(error) {
+                // Music answered too late to say how far the moves got: the order on screen may
+                // not be the playlist's, so nothing counts from it until a read (#1132).
+                playlistsAwaitingServiceRead.insert(playlistID)
+            }
         }
     }
 
