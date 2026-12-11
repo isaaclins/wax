@@ -108,6 +108,9 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
         var removeSavedTracksCalls: [[String]] = []
         var savedTrackStatusesCalls: [[String]] = []
         var otherSavedTrackIDs: [String: Set<String>] = [:]
+        var keptSongs: [[String]] = []
+        var otherIDsOfListedSongs: Set<String> = []
+        var currentSnapshotIDs: [String: String] = [:]
         var onPlaylistTracksInvocation: ((String) -> Void)?
         var onCurrentUserPlaylistsInvocation: (() async -> Void)?
         var recentlyPlayedHandler: ((Int) async throws -> [MusicTrack])?
@@ -166,6 +169,33 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
     var otherSavedTrackIDs: [String: Set<String>] {
         get { locked { $0.otherSavedTrackIDs } }
         set { locked { $0.otherSavedTrackIDs = newValue } }
+    }
+
+    /// The songs each read before an add was told are about to go in.
+    var keptSongs: [[String]] { locked { $0.keptSongs } }
+    /// The other IDs the read before an add reports for the playlist's songs.
+    var otherIDsOfListedSongs: Set<String> {
+        get { locked { $0.otherIDsOfListedSongs } }
+        set { locked { $0.otherIDsOfListedSongs = newValue } }
+    }
+
+    /// The snapshot each playlist has on the service now; none answers `nil`, like Apple Music.
+    var currentSnapshotIDs: [String: String] {
+        get { locked { $0.currentSnapshotIDs } }
+        set { locked { $0.currentSnapshotIDs = newValue } }
+    }
+
+    func currentSnapshotID(playlistID: String) async throws -> String? {
+        locked { $0.currentSnapshotIDs[playlistID] }
+    }
+
+    func playlistRowsForAdd(playlistID: String, limit: Int, maxPages: Int, adding: [String]) async throws
+        -> (rows: [MusicPlaylistTrackItem], otherIDs: Set<String>)
+    {
+        locked { $0.keptSongs.append(adding) }
+        // A service stops at the rows asked for.
+        let rows = try await playlistTracks(playlistID: playlistID, limit: limit, maxPages: maxPages)
+        return (Array(rows.prefix(limit * maxPages)), otherIDsOfListedSongs)
     }
 
     func otherSavedTrackIDs(ids: [String]) -> [String: Set<String>] {

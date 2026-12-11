@@ -303,7 +303,7 @@ extension SpotifyAPIClient {
         return after
     }
 
-    private func playlistSnapshotID(_ playlistID: String) async throws -> String? {
+    func playlistSnapshotID(_ playlistID: String) async throws -> String? {
         let response: SpotifyPlaylistMutationResponse = try await send(
             path: "/v1/playlists/\(playlistID)",
             queryItems: [URLQueryItem(name: "fields", value: "snapshot_id")]

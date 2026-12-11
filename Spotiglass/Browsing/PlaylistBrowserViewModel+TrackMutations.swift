@@ -462,9 +462,10 @@ extension PlaylistBrowserViewModel {
         selectLeftOut: (@MainActor ([TrackRowViewModel]) -> Bool)? = nil
     ) async {
         let session = detailSession
+        let mutationRows = playlistMutationRows(for: rows)
         await addToPlaylist(uris: playableURIs(for: rows), playlistID: playlistID, playlistName: playlistName) {
-            completed in
-            let leftOut = Array(playlistMutationRows(for: rows).dropFirst(completed))
+            notAdded in
+            let leftOut = notAdded.map { mutationRows[$0] }
             return selectLeftOut.map { $0(leftOut) }
                 ?? selectRowsLeftOut(leftOut, removedPositions: [], session: session)
         }
@@ -534,31 +535,75 @@ extension PlaylistBrowserViewModel {
         return true
     }
 
-    /// `selectLeftOut` gets how many songs went in after an add stopped part way, and returns
-    /// whether the ones that didn't are selected now.
+    /// `selectLeftOut` gets the positions in `uris` of the songs that didn't go in after an add
+    /// stopped part way, and returns whether they are selected now.
+    ///
+    /// Songs the playlist already has are asked about first, once for all of them: Add Anyway
+    /// sends them too, Skip leaves them out, and the note counts both (#1137). Before, a drop or
+    /// Add to Playlist put a second copy in without a word.
     private func addToPlaylist(
-        uris: [String], playlistID: String, playlistName: String,
-        selectLeftOut: (Int) -> Bool
+        uris requested: [String], playlistID: String, playlistName: String,
+        selectLeftOut: ([Int]) -> Bool
     ) async {
-        guard !uris.isEmpty else {
+        guard !requested.isEmpty else {
             trackMutationToast = .done(LocalizedText(SpotiglassL10n.string("playlist.mutation.noEligibleTracks")))
             return
         }
         guard !playlistID.isEmpty else { return }
         guard await ensureEditAllowed(.addToPlaylist) else { return }
+        let account = libraryArrivalGeneration
+        // The playlist is read before anything goes in, which takes a while for a long one: a line
+        // says at once that the add arrived, until the question or the result replaces it.
+        let target = shownPlaylistName(playlistID: playlistID, given: playlistName)
+        let adding = ToastMessage.done(
+            LocalizedText(
+                SpotiglassL10n.format("playlist.mutation.addingToPlaylist", Int64(requested.count), target.string)))
+        let duplicates = await positionsAlreadyIn(playlistID: playlistID, of: requested) {
+            self.trackMutationToast = adding
+        }
+        // Signed out or switched services during the read: this add belongs to the old account.
+        guard account == libraryArrivalGeneration else { return }
+        // Stopped during the read: it can't tell what the playlist has, so nothing goes in.
+        guard !Task.isCancelled else {
+            if trackMutationToast == adding { trackMutationToast = nil }
+            return
+        }
+        var sending = Array(requested.indices)
+        var skipped = 0
+        if !duplicates.isEmpty {
+            // The question takes over from "Adding…" (an album drop's too): nothing is being added
+            // while it waits. An error from something else stays until it goes by itself.
+            if trackMutationToast?.isFailure != true { trackMutationToast = nil }
+            let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
+            switch await askAboutDuplicates(count: duplicates.count, of: requested.count, playlistName: name) {
+            case .cancel:
+                return
+            case .addAnyway:
+                break
+            case .skip:
+                sending.removeAll(where: duplicates.contains)
+                skipped = duplicates.count
+            }
+        }
+        guard !sending.isEmpty else {
+            let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
+            trackMutationToast = .done(
+                LocalizedText(
+                    SpotiglassL10n.format("playlist.mutation.allDuplicatesSkipped", Int64(skipped), name.string)))
+            return
+        }
+        let uris = sending.map { requested[$0] }
+        let addedAgain = skipped == 0 ? duplicates.count : 0
         do {
             rememberSnapshotID(
                 try await api.addTracksToPlaylist(playlistID: playlistID, uris: uris), playlistID: playlistID)
             invalidateTracksCache(playlistID: playlistID)
             adjustSidebarTrackCountAfterEdit(playlistID: playlistID, by: uris.count)
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
+            let count = uris.count
             trackMutationToast = .done(
                 LocalizedText(
-                    SpotiglassL10n.format(
-                        "playlist.mutation.addedToPlaylist",
-                        Int64(uris.count),
-                        name.string
-                    )))
+                    Self.addedNote(count: count, playlistName: name.string, skipped: skipped, addedAgain: addedAgain)))
         } catch let partial as MusicLibraryPartialEditError {
             // The songs that went in stay in; the playlist shows them now (#596).
             logPartialEdit(partial, playlistID: playlistID)
@@ -569,7 +614,7 @@ extension PlaylistBrowserViewModel {
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
             // No "try again": sending the same songs again would add the first ones twice. The
             // ones that didn't go in stay selected instead, so adding again finishes it (#711).
-            let selected = selectLeftOut(partial.completed)
+            let selected = selectLeftOut(Array(sending.dropFirst(partial.completed)))
             trackMutationToast = Self.failureToast(
                 partial, while: "adding songs to a playlist",
                 SpotiglassL10n.format(
@@ -582,6 +627,95 @@ extension PlaylistBrowserViewModel {
         } catch {
             trackMutationToast = Self.failureToast(error, operation: .addToPlaylist)
         }
+    }
+
+    /// The note after an add: how many went in, and how many of them the playlist had already
+    /// or how many it had that were left out (#1137).
+    static func addedNote(count: Int, playlistName: String, skipped: Int, addedAgain: Int) -> String {
+        let added = SpotiglassL10n.format("playlist.mutation.addedToPlaylist", Int64(count), playlistName)
+        let detail: String
+        if skipped > 0 {
+            detail = SpotiglassL10n.format("playlist.mutation.skippedDuplicates", Int64(skipped))
+        } else if addedAgain > 0 {
+            detail = SpotiglassL10n.format("playlist.mutation.addedAgain", Int64(addedAgain))
+        } else {
+            return added
+        }
+        return SpotiglassL10n.format("playlist.mutation.noteWithDetail", added, detail)
+    }
+
+    /// The positions in `uris` of songs `playlistID` already lists, under the same ID or another
+    /// one the service knows the song by (Apple Music: its catalog and its library ID). Saved rows
+    /// count only when they were saved under the snapshot the service names now (one small
+    /// request), as the playlist may have changed in another app or on another device since;
+    /// otherwise the whole playlist is read. A read that fails finds none: the add goes ahead as
+    /// before rather than not at all. `beforeRead` runs before anything goes to the service.
+    private func positionsAlreadyIn(
+        playlistID: String, of uris: [String], beforeRead: () -> Void
+    ) async -> Set<Int> {
+        guard playlistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID else { return [] }
+        let ids = uris.map(LibraryEditableTrackURI.trackID)
+        // The songs' other IDs as known before the read, and again after it: the read can push
+        // some out of what the service remembers, and it can teach it others (a row naming the
+        // catalog ID of the song it lists).
+        var others = api.otherSavedTrackIDs(ids: ids.compactMap { $0 })
+        beforeRead()
+        // try?: without the current snapshot the saved rows can't be trusted; the whole read follows.
+        if let current = try? await api.currentSnapshotID(playlistID: playlistID),
+            // try?: an unreadable cache entry is a miss; the rows are read from the service below.
+            let saved = try? cache.loadTracksIgnoringAge(playlistID: playlistID, snapshotID: current)
+        {
+            return Self.positions(of: ids, others: others, in: saved, otherIDs: [])
+        }
+        // To the end of the playlist: a song past a cut-off would go in again without a question.
+        guard
+            // try?: a failed read only means the add can't tell what the playlist has: it goes ahead.
+            let read = try? await api.playlistRowsForAdd(
+                playlistID: playlistID, limit: Self.duplicateCheckPageSize, maxPages: Self.duplicateCheckMaxPages,
+                adding: uris)
+        else { return [] }
+        others.merge(api.otherSavedTrackIDs(ids: ids.compactMap { $0 })) { $0.union($1) }
+        return Self.positions(of: ids, others: others, in: read.rows, otherIDs: read.otherIDs)
+    }
+
+    /// The positions of `ids` among `rows`, by their own ID or one of `others` (a song's other
+    /// IDs), with `otherIDs` the rows' songs also go by.
+    private static func positions(
+        of ids: [String?], others: [String: Set<String>], in rows: [MusicPlaylistTrackItem], otherIDs: Set<String>
+    ) -> Set<Int> {
+        let listed = Set(
+            TrackRowViewModel.numberedPlaylistRows(rows).compactMap { LibraryEditableTrackURI.trackID($0.playableURI) }
+        ).union(otherIDs)
+        guard !listed.isEmpty else { return [] }
+        return Set(
+            ids.indices.filter { index in
+                guard let id = ids[index] else { return false }
+                return listed.contains(id) || !(others[id] ?? []).isDisjoint(with: listed)
+            })
+    }
+
+    /// The duplicate check reads up to 100,000 songs, past any playlist Spotify (10,000) or the
+    /// Music app keeps in practice; a longer one is checked over its first 100,000 (#1137).
+    static let duplicateCheckPageSize = 50
+    static let duplicateCheckMaxPages = 2_000
+
+    /// Shows the question and waits for its answer. A question still showing is answered Cancel:
+    /// only one shows at a time.
+    private func askAboutDuplicates(count: Int, of total: Int, playlistName: LocalizedText) async
+        -> PendingDuplicateAdd.Choice
+    {
+        pendingDuplicateAdd?.answer(.cancel)
+        return await withCheckedContinuation { continuation in
+            pendingDuplicateAdd = PendingDuplicateAdd(
+                duplicateCount: count, totalCount: total, playlistName: playlistName, continuation: continuation)
+        }
+    }
+
+    /// The alert's answer. `pending` is the question it showed: SwiftUI clears
+    /// ``pendingDuplicateAdd`` itself when it dismisses the alert.
+    func answerDuplicateAdd(_ pending: PendingDuplicateAdd, _ choice: PendingDuplicateAdd.Choice) {
+        if pendingDuplicateAdd === pending { pendingDuplicateAdd = nil }
+        pending.answer(choice)
     }
 
     func moveRowsBetweenPlaylists(
@@ -1330,4 +1464,46 @@ struct SongCreditKey: Hashable {
     let artistIDs: [String?]
     // periphery:ignore
     let artistNames: [String]
+}
+
+/// An add to a playlist that already has some of its songs, waiting for the user's answer
+/// (#1137). Whatever happens to the question, the add hears back once: a question nobody
+/// answered, dropped with a switch of service or replaced by a newer one, cancels the add.
+final class PendingDuplicateAdd: Identifiable {
+    enum Choice {
+        /// Add every song, a second copy of the ones the playlist has.
+        case addAnyway
+        /// Add only the songs the playlist doesn't have yet.
+        case skip
+        /// Add nothing.
+        case cancel
+    }
+
+    let duplicateCount: Int
+    let totalCount: Int
+    let playlistName: LocalizedText
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Choice, Never>?
+
+    init(
+        duplicateCount: Int, totalCount: Int, playlistName: LocalizedText,
+        continuation: CheckedContinuation<Choice, Never>
+    ) {
+        self.duplicateCount = duplicateCount
+        self.totalCount = totalCount
+        self.playlistName = playlistName
+        self.continuation = continuation
+    }
+
+    deinit {
+        continuation?.resume(returning: .cancel)
+    }
+
+    func answer(_ choice: Choice) {
+        let waiting = lock.withLock {
+            defer { continuation = nil }
+            return continuation
+        }
+        waiting?.resume(returning: choice)
+    }
 }

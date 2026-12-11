@@ -8,4 +8,8 @@ extension SpotifyAPIClient: MusicBrowsingProvider {
     /// Spotify's own edits beyond the shared ones: removing songs from a playlist (#1091), the
     /// reorder endpoint (#543) and saving albums (#1069). Deleting playlists stays Apple Music only.
     var supportedLibraryEdits: MusicLibraryEdits { [.removeFromPlaylist, .reorderPlaylistTracks, .saveAlbums] }
+
+    func currentSnapshotID(playlistID: String) async throws -> String? {
+        try await playlistSnapshotID(playlistID)
+    }
 }

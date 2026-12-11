@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import CoreTransferable
 import SwiftUI
 import UniformTypeIdentifiers
@@ -575,5 +576,261 @@ private struct DragTestList: View {
             ),
             draggableRows: true
         )
+    }
+}
+
+/// Adding songs a playlist already has asks once whether to add them anyway or skip them, and the
+/// note counts both (#1137). Before, Nightcall dropped on Gym three times went in three times, each
+/// drop saying only "Added 1 track to Gym".
+@MainActor
+final class DuplicatePlaylistAddTests: XCTestCase {
+    private let gym = PlaylistBrowsingTestFixtures.playlist(id: "gym", name: "Gym")
+
+    private func makeViewModel(
+        listing: [String], playlist: MusicPlaylistSummary? = nil, cache: MusicBrowsingCache = DisabledBrowsingCache()
+    ) -> (PlaylistBrowserViewModel, MockBrowsingAPI) {
+        let gym = playlist ?? gym
+        let api = MockBrowsingAPI(
+            playlistResults: [],
+            trackResults: [gym.id: [.success(listing.map(PlaylistBrowsingTestFixtures.track(id:)))]])
+        let viewModel = PlaylistBrowserViewModel(api: api, cache: cache)
+        viewModel.currentUserID = gym.ownerID
+        viewModel.playlistsByID = [gym.id: gym]
+        viewModel.playlistState = .loaded([PlaylistRowViewModel(gym)])
+        return (viewModel, api)
+    }
+
+    /// Drops `ids` on Gym and answers the question with `choice` once it shows.
+    private func drop(
+        _ ids: [String], on viewModel: PlaylistBrowserViewModel, answering choice: PendingDuplicateAdd.Choice
+    ) async throws -> PendingDuplicateAdd {
+        let songs = ids.map { SongDragTransfer(uri: "spotify:track:\($0)") }
+        let gym = gym
+        let adding = Task { await viewModel.addDroppedSongs(songs, playlistID: gym.id, playlistName: gym.name) }
+        await waitUntil("the question", changes: viewModel.$pendingDuplicateAdd) {
+            viewModel.pendingDuplicateAdd != nil
+        }
+        let question = try XCTUnwrap(viewModel.pendingDuplicateAdd)
+        viewModel.answerDuplicateAdd(question, choice)
+        await adding.value
+        return question
+    }
+
+    func testDroppingASongThePlaylistHasAsksAndSkipLeavesItOut() async throws {
+        let (viewModel, api) = makeViewModel(listing: ["nightcall", "a"])
+
+        let question = try await drop(["nightcall", "b"], on: viewModel, answering: .skip)
+
+        XCTAssertEqual(question.duplicateCount, 1)
+        XCTAssertEqual(question.totalCount, 2)
+        XCTAssertEqual(api.addTracksCalls.map(\.uris), [["spotify:track:b"]])
+        XCTAssertEqual(viewModel.trackMutationToast?.text, "Added 1 track to Gym. Skipped 1 already in it.")
+        XCTAssertNil(viewModel.pendingDuplicateAdd)
+    }
+
+    func testAddAnywayAddsEverySongAndSaysWhichWereThere() async throws {
+        let (viewModel, api) = makeViewModel(listing: ["nightcall"])
+
+        _ = try await drop(["nightcall", "b"], on: viewModel, answering: .addAnyway)
+
+        XCTAssertEqual(api.addTracksCalls.map(\.uris), [["spotify:track:nightcall", "spotify:track:b"]])
+        XCTAssertEqual(viewModel.trackMutationToast?.text, "Added 2 tracks to Gym. 1 was already in it.")
+    }
+
+    /// The third drop of Nightcall on Gym: skipped, nothing goes in, and the note says so.
+    func testSkippingWhenEverySongIsThereAddsNothing() async throws {
+        let (viewModel, api) = makeViewModel(listing: ["nightcall", "nightcall"])
+
+        let question = try await drop(["nightcall"], on: viewModel, answering: .skip)
+
+        XCTAssertEqual(question.duplicateCount, question.totalCount)
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
+        XCTAssertEqual(viewModel.trackMutationToast?.text, "Skipped 1 track already in Gym")
+    }
+
+    /// Songs the playlist doesn't have go in at once, as before.
+    func testNewSongsGoInWithoutAQuestion() async {
+        let (viewModel, api) = makeViewModel(listing: ["nightcall"])
+
+        await viewModel.addDroppedSongs(
+            [SongDragTransfer(uri: "spotify:track:b")], playlistID: gym.id, playlistName: gym.name)
+
+        XCTAssertNil(viewModel.pendingDuplicateAdd)
+        XCTAssertEqual(api.addTracksCalls.map(\.uris), [["spotify:track:b"]])
+        XCTAssertEqual(viewModel.trackMutationToast?.text, "Added 1 track to Gym")
+    }
+
+    /// Add to Playlist asks the same, and a playlist that lists the song under another ID (Apple
+    /// Music: its library ID, where the row being added has the catalog one) counts as having it.
+    func testAddToPlaylistAsksForASongListedUnderItsOtherID() async throws {
+        let (viewModel, api) = makeViewModel(listing: ["i.library-nightcall"])
+        api.otherSavedTrackIDs = ["nightcall": ["i.library-nightcall"]]
+        let rows = TrackRowViewModel.numberedPlaylistRows([PlaylistBrowsingTestFixtures.track(id: "nightcall")])
+        let gym = gym
+
+        let adding = Task { await viewModel.addRowsToPlaylist(rows, playlistID: gym.id, playlistName: gym.name) }
+        await waitUntil("the question", changes: viewModel.$pendingDuplicateAdd) {
+            viewModel.pendingDuplicateAdd != nil
+        }
+        let question = try XCTUnwrap(viewModel.pendingDuplicateAdd)
+        XCTAssertEqual(question.duplicateCount, 1)
+        viewModel.answerDuplicateAdd(question, .skip)
+        await adding.value
+
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
+    }
+
+    /// A question nobody answers, such as one dropped when the service changes, adds nothing.
+    func testAQuestionDroppedUnansweredAddsNothing() async throws {
+        let (viewModel, api) = makeViewModel(listing: ["nightcall"])
+        let gym = gym
+        let adding = Task {
+            await viewModel.addDroppedSongs(
+                [SongDragTransfer(uri: "spotify:track:nightcall")], playlistID: gym.id, playlistName: gym.name)
+        }
+        await waitUntil("the question", changes: viewModel.$pendingDuplicateAdd) {
+            viewModel.pendingDuplicateAdd != nil
+        }
+        viewModel.pendingDuplicateAdd = nil
+        await adding.value
+
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
+        XCTAssertNil(viewModel.trackMutationToast, "the note that the add arrived goes when it adds nothing")
+    }
+
+    /// Gym's rows aren't saved, so they come from the service, which can take a while for a long
+    /// playlist: a note says at once that the drop arrived, and the question takes over from it.
+    func testADropThatReadsThePlaylistSaysAtOnceThatItArrived() async throws {
+        let (viewModel, _) = makeViewModel(listing: ["nightcall"])
+        var notes: [String?] = []
+        let watching = viewModel.$trackMutationToast.sink { notes.append($0?.text) }
+        defer { watching.cancel() }
+        let gym = gym
+        let adding = Task {
+            await viewModel.addDroppedSongs(
+                [SongDragTransfer(uri: "spotify:track:nightcall"), SongDragTransfer(uri: "spotify:track:b")],
+                playlistID: gym.id, playlistName: gym.name)
+        }
+        await waitUntil("the question", changes: viewModel.$pendingDuplicateAdd) {
+            viewModel.pendingDuplicateAdd != nil
+        }
+
+        XCTAssertEqual(notes, [nil, "Adding 2 tracks to Gym…", nil])
+
+        viewModel.answerDuplicateAdd(try XCTUnwrap(viewModel.pendingDuplicateAdd), .skip)
+        await adding.value
+        XCTAssertEqual(viewModel.trackMutationToast?.text, "Added 1 track to Gym. Skipped 1 already in it.")
+    }
+
+    /// The read of Gym keeps the songs being added: on Apple Music a long playlist's read could
+    /// otherwise push them out of what the app remembers, and the add would fail.
+    func testTheReadKeepsTheSongsBeingAdded() async {
+        let (viewModel, api) = makeViewModel(listing: ["a"])
+
+        await viewModel.addDroppedSongs(
+            [SongDragTransfer(uri: "spotify:track:b")], playlistID: gym.id, playlistName: gym.name)
+
+        XCTAssertEqual(api.keptSongs, [["spotify:track:b"]])
+        XCTAssertEqual(api.addTracksCalls.map(\.uris), [["spotify:track:b"]])
+    }
+
+    /// A song the playlist lists under another ID than the one being added (Apple Music: a library
+    /// playlist's persistent ID, where Add to Playlist from search has the catalog ID) counts as
+    /// there when the read says the song goes by both.
+    func testASongTheReadKnowsUnderAnotherIDAsks() async throws {
+        let (viewModel, api) = makeViewModel(listing: ["-17"])
+        api.otherIDsOfListedSongs = ["-17", "nightcall"]
+
+        let question = try await drop(["nightcall"], on: viewModel, answering: .skip)
+
+        XCTAssertEqual(question.duplicateCount, 1)
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
+    }
+
+    /// Spotify's saved rows of Gym match the snapshot the sidebar knows, but Nightcall was added on
+    /// my phone since: the check reads Gym from the service instead of trusting them.
+    func testSavedSpotifyRowsDontHideASongAddedElsewhere() async throws {
+        let gym = PlaylistBrowsingTestFixtures.playlist(id: "gym", name: "Gym", snapshotID: "before-the-phone")
+        let cache = MockBrowsingCache(
+            cachedPlaylists: [gym], cachedTracks: [gym.id: [PlaylistBrowsingTestFixtures.track(id: "a")]])
+        let (viewModel, api) = makeViewModel(listing: ["a", "nightcall"], playlist: gym, cache: cache)
+        api.currentSnapshotIDs = [gym.id: "after-the-phone"]
+
+        let question = try await drop(["nightcall"], on: viewModel, answering: .skip)
+
+        XCTAssertEqual(question.duplicateCount, 1)
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
+    }
+
+    /// Gym hasn't changed since its rows were saved (its snapshot on Spotify is the saved one):
+    /// the check uses them and asks without reading the whole playlist again.
+    func testUnchangedSavedSpotifyRowsAnswerWithoutAWholeRead() async throws {
+        let gym = PlaylistBrowsingTestFixtures.playlist(id: "gym", name: "Gym", snapshotID: "unchanged")
+        let cache = MockBrowsingCache(
+            cachedPlaylists: [gym],
+            cachedTracks: [gym.id: ["a", "nightcall"].map(PlaylistBrowsingTestFixtures.track(id:))])
+        let (viewModel, api) = makeViewModel(listing: ["a", "nightcall"], playlist: gym, cache: cache)
+        api.currentSnapshotIDs = [gym.id: "unchanged"]
+
+        let question = try await drop(["nightcall"], on: viewModel, answering: .skip)
+
+        XCTAssertEqual(question.duplicateCount, 1)
+        XCTAssertNil(api.playlistTracksInvocationCountByID[gym.id], "no whole read")
+    }
+
+    /// A playlist past Spotify's 10,000 songs (an Apple Music one can be): a song at the very end
+    /// still asks.
+    func testASongPastTenThousandRowsStillAsks() async throws {
+        let (viewModel, api) = makeViewModel(listing: (0..<10_000).map { "song\($0)" } + ["nightcall"])
+
+        let question = try await drop(["nightcall"], on: viewModel, answering: .skip)
+
+        XCTAssertEqual(question.duplicateCount, 1)
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
+    }
+
+    /// Apple Music's playlists carry one stand-in snapshot that never changes, so saved rows can't
+    /// tell that Nightcall was added in the Music app since: the check reads the playlist again.
+    func testAnAppleMusicPlaylistIsReadAgainRatherThanTrustingSavedRows() async throws {
+        let gym = PlaylistBrowsingTestFixtures.playlist(
+            id: "gym", name: "Gym", snapshotID: AppleMusicItemMapping.playlistSnapshotID)
+        let cache = MockBrowsingCache(
+            cachedPlaylists: [gym], cachedTracks: [gym.id: [PlaylistBrowsingTestFixtures.track(id: "a")]])
+        let (viewModel, api) = makeViewModel(listing: ["a", "nightcall"], playlist: gym, cache: cache)
+        let adding = Task {
+            await viewModel.addDroppedSongs(
+                [SongDragTransfer(uri: "spotify:track:nightcall")], playlistID: gym.id, playlistName: gym.name)
+        }
+        await waitUntil("the question", changes: viewModel.$pendingDuplicateAdd) {
+            viewModel.pendingDuplicateAdd != nil
+        }
+
+        viewModel.answerDuplicateAdd(try XCTUnwrap(viewModel.pendingDuplicateAdd), .skip)
+        await adding.value
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
+    }
+
+    /// Signing out while Gym is read: the add belonged to the old account, so no question shows
+    /// and nothing is sent.
+    func testSigningOutDuringTheReadAddsNothing() async {
+        let (viewModel, api) = makeViewModel(listing: ["nightcall"])
+        let readHeld = AsyncSignal()
+        api.playlistTracksHold = readHeld
+        let reading = AsyncSignal()
+        api.onPlaylistTracksInvocation = { _ in reading.signal() }
+        let gym = gym
+        let adding = Task {
+            await viewModel.addDroppedSongs(
+                [SongDragTransfer(uri: "spotify:track:nightcall")], playlistID: gym.id, playlistName: gym.name)
+        }
+        await reading.wait()
+
+        viewModel.clearForSignOut()
+        readHeld.signal()
+        await adding.value
+
+        XCTAssertNil(viewModel.pendingDuplicateAdd)
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
+        XCTAssertNil(viewModel.trackMutationToast)
     }
 }

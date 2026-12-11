@@ -242,6 +242,16 @@ protocol MusicBrowsingProvider {
     /// catalog ID and its library ID), so a like under one and a like under another are one
     /// song's (#989). A song it knows no other ID for is left out.
     func otherSavedTrackIDs(ids: [String]) -> [String: Set<String>]
+    /// A playlist's rows for the check of which songs it has before an add (#1137), with every
+    /// other ID its songs go by (Apple Music: a library playlist lists a song under its persistent
+    /// ID, and the song is also known by its catalog and library IDs). Reading doesn't make the
+    /// provider forget the songs `adding` names, which are about to go in.
+    func playlistRowsForAdd(playlistID: String, limit: Int, maxPages: Int, adding: [String]) async throws
+        -> (rows: [MusicPlaylistTrackItem], otherIDs: Set<String>)
+    /// The playlist's snapshot as the service has it now, in one small request, so saved rows can
+    /// be checked against it before a whole read (#1137). `nil` when the provider has no snapshot
+    /// that changes with the playlist (Apple Music).
+    func currentSnapshotID(playlistID: String) async throws -> String?
     /// The optional edits this provider supports; the browser hides the others.
     var supportedLibraryEdits: MusicLibraryEdits { get }
     func deletePlaylist(playlistID: String) async throws
@@ -344,6 +354,12 @@ extension MusicBrowsingProvider {
     }
     func knownSavedTrackStatus(id: String) -> Bool? { nil }
     func otherSavedTrackIDs(ids: [String]) -> [String: Set<String>] { [:] }
+    func currentSnapshotID(playlistID _: String) async throws -> String? { nil }
+    func playlistRowsForAdd(playlistID: String, limit: Int, maxPages: Int, adding _: [String]) async throws
+        -> (rows: [MusicPlaylistTrackItem], otherIDs: Set<String>)
+    {
+        (try await playlistTracks(playlistID: playlistID, limit: limit, maxPages: maxPages), [])
+    }
     func saveTracks(ids: [String]) async throws {
         throw MusicBrowsingError(unsupportedOperation: "Library save")
     }
