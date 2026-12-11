@@ -203,6 +203,33 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
     }
 
+    /// #1122: a gate opened with several removals waiting (as in the test above) resumes them
+    /// together off the main actor, and two recording at once sometimes crashed the test host
+    /// ("Insufficient space allocated to copy array contents"). Many held edits released
+    /// together all land in the record.
+    func testEditsReleasedTogetherAreAllRecorded() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let gate = LibraryEditsGate()
+        api.removeGate = gate
+        let count = 200
+
+        await withTaskGroup(of: Void.self) { group in
+            for index in 0..<count {
+                group.addTask {
+                    let item = MusicPlaylistTrackRemoval(uri: "applemusic:song:\(index)", positions: [index])
+                    _ = try? await api.removeTracksFromPlaylist(playlistID: "-1", items: [item], snapshotID: nil)
+                }
+                group.addTask { try? await api.removeSavedTracks(ids: ["\(index)"]) }
+            }
+            await gate.waitUntilHolding(count * 2)
+            gate.open()
+        }
+
+        XCTAssertEqual(api.removals.count, count)
+        XCTAssertEqual(Set(api.removals.map(\.uri)).count, count)
+        XCTAssertEqual(api.calls.count, count * 2)
+    }
+
     /// In Apple Music's Liked Songs the removal runs after the question: Delete during it asks
     /// nothing and sends nothing more.
     func testDeleteWhileAConfirmedLikedSongsRemovalRunsSendsNothingMore() async throws {
@@ -1473,9 +1500,26 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
     var playlists: [MusicPlaylistSummary] = []
     var albumSaved = false
     var error: Error?
-    private(set) var calls: [String] = []
-    private(set) var removals: [MusicPlaylistTrackRemoval] = []
-    private let recording = NSLock()
+
+    /// What the edits recorded. They are written after a gate wait, off the main actor, and
+    /// several held edits resume at once when a gate opens, so every write and read goes
+    /// through `lock` (#1122: two removals appending together crashed the test host).
+    private let lock = NSLock()
+    private var recordedCalls: [String] = []
+    private var recordedRemovals: [MusicPlaylistTrackRemoval] = []
+    private var recordedTrackCountLookups = 0
+    private var pendingSaveOutcomes: [Error?] = []
+
+    var calls: [String] { lock.withLock { recordedCalls } }
+    var removals: [MusicPlaylistTrackRemoval] { lock.withLock { recordedRemovals } }
+    var trackCountLookups: Int { lock.withLock { recordedTrackCountLookups } }
+
+    private func record(_ call: String, removing items: [MusicPlaylistTrackRemoval] = []) {
+        lock.withLock {
+            recordedRemovals += items
+            recordedCalls.append(call)
+        }
+    }
 
     init(edits: MusicLibraryEdits) {
         self.edits = edits
@@ -1493,52 +1537,55 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
     {
         await removeGate?.wait()
         if let error = error ?? removeError { throw error }
-        // Removals held by the gate resume together, on any thread: one lock keeps both records.
-        recording.withLock {
-            removals += items
-            calls.append("removeTracks(\(playlistID))")
-        }
+        record("removeTracks(\(playlistID))", removing: items)
         return nil
     }
 
     func deletePlaylist(playlistID: String) async throws {
         if let error { throw error }
-        calls.append("deletePlaylist(\(playlistID))")
+        record("deletePlaylist(\(playlistID))")
     }
 
     /// Holds Add album to library and its removal until `open()`.
     var albumGate: LibraryEditsGate?
+    private var recordedStartedAlbumCalls: [String] = []
     /// Album saves and removals as they start, before `albumGate` holds them.
-    private(set) var startedAlbumCalls: [String] = []
+    var startedAlbumCalls: [String] { lock.withLock { recordedStartedAlbumCalls } }
 
     /// The first this many album saves and removals fail, the ones after them go through.
     var failingAlbumCalls = 0
 
     func saveAlbums(ids: [String]) async throws {
-        startedAlbumCalls.append("saveAlbums(\(ids.joined(separator: ",")))")
+        let call = "saveAlbums(\(ids.joined(separator: ",")))"
+        lock.withLock { recordedStartedAlbumCalls.append(call) }
         await albumGate?.wait()
         if let error { throw error }
         if startedAlbumCalls.count <= failingAlbumCalls { throw URLError(.timedOut) }
-        calls.append("saveAlbums(\(ids.joined(separator: ",")))")
+        record(call)
     }
 
     func removeSavedAlbums(ids: [String]) async throws {
-        startedAlbumCalls.append("removeSavedAlbums(\(ids.joined(separator: ",")))")
+        let call = "removeSavedAlbums(\(ids.joined(separator: ",")))"
+        lock.withLock { recordedStartedAlbumCalls.append(call) }
         await albumGate?.wait()
         if let error { throw error }
         if startedAlbumCalls.count <= failingAlbumCalls { throw URLError(.timedOut) }
-        calls.append("removeSavedAlbums(\(ids.joined(separator: ",")))")
+        record(call)
     }
 
+    private var recordedAlbumStatusChecks = 0
     /// How many times the albums' saved states were asked for.
-    private(set) var albumStatusChecks = 0
+    var albumStatusChecks: Int { lock.withLock { recordedAlbumStatusChecks } }
 
     /// The first this many checks whether an album is saved fail.
     var failingAlbumStatusChecks = 0
 
     func savedAlbumStatuses(ids: [String]) async throws -> [Bool] {
-        albumStatusChecks += 1
-        if albumStatusChecks <= failingAlbumStatusChecks { throw URLError(.notConnectedToInternet) }
+        let check = lock.withLock {
+            recordedAlbumStatusChecks += 1
+            return recordedAlbumStatusChecks
+        }
+        if check <= failingAlbumStatusChecks { throw URLError(.notConnectedToInternet) }
         return ids.map { _ in albumSaved }
     }
 
@@ -1548,24 +1595,31 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
     var removeGate: LibraryEditsGate?
 
     /// What the next saves do, in turn, before `error`: a failure, or `nil` to go through.
-    var saveOutcomes: [Error?] = []
+    var saveOutcomes: [Error?] {
+        get { lock.withLock { pendingSaveOutcomes } }
+        set { lock.withLock { pendingSaveOutcomes = newValue } }
+    }
+
+    private func nextSaveOutcome() -> Error?? {
+        lock.withLock { pendingSaveOutcomes.isEmpty ? nil : pendingSaveOutcomes.removeFirst() }
+    }
 
     func saveTracks(ids: [String]) async throws {
         await saveGate?.wait()
-        if !saveOutcomes.isEmpty, let outcome = saveOutcomes.removeFirst() { throw outcome }
+        if case let outcome?? = nextSaveOutcome() { throw outcome }
         if let error { throw error }
-        calls.append("saveTracks(\(ids.joined(separator: ",")))")
+        record("saveTracks(\(ids.joined(separator: ",")))")
     }
 
     func removeSavedTracks(ids: [String]) async throws {
         if let error { throw error }
         await removeGate?.wait()
-        calls.append("removeSavedTracks(\(ids.joined(separator: ",")))")
+        record("removeSavedTracks(\(ids.joined(separator: ",")))")
     }
 
     func addTracksToPlaylist(playlistID: String, uris: [String]) async throws -> String? {
         if let error { throw error }
-        calls.append("addTracks(\(playlistID),\(uris.joined(separator: ",")))")
+        record("addTracks(\(playlistID),\(uris.joined(separator: ",")))")
         return nil
     }
 
@@ -1575,7 +1629,7 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
         -> MusicPlaylistSummary
     {
         if let error { throw error }
-        calls.append("createPlaylist(\(name),\(trackURIs.joined(separator: ",")))")
+        record("createPlaylist(\(name),\(trackURIs.joined(separator: ",")))")
         return MusicPlaylistSummary(
             id: "p.new", name: name, ownerID: "apple-music-library", ownerName: "You",
             imageURL: nil, trackCount: trackURIs.count, snapshotID: "applemusic"
@@ -1589,19 +1643,17 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
     func updatePlaylist(playlistID: String, name: String) async throws {
         await updateGate?.wait()
         if let error { throw error }
-        calls.append("updatePlaylist(\(playlistID),\(name))")
+        record("updatePlaylist(\(playlistID),\(name))")
     }
 
     /// Counts the sidebar asks for after the listing (Apple Music lists playlists without one).
     var trackCounts: [String: Int] = [:]
     var trackCountsGate: LibraryEditsGate?
 
-    private(set) var trackCountLookups = 0
-
     /// Reads the counts first and then waits, like a library read that is slow to answer: what
     /// it returns is from before anything that happens while it waits.
     func playlistTrackCounts(playlistIDs: [String]) async -> [String: Int] {
-        trackCountLookups += 1
+        lock.withLock { recordedTrackCountLookups += 1 }
         let counts = trackCounts.filter { playlistIDs.contains($0.key) }
         await trackCountsGate?.wait()
         return counts
@@ -1656,6 +1708,7 @@ final class LibraryEditsGate: @unchecked Sendable {
     private let lock = NSLock()
     private var isOpen = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var holdingWatch: (count: Int, continuation: CheckedContinuation<Void, Never>)?
 
     func wait() async {
         await withCheckedContinuation { continuation in
@@ -1665,6 +1718,23 @@ final class LibraryEditsGate: @unchecked Sendable {
                 continuation.resume()
             } else {
                 waiters.append(continuation)
+                let reached = holdingWatch.flatMap { waiters.count >= $0.count ? $0.continuation : nil }
+                if reached != nil { holdingWatch = nil }
+                lock.unlock()
+                reached?.resume()
+            }
+        }
+    }
+
+    /// Returns once `count` calls are held, so a test opens the gate with all of them waiting.
+    func waitUntilHolding(_ count: Int) async {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if waiters.count >= count {
+                lock.unlock()
+                continuation.resume()
+            } else {
+                holdingWatch = (count, continuation)
                 lock.unlock()
             }
         }
