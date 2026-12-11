@@ -5,7 +5,7 @@
 #   scripts/screenshots.sh start [--light] [--now-playing "Title"] [--with-apple-music] [--release]
 #                                [--long-playlist N]                  build, start mock, launch app
 #   scripts/screenshots.sh resize [rounds] [steps] [max-ms-per-step]  time resizes like a window manager
-#   scripts/screenshots.sh drags                                      real drags onto sidebar playlists, checked
+#   scripts/screenshots.sh drags                                      real drags onto sidebar playlists and the Library, checked
 #   scripts/screenshots.sh shot <name> [window-title]                 capture a window to $SHOTS_DIR/<name>.png
 #   scripts/screenshots.sh key <keycode> [cmd] [shift] [alt] [ctrl]    press a shortcut, e.g. `key 40 cmd` = ⌘K
 #   scripts/screenshots.sh appearance <light|dark>                    switch the macOS appearance live

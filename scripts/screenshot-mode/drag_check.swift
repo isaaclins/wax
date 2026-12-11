@@ -10,7 +10,8 @@
 // Night Drive's eight songs fit, opens Night Drive, then, without clicking anywhere in between:
 //   - drags four songs, one at a time, onto three playlists,
 //   - selects three songs and drags them onto Gym together,
-//   - presses one row once.
+//   - presses one row once,
+//   - drops Home's cards in the Library's gaps, on a row and as a reorder (#1147).
 // After each drop it reads the playlists back from the stand-in: the dropped songs, and only those,
 // must have been added, and no other playlist (Night Drive's order included) may have changed. The
 // press must select only the row pressed and change no playlist. Exits 1 at the first drop or press that went wrong.
@@ -280,4 +281,96 @@ guard picked.count == 1, rowIndex == order.firstIndex(of: "D.A.N.C.E") else {
 pause(1.5)
 checkEveryPlaylist(after: "the press on D.A.N.C.E")
 print("  press on D.A.N.C.E: selects that row alone, adds and moves nothing")
+
+// MARK: Pins dropped in the Library section (#1147)
+
+/// The Library section's rows, top to bottom: between the Library and Playlists headings, under
+/// Search (which stays first and takes no pins).
+func libraryRows() -> [AXUIElement] {
+    let all = rows(of: lists().sidebar)
+    guard let library = all.firstIndex(where: { texts(in: $0).contains("Library") }),
+        let playlists = all.firstIndex(where: { texts(in: $0).contains("Playlists") }), library < playlists
+    else { fail("no Library section in the sidebar") }
+    return all[(library + 1)..<playlists].filter { !texts(in: $0).contains("Search") }
+}
+
+/// What the Library rows show: "Home", or a pin's name ("Pinned playlist: Gym, Isaac" is "Gym").
+func libraryNames() -> [String] {
+    libraryRows().map { row in
+        let text = texts(in: row).first { !$0.isEmpty } ?? ""
+        guard let colon = text.range(of: ": ") else { return text }
+        return String(text[colon.upperBound...].prefix { $0 != "," })
+    }
+}
+
+/// The Library row showing `name`.
+func libraryRow(_ name: String) -> CGRect {
+    guard let index = libraryNames().firstIndex(of: name) else { fail("the Library shows no \(name)") }
+    return frame(libraryRows()[index])
+}
+
+/// The middle of Home's card for `playlist`; nil while Home doesn't show it.
+func findHomeCard(_ playlist: String) -> CGPoint? {
+    func find(_ element: AXUIElement) -> AXUIElement? {
+        if role(element) == kAXButtonRole, value(element, kAXDescriptionAttribute) as? String == playlist
+            || value(element, kAXTitleAttribute) as? String == playlist
+        {
+            return element
+        }
+        return children(element).lazy.compactMap(find).first
+    }
+    guard let card = find(mainWindow()) else { return nil }
+    let box = frame(card)
+    return CGPoint(x: box.midX, y: box.midY)
+}
+
+func homeCard(_ playlist: String) -> CGPoint {
+    guard let point = findHomeCard(playlist) else { fail("Home shows no card for \(playlist)") }
+    return point
+}
+
+/// Drags from `start` to `end` and checks the Library then reads `wanted`.
+func dropInLibrary(_ what: String, from start: CGPoint, at end: CGPoint, expecting wanted: [String]) {
+    drag(from: start, to: end)
+    waitFor("after \(what), the Library shows \(libraryNames()), not \(wanted)") { libraryNames() == wanted }
+    print("  \(what): \(wanted.joined(separator: ", "))")
+}
+
+/// The gap under the Library row showing `name`: the line between it and the next row, or the
+/// middle of the space above the Playlists heading when it's the last.
+func gap(under name: String) -> CGPoint {
+    let box = libraryRow(name)
+    let below = rows(of: lists().sidebar).map(frame).filter { $0.minY >= box.maxY }.map(\.minY).min() ?? box.maxY
+    return CGPoint(x: box.minX + min(80, box.width / 2), y: (box.maxY + below) / 2)
+}
+
+print("pins dropped in the Library:")
+click(CGPoint(x: libraryRow("Home").midX, y: libraryRow("Home").midY))
+waitFor("Home's cards never showed") { findHomeCard("Gym") != nil }
+guard libraryNames() == ["Home"] else { fail("the Library shows \(libraryNames()): run stop, then start") }
+dropInLibrary(
+    "Late Night Coding in the gap under Home", from: homeCard("Late Night Coding"), at: gap(under: "Home"),
+    expecting: ["Home", "Late Night Coding"])
+dropInLibrary(
+    "Gym in the gap between Home and Late Night Coding", from: homeCard("Gym"), at: gap(under: "Home"),
+    expecting: ["Home", "Gym", "Late Night Coding"])
+dropInLibrary(
+    "Sunday Reset in the space under the last pin", from: homeCard("Sunday Reset"),
+    at: gap(under: "Late Night Coding"), expecting: ["Home", "Gym", "Late Night Coding", "Sunday Reset"])
+let home = libraryRow("Home")
+dropInLibrary(
+    "Deep Focus on the Home row", from: homeCard("Deep Focus"), at: CGPoint(x: home.minX + 80, y: home.midY),
+    expecting: ["Home", "Gym", "Late Night Coding", "Sunday Reset", "Deep Focus"])
+let deepFocus = libraryRow("Deep Focus")
+dropInLibrary(
+    "the Deep Focus pin moved up under Home", from: CGPoint(x: deepFocus.minX + 80, y: deepFocus.midY),
+    at: gap(under: "Home"), expecting: ["Home", "Deep Focus", "Gym", "Late Night Coding", "Sunday Reset"])
+// Something pinned already stays where it is.
+drag(from: homeCard("Sunday Reset"), to: gap(under: "Home"))
+pause(1)
+guard libraryNames() == ["Home", "Deep Focus", "Gym", "Late Night Coding", "Sunday Reset"] else {
+    fail("dropping Sunday Reset, pinned already, under Home left the Library at \(libraryNames())")
+}
+print("  Sunday Reset, pinned already, in the gap under Home: nothing moves")
+checkEveryPlaylist(after: "the drops in the Library")
 print("all drops landed")
