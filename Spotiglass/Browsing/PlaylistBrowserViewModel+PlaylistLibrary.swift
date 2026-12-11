@@ -534,6 +534,7 @@ extension PlaylistBrowserViewModel {
     ) {
         let shownCounts = playlistsByID.compactMapValues(\.trackCount).merging(savedCounts) { shown, _ in shown }
         playlistsByID = Dictionary(uniqueKeysWithValues: playlists.map { ($0.id, $0) })
+        collectionDescriptions.refresh(listed: playlists)
         playlistTrackCountEdits = playlistTrackCountEdits.filter { playlistsByID[$0.key] != nil }
         playlistState = state
         loadMissingPlaylistTrackCounts(shownCounts: shownCounts)
