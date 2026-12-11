@@ -592,6 +592,9 @@ extension PlaylistBrowserViewModel {
             {
                 playlistSongsForAddCheck.removeValue(forKey: playlistID)
             }
+            // Signed out, switched services or stopped while the snapshot was asked: the answer
+            // was for the old account, so nothing goes in.
+            guard account == libraryArrivalGeneration, !Task.isCancelled else { return }
         }
         guard !sending.isEmpty else {
             let name = shownPlaylistName(playlistID: playlistID, given: playlistName)
@@ -682,7 +685,8 @@ extension PlaylistBrowserViewModel {
             // try?: an unreadable cache entry is a miss; the rows are read from the service below.
             if let saved = try? cache.loadTracksIgnoringAge(playlistID: playlistID, snapshotID: current) {
                 let listed = Self.listedSongs(saved, otherIDs: [])
-                playlistSongsForAddCheck[playlistID] = (current, listed)
+                // Signed out or switched services while the snapshot was asked: not this account's.
+                if account == libraryArrivalGeneration { playlistSongsForAddCheck[playlistID] = (current, listed) }
                 return (Self.positions(of: ids, others: others, among: listed), current)
             }
         }

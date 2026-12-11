@@ -113,6 +113,7 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
         var currentSnapshotIDs: [String: String] = [:]
         var currentSnapshotIDRequests: [String] = []
         var snapshotsAfterAdds: [String] = []
+        var onCurrentSnapshotIDRequest: ((String) async -> Void)?
         var onPlaylistTracksInvocation: ((String) -> Void)?
         var onCurrentUserPlaylistsInvocation: (() async -> Void)?
         var recentlyPlayedHandler: ((Int) async throws -> [MusicTrack])?
@@ -188,10 +189,17 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
     }
 
     func currentSnapshotID(playlistID: String) async throws -> String? {
-        locked {
+        await locked { $0.onCurrentSnapshotIDRequest }?(playlistID)
+        return locked {
             $0.currentSnapshotIDRequests.append(playlistID)
             return $0.currentSnapshotIDs[playlistID]
         }
+    }
+
+    /// Runs as each snapshot request starts, before it answers: a test can hold the answer back.
+    var onCurrentSnapshotIDRequest: ((String) async -> Void)? {
+        get { locked { $0.onCurrentSnapshotIDRequest } }
+        set { locked { $0.onCurrentSnapshotIDRequest = newValue } }
     }
 
     /// The playlists whose snapshot was asked for, in order: each is one small request.

@@ -939,4 +939,33 @@ final class DuplicatePlaylistAddTests: XCTestCase {
         XCTAssertTrue(api.addTracksCalls.isEmpty)
         XCTAssertNil(viewModel.trackMutationToast)
     }
+
+    /// Signing out right after Add Anyway, while Gym's snapshot is asked again: the answer was for
+    /// the old account, so nothing is sent.
+    func testSigningOutAfterTheAnswerWhileTheSnapshotIsAskedAddsNothing() async throws {
+        let (viewModel, api) = makeViewModel(listing: ["nightcall"])
+        api.currentSnapshotIDs = [gym.id: "before"]
+        let gym = gym
+        let adding = Task {
+            await viewModel.addDroppedSongs(
+                [SongDragTransfer(uri: "spotify:track:nightcall")], playlistID: gym.id, playlistName: gym.name)
+        }
+        await waitUntil("the question", changes: viewModel.$pendingDuplicateAdd) {
+            viewModel.pendingDuplicateAdd != nil
+        }
+        let asking = AsyncSignal()
+        let answerHeld = AsyncSignal()
+        api.onCurrentSnapshotIDRequest = { _ in
+            asking.signal()
+            await answerHeld.wait()
+        }
+
+        viewModel.answerDuplicateAdd(try XCTUnwrap(viewModel.pendingDuplicateAdd), .addAnyway)
+        await asking.wait()
+        viewModel.clearForSignOut()
+        answerHeld.signal()
+        await adding.value
+
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
+    }
 }
