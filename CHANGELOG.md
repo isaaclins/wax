@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.246] - 2026-12-11
+
+### Fixed
+
+- In Apple Music mode, a saved song credited to several artists, such as "Bad Bunny & Daddy Yankee", showed only one Go to Artist in its right-click menu, and that item always opened the first artist. Go to Artist lists every artist credited on the song, and picking one opens that artist's page. ([#1165](https://github.com/isaaclins/wax/issues/1165), [#1167](https://github.com/isaaclins/wax/pull/1167))
+
+### Behind the scenes
+
+- The queue's song menu kept its own copy of the artist list, separate from the path the other song menus use. The artist list was also built without a stop point. The queue now uses the same artist path as Liked Songs, playlists, Home, search and artist pages, and building the list stops at 30 entries. ([#1165](https://github.com/isaaclins/wax/issues/1165), [#1167](https://github.com/isaaclins/wax/pull/1167))
+
 ## [0.8.245] - 2026-12-11
 
 ### Fixed
