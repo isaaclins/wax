@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.242] - 2026-12-11
+
+### Fixed
+
+- After signing out or switching services, song lookups for Go to Artist and Go to Album that were still waiting their turn kept running. They asked the library and catalog on behalf of the account that had just left. A sign-out or service switch now stops those waiting lookups, and nothing more is asked for. ([#1098](https://github.com/isaaclins/wax/issues/1098), [#1159](https://github.com/isaaclins/wax/pull/1159))
+
 ## [0.8.241] - 2026-12-11
 
 ### Fixed
