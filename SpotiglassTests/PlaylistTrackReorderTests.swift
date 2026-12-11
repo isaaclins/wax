@@ -500,7 +500,9 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertEqual(before.map(\.title), ["One", "Two", "Three", "Four"])
 
         // "Four" dragged above "Two".
-        let drop = Task { await viewModel.moveTracks(rowIDs: [before[3].id], toOffset: 1, inPlaylist: "pl1") }
+        let drop = Task {
+            await viewModel.startMovingTracks(rowIDs: [before[3].id], toOffset: 1, inPlaylist: "pl1")?.value
+        }
         while viewModel.reorderingPlaylistID == nil { await Task.yield() }
 
         // Shown before the service answered, with the same rows, numbered anew.
@@ -518,8 +520,38 @@ final class PlaylistTrackReorderTests: XCTestCase {
 
         // The next edit names the playlist by the snapshot the reorder returned.
         let rows = shownRows(viewModel)
-        await viewModel.moveTracks(rowIDs: [rows[0].id], toOffset: 4, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [rows[0].id], toOffset: 4, inPlaylist: "pl1")?.value
         XCTAssertEqual(api.reorderSnapshots, ["snap-1", "snap-2"])
+    }
+
+    /// A drop shows its order before the call returns, without waiting for a task to start, and
+    /// says beforehand whether it will: the list moves the rows itself a frame ahead only then
+    /// (#1127). An order that doesn't change, or a playlist still saving, shows nothing.
+    func testADropShowsItsOrderBeforeTheCallReturnsAndSaysSoBeforehand() async throws {
+        let api = ReorderMockAPI()
+        let gate = LibraryEditsGate()
+        api.reorderGate = gate
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+
+        XCTAssertFalse(viewModel.reorderShowsAtOnce(rowIDs: [rows[1].id], toOffset: 1, inPlaylist: "pl1"))
+        XCTAssertFalse(viewModel.reorderShowsAtOnce(rowIDs: [rows[1].id], toOffset: 2, inPlaylist: "pl1"))
+        XCTAssertFalse(viewModel.reorderShowsAtOnce(rowIDs: ["not-here"], toOffset: 0, inPlaylist: "pl1"))
+        XCTAssertNil(viewModel.startMovingTracks(rowIDs: [rows[1].id], toOffset: 1, inPlaylist: "pl1"))
+        XCTAssertTrue(viewModel.reorderShowsAtOnce(rowIDs: [rows[3].id], toOffset: 1, inPlaylist: "pl1"))
+
+        let save = try XCTUnwrap(viewModel.startMovingTracks(rowIDs: [rows[3].id], toOffset: 1, inPlaylist: "pl1"))
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Four", "Two", "Three"], "the order waited for a task")
+        XCTAssertEqual(viewModel.reorderingPlaylistID, "pl1")
+        // While it saves, a second drop shows nothing, and says so.
+        let shown = shownRows(viewModel)
+        XCTAssertFalse(viewModel.reorderShowsAtOnce(rowIDs: [shown[0].id], toOffset: 4, inPlaylist: "pl1"))
+        XCTAssertNil(viewModel.startMovingTracks(rowIDs: [shown[0].id], toOffset: 4, inPlaylist: "pl1"))
+
+        gate.open()
+        await save.value
+        XCTAssertNil(viewModel.reorderingPlaylistID)
+        XCTAssertEqual(api.reorders.map(\.order), [[0, 3, 1, 2]])
     }
 
     func testSelectedTracksMoveTogether() async {
@@ -527,7 +559,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         let viewModel = await makeViewModel(api)
         let rows = shownRows(viewModel)
 
-        await viewModel.moveTracks(rowIDs: [rows[0].id, rows[2].id], toOffset: 4, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [rows[0].id, rows[2].id], toOffset: 4, inPlaylist: "pl1")?.value
 
         XCTAssertEqual(shownTitles(viewModel), ["Two", "Four", "One", "Three"])
         XCTAssertEqual(api.reorders.map(\.order), [[1, 3, 0, 2]])
@@ -539,7 +571,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         let viewModel = await makeViewModel(api)
         let rows = shownRows(viewModel)
 
-        await viewModel.moveTracks(rowIDs: [rows[3].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [rows[3].id], toOffset: 0, inPlaylist: "pl1")?.value
 
         XCTAssertEqual(shownTitles(viewModel), ["One", "Two", "Three", "Four"])
         XCTAssertEqual(shownRows(viewModel), rows)
@@ -558,7 +590,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         let viewModel = await makeViewModel(api)
         let rows = shownRows(viewModel)
 
-        await viewModel.moveTracks(rowIDs: [rows[3].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [rows[3].id], toOffset: 0, inPlaylist: "pl1")?.value
 
         // The list shows the order Music has, not the one this screen had before the drag.
         XCTAssertEqual(shownTitles(viewModel), ["Two", "One", "Three", "Four"])
@@ -596,7 +628,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         // a second removal, a drop or a Move to another playlist.
         let shown = shownRows(viewModel)
         await viewModel.removeRowsFromPlaylist([shown[0]], playlistID: "pl1", playlistName: "Spotiglass test")
-        await viewModel.moveTracks(rowIDs: [shown[2].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shown[2].id], toOffset: 0, inPlaylist: "pl1")?.value
         await viewModel.moveRowsBetweenPlaylists([shown[0]], from: "pl1", to: "pl2", destinationName: "Other")
         XCTAssertEqual(shownTitles(viewModel), ["One", "Three", "Four"])
         XCTAssertNil(viewModel.trackMutationToast)
@@ -622,6 +654,38 @@ final class PlaylistTrackReorderTests: XCTestCase {
             [shownRows(viewModel)[2]], playlistID: "pl1", playlistName: "Spotiglass test")
         XCTAssertEqual(api.removals.map(\.positions), [[1], [2]])
         XCTAssertEqual(shownTitles(viewModel), ["One", "Three"])
+    }
+
+    /// Delete says beforehand whether it takes the songs off the page before it returns: the list
+    /// hides their rows itself a frame ahead only then (#1127). Not while the playlist saves, not
+    /// for songs the page doesn't show, not for Liked Songs, which asks first.
+    func testARemovalSaysBeforehandWhetherItTakesTheSongsOffAtOnce() async throws {
+        let api = ReorderMockAPI()
+        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
+        let gate = LibraryEditsGate()
+        api.removeGate = gate
+        let viewModel = await makeViewModel(api)
+        let rows = shownRows(viewModel)
+        let removal = try XCTUnwrap(viewModel.deleteKeyRemoval(of: [rows[1]], onPage: "pl1"))
+
+        XCTAssertTrue(viewModel.removalShowsAtOnce(removal))
+        XCTAssertFalse(viewModel.removalShowsAtOnce(.fromLikedSongs([rows[1]])))
+
+        let save = viewModel.start(removal)
+        XCTAssertEqual(shownTitles(viewModel), ["One", "Three", "Four"])
+        let next = try XCTUnwrap(viewModel.deleteKeyRemoval(of: [rows[2]], onPage: "pl1"))
+        XCTAssertFalse(viewModel.removalShowsAtOnce(next), "a removal while the first saves would show")
+        gate.open()
+        await save.value
+        XCTAssertTrue(viewModel.removalShowsAtOnce(next))
+        // Songs the page doesn't show.
+        let gone = TrackRowViewModel(
+            MusicPlaylistTrackItem(
+                id: "not-on-the-page",
+                content: .track(PlaylistBrowsingTestFixtures.fallbackTrack(id: "gone", name: "Gone", artistId: "a"))),
+            listPosition: 9)
+        let notShown = try XCTUnwrap(viewModel.deleteKeyRemoval(of: [gone], onPage: "pl1"))
+        XCTAssertFalse(viewModel.removalShowsAtOnce(notShown), "a removal of a song the page doesn't show would show")
     }
 
     func testARefusedRemovalPutsTheSongsBackWithTheSameMessage() async throws {
@@ -700,7 +764,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertTrue(reading, "the playlist was never read again")
         let shown = shownRows(viewModel)
         await viewModel.removeRowsFromPlaylist([shown[0]], playlistID: "pl1", playlistName: "Spotiglass test")
-        await viewModel.moveTracks(rowIDs: [shown[1].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shown[1].id], toOffset: 0, inPlaylist: "pl1")?.value
         read.open()
         await removal.value
 
@@ -781,7 +845,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         api.removeError = nil
         let guessed = shownRows(viewModel)
         await viewModel.removeRowsFromPlaylist([guessed[1]], playlistID: "pl1", playlistName: "Spotiglass test")
-        await viewModel.moveTracks(rowIDs: [guessed[3].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [guessed[3].id], toOffset: 0, inPlaylist: "pl1")?.value
         await viewModel.moveRowsBetweenPlaylists(
             [guessed[2]], from: "pl1", to: "pl2", destinationName: "Other")
         XCTAssertTrue(api.removals.isEmpty, "a removal went out from the guessed rows")
@@ -792,7 +856,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         await viewModel.refreshCurrentPlaylistMutationDetail(for: ["pl1"])
         XCTAssertEqual(shownTitles(viewModel), ["Two", "Three", "Four"])
         XCTAssertFalse(viewModel.holdsEdits(of: "pl1"))
-        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[2].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[2].id], toOffset: 0, inPlaylist: "pl1")?.value
         XCTAssertEqual(api.reorders.count, 1)
         XCTAssertEqual(api.names, ["Four", "Two", "Three"])
     }
@@ -812,7 +876,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         let rows = shownRows(viewModel)
 
         let drop = Task {
-            await viewModel.moveTracks(rowIDs: [rows[3].id, rows[0].id], toOffset: 4, inPlaylist: "pl1")
+            await viewModel.startMovingTracks(rowIDs: [rows[3].id, rows[0].id], toOffset: 4, inPlaylist: "pl1")?.value
         }
         while viewModel.reorderingPlaylistID == nil { await Task.yield() }
         // Something else replaces the rows while it saves (the songs read last, shown again).
@@ -825,7 +889,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
 
         XCTAssertTrue(viewModel.holdsEdits(of: "pl1"))
         api.reorderError = nil
-        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 4, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 4, inPlaylist: "pl1")?.value
         await viewModel.removeRowsFromPlaylist(
             [shownRows(viewModel)[0]], playlistID: "pl1", playlistName: "Spotiglass test")
         XCTAssertTrue(api.reorders.isEmpty, "a drop went out from rows no read replaced")
@@ -847,7 +911,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         let viewModel = await makeViewModel(api)
         api.failingReads = 1
 
-        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")?.value
 
         XCTAssertEqual(shownTitles(viewModel), ["One", "Two", "Three", "Four"])
         XCTAssertTrue(viewModel.holdsEdits(of: "pl1"))
@@ -858,7 +922,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertTrue(readFailure.canRetry)
         api.reorderError = nil
         let reordersSoFar = api.reorders.count
-        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 4, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 4, inPlaylist: "pl1")?.value
         await viewModel.removeRowsFromPlaylist(
             [shownRows(viewModel)[0]], playlistID: "pl1", playlistName: "Spotiglass test")
         XCTAssertEqual(api.reorders.count, reordersSoFar, "a drop went out from the guessed order")
@@ -975,7 +1039,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertTrue(viewModel.holdsEdits(of: "pl1"))
         api.removeError = nil
         let removalsSoFar = api.removals.count
-        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")?.value
         await viewModel.removeRowsFromPlaylist(
             [shownRows(viewModel)[1]], playlistID: "pl1", playlistName: "Spotiglass test")
         XCTAssertTrue(api.reorders.isEmpty, "a drop went out from the put-back rows")
@@ -1001,7 +1065,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         let rows = shownRows(viewModel)
 
         let drop = Task {
-            await viewModel.moveTracks(rowIDs: [rows[3].id, rows[1].id], toOffset: 0, inPlaylist: "pl1")
+            await viewModel.startMovingTracks(rowIDs: [rows[3].id, rows[1].id], toOffset: 0, inPlaylist: "pl1")?.value
         }
         while viewModel.reorderingPlaylistID == nil { await Task.yield() }
         // The playlist is opened again while the order saves: no rows on screen, both reads cross it.
@@ -1032,7 +1096,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertTrue(readFailure.canRetry)
         api.reorderError = nil
         let reordersSoFar = api.reorders.count
-        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 4, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 4, inPlaylist: "pl1")?.value
         await viewModel.removeRowsFromPlaylist(
             [shownRows(viewModel)[0]], playlistID: "pl1", playlistName: "Spotiglass test")
         XCTAssertEqual(api.reorders.count, reordersSoFar, "a drop went out from rows no read replaced")
@@ -1066,7 +1130,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         api.removeError = nil
         let guessed = shownRows(viewModel)
         await viewModel.removeRowsFromPlaylist([guessed[1]], playlistID: "pl1", playlistName: "Spotiglass test")
-        await viewModel.moveTracks(rowIDs: [guessed[3].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [guessed[3].id], toOffset: 0, inPlaylist: "pl1")?.value
         await viewModel.moveRowsBetweenPlaylists([guessed[2]], from: "pl1", to: "pl2", destinationName: "Other")
         XCTAssertTrue(api.removals.isEmpty, "a removal went out from the guessed rows")
         XCTAssertTrue(api.reorders.isEmpty, "a drop went out from the guessed rows")
@@ -1207,7 +1271,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         let viewModel = await makeViewModel(api)
         let rows = shownRows(viewModel)
 
-        await viewModel.moveTracks(rowIDs: [rows[3].id, rows[0].id], toOffset: 4, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [rows[3].id, rows[0].id], toOffset: 4, inPlaylist: "pl1")?.value
 
         XCTAssertEqual(shownTitles(viewModel), ["One", "Four", "Two", "Three"])
         XCTAssertEqual(shownRows(viewModel).map(\.listPosition), [1, 2, 3, 4])
@@ -1220,7 +1284,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         )
         // The next drop counts from that order, under the snapshot it has.
         api.reorderError = nil
-        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 4, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 4, inPlaylist: "pl1")?.value
         XCTAssertEqual(api.reorderSnapshots, ["snap-half"])
         XCTAssertEqual(api.reorders.last?.currentTrackIDs, ["t1", "t4", "t2", "t3"])
     }
@@ -1236,7 +1300,9 @@ final class PlaylistTrackReorderTests: XCTestCase {
         let viewModel = await makeViewModel(api)
         let before = shownRows(viewModel)
 
-        let drop = Task { await viewModel.moveTracks(rowIDs: [before[3].id], toOffset: 0, inPlaylist: "pl1") }
+        let drop = Task {
+            await viewModel.startMovingTracks(rowIDs: [before[3].id], toOffset: 0, inPlaylist: "pl1")?.value
+        }
         while viewModel.reorderingPlaylistID == nil { await Task.yield() }
         XCTAssertEqual(shownTitles(viewModel).first, "Four")
         await viewModel.removeRowsFromPlaylist(
@@ -1261,7 +1327,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
 
         let removal = viewModel.startRemovingRowsFromPlaylist(
             [before[0]], playlistID: "pl1", playlistName: "Spotiglass test")
-        await viewModel.moveTracks(rowIDs: [before[3].id], toOffset: 1, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [before[3].id], toOffset: 1, inPlaylist: "pl1")?.value
         XCTAssertTrue(api.reorders.isEmpty)
         // The song left the list at once (#1121); the drop changed nothing.
         XCTAssertEqual(shownTitles(viewModel), ["Two", "Three", "Four"])
@@ -1269,7 +1335,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         await removal.value
 
         XCTAssertEqual(api.removals.count, 1)
-        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 2, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 2, inPlaylist: "pl1")?.value
         XCTAssertEqual(api.reorders.count, 1)
     }
 
@@ -1355,7 +1421,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
             imageURL: nil, trackCount: 5, snapshotID: "snap-newer"
         )
 
-        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")?.value
 
         XCTAssertEqual(api.reorderSnapshots, ["snap-1"])
     }
@@ -1370,7 +1436,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         let reread = Task { await viewModel.refreshCurrentPlaylistMutationDetail(for: ["pl1"]) }
         while api.readGate != nil { await Task.yield() }
 
-        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")?.value
         XCTAssertEqual(api.reorders.count, 1)
         gate.open()
         await reread.value
@@ -1393,7 +1459,8 @@ final class PlaylistTrackReorderTests: XCTestCase {
         let saveGate = LibraryEditsGate()
         api.reorderGate = saveGate
         let drop = Task {
-            await viewModel.moveTracks(rowIDs: [self.shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+            await viewModel.startMovingTracks(
+                rowIDs: [self.shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")?.value
         }
         while viewModel.reorderingPlaylistID == nil { await Task.yield() }
         readGate.open()
@@ -1423,7 +1490,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
 
         // Offline: nothing reaches the service.
         api.reorderError = URLError(.notConnectedToInternet)
-        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")?.value
         gate.open()
         await reread.value
 
@@ -1440,7 +1507,8 @@ final class PlaylistTrackReorderTests: XCTestCase {
         api.reorderGate = saveGate
         let viewModel = await makeViewModel(api)
         let drop = Task {
-            await viewModel.moveTracks(rowIDs: [self.shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+            await viewModel.startMovingTracks(
+                rowIDs: [self.shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")?.value
         }
         while viewModel.reorderingPlaylistID == nil { await Task.yield() }
 
@@ -1467,7 +1535,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         api.namesAfterFailure = ["Five", "One", "Two", "Three", "Four"]
         let viewModel = await makeViewModel(api)
 
-        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")?.value
 
         XCTAssertEqual(shownTitles(viewModel), ["Five", "One", "Two", "Three", "Four"])
         XCTAssertEqual(
@@ -1484,7 +1552,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         let viewModel = await makeViewModel(api)
         XCTAssertTrue(viewModel.canReorderTracks(inPlaylist: "pl1"))
 
-        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")?.value
 
         XCTAssertFalse(viewModel.canReorderTracks(inPlaylist: "pl1"))
         XCTAssertEqual(shownTitles(viewModel), ["One", "Two", "Three", "Four"])
@@ -1497,7 +1565,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         api.namesAfterFailure = ["Four", "One", "Two", "Three"]
         let viewModel = await makeViewModel(api)
 
-        await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")?.value
 
         XCTAssertEqual(shownTitles(viewModel), ["Four", "One", "Two", "Three"])
         XCTAssertNotNil(viewModel.trackMutationToast?.text)
@@ -1509,10 +1577,12 @@ final class PlaylistTrackReorderTests: XCTestCase {
         api.reorderGate = gate
         let viewModel = await makeViewModel(api)
         let rows = shownRows(viewModel)
-        let first = Task { await viewModel.moveTracks(rowIDs: [rows[3].id], toOffset: 0, inPlaylist: "pl1") }
+        let first = Task {
+            await viewModel.startMovingTracks(rowIDs: [rows[3].id], toOffset: 0, inPlaylist: "pl1")?.value
+        }
         while viewModel.reorderingPlaylistID == nil { await Task.yield() }
 
-        await viewModel.moveTracks(rowIDs: [rows[1].id], toOffset: 4, inPlaylist: "pl1")
+        await viewModel.startMovingTracks(rowIDs: [rows[1].id], toOffset: 4, inPlaylist: "pl1")?.value
         gate.open()
         await first.value
 
@@ -1544,7 +1614,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         withoutReorder.edits = []
         let other = await makeViewModel(withoutReorder)
         XCTAssertFalse(other.canReorderTracks(inPlaylist: "pl1"))
-        await other.moveTracks(rowIDs: [shownRows(other)[0].id], toOffset: 4, inPlaylist: "pl1")
+        await other.startMovingTracks(rowIDs: [shownRows(other)[0].id], toOffset: 4, inPlaylist: "pl1")?.value
         XCTAssertEqual(withoutReorder.reorders.count, 0)
         XCTAssertEqual(shownTitles(other), ["One", "Two", "Three", "Four"])
     }

@@ -110,6 +110,7 @@
 		D40000000000000000000002 /* PlaylistBrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000012 /* PlaylistBrowserView.swift */; };
 		D40000000000000000000004 /* QueuePanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000014 /* QueuePanelView.swift */; };
 		D40000000000000000000005 /* TrackListRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000015 /* TrackListRow.swift */; };
+		701B0034369539F84952BC3E /* TrackListRowsEditTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F44ED38717A7419503C045C /* TrackListRowsEditTests.swift */; };
 		SRC000000000000000000001B /* TrackListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC000000000000000008001B /* TrackListView.swift */; };
 		F62800000000000000000004 /* TrackStackSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F62800000000000000000003 /* TrackStackSelection.swift */; };
 		D40000000000000000000006 /* ArtistDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000016 /* ArtistDetailView.swift */; };
@@ -681,6 +682,7 @@
 		D40000000000000000000012 /* PlaylistBrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistBrowserView.swift; sourceTree = "<group>"; };
 		D40000000000000000000014 /* QueuePanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueuePanelView.swift; sourceTree = "<group>"; };
 		D40000000000000000000015 /* TrackListRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackListRow.swift; sourceTree = "<group>"; };
+		9F44ED38717A7419503C045C /* TrackListRowsEditTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackListRowsEditTests.swift; sourceTree = "<group>"; };
 		SRC000000000000000008001B /* TrackListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackListView.swift; sourceTree = "<group>"; };
 		F62800000000000000000003 /* TrackStackSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackStackSelection.swift; sourceTree = "<group>"; };
 		D40000000000000000000016 /* ArtistDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistDetailView.swift; sourceTree = "<group>"; };
@@ -1507,6 +1509,7 @@
 				206956CAFC20531F072B29E9 /* VolumeShortcutTests.swift */,
 				F731000000000000000000A2 /* SpotifyNetworkGuard.swift */,
 				F953000000000000000000A2 /* TestLeftoversObserver.swift */,
+				9F44ED38717A7419503C045C /* TrackListRowsEditTests.swift */,
 				TST00000000000000000100DC /* AccountSettingsViewTests.swift */,
 				DF8BCE6974FBAEFF3B42B50A /* AppBundleMigrationTests.swift */,
 				TST00000000000000000100DB /* AppearanceSettingsViewTests.swift */,
@@ -2294,6 +2297,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				TST00000000000000000001 /* TestTemporaryDirectories.swift in Sources */,
+				701B0034369539F84952BC3E /* TrackListRowsEditTests.swift in Sources */,
 				F5100000000000000000001 /* ManualPlaybackClock.swift in Sources */,
 				TST0000000000000000E001 /* EphemeralUserDefaults.swift in Sources */,
 				TST00000000000000000002 /* PlaylistBrowsingTestFixtures.swift in Sources */,
