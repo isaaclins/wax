@@ -2,6 +2,17 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.243] - 2026-12-11
+
+### Fixed
+
+- Dropping an album, artist, playlist or song in the small gap between two Library rows, such as just below Home, did nothing. Nothing got pinned and nothing showed why. Dropping into a gap pins the item in that exact spot, and a line shows where it will land while you hover. ([#1147](https://github.com/isaaclins/wax/issues/1147), [#1158](https://github.com/isaaclins/wax/pull/1158))
+
+### Behind the scenes
+
+- One Library-edit test could crash the test run at random, because its fake server wrote its records from several tasks at the same time without a lock. The fake server's records are guarded by a lock, and the test passes reliably under load. ([#1122](https://github.com/isaaclins/wax/issues/1122), [#1125](https://github.com/isaaclins/wax/pull/1125))
+- A lyrics pop-out drag test could fail on CI now and then, because its mouse events sat in a queue and sometimes never reached the window. The events go straight to the app and the test window stays off screen, so the drag test runs reliably. ([#1151](https://github.com/isaaclins/wax/issues/1151), [#1153](https://github.com/isaaclins/wax/pull/1153))
+
 ## [0.8.242] - 2026-12-11
 
 ### Fixed
