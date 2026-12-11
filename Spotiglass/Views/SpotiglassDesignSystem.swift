@@ -244,6 +244,8 @@ enum SpotiglassDesign {
         static let paragraphMaxWidth: CGFloat = 420
         /// Widest a centered panel (welcome, sign-in) gets.
         static let panelMaxWidth: CGFloat = 560
+        /// Tallest a popover of text (a playlist's whole description, #1178) gets before it scrolls.
+        static let textPopoverMaxHeight: CGFloat = 400
 
         /// Width of the library prefetch progress bar in the toolbar.
         static let toolbarProgressWidth: CGFloat = 72

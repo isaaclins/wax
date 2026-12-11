@@ -22,6 +22,10 @@ struct PlaylistRowViewModel: Equatable, Identifiable {
     /// then the line stays plain text.
     private(set) var albumArtistCredits: [HomeArtistCredit] = []
 
+    /// The description the playlist was listed with, when the listing gives one (Spotify's do,
+    /// `""` for none): the page shows it without asking again (#1178). `nil`: the page asks.
+    private(set) var listedDescription: String?
+
     var isAlbumDetail: Bool {
         snapshotID.hasPrefix("album-")
     }
@@ -43,6 +47,7 @@ struct PlaylistRowViewModel: Equatable, Identifiable {
         self.snapshotID = playlist.snapshotID
         self.isUnnamed = playlist.isUnnamed
         self.playlistName = playlist.nameAsSent
+        self.listedDescription = playlist.description
     }
 
     /// The same playlist at the snapshot an edit made from here returned (#543).

@@ -1408,7 +1408,9 @@ extension MusicPlaylistSummary {
             ownerName: ownerName,
             imageURL: imageURL,
             trackCount: trackCount,
-            snapshotID: snapshotID
+            snapshotID: snapshotID,
+            isCollaborative: isCollaborative,
+            description: description
         )
     }
 }

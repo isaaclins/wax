@@ -404,7 +404,8 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
     private func spotifyPlaylist(_ id: String, owner: String, collaborative: Bool = false) -> MusicPlaylistSummary {
         MusicPlaylistSummary(
             id: id, name: "Road trip", ownerID: owner, ownerName: owner, imageURL: nil, trackCount: 3,
-            snapshotID: "snapshot-1", isCollaborative: collaborative)
+            // Spotify lists every playlist with its description, empty here (#1178).
+            snapshotID: "snapshot-1", isCollaborative: collaborative, description: "")
     }
 
     private func spotifyViewModel(

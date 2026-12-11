@@ -85,6 +85,7 @@ final class LayoutGridTests: XCTestCase {
         ("messageMaxWidth", SpotiglassDesign.Layout.messageMaxWidth),
         ("paragraphMaxWidth", SpotiglassDesign.Layout.paragraphMaxWidth),
         ("panelMaxWidth", SpotiglassDesign.Layout.panelMaxWidth),
+        ("textPopoverMaxHeight", SpotiglassDesign.Layout.textPopoverMaxHeight),
         ("toolbarProgressWidth", SpotiglassDesign.Layout.toolbarProgressWidth),
         ("pickerMaxWidth", SpotiglassDesign.Layout.pickerMaxWidth),
         ("gainLabelWidth", SpotiglassDesign.Layout.gainLabelWidth),

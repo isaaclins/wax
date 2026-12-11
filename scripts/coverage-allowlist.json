@@ -19,7 +19,6 @@
     "Spotiglass/Views/AppleMusicBrowserRoot.swift",
     "Spotiglass/Views/HomeView.swift",
     "Spotiglass/Views/PlaylistBrowser/CatalogSearchView.swift",
-    "Spotiglass/Views/PlaylistBrowser/FollowedPlaylistLockedView.swift",
     "Spotiglass/Views/PlaylistBrowser/PlaylistBrowserDetailColumn.swift",
     "Spotiglass/Views/PlaylistBrowser/PlaylistBrowserView+Library.swift",
     "Spotiglass/Views/PlaylistBrowser/PlaylistBrowserView+SidebarSelection.swift",

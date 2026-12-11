@@ -70,11 +70,14 @@ enum ScreenshotAppleMusic {
         let id: String
         let name: String
         let tracks: [MusicTrack]
+        var description: String? = nil
     }
 
     static let playlists: [Playlist] = [
         Playlist(id: radioPlaylistID, name: "Late Night Radio", tracks: Array(tracks[6..<24])),
-        Playlist(id: "p.screenshot-dream-pop", name: "Dream Pop", tracks: Array(tracks[0..<8])),
+        Playlist(
+            id: "p.screenshot-dream-pop", name: "Dream Pop", tracks: Array(tracks[0..<8]),
+            description: "Hazy guitars and soft voices for slow afternoons."),
         Playlist(id: "p.screenshot-indie-mornings", name: "Indie Mornings", tracks: Array(tracks[8..<16])),
         Playlist(id: "p.screenshot-classics", name: "Classics", tracks: Array(tracks[16...])),
     ]
@@ -111,6 +114,10 @@ struct ScreenshotAppleMusicLibrary: MusicBrowsingProvider {
     func playlistTracks(playlistID: String, limit: Int, maxPages: Int) async throws -> [MusicPlaylistTrackItem] {
         let tracks = ScreenshotAppleMusic.playlists.first { $0.id == playlistID }?.tracks ?? []
         return tracks.prefix(limit).map(Self.item)
+    }
+
+    func playlistDescription(playlistID: String) async throws -> String? {
+        ScreenshotAppleMusic.playlists.first { $0.id == playlistID }?.description
     }
 
     func currentUserSavedTracks(limit: Int, maxPages: Int?) async throws -> MusicSavedTracksResult {

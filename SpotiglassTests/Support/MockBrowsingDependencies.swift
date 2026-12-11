@@ -114,6 +114,8 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
         var currentSnapshotIDRequests: [String] = []
         var snapshotsAfterAdds: [String] = []
         var onCurrentSnapshotIDRequest: ((String) async -> Void)?
+        var descriptionHandler: ((String) async throws -> String?)?
+        var descriptionReads: [String] = []
         var onPlaylistTracksInvocation: ((String) -> Void)?
         var onCurrentUserPlaylistsInvocation: (() async -> Void)?
         var recentlyPlayedHandler: ((Int) async throws -> [MusicTrack])?
@@ -186,6 +188,30 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
     var currentSnapshotIDs: [String: String] {
         get { locked { $0.currentSnapshotIDs } }
         set { locked { $0.currentSnapshotIDs = newValue } }
+    }
+
+    /// Answers both a playlist's description and an album's notes (#1178), by ID; none by default.
+    var descriptionHandler: ((String) async throws -> String?)? {
+        get { locked { $0.descriptionHandler } }
+        set { locked { $0.descriptionHandler = newValue } }
+    }
+    /// The IDs whose description or notes were read, in order.
+    var descriptionReads: [String] { locked { $0.descriptionReads } }
+
+    func playlistDescription(playlistID: String) async throws -> String? {
+        try await readDescription(playlistID)
+    }
+
+    func albumNotes(albumID: String) async throws -> String? {
+        try await readDescription(albumID)
+    }
+
+    private func readDescription(_ id: String) async throws -> String? {
+        let handler = locked {
+            $0.descriptionReads.append(id)
+            return $0.descriptionHandler
+        }
+        return try await handler?(id)
     }
 
     func currentSnapshotID(playlistID: String) async throws -> String? {

@@ -130,6 +130,9 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     let editor: AppleMusicLibraryEditor
     /// Saved artists and albums matched to their catalog copy (#658).
     let catalogMatches: AppleMusicCatalogMatches
+    /// The cloud ID each playlist's description was found under (#1178), so its next open reads
+    /// that one playlist. Only for descriptions: an edit finds its playlist its own way.
+    let descriptionCloudIDs = AppleMusicDescriptionCloudIDs()
     /// How long a list waits for its songs' ratings before it shows without them (#518). The
     /// lookups carry on, so the next read of the list has them. Tests replace it.
     var ratingsDeadline: @Sendable () async -> Void = {
@@ -749,6 +752,70 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
             track.isInLibrary = savedSongIDs.contains(track.id)
             return track
         }
+    }
+
+    /// A library playlist's description: the one this Mac's library lists, else the one the
+    /// Apple Music API lists for it (the library on this Mac may not carry it), else its catalog
+    /// copy's for one added from the catalog. A catalog playlist reads the catalog's (#1178).
+    /// A failed API read is passed on unless the catalog copy has a text, so the page keeps
+    /// what it showed rather than losing it to a read that failed.
+    func playlistDescription(playlistID: String) async throws -> String? {
+        guard MusicKitContentSource.isLibraryPlaylistID(playlistID) else {
+            return try await source.catalogPlaylist(id: playlistID).flatMap(AppleMusicItemMapping.description(of:))
+        }
+        let playlist = try await source.libraryPlaylist(id: playlistID)
+        if let playlist, let description = AppleMusicItemMapping.description(of: playlist) { return description }
+        var cloudError: Error?
+        do {
+            if let description = try await cloudDescription(playlistID: playlistID, name: playlist?.name) {
+                return description
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            SpotiglassLog.info(
+                .api,
+                "Apple Music API read of a playlist's description failed (\(MusicKitContentSource.describe(error))); trying its catalog copy"
+            )
+            cloudError = error
+        }
+        if let playlist, let catalogID = AppleMusicItemMapping.catalogID(of: playlist), catalogID != playlistID,
+            let description = try await source.catalogPlaylist(id: catalogID).flatMap(
+                AppleMusicItemMapping.description(of:))
+        {
+            return description
+        }
+        if let cloudError { throw cloudError }
+        return nil
+    }
+
+    /// The API knows the library's playlists by their cloud ID (`p.…`): with it, that one playlist
+    /// is read. One this Mac lists under the Music app's ID is found by the cloud ID an edit or an
+    /// earlier open found for it, else among all of them by its name when no other playlist has
+    /// it; that match is remembered, so its next open reads just it.
+    private func cloudDescription(playlistID: String, name: String?) async throws -> String? {
+        let known =
+            AppleMusicLibraryEditor.isCloudPlaylistID(playlistID)
+            ? playlistID
+            : descriptionCloudIDs.cloudID(for: playlistID) ?? editor.pending.cloudPlaylistID(for: playlistID)
+        if let known {
+            if let text = try await editor.cloud.playlistText(cloudPlaylistID: known) { return text.description }
+            // Gone from the cloud library under that ID: found by its name again next time.
+            descriptionCloudIDs.forget(playlistID)
+            return nil
+        }
+        guard let name else { return nil }
+        let named = try await editor.cloud.playlistTexts().filter {
+            AppleMusicLibraryEditor.isSamePlaylistName($0.name, name)
+        }
+        guard named.count == 1 else { return nil }
+        descriptionCloudIDs.remember(named[0].id, for: playlistID)
+        return named[0].description
+    }
+
+    /// The notes of the album the page shows: the catalog's, whichever ID opened it (#1178).
+    func albumNotes(albumID: String) async throws -> String? {
+        AppleMusicItemMapping.notes(of: try await pageAlbum(id: albumID).album)
     }
 
     /// The page keeps the ID it was opened with, also when it shows the catalog's artist

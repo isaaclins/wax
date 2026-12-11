@@ -33,6 +33,10 @@ struct MusicPlaylistSummary: Codable, Equatable, Identifiable {
     /// A Spotify playlist its owner opened to collaborators, which they may reorder too (#543).
     /// Caches written before this existed decode it as `false`.
     let isCollaborative: Bool
+    /// The description its owner wrote, as the listing sent it (#1178): Spotify lists every
+    /// playlist with one, `""` when there is none. `nil` when the listing doesn't say (Apple
+    /// Music, a pin, a cache from before): the page then asks the service for it.
+    let description: String?
 
     var name: String {
         UnnamedMusicItem.displayName(storedName, kind: .playlist)
@@ -64,7 +68,8 @@ struct MusicPlaylistSummary: Codable, Equatable, Identifiable {
         imageURL: URL?,
         trackCount: Int?,
         snapshotID: String,
-        isCollaborative: Bool = false
+        isCollaborative: Bool = false,
+        description: String? = nil
     ) {
         self.id = id
         self.storedName = name
@@ -74,12 +79,13 @@ struct MusicPlaylistSummary: Codable, Equatable, Identifiable {
         self.trackCount = trackCount
         self.snapshotID = snapshotID
         self.isCollaborative = isCollaborative
+        self.description = description
     }
 
     private enum CodingKeys: String, CodingKey {
         case id
         case storedName = "name"
-        case ownerID, ownerName, imageURL, trackCount, snapshotID, isCollaborative
+        case ownerID, ownerName, imageURL, trackCount, snapshotID, isCollaborative, description
     }
 
     init(from decoder: Decoder) throws {
@@ -92,6 +98,7 @@ struct MusicPlaylistSummary: Codable, Equatable, Identifiable {
         trackCount = try container.decodeIfPresent(Int.self, forKey: .trackCount)
         snapshotID = try container.decode(String.self, forKey: .snapshotID)
         isCollaborative = try container.decodeIfPresent(Bool.self, forKey: .isCollaborative) ?? false
+        description = try container.decodeIfPresent(String.self, forKey: .description)
     }
 
     /// The same playlist with another track count. Keeps the name as the service sent it, so a
@@ -105,7 +112,8 @@ struct MusicPlaylistSummary: Codable, Equatable, Identifiable {
             imageURL: imageURL,
             trackCount: trackCount,
             snapshotID: snapshotID,
-            isCollaborative: isCollaborative
+            isCollaborative: isCollaborative,
+            description: description
         )
     }
 
@@ -119,7 +127,8 @@ struct MusicPlaylistSummary: Codable, Equatable, Identifiable {
             imageURL: imageURL,
             trackCount: trackCount,
             snapshotID: snapshotID,
-            isCollaborative: isCollaborative
+            isCollaborative: isCollaborative,
+            description: description
         )
     }
 }

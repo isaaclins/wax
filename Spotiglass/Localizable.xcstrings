@@ -12665,6 +12665,52 @@
         }
       }
     },
+    "playlist.detail.description.more": {
+      "comment": "A link after a playlist's description or an album's notes that are cut short in the page header; shows the whole text.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mehr"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Más"
+          }
+        }
+      }
+    },
+    "playlist.detail.description.moreHelp": {
+      "comment": "Tooltip and accessibility hint of the More link after a cut-short playlist description or album notes.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ganzen Text anzeigen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show the whole text"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar el texto completo"
+          }
+        }
+      }
+    },
     "playlist.detail.likedSongs.add": {
       "extractionState": "stale",
       "localizations": {

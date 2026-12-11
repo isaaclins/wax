@@ -1292,6 +1292,59 @@ final class AppleMusicCloudRequestsTests: XCTestCase {
         XCTAssertEqual(sent.withLock { $0.map { $0.url?.host } }, ["api.music.apple.com"])
     }
 
+    /// The API's own shape for a library playlist (#1178): the description under
+    /// `attributes.description.standard`, on every page of the list; a playlist without one has
+    /// none, not an empty text.
+    func testPlaylistTextsReadTheDescriptionOfEveryPage() async throws {
+        let sent = OSAllocatedUnfairLock(initialState: [URLRequest]())
+        let cloud = MusicDataRequestCloudLibrary { request in
+            sent.withLock { $0.append(request) }
+            if request.url?.query?.contains("offset=100") == true {
+                return Data(
+                    #"{"data":[{"id":"p.B","type":"library-playlists","attributes":{"name":"Gym","description":{"standard":"  "}}}]}"#
+                        .utf8)
+            }
+            return Data(
+                #"{"data":[{"id":"p.A","type":"library-playlists","attributes":{"name":"Road Trip","canEdit":true,"description":{"standard":"Songs for the A1 to Geneva."},"playParams":{"id":"p.A","kind":"playlist","isLibrary":true}}}],"next":"/v1/me/library/playlists?offset=100"}"#
+                    .utf8)
+        }
+
+        let texts = try await cloud.playlistTexts()
+
+        XCTAssertEqual(
+            texts,
+            [
+                AppleMusicCloudPlaylistText(
+                    id: "p.A", name: "Road Trip", description: "Songs for the A1 to Geneva."),
+                AppleMusicCloudPlaylistText(id: "p.B", name: "Gym", description: nil),
+            ])
+        XCTAssertEqual(
+            sent.withLock { $0.map { $0.url?.path } }, ["/v1/me/library/playlists", "/v1/me/library/playlists"])
+    }
+
+    /// One playlist by its cloud ID (#1178): `GET /v1/me/library/playlists/{id}`, the same shape
+    /// as the list; a 404 (deleted since) is no playlist, not a failure.
+    func testPlaylistTextReadsOnePlaylist() async throws {
+        let sent = OSAllocatedUnfairLock(initialState: [URLRequest]())
+        let cloud = MusicDataRequestCloudLibrary { request in
+            sent.withLock { $0.append(request) }
+            return Data(
+                #"{"data":[{"id":"p.A","type":"library-playlists","attributes":{"name":"Road Trip","canEdit":true,"description":{"standard":"Songs for the A1."}}}]}"#
+                    .utf8)
+        }
+
+        let text = try await cloud.playlistText(cloudPlaylistID: "p.A")
+
+        XCTAssertEqual(
+            text,
+            AppleMusicCloudPlaylistText(id: "p.A", name: "Road Trip", description: "Songs for the A1."))
+        XCTAssertEqual(sent.withLock { $0.map { $0.url?.path } }, ["/v1/me/library/playlists/p.A"])
+
+        let gone = MusicDataRequestCloudLibrary { _ in throw AppleMusicLibraryEditError.notFound }
+        let missing = try await gone.playlistText(cloudPlaylistID: "p.A")
+        XCTAssertNil(missing)
+    }
+
     func testAddToLibraryNamesSongsAndAlbums() throws {
         let request = try XCTUnwrap(AppleMusicCloudRequests.addToLibrary(songs: ["1", "2"], albums: ["3"]))
         XCTAssertEqual(request.httpMethod, "POST")
@@ -1556,6 +1609,18 @@ final class MockCloudLibrary: AppleMusicCloudLibrary, @unchecked Sendable {
     func editablePlaylists() async throws -> [AppleMusicCloudPlaylist] {
         calls.append("editablePlaylists")
         return playlists
+    }
+
+    var playlistTextsResult: Result<[AppleMusicCloudPlaylistText], Error> = .success([])
+
+    func playlistTexts() async throws -> [AppleMusicCloudPlaylistText] {
+        calls.append("playlistTexts")
+        return try playlistTextsResult.get()
+    }
+
+    func playlistText(cloudPlaylistID: String) async throws -> AppleMusicCloudPlaylistText? {
+        calls.append("playlistText(\(cloudPlaylistID))")
+        return try playlistTextsResult.get().first { $0.id == cloudPlaylistID }
     }
 
     var playlistSongs: [Song] = []
@@ -1841,6 +1906,7 @@ final class EditTestContentSource: AppleMusicContentSource, @unchecked Sendable 
         return read
     }
     func libraryPlaylist(id: String) async throws -> Playlist? { playlists.first { $0.id.rawValue == id } }
+    func catalogPlaylist(id: String) async throws -> Playlist? { nil }
     func librarySongs(limit: Int, offset: Int) async throws -> [Song] { offset == 0 ? songs : [] }
     func isInLibrary(_ song: Song) -> Bool { true }
     func recentlyPlayedSongs(limit: Int) async throws -> [Song] { [] }

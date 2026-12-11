@@ -200,13 +200,31 @@ struct PlaylistBrowserMainDetailColumn: View {
                 }
             case .empty(let text):
                 let message = text.string
+                let emptyPlaylist = viewModel.playlistShownEmpty(text)
                 EmptyStateView(
                     title: SpotiglassL10n.string(
                         text == .syncLibraryOff ? "browser.syncLibraryOff.title" : "browser.noTracks.title"),
-                    message: message)
+                    message: message
+                ) {
+                    if let emptyPlaylist {
+                        DetailHeaderDescription(
+                            descriptions: viewModel.collectionDescriptions, id: emptyPlaylist.id, centered: true)
+                    }
+                }
+                .task(id: emptyPlaylist?.id) {
+                    guard let emptyPlaylist else { return }
+                    await viewModel.loadDescription(for: emptyPlaylist)
+                }
             case .error(let error):
                 if let locked = error.lockedPlaylist {
-                    FollowedPlaylistLockedView(error: error, info: locked, playbackViewModel: playbackViewModel)
+                    FollowedPlaylistLockedView(
+                        error: error, info: locked, playbackViewModel: playbackViewModel,
+                        descriptions: viewModel.collectionDescriptions
+                    )
+                    .task(id: locked.playlistID) {
+                        guard let playlist = playlistRow(id: locked.playlistID) else { return }
+                        await viewModel.loadDescription(for: playlist)
+                    }
                 } else {
                     // The page that failed is asked again from here (#465), when asking
                     // again can help: not for "Sign in again" or "Access denied".
@@ -222,6 +240,10 @@ struct PlaylistBrowserMainDetailColumn: View {
         // Over every state, loading and errors included: a toast set while the page loads
         // used to wait for the rows and show up late (#608).
         .toast($viewModel.trackMutationToast)
+    }
+
+    private func playlistRow(id: String) -> PlaylistRowViewModel? {
+        (viewModel.playlistsByID[id] ?? viewModel.knownPlaylistSummariesByID[id]).map(PlaylistRowViewModel.init)
     }
 
     private func playlistDetailView(_ detail: PlaylistDetailViewModel) -> some View {
