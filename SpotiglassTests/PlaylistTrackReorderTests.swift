@@ -890,6 +890,13 @@ final class PlaylistTrackReorderTests: XCTestCase {
 
         XCTAssertEqual(shownTitles(viewModel), ["One", "Two", "Three", "Four"])
         XCTAssertTrue(viewModel.holdsEdits(of: "pl1"))
+        // Says that songs may have moved, also when Music answered and refused a later move.
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            SpotiglassL10n.format(
+                "playlist.mutation.reorderFailed",
+                SpotiglassL10n.string("appleMusic.edit.error.musicStoppedPartway"))
+        )
         guard case .staleCache(_, let readFailure?) = viewModel.detailState else {
             return XCTFail("the held page doesn't say the playlist couldn't be read")
         }

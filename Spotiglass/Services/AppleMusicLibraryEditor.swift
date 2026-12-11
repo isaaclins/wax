@@ -36,8 +36,10 @@ enum AppleMusicLibraryEditError: LocalizedError, Equatable {
         switch self {
         case .musicControlDenied:
             SpotiglassL10n.string("appleMusic.edit.error.musicControlDenied")
-        case .musicUnavailable, .musicStoppedPartway:
+        case .musicUnavailable:
             SpotiglassL10n.string("appleMusic.edit.error.musicUnavailable")
+        case .musicStoppedPartway:
+            SpotiglassL10n.string("appleMusic.edit.error.musicStoppedPartway")
         case .musicStillBusy:
             SpotiglassL10n.string("appleMusic.edit.error.musicStillBusy")
         case .notInMusicYet:
