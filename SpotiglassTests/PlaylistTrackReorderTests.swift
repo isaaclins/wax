@@ -910,6 +910,41 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertFalse(viewModel.holdsEdits(of: "pl1"))
     }
 
+    /// A read of the playlist started before a drop Music may have carried out partly (it quit
+    /// partway through, or answered too late) and answered after the drop's own read failed: it
+    /// lists the order from before the drop, so it doesn't lift the hold (#1168).
+    func testAReadFromBeforeADropMusicMayHaveChangedDoesNotLiftTheHold() async throws {
+        for error in [AppleMusicLibraryEditError.musicStoppedPartway, .musicStillBusy] {
+            let api = ReorderMockAPI()
+            api.edits = [.removeFromPlaylist, .reorderPlaylistTracks]
+            let viewModel = await makeViewModel(api)
+            api.lastRead = try await api.playlistTracks(playlistID: "pl1", limit: 50, maxPages: 1)
+            let olderRead = LibraryEditsGate()
+            api.readGate = olderRead
+            let readsBefore = api.reads
+            let refresh = Task { await viewModel.refreshCurrentPlaylistMutationDetail(for: ["pl1"]) }
+            while api.reads < readsBefore + 1 { await Task.yield() }
+
+            api.reorderError = error
+            api.namesAfterFailure = ["Four", "One", "Two", "Three"]
+            api.failingReads = 1
+            await viewModel.moveTracks(rowIDs: [shownRows(viewModel)[3].id], toOffset: 0, inPlaylist: "pl1")
+            XCTAssertTrue(viewModel.holdsEdits(of: "pl1"), "\(error)")
+            olderRead.open()
+            await refresh.value
+
+            XCTAssertTrue(viewModel.holdsEdits(of: "pl1"), "a read from before the drop lifted the hold: \(error)")
+            api.reorderError = nil
+            await viewModel.removeRowsFromPlaylist(
+                [shownRows(viewModel)[1]], playlistID: "pl1", playlistName: "Spotiglass test")
+            XCTAssertTrue(api.removals.isEmpty, "a removal went out from the rows read before the drop: \(error)")
+
+            await viewModel.refreshCurrentPlaylistMutationDetail(for: ["pl1"])
+            XCTAssertEqual(shownTitles(viewModel), ["Four", "One", "Two", "Three"], "\(error)")
+            XCTAssertFalse(viewModel.holdsEdits(of: "pl1"), "\(error)")
+        }
+    }
+
     /// Music didn't answer a removal in time and may still carry it out, and the playlist couldn't
     /// be read after it: the songs put back may be gone, so nothing counts from them (#1132). A
     /// removal that failed outright and changed nothing keeps taking edits.

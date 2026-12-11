@@ -590,7 +590,9 @@ extension PlaylistBrowserViewModel {
             playlistsWithReadLeftOut.remove(playlistID)
             // When Music answered too late to say how far the moves got, or quit partway through
             // them, the order on screen may not be the playlist's: nothing counts from it until a
-            // read (#1132, #1168).
+            // read (#1132, #1168). A read that started before the drop lists the order from before
+            // it, so it doesn't count as that read.
+            if Self.mayHaveChanged(error) { reorderGenerationByPlaylistID[playlistID, default: 0] += 1 }
             await showServiceOrder(playlistID: playlistID, holdingEditsIfItFails: Self.mayHaveChanged(error))
         }
     }
