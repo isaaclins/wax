@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.244] - 2026-12-11
+
+### Fixed
+
+- Counts of 1,000 or more appeared without a thousands separator, such as 2000 tracks under a 2,000-song playlist and (it has 2000) in Add to Queue. Counts of a thousand or more are grouped the way the app language writes them, so 2,000 in English and 2.000 in German. ([#1124](https://github.com/isaaclins/wax/issues/1124), [#1162](https://github.com/isaaclins/wax/pull/1162))
+
 ## [0.8.243] - 2026-12-11
 
 ### Fixed
