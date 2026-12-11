@@ -765,6 +765,35 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertNoThrow(try menu.inspect().find(button: "Bad Bunny"))
     }
 
+    /// A sign-out or a service switch forgot the song reads on their way, but didn't stop them:
+    /// songs still waiting their turn in a read were read afterwards, through the new account's
+    /// connection (#1098). The read is stopped now, and what it brings back isn't kept.
+    func testASignOutStopsTheSongReadsOnTheirWay() async {
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        let started = LibraryEditsGate()
+        let finish = LibraryEditsGate()
+        final class Seen { var stopped: Bool? }
+        let seen = Seen()
+        api.songLinksHandler = { _ in
+            started.open()
+            await finish.wait()
+            seen.stopped = Task.isCancelled
+            return MusicSongLinks(artists: [ArtistTapTarget(id: "r.rai", name: "RaiNao")], album: nil)
+        }
+        let browser = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
+        let uri = "applemusic:song:i.saved1"
+
+        let reading = Task { await browser.readSongLinks([uri]) }
+        await started.wait()
+        browser.clearForSignOut()
+        finish.open()
+        await reading.value
+
+        XCTAssertEqual(seen.stopped, true, "the read went on for the account that left")
+        XCTAssertNil(browser.knownSongLinks(for: uri), "the read's answer was kept for the next account")
+        XCTAssertNil(browser.songLinkRetries.value(forKey: uri), "the stopped read was kept as a failure")
+    }
+
     /// A read that failed (offline, say) used to be remembered as "nothing to say" until the cache
     /// dropped it, so the song's menu kept offering only its whole credit. It's read again, but
     /// not each time the pointer rests on its row: that sent the song's library and catalog

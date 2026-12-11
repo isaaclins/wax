@@ -4640,6 +4640,62 @@ final class AppleMusicSavedSongRatingTests: XCTestCase {
         XCTAssertEqual(calls.count, 2, "\(calls)")
     }
 
+    /// The songs on screen are read four at a time. A sign-out or a service switch while some
+    /// were still waiting their turn used to read those anyway, and look up their catalog songs,
+    /// for an account that had left (#1098). Stopped, the reads already on their way finish and
+    /// nothing more is asked.
+    func testAStoppedSongReadAsksForNoMoreSongs() async throws {
+        let rowCount = AppleMusicBrowsingProvider.songDetailReadsAtOnce + 3
+        let source = MockAppleMusicSource()
+        source.playlistTracksByID["p.1098"] = try (0..<rowCount).map { index in
+            .song(
+                try AppleMusicFixtures.song(
+                    id: "-10980000000000000\(10 + index)", title: "Song \(index)",
+                    persistentID: "-10980000000000000\(10 + index)"))
+        }
+        let lookup = MockLibraryLookup()
+        var provider = AppleMusicBrowsingProvider(
+            source: source, editor: AppleMusicLibraryEditor(lookup: lookup, pending: AppleMusicPendingLibraryEdits()))
+        provider.ratingsDeadline = { try? await Task.sleep(for: .seconds(3_600)) }
+        final class Reads: @unchecked Sendable {
+            let lock = NSLock()
+            var songs: [String] = []
+            let allStarted = LibraryEditsGate()
+            let finish = LibraryEditsGate()
+        }
+        let reads = Reads()
+        provider.songDetails = { song in
+            let started = reads.lock.withLock {
+                reads.songs.append(song.id.rawValue)
+                return reads.songs.count
+            }
+            if started == AppleMusicBrowsingProvider.songDetailReadsAtOnce { reads.allStarted.open() }
+            await reads.finish.wait()
+            return song
+        }
+        let rows = try await provider.playlistTracks(playlistID: "p.1098", limit: 100, maxPages: 1)
+        let uris = rows.compactMap { item -> String? in
+            guard case .track(let track) = item.content else { return nil }
+            return track.uri
+        }
+        XCTAssertEqual(uris.count, rowCount)
+        AppleMusicContentRatings.shared.resetSharedStateForTesting()
+        let earlier = source.calls.count
+
+        let batch = Task { [provider] in try await provider.songLinks(uris: uris) }
+        await reads.allStarted.wait()
+        // Signed out (or switched) while the first reads are on their way and the rest wait.
+        batch.cancel()
+        reads.finish.open()
+        let result = await batch.result
+
+        XCTAssertThrowsError(try result.get(), "a stopped read answered for the songs of an account that left")
+        XCTAssertEqual(
+            reads.lock.withLock { reads.songs.count }, AppleMusicBrowsingProvider.songDetailReadsAtOnce,
+            "songs still waiting their turn were read after the read was stopped")
+        XCTAssertEqual(Array(source.calls.dropFirst(earlier)), [], "the stopped read went on to the library or catalog")
+    }
+
     /// MusicKit can also name a song's release only in its identifier set (`meta`), as for a song
     /// it has only on this Mac: a playlist row like that carries its own release, and a library
     /// song like that tells its playlist rows theirs.

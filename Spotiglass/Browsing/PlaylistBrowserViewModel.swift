@@ -458,6 +458,9 @@ final class PlaylistBrowserViewModel: ObservableObject {
         for task in menuPreparationTasks.values { task.cancel() }
         menuPreparationTasks = [:]
         songLinks = LRUDictionary(capacity: songLinks.capacity)
+        // The reads on their way stop too: the songs still waiting their turn in one belong to
+        // the account that left (#1098).
+        for read in Set(songLinkReadsInFlight.values) { read.cancel() }
         songLinkReadsInFlight = [:]
         songLinkRetries = LRUDictionary(capacity: songLinkRetries.capacity)
         artistPages = LRUDictionary(capacity: artistPages.capacity)

@@ -511,6 +511,9 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
             }
         }
         var links = try await ownLinks(of: songs)
+        // A sign-out or a service switch meanwhile stopped the read: the songs are another
+        // account's now (#1098).
+        try Task.checkCancellation()
         for uri in notReadableYet {
             links[uri] = MusicSongLinks(artists: [], album: nil, isComplete: false)
         }
@@ -538,13 +541,14 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     }
 
     /// Each song's own artists and album, a few songs at a time. A song whose read failed answers
-    /// with nothing, marked incomplete, so it is read again later.
+    /// with nothing, marked incomplete, so it is read again later. Once the read is cancelled (a
+    /// sign-out or a service switch, #1098), the songs still waiting their turn aren't read.
     private func ownLinks(of songs: [(uri: String, song: Song)]) async throws -> [String: MusicSongLinks] {
         let songDetails = songDetails
         return try await withThrowingTaskGroup(of: (String, MusicSongLinks).self) { group in
             var waiting = songs.makeIterator()
             func addNext() {
-                guard let (uri, song) = waiting.next() else { return }
+                guard !Task.isCancelled, let (uri, song) = waiting.next() else { return }
                 group.addTask {
                     do {
                         return (uri, Self.links(of: try await songDetails(song)))
