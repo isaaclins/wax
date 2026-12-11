@@ -295,13 +295,16 @@ enum SpotiglassL10n {
 
     /// `printf`-style formatting on top of ``string(_:)``. Arguments are
     /// substituted into `%@` / `%lld` / etc. placeholders in the localized
-    /// template.
+    /// template. Numbers are written the app language's way: a count of 2000 reads
+    /// "2,000" in English and "2.000" in German (#1124). Without the locale, `%lld`
+    /// never grouped digits.
     static func format(_ key: String, _ arguments: CVarArg...) -> String {
-        String(format: string(key), arguments: arguments)
+        let locale = locale
+        return String(format: string(key, locale: locale), locale: locale, arguments: arguments)
     }
 
     static func format(_ key: String, locale: Locale, _ arguments: CVarArg...) -> String {
-        String(format: string(key, locale: locale), arguments: arguments)
+        String(format: string(key, locale: locale), locale: locale, arguments: arguments)
     }
 
     /// The first of the language's bundles that has `key`, else the first of them.
