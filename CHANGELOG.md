@@ -2,6 +2,17 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.241] - 2026-12-11
+
+### Fixed
+
+- Removing one copy of a song that is in a Spotify playlist twice could take out every copy, and Move to playlist could do the same. Spotify seems to ignore which row you picked. Remove and Move are greyed out when they would take out another copy, Delete says why, and selecting every copy still removes them all. ([#1139](https://github.com/isaaclins/wax/issues/1139), [#1154](https://github.com/isaaclins/wax/pull/1154))
+
+### Behind the scenes
+
+- The screenshot-mode stand-in for Spotify removed only one copy of a song, unlike Spotify, so screenshots could not show the real behavior. The stand-in now removes every copy of a song, as Spotify does, and tests cover the new rule. ([#1139](https://github.com/isaaclins/wax/issues/1139), [#1154](https://github.com/isaaclins/wax/pull/1154))
+- The equalizer tests shared one target file in /tmp, so two test runs on the same Mac could overwrite or delete each other's file and fail with nil. They could also delete the target of a running Wax with the equalizer on. Each test uses its own target file and waits for an explicit signal instead of relying on the order of tasks, so runs no longer interfere. ([#1149](https://github.com/isaaclins/wax/issues/1149), [#1152](https://github.com/isaaclins/wax/pull/1152))
+
 ## [0.8.240] - 2026-12-10
 
 ### Fixed
