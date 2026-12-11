@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.245] - 2026-12-11
+
+### Fixed
+
+- In a long list, a saved Apple Music song that was still on screen could only show its whole credit in the Go to Artist menu, such as "Bad Bunny & RaiNao", instead of each artist. Wax kept asking for the song again and never found its artists. The Go to Artist menu lists each artist of a song that is still on screen, even in a very long list. ([#1116](https://github.com/isaaclins/wax/issues/1116), [#1161](https://github.com/isaaclins/wax/pull/1161))
+
 ## [0.8.244] - 2026-12-11
 
 ### Fixed
