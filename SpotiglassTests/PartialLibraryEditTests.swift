@@ -212,7 +212,9 @@ final class PartialLibraryEditTests: XCTestCase {
     }
 
     /// When the open page no longer lists the songs where they were picked (another playlist
-    /// opened meanwhile), nothing is selected there and the note says what to do.
+    /// opened meanwhile), nothing is selected there and the note says what to do. The selection
+    /// the page had goes too: it may hold songs that went in, which adding again would add twice
+    /// (#1157).
     func testAPartialAddAfterThePageChangedSelectsNothing() async {
         let http = RoutedHTTPClient()
         var posts = 0
@@ -230,7 +232,8 @@ final class PartialLibraryEditTests: XCTestCase {
         viewModel.detailSession = 1
         let picked = TrackRowViewModel.numberedPlaylistRows(
             (0..<101).map { PlaylistBrowsingTestFixtures.track(id: "picked\($0)") })
-        _ = Self.openPlaylist(source, songs: 101, in: viewModel)
+        let shown = Self.openPlaylist(source, songs: 101, in: viewModel)
+        viewModel.selectedDetailTrackIDs = Set(shown.map(\.id))
 
         await viewModel.addRowsToPlaylist(picked, playlistID: "X", playlistName: "Road Trip")
 
