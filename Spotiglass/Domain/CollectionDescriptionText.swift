@@ -11,7 +11,9 @@ enum CollectionDescriptionText {
         // A line break or a paragraph keeps its break; every other tag goes with its brackets.
         text = text.replacingOccurrences(
             of: "<br\\s*/?>|</p\\s*>", with: "\n", options: [.regularExpression, .caseInsensitive])
-        text = text.replacingOccurrences(of: "<[^<>]*>", with: "", options: .regularExpression)
+        // Only a real tag (a name right after the bracket): Apple Music sends the text a user typed
+        // in Music as it is, so a "<3" or "a < b > c" there is theirs and stays.
+        text = text.replacingOccurrences(of: "</?[a-zA-Z][^<>]*>", with: "", options: .regularExpression)
         // Entities last: an escaped tag (`&lt;b&gt;`) is text the owner typed and stays.
         text = decodingEntities(text)
         text = text.replacingOccurrences(of: "[ \\t\u{00A0}]+", with: " ", options: .regularExpression)

@@ -23,6 +23,13 @@ final class CollectionDescriptionTextTests: XCTestCase {
         XCTAssertEqual(CollectionDescriptionText.plain("&bogus; stays"), "&bogus; stays")
     }
 
+    /// Apple Music sends what the user typed in Music unescaped: brackets that aren't a tag stay.
+    func testUnescapedBracketsThatArentTagsStay() {
+        XCTAssertEqual(CollectionDescriptionText.plain("songs i <3 > the rest"), "songs i <3 > the rest")
+        XCTAssertEqual(CollectionDescriptionText.plain("1 < 2 and 3 > 2"), "1 < 2 and 3 > 2")
+        XCTAssertEqual(CollectionDescriptionText.plain("<< mixtape >>"), "<< mixtape >>")
+    }
+
     /// Apple's notes break their paragraphs with tags; the breaks stay, the tags go.
     func testNotesKeepTheirParagraphs() {
         let raw = "<i>Migration</i> is Bonobo's sixth album.<br /><br />  It was written   on tour.<br><br><br>Fin."
