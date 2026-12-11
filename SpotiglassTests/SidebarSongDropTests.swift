@@ -808,7 +808,8 @@ final class DuplicatePlaylistAddTests: XCTestCase {
 
         XCTAssertEqual(api.addTracksCalls.map(\.uris), [["spotify:track:nightcall"], ["spotify:track:b"]])
         XCTAssertEqual(api.playlistTracksInvocationCountByID[gym.id], 1, "only the first drop reads Gym")
-        XCTAssertEqual(api.currentSnapshotIDRequests, [gym.id, gym.id])
+        // The first drop asks before and after its read, the second only once.
+        XCTAssertEqual(api.currentSnapshotIDRequests, [gym.id, gym.id, gym.id])
 
         // Nightcall went in with the first drop: dropping it again asks, still without a read.
         let question = try await drop(["nightcall", "song5", "c"], on: viewModel, answering: .skip)
@@ -829,6 +830,28 @@ final class DuplicatePlaylistAddTests: XCTestCase {
         await viewModel.addDroppedSongs(
             [SongDragTransfer(uri: "spotify:track:b")], playlistID: gym.id, playlistName: gym.name)
         api.currentSnapshotIDs = [gym.id: "after-the-phone"]
+        let question = try await drop(["nightcall"], on: viewModel, answering: .skip)
+
+        XCTAssertEqual(question.duplicateCount, 1)
+        XCTAssertEqual(api.playlistTracksInvocationCountByID[gym.id], 2, "read fresh")
+        XCTAssertEqual(api.addTracksCalls.map(\.uris), [["spotify:track:b"]])
+    }
+
+    /// Nightcall was added to Gym on my phone while my first drop was still reading it: what that
+    /// read saw no longer holds, so the second drop reads Gym fresh and asks.
+    func testAChangeDuringTheReadMakesTheNextDropReadFresh() async throws {
+        let (viewModel, api) = makeLongSpotifyGym(reads: [
+            Self.twoThousandSongs, Self.twoThousandSongs + ["nightcall", "b"],
+        ])
+        api.snapshotsAfterAdds = ["after-first"]
+        let gym = gym
+        api.onPlaylistTracksInvocation = { [weak api] _ in
+            api?.onPlaylistTracksInvocation = nil
+            api?.currentSnapshotIDs = [gym.id: "after-the-phone"]
+        }
+
+        await viewModel.addDroppedSongs(
+            [SongDragTransfer(uri: "spotify:track:b")], playlistID: gym.id, playlistName: gym.name)
         let question = try await drop(["nightcall"], on: viewModel, answering: .skip)
 
         XCTAssertEqual(question.duplicateCount, 1)

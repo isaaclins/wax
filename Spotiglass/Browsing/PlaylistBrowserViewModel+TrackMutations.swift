@@ -695,16 +695,25 @@ extension PlaylistBrowserViewModel {
         else { return ([], nil) }
         others.merge(api.otherSavedTrackIDs(ids: ids.compactMap { $0 })) { $0.union($1) }
         let listed = Self.listedSongs(read.rows, otherIDs: read.otherIDs)
-        // Kept under the snapshot named before the read: a change during it names another one,
-        // so the next add reads again rather than trusting these.
-        // Signed out or switched services during the read: the songs belong to the old account.
-        if let current, account == libraryArrivalGeneration { playlistSongsForAddCheck[playlistID] = (current, listed) }
-        return (Self.positions(of: ids, others: others, among: listed), current)
+        let positions = Self.positions(of: ids, others: others, among: listed)
+        // A long playlist takes seconds to read: its songs are kept only if the playlist is still
+        // at the snapshot named before the read (one more small request). A change during the
+        // read names another one, and the next add reads again rather than trusting these.
+        guard let current,
+            // try?: without the snapshot the songs read can't be trusted; the next add reads again.
+            (try? await api.currentSnapshotID(playlistID: playlistID)) == current,
+            // Signed out or switched services during the read: the songs belong to the old account.
+            account == libraryArrivalGeneration
+        else { return (positions, nil) }
+        playlistSongsForAddCheck[playlistID] = (current, listed)
+        return (positions, current)
     }
 
     /// After this app's own add, the songs the check knew plus the ones that went in, at the
     /// snapshot the add returned (#1175). Only when the check knew the playlist at the snapshot the
-    /// add went in on: otherwise the next add reads it again.
+    /// add went in on: otherwise the next add reads it again. A change elsewhere in the moment
+    /// between the last snapshot request and the add is the one this can't see, as the snapshot
+    /// the add returns includes it; at worst a later drop of that song doesn't ask.
     private func rememberSongsAdded(
         _ uris: [String], to playlistID: String, checkedAt checkedSnapshotID: String?, snapshotAfterAdd: String?
     ) {
