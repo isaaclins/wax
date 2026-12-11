@@ -42,9 +42,35 @@ final class QueueMoveTests: XCTestCase {
     }
 
     private func panel(_ h: Harness) -> QueuePanelView {
+        hostedPanel(h).view
+    }
+
+    private func hostedPanel(_ h: Harness) -> (view: QueuePanelView, host: NSHostingController<AnyView>) {
         let view = QueuePanelView(queueViewModel: h.queue, playbackViewModel: h.session, openArtist: { _ in })
-        ViewTestHost.host(view, size: CGSize(width: 420, height: 640))
-        return view
+        return (view, ViewTestHost.host(view, size: CGSize(width: 420, height: 640)))
+    }
+
+    /// Starts a drag of Up next's row `index` the way the panel's table does: it asks the row for
+    /// what goes on the drag pasteboard.
+    private func startDrag(ofUpNextRow index: Int, in host: NSHostingController<AnyView>, upNext count: Int) throws {
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { Self.table(in: host.view) != nil }))
+        let table = try XCTUnwrap(Self.table(in: host.view))
+        // Up next's rows are the table's last ones.
+        let row = table.numberOfRows - count + index
+        let writer: (any NSPasteboardWriting)?
+        if let outline = table as? NSOutlineView {
+            let source = try XCTUnwrap(outline.dataSource)
+            writer = outline.item(atRow: row).flatMap { source.outlineView?(outline, pasteboardWriterForItem: $0) }
+        } else {
+            writer = try XCTUnwrap(table.dataSource).tableView?(table, pasteboardWriterForRow: row)
+        }
+        let started = try XCTUnwrap(writer, "Up next's row \(index) can't be dragged")
+        _ = started.writableTypes(for: NSPasteboard(name: .drag))
+    }
+
+    private static func table(in view: NSView) -> NSTableView? {
+        if let table = view as? NSTableView { return table }
+        return view.subviews.lazy.compactMap { table(in: $0) }.first
     }
 
     /// Lets the move's tasks run until `done`: the player moves the songs on its own turn.
@@ -74,6 +100,68 @@ final class QueueMoveTests: XCTestCase {
         XCTAssertEqual(h.queue.upcomingItems.map(\.uri), order)
         try await next(h)
         XCTAssertEqual(h.player.readState().current?.uri, songs[5], "the dragged song plays next")
+    }
+
+    /// The case of #1104: I grab the sixth row of Up next, press Next while still holding it,
+    /// and drop it at the top. The song I grabbed plays next, not the one that slid into its place.
+    func testASkipDuringADragStillMovesTheGrabbedSong() async throws {
+        let h = try await playing(songs)
+        let (view, host) = hostedPanel(h)
+
+        // Up next lists songs 2-8; its sixth row is song 7. The table starts the row's drag.
+        try startDrag(ofUpNextRow: 5, in: host, upNext: songs.count - 1)
+        try await next(h)
+        await h.session.syncTransportFromSpotify()
+        await h.queue.requestQueueRefresh(trigger: .event, allowsHiddenPanel: false)
+        XCTAssertEqual(h.queue.upcomingItems[5].uri, songs[7], "song 8 slid into the grabbed row's place")
+
+        // The list hands over the row's place from the start of the drag.
+        try upNextRows(view).callOnMove(IndexSet(integer: 5), 0)
+        let order = [songs[6], songs[2], songs[3], songs[4], songs[5], songs[7]]
+        XCTAssertEqual(h.queue.upcomingItems.map(\.uri), order, "the grabbed song sits at the top at once")
+        try await settled(h) { h.player.upcomingURIs == order }
+        try await next(h)
+        XCTAssertEqual(h.player.readState().current?.uri, songs[6], "the grabbed song plays next")
+    }
+
+    /// The song I grabbed started playing before I dropped it: nothing moves, rather than the song
+    /// that took its row.
+    func testADragWhoseSongStartedPlayingMovesNothing() async throws {
+        let h = try await playing(songs)
+        let view = panel(h)
+        let before = Array(songs[2...])
+
+        h.queue.noteDragStarted()
+        try await next(h)
+        await h.session.syncTransportFromSpotify()
+        await h.queue.requestQueueRefresh(trigger: .event, allowsHiddenPanel: false)
+        try upNextRows(view).callOnMove(IndexSet(integer: 0), 3)
+
+        XCTAssertEqual(h.queue.upcomingItems.map(\.uri), before)
+        XCTAssertEqual(h.player.upcomingURIs, before)
+    }
+
+    /// I press Previous while holding a row: Up next gains the song before at its top, and the
+    /// grabbed song (one row further down now) is the one that moves.
+    func testAPreviousDuringADragStillMovesTheGrabbedSong() async throws {
+        let h = try await playing(songs)
+        try await next(h)
+        await h.session.syncTransportFromSpotify()
+        await h.queue.requestQueueRefresh(trigger: .event, allowsHiddenPanel: false)
+        let (view, host) = hostedPanel(h)
+
+        // Up next lists songs 3-8; its fourth row is song 6.
+        try startDrag(ofUpNextRow: 3, in: host, upNext: songs.count - 2)
+        try await h.provider.skipToPrevious(deviceID: deviceID)
+        h.player.advance(by: 1)
+        await h.session.syncTransportFromSpotify()
+        await h.queue.requestQueueRefresh(trigger: .event, allowsHiddenPanel: false)
+        XCTAssertEqual(h.queue.upcomingItems[3].uri, songs[4], "song 5 slid into the grabbed row's place")
+
+        try upNextRows(view).callOnMove(IndexSet(integer: 3), 0)
+        let order = [songs[5], songs[1], songs[2], songs[3], songs[4], songs[6], songs[7]]
+        XCTAssertEqual(h.queue.upcomingItems.map(\.uri), order, "the grabbed song sits at the top at once")
+        try await settled(h) { h.player.upcomingURIs == order }
     }
 
     /// Several selected rows (not side by side) dragged down together land one after another in

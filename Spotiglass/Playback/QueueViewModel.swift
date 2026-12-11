@@ -40,6 +40,9 @@ final class QueueViewModel: ObservableObject {
     var queueMovesInFlight = 0
     /// Changes when a move starts or ends, so a read that started before keeps out of the list.
     var queueEditSerial: UInt64 = 0
+    /// Up next as it stood when a drag in it started (#1104). The list hands over the dragged
+    /// rows' places from then, so a song that ends during the drag must not shift them.
+    var queueDragStart: QueueSnapshot?
     /// Immediate queue projection used while waiting for Spotify queue
     /// reconciliation (e.g. optimistic shuffle UX).
     var optimisticUpcomingItems: [QueueItem]?
