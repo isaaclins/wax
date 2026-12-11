@@ -2182,15 +2182,14 @@ final class AppleMusicCollectionDescriptionTests: XCTestCase {
         XCTAssertNil(ambiguous, "two playlists of that name: neither text is shown as this one's")
     }
 
-    /// A playlist I made, found by its name once, is read by itself on the next open: the whole
-    /// list of playlists isn't read again for it.
+    /// A playlist found by its name once, one I made or one I follow, is read by itself on the
+    /// next open: the whole list of playlists isn't read again for it.
     func testAPlaylistFoundByNameIsReadByItselfNextTime() async throws {
         let source = MockAppleMusicSource()
         source.playlists = [try AppleMusicFixtures.playlist(id: "6283711546413459231", name: "Road Trip")]
         cloud.playlistTextsResult = .success([
-            AppleMusicCloudPlaylistText(id: "p.Other", name: "Gym", description: "Push.", canEdit: true),
-            AppleMusicCloudPlaylistText(
-                id: "p.Mx4Hd8Kw2N", name: "Road Trip", description: "Songs for the A1.", canEdit: true),
+            AppleMusicCloudPlaylistText(id: "p.Other", name: "Gym", description: "Push."),
+            AppleMusicCloudPlaylistText(id: "p.Mx4Hd8Kw2N", name: "Road Trip", description: "Songs for the A1."),
         ])
         let provider = provider(source)
 
@@ -2202,20 +2201,31 @@ final class AppleMusicCollectionDescriptionTests: XCTestCase {
         XCTAssertEqual(cloud.calls, ["playlistTexts", "playlistText(p.Mx4Hd8Kw2N)"])
     }
 
-    /// One I can't edit isn't remembered: an edit must keep saying it can't edit it.
-    func testAPlaylistICantEditIsntRememberedForEdits() async throws {
+    /// The match is only for descriptions: an edit still finds its playlist its own way, so one I
+    /// can't edit keeps saying so. One gone from the cloud under that ID is looked up by name again.
+    func testADescriptionsMatchIsntUsedForEditsAndIsDroppedWhenGone() async throws {
         let source = MockAppleMusicSource()
         let editor = AppleMusicLibraryEditor(cloud: cloud, pending: AppleMusicPendingLibraryEdits())
         source.playlists = [try AppleMusicFixtures.playlist(id: "6283711546413459231", name: "Late Night Jazz")]
         cloud.playlistTextsResult = .success([
             AppleMusicCloudPlaylistText(id: "p.Lk2MnB7xQ4", name: "Late Night Jazz", description: "Smoky.")
         ])
+        let provider = AppleMusicBrowsingProvider(source: source, editor: editor)
 
-        let description = try await AppleMusicBrowsingProvider(source: source, editor: editor)
-            .playlistDescription(playlistID: "6283711546413459231")
-
+        let description = try await provider.playlistDescription(playlistID: "6283711546413459231")
         XCTAssertEqual(description, "Smoky.")
         XCTAssertNil(editor.pending.cloudPlaylistID(for: "6283711546413459231"))
+
+        // Deleted and made again in Music: a new cloud ID under the same name.
+        cloud.playlistTextsResult = .success([
+            AppleMusicCloudPlaylistText(id: "p.New", name: "Late Night Jazz", description: "Smokier.")
+        ])
+        let gone = try await provider.playlistDescription(playlistID: "6283711546413459231")
+        let again = try await provider.playlistDescription(playlistID: "6283711546413459231")
+        XCTAssertNil(gone)
+        XCTAssertEqual(again, "Smokier.")
+        XCTAssertEqual(
+            cloud.calls, ["playlistTexts", "playlistText(p.Lk2MnB7xQ4)", "playlistTexts"])
     }
 
     /// When the library on this Mac has the description, the API isn't asked.

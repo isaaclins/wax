@@ -31,8 +31,28 @@ struct AppleMusicCloudPlaylistText: Equatable, Sendable {
     let id: String
     let name: String
     let description: String?
-    /// One the user made: an edit may go to it.
-    var canEdit = false
+}
+
+/// The cloud library ID a playlist this Mac lists under the Music app's own ID was found under
+/// by its name, for reading its description again (#1178). Kept for the session, the most
+/// recent ones only.
+final class AppleMusicDescriptionCloudIDs: @unchecked Sendable {
+    static let maxEntries = 500
+
+    private let lock = NSLock()
+    private var ids = LRUDictionary<String, String>(capacity: AppleMusicDescriptionCloudIDs.maxEntries)
+
+    func cloudID(for playlistID: String) -> String? {
+        lock.withLock { ids.value(forKey: playlistID) }
+    }
+
+    func remember(_ cloudID: String, for playlistID: String) {
+        lock.withLock { ids.setValue(cloudID, forKey: playlistID) }
+    }
+
+    func forget(_ playlistID: String) {
+        lock.withLock { ids.removeValue(forKey: playlistID) }
+    }
 }
 
 /// The library edits the Apple Music API offers. `MusicDataRequestCloudLibrary` is the live one.
@@ -159,8 +179,7 @@ struct MusicDataRequestCloudLibrary: AppleMusicCloudLibrary {
         guard let attributes = resource.attributes, let name = attributes.name else { return nil }
         let text = [attributes.description?.standard, attributes.description?.short].lazy.compactMap { $0 }
             .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        return AppleMusicCloudPlaylistText(
-            id: resource.id, name: name, description: text, canEdit: attributes.canEdit == true)
+        return AppleMusicCloudPlaylistText(id: resource.id, name: name, description: text)
     }
 
     func playlistTracks(cloudPlaylistID: String) async throws -> [Song] {

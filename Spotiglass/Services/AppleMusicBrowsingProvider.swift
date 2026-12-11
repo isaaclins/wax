@@ -130,6 +130,9 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     let editor: AppleMusicLibraryEditor
     /// Saved artists and albums matched to their catalog copy (#658).
     let catalogMatches: AppleMusicCatalogMatches
+    /// The cloud ID each playlist's description was found under (#1178), so its next open reads
+    /// that one playlist. Only for descriptions: an edit finds its playlist its own way.
+    let descriptionCloudIDs = AppleMusicDescriptionCloudIDs()
     /// How long a list waits for its songs' ratings before it shows without them (#518). The
     /// lookups carry on, so the next read of the list has them. Tests replace it.
     var ratingsDeadline: @Sendable () async -> Void = {
@@ -787,22 +790,26 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     }
 
     /// The API knows the library's playlists by their cloud ID (`p.…`): with it, that one playlist
-    /// is read. One this Mac lists under the Music app's ID is found by the cloud ID an edit found
-    /// for it, else among all of them by its name when no other playlist has it. A playlist the
-    /// user made is then remembered as an edit remembers it, so its next open reads just it.
+    /// is read. One this Mac lists under the Music app's ID is found by the cloud ID an edit or an
+    /// earlier open found for it, else among all of them by its name when no other playlist has
+    /// it; that match is remembered, so its next open reads just it.
     private func cloudDescription(playlistID: String, name: String?) async throws -> String? {
-        let cloudID =
+        let known =
             AppleMusicLibraryEditor.isCloudPlaylistID(playlistID)
-            ? playlistID : editor.pending.cloudPlaylistID(for: playlistID)
-        if let cloudID { return try await editor.cloud.playlistText(cloudPlaylistID: cloudID)?.description }
+            ? playlistID
+            : descriptionCloudIDs.cloudID(for: playlistID) ?? editor.pending.cloudPlaylistID(for: playlistID)
+        if let known {
+            if let text = try await editor.cloud.playlistText(cloudPlaylistID: known) { return text.description }
+            // Gone from the cloud library under that ID: found by its name again next time.
+            descriptionCloudIDs.forget(playlistID)
+            return nil
+        }
         guard let name else { return nil }
         let named = try await editor.cloud.playlistTexts().filter {
             AppleMusicLibraryEditor.isSamePlaylistName($0.name, name)
         }
         guard named.count == 1 else { return nil }
-        // Only one the user can edit: an edit finds its playlist among those too, and one it
-        // can't edit must keep failing as "not editable" rather than at the API.
-        if named[0].canEdit { editor.pending.recordCloudPlaylistID(named[0].id, for: playlistID) }
+        descriptionCloudIDs.remember(named[0].id, for: playlistID)
         return named[0].description
     }
 

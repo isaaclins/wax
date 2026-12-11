@@ -40,6 +40,17 @@ final class CollectionDescriptions: ObservableObject {
 }
 
 extension PlaylistBrowserViewModel {
+    /// The playlist an empty page is for, whose description it shows (#1178): only the page of
+    /// an empty playlist opened from the sidebar. An album opened from a playlist keeps the
+    /// sidebar on that playlist, so the sidebar alone can't tell.
+    func playlistShownEmpty(_ text: LocalizedText) -> PlaylistRowViewModel? {
+        guard text.string == SpotiglassL10n.string("browser.noTracks.emptyPlaylist"),
+            case .sidebar(.playlist(let id))? = currentNavigationTarget,
+            let summary = playlistsByID[id] ?? knownPlaylistSummariesByID[id]
+        else { return nil }
+        return PlaylistRowViewModel(summary)
+    }
+
     /// Reads the description of the playlist or the notes of the album the page shows (#1178).
     /// Liked Songs is the app's own list and has none. A read that fails keeps what the page
     /// shows, and the next open tries again.

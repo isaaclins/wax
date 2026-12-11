@@ -200,7 +200,7 @@ struct PlaylistBrowserMainDetailColumn: View {
                 }
             case .empty(let text):
                 let message = text.string
-                let emptyPlaylist = text == .syncLibraryOff ? nil : shownPlaylist
+                let emptyPlaylist = viewModel.playlistShownEmpty(text)
                 EmptyStateView(
                     title: SpotiglassL10n.string(
                         text == .syncLibraryOff ? "browser.syncLibraryOff.title" : "browser.noTracks.title"),
@@ -240,12 +240,6 @@ struct PlaylistBrowserMainDetailColumn: View {
         // Over every state, loading and errors included: a toast set while the page loads
         // used to wait for the rows and show up late (#608).
         .toast($viewModel.trackMutationToast)
-    }
-
-    /// The playlist a page without songs is for (#1178): an empty one, picked in the sidebar.
-    private var shownPlaylist: PlaylistRowViewModel? {
-        guard case .playlist(let id)? = viewModel.sidebarSelection else { return nil }
-        return playlistRow(id: id)
     }
 
     private func playlistRow(id: String) -> PlaylistRowViewModel? {

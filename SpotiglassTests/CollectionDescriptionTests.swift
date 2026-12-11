@@ -281,6 +281,33 @@ final class StatePageDescriptionTests: XCTestCase {
         XCTAssertNoThrow(try view.inspect().find(text: "Late-night & slow. Someone's picks."))
     }
 
+    /// The empty page shows the description of the empty playlist it's for, and an empty album
+    /// opened from a playlist isn't that playlist: the sidebar stays on the playlist then.
+    func testTheEmptyPageIsForTheEmptyPlaylistNotAnAlbumOpenedFromIt() async throws {
+        let roadTrip = MusicPlaylistSummary(
+            id: "road-trip", name: "Road Trip", ownerID: "u", ownerName: "Me", imageURL: nil, trackCount: 0,
+            snapshotID: "snap", description: "Songs for the A1 to Geneva.")
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([roadTrip])], trackResults: ["road-trip": [.success([])]],
+            albumTracksHandler: { _, _, _ in [] })
+        let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
+        await viewModel.load()
+
+        await viewModel.selectSidebar(.playlist("road-trip"))
+        guard case .empty(let playlistText) = viewModel.detailState else {
+            return XCTFail("Expected the empty playlist's page, got \(viewModel.detailState)")
+        }
+        XCTAssertEqual(viewModel.playlistShownEmpty(playlistText)?.id, "road-trip")
+
+        await viewModel.selectAlbum(
+            id: "migration", displayTitle: "Migration", displaySubtitle: "Bonobo", artworkURL: nil)
+        guard case .empty(let albumText) = viewModel.detailState else {
+            return XCTFail("Expected the empty album's page, got \(viewModel.detailState)")
+        }
+        XCTAssertEqual(viewModel.sidebarSelection, .playlist("road-trip"), "the sidebar stays on the playlist")
+        XCTAssertNil(viewModel.playlistShownEmpty(albumText))
+    }
+
     /// An empty playlist's page says it's empty, with its description under that.
     func testAnEmptyPlaylistsPageShowsItsDescription() throws {
         let descriptions = CollectionDescriptions()

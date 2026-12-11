@@ -1315,8 +1315,8 @@ final class AppleMusicCloudRequestsTests: XCTestCase {
             texts,
             [
                 AppleMusicCloudPlaylistText(
-                    id: "p.A", name: "Road Trip", description: "Songs for the A1 to Geneva.", canEdit: true),
-                AppleMusicCloudPlaylistText(id: "p.B", name: "Gym", description: nil, canEdit: false),
+                    id: "p.A", name: "Road Trip", description: "Songs for the A1 to Geneva."),
+                AppleMusicCloudPlaylistText(id: "p.B", name: "Gym", description: nil),
             ])
         XCTAssertEqual(
             sent.withLock { $0.map { $0.url?.path } }, ["/v1/me/library/playlists", "/v1/me/library/playlists"])
@@ -1337,7 +1337,7 @@ final class AppleMusicCloudRequestsTests: XCTestCase {
 
         XCTAssertEqual(
             text,
-            AppleMusicCloudPlaylistText(id: "p.A", name: "Road Trip", description: "Songs for the A1.", canEdit: true))
+            AppleMusicCloudPlaylistText(id: "p.A", name: "Road Trip", description: "Songs for the A1."))
         XCTAssertEqual(sent.withLock { $0.map { $0.url?.path } }, ["/v1/me/library/playlists/p.A"])
 
         let gone = MusicDataRequestCloudLibrary { _ in throw AppleMusicLibraryEditError.notFound }
