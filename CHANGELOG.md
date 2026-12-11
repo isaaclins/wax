@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.248] - 2026-12-11
+
+### Fixed
+
+- When a move or add to a playlist stopped part way, Wax selected the songs that hadn't been added yet so the same menu item could finish the job. If the source playlist had been reordered in the meantime, that selection kept songs that had already been added, so a second Move added them again. When the leftover songs can't be matched any more, the selection is cleared, so retrying can't add a song twice. ([#1157](https://github.com/isaaclins/wax/issues/1157), [#1173](https://github.com/isaaclins/wax/pull/1173))
+
+### Behind the scenes
+
+- Nothing tested a removal of the first of two identical songs in a row after the playlist had changed somewhere else, so a removal could take out the wrong copy without a test failing. Tests now replay that case and check that nothing is sent to Spotify and the playlist is read again. ([#1140](https://github.com/isaaclins/wax/issues/1140), [#1172](https://github.com/isaaclins/wax/pull/1172))
+
 ## [0.8.247] - 2026-12-11
 
 ### Fixed
