@@ -552,8 +552,8 @@ extension PlaylistBrowserViewModel {
         guard !playlistID.isEmpty else { return }
         guard await ensureEditAllowed(.addToPlaylist) else { return }
         let account = libraryArrivalGeneration
-        // A long playlist the app hasn't saved takes a while to read: a line says at once that
-        // the add arrived, until the question or the result replaces it.
+        // The playlist is read before anything goes in, which takes a while for a long one: a line
+        // says at once that the add arrived, until the question or the result replaces it.
         let target = shownPlaylistName(playlistID: playlistID, given: playlistName)
         let adding = ToastMessage.done(
             LocalizedText(
@@ -563,6 +563,11 @@ extension PlaylistBrowserViewModel {
         }
         // Signed out or switched services during the read: this add belongs to the old account.
         guard account == libraryArrivalGeneration else { return }
+        // Stopped during the read: it can't tell what the playlist has, so nothing goes in.
+        guard !Task.isCancelled else {
+            if trackMutationToast == adding { trackMutationToast = nil }
+            return
+        }
         var sending = Array(requested.indices)
         var skipped = 0
         if !duplicates.isEmpty {
@@ -640,38 +645,32 @@ extension PlaylistBrowserViewModel {
     }
 
     /// The positions in `uris` of songs `playlistID` already lists, under the same ID or another
-    /// one the service knows the song by (Apple Music: its catalog and its library ID). Read from
-    /// the playlist's saved rows when they are current, else from the service. A read that fails
-    /// finds none: the add goes ahead as before rather than not at all. `beforeServiceRead` runs
-    /// only when the rows have to come from the service.
+    /// one the service knows the song by (Apple Music: its catalog and its library ID). Always read
+    /// from the service: saved rows can't tell that the playlist changed in another app or on
+    /// another device since. A read that fails finds none: the add goes ahead as before rather
+    /// than not at all. `beforeRead` runs once the read is needed.
     private func positionsAlreadyIn(
-        playlistID: String, of uris: [String], beforeServiceRead: () -> Void
+        playlistID: String, of uris: [String], beforeRead: () -> Void
     ) async -> Set<Int> {
         guard playlistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID else { return [] }
-        let summary = playlistsByID[playlistID] ?? knownPlaylistSummariesByID[playlistID]
-        var saved: [MusicPlaylistTrackItem]?
-        // Apple Music's playlists all carry the same stand-in snapshot, which never says the rows
-        // changed in the Music app or on another device: their rows always come from the service.
-        if let summary, !summary.snapshotID.isEmpty, summary.snapshotID != AppleMusicItemMapping.playlistSnapshotID {
-            // try?: an unreadable cache entry is a miss; the rows are read from the service below.
-            saved = try? cache.loadTracksIgnoringAge(playlistID: playlistID, snapshotID: summary.snapshotID)
-        }
         let ids = uris.map(LibraryEditableTrackURI.trackID)
         // The songs' other IDs as known before the read, and again after it: the read can push
         // some out of what the service remembers, and it can teach it others (a row naming the
         // catalog ID of the song it lists).
         var others = api.otherSavedTrackIDs(ids: ids.compactMap { $0 })
-        var read: (rows: [MusicPlaylistTrackItem], otherIDs: Set<String>)?
-        if saved == nil {
-            beforeServiceRead()
+        beforeRead()
+        // To the end of the playlist: a song past a cut-off would go in again without a question.
+        guard
             // try?: a failed read only means the add can't tell what the playlist has: it goes ahead.
-            read = try? await api.playlistRowsForAdd(playlistID: playlistID, limit: 50, maxPages: 200, adding: uris)
-        }
-        guard let items = saved ?? read?.rows else { return [] }
-        guard !Task.isCancelled else { return [] }
+            let read = try? await api.playlistRowsForAdd(
+                playlistID: playlistID, limit: Self.duplicateCheckPageSize, maxPages: Self.duplicateCheckMaxPages,
+                adding: uris)
+        else { return [] }
         let listed = Set(
-            TrackRowViewModel.numberedPlaylistRows(items).compactMap { LibraryEditableTrackURI.trackID($0.playableURI) }
-        ).union(read?.otherIDs ?? [])
+            TrackRowViewModel.numberedPlaylistRows(read.rows).compactMap {
+                LibraryEditableTrackURI.trackID($0.playableURI)
+            }
+        ).union(read.otherIDs)
         guard !listed.isEmpty else { return [] }
         others.merge(api.otherSavedTrackIDs(ids: ids.compactMap { $0 })) { $0.union($1) }
         return Set(
@@ -680,6 +679,11 @@ extension PlaylistBrowserViewModel {
                 return listed.contains(id) || !(others[id] ?? []).isDisjoint(with: listed)
             })
     }
+
+    /// The duplicate check reads up to 100,000 songs, past any playlist Spotify (10,000) or the
+    /// Music app keeps in practice; a longer one is checked over its first 100,000 (#1137).
+    static let duplicateCheckPageSize = 50
+    static let duplicateCheckMaxPages = 2_000
 
     /// Shows the question and waits for its answer. A question still showing is answered Cancel:
     /// only one shows at a time.

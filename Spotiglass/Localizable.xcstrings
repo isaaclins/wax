@@ -20539,7 +20539,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add Anyway puts in a second copy."
+            "value": "Add Anyway adds another copy."
           }
         },
         "es": {
@@ -20551,7 +20551,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "„Trotzdem hinzufügen“ fügt eine zweite Kopie hinzu."
+            "value": "„Trotzdem hinzufügen“ fügt eine weitere Kopie hinzu."
           }
         }
       }

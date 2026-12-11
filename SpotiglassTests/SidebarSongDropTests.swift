@@ -747,6 +747,31 @@ final class DuplicatePlaylistAddTests: XCTestCase {
         XCTAssertTrue(api.addTracksCalls.isEmpty)
     }
 
+    /// Spotify's saved rows of Gym match the snapshot the sidebar knows, but Nightcall was added on
+    /// my phone since: the check reads Gym from the service instead of trusting them.
+    func testSavedSpotifyRowsDontHideASongAddedElsewhere() async throws {
+        let gym = PlaylistBrowsingTestFixtures.playlist(id: "gym", name: "Gym", snapshotID: "before-the-phone")
+        let cache = MockBrowsingCache(
+            cachedPlaylists: [gym], cachedTracks: [gym.id: [PlaylistBrowsingTestFixtures.track(id: "a")]])
+        let (viewModel, api) = makeViewModel(listing: ["a", "nightcall"], playlist: gym, cache: cache)
+
+        let question = try await drop(["nightcall"], on: viewModel, answering: .skip)
+
+        XCTAssertEqual(question.duplicateCount, 1)
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
+    }
+
+    /// A playlist past Spotify's 10,000 songs (an Apple Music one can be): a song at the very end
+    /// still asks.
+    func testASongPastTenThousandRowsStillAsks() async throws {
+        let (viewModel, api) = makeViewModel(listing: (0..<10_000).map { "song\($0)" } + ["nightcall"])
+
+        let question = try await drop(["nightcall"], on: viewModel, answering: .skip)
+
+        XCTAssertEqual(question.duplicateCount, 1)
+        XCTAssertTrue(api.addTracksCalls.isEmpty)
+    }
+
     /// Apple Music's playlists carry one stand-in snapshot that never changes, so saved rows can't
     /// tell that Nightcall was added in the Music app since: the check reads the playlist again.
     func testAnAppleMusicPlaylistIsReadAgainRatherThanTrustingSavedRows() async throws {

@@ -182,8 +182,9 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
         -> (rows: [MusicPlaylistTrackItem], otherIDs: Set<String>)
     {
         locked { $0.keptSongs.append(adding) }
+        // A service stops at the rows asked for.
         let rows = try await playlistTracks(playlistID: playlistID, limit: limit, maxPages: maxPages)
-        return (rows, otherIDsOfListedSongs)
+        return (Array(rows.prefix(limit * maxPages)), otherIDsOfListedSongs)
     }
 
     func otherSavedTrackIDs(ids: [String]) -> [String: Set<String>] {
