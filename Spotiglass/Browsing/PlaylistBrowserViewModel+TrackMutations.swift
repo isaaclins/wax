@@ -609,7 +609,8 @@ extension PlaylistBrowserViewModel {
         // The source's order or a removal from it is still saving: the positions on screen count
         // from an order the service doesn't have yet (#1121), so the move waits like a drop does.
         // So does a second Move while an earlier one still waits for its songs to leave (#1123).
-        guard !isSavingEdit(of: sourcePlaylistID), !isMovingSongsOut(of: sourcePlaylistID) else { return }
+        // So does a source whose rows may be guessed after a partial edit (#1132).
+        guard !holdsEdits(of: sourcePlaylistID), !isMovingSongsOut(of: sourcePlaylistID) else { return }
         // Positions count in the rows on screen, so the removal names the snapshot those were
         // read at, taken with them before anything waits: a library refresh may put a newer one
         // in the sidebar meanwhile (#1123).
@@ -720,17 +721,32 @@ extension PlaylistBrowserViewModel {
         guard !sourcePlaylistID.isEmpty, sourcePlaylistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID,
             !removals.isEmpty
         else { return true }
+        // A read of the source that started before the service answered lists the songs as they
+        // were: it must not replace the rows or lift a hold afterwards (#1132), as after a removal.
+        let outcome: Result<String?, Error>
         do {
-            let newSnapshotID = try await api.removeTracksFromPlaylist(
-                playlistID: sourcePlaylistID,
-                items: removals,
-                snapshotID: snapshotID
-            )
-            rememberSnapshotID(newSnapshotID, playlistID: sourcePlaylistID)
+            outcome = .success(
+                try await api.removeTracksFromPlaylist(
+                    playlistID: sourcePlaylistID,
+                    items: removals,
+                    snapshotID: snapshotID
+                ))
         } catch {
+            outcome = .failure(error)
+        }
+        reorderGenerationByPlaylistID[sourcePlaylistID, default: 0] += 1
+        switch outcome {
+        case .success(let newSnapshotID):
+            rememberSnapshotID(newSnapshotID, playlistID: sourcePlaylistID)
+        case .failure(let error):
             // Songs a removal that stopped part way took out made a new snapshot too.
             rememberSnapshotID(
                 (error as? MusicLibraryPartialEditError)?.snapshotID, playlistID: sourcePlaylistID)
+            // Some of the songs may have left the source: until a read replaces its rows, nothing
+            // counts positions from them, also when the reload below fails (#1132).
+            if error is MusicLibraryPartialEditError || Self.mayStillGoThrough(error) {
+                playlistsAwaitingServiceRead.insert(sourcePlaylistID)
+            }
             invalidateTracksCache(playlistID: sourcePlaylistID)
             invalidateTracksCache(playlistID: destinationPlaylistID)
             await refreshCurrentPlaylistMutationDetail(

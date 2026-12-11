@@ -180,7 +180,9 @@ extension PlaylistBrowserViewModel {
         // doesn't have yet, or the same songs again (#1066).
         // A Move out of this playlist still waiting for its songs to leave: the rows still list
         // them, so positions counted here would point at other songs once they're gone (#1123).
-        guard !isSavingEdit(of: playlistID), !isMovingSongsOut(of: playlistID) else { return Task {} }
+        // After an edit the service took only part of, the rows may be guessed until a read
+        // replaces them (#1132).
+        guard !holdsEdits(of: playlistID), !isMovingSongsOut(of: playlistID) else { return Task {} }
         // Positions count in the rows on screen, so the snapshot is the one they were read at, as
         // for a reorder, taken with them before anything changes: a library refresh may put a
         // newer one in the sidebar meanwhile (#1091).
@@ -245,7 +247,10 @@ extension PlaylistBrowserViewModel {
                         name.string
                     )))
         case .failure(let partial as MusicLibraryPartialEditError):
-            // The songs that went stay gone; the playlist shows what it has now (#596).
+            // The songs that went stay gone; the playlist shows what it has now (#596). Until a
+            // read from the service replaces the rows, they are a guess: no edit counts from them,
+            // also when the reads below fail and the page shows the songs read last (#1132).
+            playlistsAwaitingServiceRead.insert(playlistID)
             logPartialEdit(partial, playlistID: playlistID)
             rememberSnapshotID(partial.snapshotID, playlistID: playlistID)
             invalidateTracksCache(playlistID: playlistID)
@@ -284,7 +289,11 @@ extension PlaylistBrowserViewModel {
             // have found changes: the list is read again, in place, as after a failed reorder, so
             // the next try counts in the playlist as it is now. Offline the read fails and the rows
             // stay; a page that didn't show the rows loads again when the playlist changed elsewhere.
-            if await showServiceOrder(playlistID: playlistID) != .shown, error is MusicPlaylistChangedElsewhere {
+            // When Music answered too late to say whether the removal went through, rows put back
+            // on screen may list songs it took: nothing counts from them until a read (#1132).
+            let read = await showServiceOrder(
+                playlistID: playlistID, holdingEditsIfItFails: Self.mayStillGoThrough(error))
+            if read != .shown, error is MusicPlaylistChangedElsewhere {
                 playlistsSavingRemoval.remove(playlistID)
                 await refreshCurrentPlaylistMutationDetail(for: [playlistID])
                 return
@@ -422,6 +431,39 @@ extension PlaylistBrowserViewModel {
         reorderingPlaylistID == playlistID || playlistsSavingRemoval.contains(playlistID)
     }
 
+    /// Whether `playlistID` takes no removal, drop or Move now: an edit of it is still saving
+    /// (``isSavingEdit(of:)``), or an edit the service took only part of left rows on screen that
+    /// no read from the service has replaced yet (#1132).
+    func holdsEdits(of playlistID: String) -> Bool {
+        isSavingEdit(of: playlistID) || playlistsAwaitingServiceRead.contains(playlistID)
+    }
+
+    /// Holds edits of `playlistID` until a read replaces its rows (#1132). When its page is open, the
+    /// page says the playlist couldn't be read, with Retry: Delete, drag and Move doing nothing
+    /// would otherwise go unexplained. `readFailure` is why the read failed; `nil` when a read
+    /// answered but may list the playlist as it was before an edit.
+    func holdEditsUntilRead(_ playlistID: String, readFailure: Error?) {
+        playlistsAwaitingServiceRead.insert(playlistID)
+        guard let detail = shownPlaylistDetail(playlistID) else { return }
+        let operation = "reading a playlist again after an edit"
+        let context: [LogField] = [.private("playlist", playlistID)]
+        let shown =
+            readFailure.map { Self.reportedError($0, while: operation, context: context) }
+            ?? ErrorReporting.report(
+                nil, while: operation, in: .browsing, context: context, level: .info,
+                showing: ErrorMessage(
+                    title: SpotiglassL10n.string("error.browsing.generic.title"),
+                    message: SpotiglassL10n.string("error.generic.tryAgain"),
+                    canRetry: true))
+        detailState = .staleCache(.playlist(detail), shown)
+    }
+
+    /// Whether a failed edit may still have changed the playlist: Music didn't answer in time and
+    /// may carry out the rest after the error (#411), so the rows on screen are a guess (#1132).
+    static func mayStillGoThrough(_ error: Error) -> Bool {
+        error as? AppleMusicLibraryEditError == .musicStillBusy
+    }
+
     /// Whether a Move out of `playlistID` still waits for its songs to leave it (#1123). Not part
     /// of ``isSavingEdit(of:)``: the Move reads the playlist again itself once they're out, and
     /// that read has to be shown.
@@ -460,7 +502,7 @@ extension PlaylistBrowserViewModel {
     /// doesn't have yet (#1121). So does a drop while a Move waits for its songs to leave this
     /// playlist: the rows still list them, and the order would count them (#1123).
     func moveTracks(rowIDs: [String], toOffset offset: Int, inPlaylist playlistID: String) async {
-        guard reorderingPlaylistID == nil, !playlistsSavingRemoval.contains(playlistID),
+        guard reorderingPlaylistID == nil, !holdsEdits(of: playlistID),
             !isMovingSongsOut(of: playlistID),
             canReorderTracks(inPlaylist: playlistID),
             let detail = shownPlaylistDetail(playlistID)
@@ -512,7 +554,9 @@ extension PlaylistBrowserViewModel {
             if shownPlaylistTracks(playlistID) == reordered {
                 showReorderedTracks(Self.rows(shown, in: partial.orderSoFar), playlistID: playlistID)
             } else {
-                await showServiceOrder(playlistID: playlistID)
+                // Something else replaced the rows meanwhile. If they can't be read, they may not
+                // be the playlist's order now, so nothing counts from them (#1132).
+                await showServiceOrder(playlistID: playlistID, holdingEditsIfItFails: true)
             }
             let service = MusicServiceSelection.current
             trackMutationToast = Self.failureToast(
@@ -542,7 +586,9 @@ extension PlaylistBrowserViewModel {
             // have found changes: the list is read again, in place, so the screen and every later
             // drag count from the service's order. Offline the read fails and the rows stay back.
             playlistsWithReadLeftOut.remove(playlistID)
-            await showServiceOrder(playlistID: playlistID)
+            // When Music answered too late to say how far the moves got, the order on screen may
+            // not be the playlist's: nothing counts from it until a read (#1132).
+            await showServiceOrder(playlistID: playlistID, holdingEditsIfItFails: Self.mayStillGoThrough(error))
         }
     }
 
@@ -615,14 +661,33 @@ extension PlaylistBrowserViewModel {
     /// the service still lists the same way keep their identity. Rows that changed on screen while
     /// it read are left as they are. Says whether the service's songs are shown (or something
     /// else replaced the rows meanwhile), the service has no songs left, or the read failed.
+    /// `holdingEditsIfItFails`: the rows on screen may not be what the service has, so when they
+    /// can't be read the playlist holds edits until a read replaces them (#1132).
     @discardableResult
-    private func showServiceOrder(playlistID: String) async -> ServiceOrderRead {
-        guard let shown = shownPlaylistTracks(playlistID),
-            // try?: a failed read is the `.failed` answer; the caller decides what the rows do.
-            let items = try? await api.playlistTracks(playlistID: playlistID, limit: 50, maxPages: 200)
-        else { return .failed }
+    private func showServiceOrder(playlistID: String, holdingEditsIfItFails hold: Bool = false) async
+        -> ServiceOrderRead
+    {
+        guard let shown = shownPlaylistTracks(playlistID) else {
+            if hold { playlistsAwaitingServiceRead.insert(playlistID) }
+            return .failed
+        }
+        let items: [MusicPlaylistTrackItem]
+        do {
+            items = try await api.playlistTracks(playlistID: playlistID, limit: 50, maxPages: 200)
+        } catch {
+            // A failed read is the `.failed` answer; the caller decides what the rows do.
+            if hold {
+                holdEditsUntilRead(playlistID, readFailure: error)
+            } else {
+                SpotiglassLog.info(
+                    .browsing, "Reading a playlist again after an edit failed: \(SpotiglassLog.describe(error))")
+            }
+            return .failed
+        }
         // Rows something else put there while this read ran are newer than its answer, empty or not.
         guard shownPlaylistTracks(playlistID) == shown else { return .shown }
+        // The service's songs replace the rows on screen (or its empty playlist does, below).
+        playlistsAwaitingServiceRead.remove(playlistID)
         guard !items.isEmpty else { return .empty }
         invalidateTracksCache(playlistID: playlistID)
         let rows = TrackRowViewModel.numberedPlaylistRows(items)

@@ -91,6 +91,11 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// so each takes no other removal, drop or Move until the service has answered and the
     /// playlist was read again. Other playlists still take edits meanwhile.
     @Published internal(set) var playlistsSavingRemoval: Set<String> = []
+    /// Playlists an edit the service took only part of left with rows on screen that may not be
+    /// what the service has, and that no read from the service has replaced yet (#1132): a failed
+    /// read shows the songs read last or a cached copy. Each takes no removal, drop or Move until
+    /// a read of it succeeds, so nothing counts positions from those rows.
+    @Published internal(set) var playlistsAwaitingServiceRead: Set<String> = []
     /// How each playlist page lists its songs (#1052). Not published here: everything that
     /// observes the browser would run again with each pick, the window and the sidebar with it.
     let trackSorts = PlaylistTrackSorts()
