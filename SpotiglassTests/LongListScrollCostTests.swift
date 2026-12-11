@@ -141,6 +141,55 @@ final class LongListScrollCostTests: XCTestCase {
         }
     }
 
+    /// A right-click on every song of a long Apple Music list once its songs were read (#1165):
+    /// Go to Artist walks each song's credit against the artists read for it. Every song shares
+    /// one credit of three artists, of which the read names only the first, so the walk never
+    /// stops at the most artists the menu lists: the most it can cost. The menu, built in full,
+    /// shows within 50 ms and lists each of the three.
+    func testRightClickingEveryReadSongOfALongCreditOnlyListShowsWithin50ms() async throws {
+        let host = try await hostBigPlaylist(sharedCredit: "Artist A, Artist B & Artist C")
+        host.api.songLinksHandler = { _ in
+            MusicSongLinks(artists: [ArtistTapTarget(id: nil, name: "Artist A")], album: nil)
+        }
+        let rows = PlaylistBrowsingTestFixtures.playlistTracks(host.browser.detailState)
+        await host.browser.readSongLinks(rows.compactMap(\.playableURI))
+        XCTAssertNotNil(host.browser.knownSongLinks(for: rows.last?.playableURI), "the songs were never read")
+        host.browser.selectedDetailTrackIDs = Set(rows.map(\.id))
+        await AppKitTestSupport.settle()
+
+        let table = host.table
+        let visible = table.rows(in: table.visibleRect)
+        let rowRect = table.rect(ofRow: visible.location + visible.length / 2)
+        let point = table.convert(NSPoint(x: rowRect.midX, y: rowRect.midY), to: nil)
+        let event = try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: host.window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+        var menu: NSMenu?
+        let time = timeToShow(host.window) {
+            var view = host.window.contentView?.hitTest(point)
+            while let current = view, menu == nil {
+                menu = current.menu(for: event)
+                view = current.superview
+            }
+            if let menu { menu.delegate?.menuNeedsUpdate?(menu) }
+        }
+        let goToArtist = try XCTUnwrap(
+            menu?.items.first { $0.title == SpotiglassL10n.string("browser.track.openArtist") },
+            "the menu has no Go to Artist")
+        goToArtist.submenu.map { $0.delegate?.menuNeedsUpdate?($0) }
+        XCTAssertEqual(goToArtist.submenu?.items.map(\.title), ["Artist A", "Artist B", "Artist C"])
+
+        let report = String(format: "right-click on %d read songs %.1f ms", rows.count, time * 1000)
+        XCTContext.runActivity(named: "LongListMenu \(report)") { _ in }
+        print("LongListMenu \(report)")
+        if Self.checksTimes {
+            XCTAssertLessThanOrEqual(time, Self.budget, report)
+        }
+    }
+
     // MARK: - Language
 
     /// The list keeps the rows whose song and selection didn't change instead of building them
@@ -869,10 +918,12 @@ final class LongListScrollCostTests: XCTestCase {
     /// Song `index`; `id` is for lists that never reach a window (the selection checks above).
     /// With `creditOnly`, as Apple Music lists a saved song: its artists as one credit text, with
     /// no IDs, which its row links once the pointer rests on it (#1060).
-    private func track(_ index: Int, covers: [URL], id: String? = nil, creditOnly: Bool = false)
-        -> MusicPlaylistTrackItem
-    {
+    /// `sharedCredit`: every song credited to it alone, with no artist IDs.
+    private func track(
+        _ index: Int, covers: [URL], id: String? = nil, creditOnly: Bool = false, sharedCredit: String? = nil
+    ) -> MusicPlaylistTrackItem {
         let id = id ?? Self.songID(index)
+        let creditOnly = creditOnly || sharedCredit != nil
         return MusicPlaylistTrackItem(
             id: id,
             content: .track(
@@ -880,7 +931,7 @@ final class LongListScrollCostTests: XCTestCase {
                     id: id,
                     name: "Song number \(index) with a longer title",
                     artists: creditOnly
-                        ? ["Artist \(index % 97) & Featured \(index % 13)"]
+                        ? [sharedCredit ?? "Artist \(index % 97) & Featured \(index % 13)"]
                         : ["Artist \(index % 97)", "Featured \(index % 13)"],
                     artistRefs: creditOnly
                         ? []
@@ -899,11 +950,13 @@ final class LongListScrollCostTests: XCTestCase {
     }
 
     /// The real browser with a 2,000-song playlist open and its first rows drawn.
-    private func hostBigPlaylist(language: SpotiglassSettingsStore? = nil, creditOnly: Bool = false) async throws
-        -> Host
-    {
+    private func hostBigPlaylist(
+        language: SpotiglassSettingsStore? = nil, creditOnly: Bool = false, sharedCredit: String? = nil
+    ) async throws -> Host {
         let covers = try makeCovers()
-        let tracks = (0..<Self.trackCount).map { track($0, covers: covers, creditOnly: creditOnly) }
+        let tracks = (0..<Self.trackCount).map {
+            track($0, covers: covers, creditOnly: creditOnly, sharedCredit: sharedCredit)
+        }
         let api = MockBrowsingAPI(
             playlistResults: [
                 .success([

@@ -247,7 +247,7 @@ final class PlaylistBrowserViewModel: ObservableObject {
     var artistPages = LRUDictionary<String, ArtistPageLookup>(capacity: 1_000)
     /// The artists a song row links, for each credit and read artists seen (#1167): a menu over a
     /// selection of thousands of read songs works each credit out once, not once a song. Forgotten
-    /// when an artist page is found, which changes what they open.
+    /// whenever an artist page lookup finishes, which can change what they open.
     var creditArtistsByCredit = LRUDictionary<SongCreditKey, [SongCreditArtist]>(capacity: 2_000)
     /// Artist names a page lookup is on its way for.
     var artistPageLookupsInFlight: [String: Task<ArtistPageLookup?, Never>] = [:]
