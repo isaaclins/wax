@@ -2,6 +2,13 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.252] - 2026-12-11
+
+### Fixed
+
+- In a playlist of about 1,000 songs, deleting a song took 60 to 85 ms before the list showed it closing up. The song disappears and the rows close up in about 25 ms, so the change shows right away. ([#1127](https://github.com/isaaclins/wax/issues/1127), [#1177](https://github.com/isaaclins/wax/pull/1177))
+- In a playlist of about 1,000 songs, dropping a dragged song in a new place took about 73 ms to show. The drop shows in about 20 ms. ([#1127](https://github.com/isaaclins/wax/issues/1127), [#1177](https://github.com/isaaclins/wax/pull/1177))
+
 ## [0.8.251] - 2026-12-11
 
 ### Fixed
