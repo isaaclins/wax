@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.247] - 2026-12-11
+
+### Fixed
+
+- Opening the lyrics again could show them where they had been scrolled before closing, not on the line that is playing. This happened only now and then. Reopening the lyrics always goes back to the current line, even when the list kept an old scroll position. ([#1160](https://github.com/isaaclins/wax/issues/1160), [#1171](https://github.com/isaaclins/wax/pull/1171))
+
 ## [0.8.246] - 2026-12-11
 
 ### Fixed
