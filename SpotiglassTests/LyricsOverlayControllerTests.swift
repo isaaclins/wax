@@ -837,6 +837,7 @@ final class LyricsOverlayControllerTests: XCTestCase {
         AppKitTestSupport.settle()
         note("settled")
         XCTAssertFalse(isCentred(), "scrolling to the top left the current line in the middle: \(steps)")
+        let topBeforeClosing = scrollView.contentView.bounds.minY
         showing.isShowing = false
         // Opened again before the list took in the close, it never saw it close and rightly stays
         // where it was: a `settle()` here didn't always get the close to the list on CI (#1160).
@@ -845,7 +846,11 @@ final class LyricsOverlayControllerTests: XCTestCase {
             "the list never took in the close: \(steps)")
         AppKitTestSupport.settle()
         note("closed")
-        XCTAssertFalse(isCentred(), "closing alone scrolled the lyrics: \(steps)")
+        // Letting go of the position on close must not move the list: it can still be seen while
+        // the lyrics fade out.
+        XCTAssertEqual(
+            scrollView.contentView.bounds.minY, topBeforeClosing, accuracy: 0.5,
+            "closing alone scrolled the lyrics: \(steps)")
 
         showing.isShowing = true
         let reopened = AppKitTestSupport.pumpRunLoop(until: isCentred)
