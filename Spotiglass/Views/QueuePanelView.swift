@@ -110,6 +110,7 @@ struct QueuePanelView: View {
                 .help(SpotiglassL10n.string("queue.clear.help"))
             }
             QueueAutoplayButton(autoplay: queueViewModel.autoplay)
+                .buttonStyle(.spotiglassGlassIcon)
             Button {
                 Task { await queueViewModel.toggleShuffle() }
             } label: {
@@ -120,6 +121,7 @@ struct QueuePanelView: View {
                             : AnyShapeStyle(.primary)
                     )
             }
+            .buttonStyle(.spotiglassGlassIcon)
             .disabled(!playbackViewModel.isTransportMutationReady)
             .accessibilityLabel(
                 playbackViewModel.shuffleEnabled
@@ -131,6 +133,7 @@ struct QueuePanelView: View {
             )
             .help(PlaybackTransportTooltips.shuffleTooltip(isEnabled: playbackViewModel.shuffleEnabled))
         }
+        .buttonStyle(.spotiglassGlass)
     }
 
     private var subtitleText: String {
@@ -681,15 +684,14 @@ struct QueueRemovalNotice: View {
                 .lineLimit(1)
             Spacer(minLength: SpotiglassDesign.spacingS)
             Button(SpotiglassL10n.string("queue.undo"), action: undo)
-                .buttonStyle(.borderless)
+                .buttonStyle(.spotiglassTextLink)
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(.spotiglassAccent)
                 .help(SpotiglassL10n.string("queue.undo.help"))
         }
         .padding(.horizontal, SpotiglassDesign.spacingM)
-        .padding(.vertical, SpotiglassDesign.spacingS)
-        .background(.regularMaterial, in: Capsule())
-        .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+        .padding(.vertical, SpotiglassDesign.spacingXS)
+        .spotiglassGlassCapsule()
         .accessibilityElement(children: .contain)
         .task(id: removal.id) {
             try? await Task.sleep(for: Self.visibleDuration)

@@ -34,8 +34,7 @@ struct PlaylistTrackSortMenu: View {
             Label(currentTitle, systemImage: symbolName)
         }
         .menuStyle(.button)
-        .buttonStyle(.bordered)
-        .controlSize(.regular)
+        .buttonStyle(.spotiglassGlass)
         .fixedSize()
         .help(SpotiglassL10n.string("playlist.sort.menu"))
         .accessibilityLabel(SpotiglassL10n.string("playlist.sort.menu"))

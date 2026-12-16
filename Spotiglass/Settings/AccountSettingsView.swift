@@ -258,7 +258,7 @@ private struct AppleMusicAccountSection: View {
                         )
                         .symbolRenderingMode(.hierarchical)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.spotiglassGlass)
                 } else {
                     Button {
                         Task { await addAppleMusic() }
@@ -266,7 +266,7 @@ private struct AppleMusicAccountSection: View {
                         Label(SpotiglassL10n.string("settings.account.appleMusic.add"), systemImage: "plus.circle")
                             .symbolRenderingMode(.hierarchical)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.spotiglassGlass)
                 }
             }
         } header: {

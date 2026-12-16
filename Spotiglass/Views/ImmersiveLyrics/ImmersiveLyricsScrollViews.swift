@@ -783,23 +783,15 @@ struct LyricsReturnToCurrentLinePill: View {
             if LyricsMotion.shouldAnimate(reduceMotion: reduceMotion) {
                 Label(SpotiglassL10n.string("lyrics.returnToLine"), systemImage: "scope")
                     .labelStyle(.titleAndIcon)
-                    .font(.callout.weight(.semibold))
                     .symbolEffect(.pulse, options: .repeating, value: iconPulse)
                     .foregroundStyle(.white)
             } else {
                 Label(SpotiglassL10n.string("lyrics.returnToLine"), systemImage: "scope")
                     .labelStyle(.titleAndIcon)
-                    .font(.callout.weight(.semibold))
                     .foregroundStyle(.white)
             }
         }
-        .buttonStyle(
-            SpotiglassPillStyle(
-                variant: .glass,
-                horizontalPadding: ImmersiveLyricsLayout.resumePillHorizontalPadding,
-                verticalPadding: ImmersiveLyricsLayout.resumePillVerticalPadding
-            )
-        )
+        .buttonStyle(.spotiglassGlass)
         .onAppear {
             if LyricsMotion.shouldAnimate(reduceMotion: reduceMotion) {
                 iconPulse.toggle()

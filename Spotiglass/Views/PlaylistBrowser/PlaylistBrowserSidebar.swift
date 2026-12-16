@@ -107,8 +107,8 @@ struct PlaylistBrowserSidebar: View {
                 } else if case .refreshing = viewModel.playlistState {
                     ProgressView(SpotiglassL10n.string("browser.refreshingPlaylists"))
                         .controlSize(.small)
-                        .padding(SpotiglassDesign.spacingS)
-                        .background(.background, in: Capsule())
+                        .padding(.horizontal, SpotiglassDesign.spacingM)
+                        .spotiglassGlassCapsule()
                         .padding(SpotiglassDesign.spacingM)
                 }
             }

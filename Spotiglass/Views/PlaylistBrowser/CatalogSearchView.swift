@@ -131,13 +131,7 @@ struct CatalogSearchView: View {
                 Button(pill.pillLabel) {
                     searchViewModel.selectCategory(pill)
                 }
-                .buttonStyle(
-                    SpotiglassPillStyle(
-                        variant: searchViewModel.category == pill ? .accent : .glass,
-                        horizontalPadding: SpotiglassDesign.spacingM,
-                        verticalPadding: SpotiglassDesign.spacingXS
-                    )
-                )
+                .buttonStyle(.spotiglassGlass(selected: searchViewModel.category == pill))
                 .accessibilityAddTraits(searchViewModel.category == pill ? [.isSelected] : [])
             }
             Spacer(minLength: 0)

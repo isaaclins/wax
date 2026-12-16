@@ -34,11 +34,15 @@ struct ImmersiveLyricsLyricsPhaseColumn: View {
                         .font(.body)
                         .foregroundStyle(.white.opacity(0.9))
                     if let track = currentTrack {
-                        Button(SpotiglassL10n.string("lyrics.tryAgain")) {
+                        Button {
                             // Immediate: loading shows in the tap's own turn, before any wait or fetch.
                             Task.immediate { await lyricsModel.retry(track: track) }
+                        } label: {
+                            // White like the rest of the column, over the artwork in either appearance.
+                            Text(SpotiglassL10n.string("lyrics.tryAgain"))
+                                .foregroundStyle(.white)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.spotiglassGlass)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
