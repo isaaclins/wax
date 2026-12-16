@@ -80,6 +80,18 @@ enum LyricsPopOutWindow {
         for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
             window.standardWindowButton(button)?.isHidden = true
         }
+        keepOutOfWindowLists(window)
+    }
+
+    /// A player floating on the desktop, not a window to switch to (#1201). Window switchers that
+    /// list windows (AltTab and the like) take only standard windows and dialogs, so the pop-out
+    /// tells Accessibility it is a floating window, as a palette or an inspector does: they then
+    /// leave it out, pinned or not, at every size. It also stays out of the Window menu and the
+    /// Dock's window list. The app itself stays a regular app, so the Dock and ⌘Tab still reach
+    /// Wax with only the pop-out open.
+    static func keepOutOfWindowLists(_ window: NSWindow) {
+        window.setAccessibilitySubrole(.floatingWindow)
+        window.isExcludedFromWindowsMenu = true
     }
 
     /// The tests host the content in windows of their own size; only the real pop-out is placed
