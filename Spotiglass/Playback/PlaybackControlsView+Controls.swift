@@ -203,7 +203,7 @@ extension PlaybackControlsView {
                     }
                 }
             } label: {
-                // The icon alone, like Lyrics beside it (#1203): no circle, and the plain style
+                // The icon alone, like Lyrics beside it (#1203): no circle, and the button style
                 // below keeps the system's menu box off it, so it is never one shape in another.
                 Label(
                     SpotiglassL10n.string("playback.controls.device"),
@@ -215,7 +215,7 @@ extension PlaybackControlsView {
                 .contentShape(Rectangle())
             }
             .menuStyle(.button)
-            .buttonStyle(.plain)
+            .buttonStyle(PlaybackIconMenuButtonStyle())
             .menuIndicator(.hidden)
             .disabled(!hasReadyDevice)
             .opacity(hasReadyDevice ? 1 : 0.45)
@@ -398,5 +398,13 @@ private struct PlayPauseShownReporter: NSViewRepresentable {
         guard context.coordinator.reported != shown else { return }
         context.coordinator.reported = shown
         report(shown)
+    }
+}
+
+/// The output menu's button: the icon as it is, at rest and while pressed, like the borderless
+/// buttons beside it, which draw no box and don't dim on press (#1203).
+struct PlaybackIconMenuButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }

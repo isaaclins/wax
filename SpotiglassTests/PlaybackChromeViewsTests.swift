@@ -84,8 +84,8 @@ final class PlaybackChromeViewsTests: XCTestCase {
 
     /// The output button sat in a grey circle, and the system's bordered menu drew a rounded box
     /// around that circle, while every button beside it is its icon alone (#1203). Its label is
-    /// the icon only, with no shape behind it, and the menu is drawn as a plain button, which
-    /// draws no box.
+    /// the icon only, with no shape behind it, and the menu is drawn as a button that shows its
+    /// label as it is, so there is no box and no dimming on press, like Lyrics beside it.
     func testOutputButtonIsItsIconAloneLikeItsNeighbours() throws {
         let playback = makePlayingPlayback()
         let view = PlaybackControlsView(
@@ -105,7 +105,9 @@ final class PlaybackChromeViewsTests: XCTestCase {
             label.findAll(ViewType.Shape.self).allSatisfy { (try? $0.path(in: square)) != Circle().path(in: square) },
             "no circle behind the icon")
         XCTAssertTrue(try menu.menuStyle() is ButtonMenuStyle, "drawn as a button, not a pop-up menu")
-        XCTAssertTrue(try menu.buttonStyle() is PlainButtonStyle, "a plain button: no box at rest")
+        XCTAssertTrue(
+            try menu.buttonStyle() is PlaybackIconMenuButtonStyle,
+            "the icon as it is, at rest and pressed, like the buttons beside it")
     }
 
     /// The bug (#355) was a near-transparent overlay swallowing clicks before

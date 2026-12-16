@@ -393,6 +393,30 @@ struct SettingsSidebarRow: View {
 struct SettingsAccount: Equatable {
     var service: MusicService?
     var isSignedIn: Bool
+    /// Counts reconnects to a different Spotify account while Spotify is on screen. Such a
+    /// reconnect keeps the row signed in throughout, so without it the old name would stay.
+    var spotifyAccount = 0
+
+    @MainActor
+    init(service: MusicService?, isSignedIn: Bool, spotifyAccount: Int = 0) {
+        self.service = service
+        self.isSignedIn = isSignedIn
+        self.spotifyAccount = service == .spotify ? spotifyAccount : 0
+    }
+
+    /// The account the sign-in states describe for `service`.
+    @MainActor
+    init(
+        spotifyState: AppConnectionState, service: MusicService?,
+        appleMusicState: AppleMusicSession.State, spotifyAccountSwitches: Int
+    ) {
+        self.init(
+            service: service,
+            isSignedIn: SpotiglassApp.menuIsSignedIn(
+                service: service, spotifyState: spotifyState, appleMusicState: appleMusicState),
+            spotifyAccount: spotifyAccountSwitches
+        )
+    }
 
     /// Follows the active service and its sign-in, so the row changes with a switch or a
     /// sign-out while Settings stays open.
@@ -406,13 +430,11 @@ struct SettingsAccount: Equatable {
             services?.$active.eraseToAnyPublisher() ?? Just(nil).eraseToAnyPublisher()
         let appleMusicState: AnyPublisher<AppleMusicSession.State, Never> =
             appleMusic?.$state.eraseToAnyPublisher() ?? Just(.needsPermission).eraseToAnyPublisher()
-        return auth.$state.combineLatest(active, appleMusicState)
-            .map { spotifyState, service, appleMusicState in
+        return auth.$state.combineLatest(active, appleMusicState, auth.$spotifyAccountSwitches)
+            .map { spotifyState, service, appleMusicState, switches in
                 SettingsAccount(
-                    service: service,
-                    isSignedIn: SpotiglassApp.menuIsSignedIn(
-                        service: service, spotifyState: spotifyState, appleMusicState: appleMusicState)
-                )
+                    spotifyState: spotifyState, service: service,
+                    appleMusicState: appleMusicState, spotifyAccountSwitches: switches)
             }
             .removeDuplicates()
             .eraseToAnyPublisher()
@@ -447,11 +469,9 @@ final class SettingsAccountModel: ObservableObject {
         self.loadName = loadName
         source = SettingsAccount.publisher(auth: auth, services: services, appleMusic: appleMusic)
         account = SettingsAccount(
-            service: services?.active,
-            isSignedIn: SpotiglassApp.menuIsSignedIn(
-                service: services?.active, spotifyState: auth.state,
-                appleMusicState: appleMusic?.state ?? .needsPermission)
-        )
+            spotifyState: auth.state, service: services?.active,
+            appleMusicState: appleMusic?.state ?? .needsPermission,
+            spotifyAccountSwitches: auth.spotifyAccountSwitches)
     }
 
     /// The name shown above "Account", or nil for "Account" alone.
