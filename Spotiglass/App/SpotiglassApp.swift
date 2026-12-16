@@ -273,9 +273,8 @@ struct SpotiglassApp: App {
     }
 
     /// The name Settings' account row shows for the signed-in account (#1203). Spotify gives the
-    /// profile's display name. MusicKit gives no name for the Apple Account, and Music plays with
-    /// the Apple Account of the Mac's user, so Apple Music shows that user's full name, the way the
-    /// account row at the top of System Settings does.
+    /// profile's display name. Apple Music gives none: MusicKit doesn't share the Apple Account's
+    /// name, and the Mac's login name may be someone else's, so the row says "Account" alone.
     @MainActor
     static func accountName(for service: MusicService, auth: AuthViewModel) async -> String? {
         switch service {
@@ -284,11 +283,7 @@ struct SpotiglassApp: App {
             return try? await SpotifyAPIClient(tokenProvider: auth, getResponseCache: .shared)
                 .currentUserProfile().displayName
         case .appleMusic:
-            if ScreenshotAppleMusic.isActive {
-                // try?: the stand-in's profile is in memory and never fails.
-                return try? await ScreenshotAppleMusicLibrary().currentUserProfile().displayName
-            }
-            return NSFullUserName()
+            return nil
         }
     }
 

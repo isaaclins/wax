@@ -115,6 +115,19 @@ final class SettingsShellViewsTests: XCTestCase {
         XCTAssertNil(SettingsAccount.shownName(nil, isSignedIn: true))
     }
 
+    /// Apple Music doesn't say whose Apple Account is signed in, and the Mac's login can be another
+    /// person's, so its row never shows a name it can't vouch for: "Account" alone.
+    func testAppleMusicAccountRowShowsNoNameItCantVouchFor() async {
+        let auth = AuthViewModel(
+            settings: SpotifyAuthSettings(defaults: makeEphemeralDefaults()),
+            refreshTokenStore: MemoryOnlyRefreshTokenStore(),
+            initialState: .signedOut
+        )
+        let name = await SpotiglassApp.accountName(for: .appleMusic, auth: auth)
+        XCTAssertNil(name)
+        XCTAssertNil(SettingsAccount.shownName(name, isSignedIn: true))
+    }
+
     /// The Settings window must expose its native navigation shell (#23
     /// regression): AppKit autosaves the split view's collapsed flag, so the
     /// production shell binds column visibility explicitly instead of inheriting
