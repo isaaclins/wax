@@ -215,14 +215,18 @@ struct CatalogSearchView: View {
         Button {
             Task { await searchViewModel.loadMore() }
         } label: {
-            if searchViewModel.isLoadingMore {
-                ProgressView()
-                    .controlSize(.small)
-                Text(SpotiglassL10n.string("search.loadingMore"))
-            } else {
-                Text(SpotiglassL10n.string("search.loadMore"))
+            HStack(spacing: SpotiglassDesign.spacingS) {
+                if searchViewModel.isLoadingMore {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(SpotiglassL10n.string("search.loadingMore"))
+                } else {
+                    Text(SpotiglassL10n.string("search.loadMore"))
+                }
             }
         }
+        // The same glass as the filters above it, not the system's push button (#1202).
+        .buttonStyle(.spotiglassGlass)
         .frame(maxWidth: .infinity, alignment: .center)
         .disabled(searchViewModel.isLoadingMore)
     }
