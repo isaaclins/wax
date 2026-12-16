@@ -10,9 +10,23 @@ struct ImmersiveLyricsBackgroundLayer: View {
     /// the lyrics stay light on dark and take the look's colors.
     @Environment(\.waxCustomLook) private var look
 
-    private var base: Color {
-        guard let look else { return .black }
-        return Color(nsColor: LookOKLCH.nsColor(lightness: 0.16, color: look.main, cap: 0.06))
+    private var base: Color { shades.first ?? .black }
+
+    /// The look's colors at a deep shade, main first; black with the Wax look.
+    private var shades: [Color] {
+        guard let look else { return [.black] }
+        return look.colors.map { Color(nsColor: LookOKLCH.nsColor(lightness: 0.16, color: $0, cap: 0.06)) }
+    }
+
+    /// The darkening over the cover, corner to corner as on the window: with two or three colors
+    /// it runs through them, as the window's tint does.
+    private var veil: [Color] {
+        let opacities = [0.5, 0.78, 0.88]
+        return opacities.indices.map { index in
+            let share = Double(index) / Double(opacities.count - 1)
+            let color = shades[min(shades.count - 1, Int((share * Double(shades.count - 1)).rounded()))]
+            return color.opacity(opacities[index])
+        }
     }
 
     var body: some View {
@@ -28,11 +42,7 @@ struct ImmersiveLyricsBackgroundLayer: View {
                     }
 
                     LinearGradient(
-                        colors: [
-                            base.opacity(0.5),
-                            base.opacity(0.78),
-                            base.opacity(0.88),
-                        ],
+                        colors: veil,
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )

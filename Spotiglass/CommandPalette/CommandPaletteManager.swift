@@ -469,6 +469,12 @@ final class CommandPaletteManager: ObservableObject {
                 viewModel.dismiss()
                 return true
             }
+            // Edit Look… stands over the page and the lyrics (#1205): Esc closes it before the
+            // lyrics, wherever focus is, unless a text field or prompt there claims it.
+            if lookEditor.isOpen, !Self.escapeBelongsToFocusedControl(event) {
+                lookEditor.close()
+                return true
+            }
             // The sidebar and the queue stay usable next to the lyrics (#438): Escape in a
             // text field there (a playlist rename) or in a prompt over the window cancels
             // that, not the lyrics.

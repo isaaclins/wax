@@ -370,7 +370,7 @@ struct SpotiglassSettingsView: View {
         return HStack(spacing: SpotiglassDesign.spacingS) {
             Image(systemName: active.systemImage)
                 .font(SpotiglassDesign.Typography.settingsHeaderIcon)
-                .foregroundStyle(.white)
+                .foregroundStyle(WaxLook.TileColor.glyph(look: look))
                 .frame(
                     width: SpotiglassDesign.settingsHeaderIconSize,
                     height: SpotiglassDesign.settingsHeaderIconSize
@@ -438,7 +438,7 @@ struct SettingsSidebarRow: View {
         HStack(spacing: SpotiglassDesign.spacingS) {
             Image(systemName: section.systemImage)
                 .font(SpotiglassDesign.Typography.settingsSidebarIcon)
-                .foregroundStyle(.white)
+                .foregroundStyle(WaxLook.TileColor.glyph(look: look))
                 .frame(
                     width: SpotiglassDesign.settingsSidebarIconSize,
                     height: SpotiglassDesign.settingsSidebarIconSize

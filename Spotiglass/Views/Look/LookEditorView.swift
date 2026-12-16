@@ -146,7 +146,6 @@ struct LookEditorPanel: View {
         .onDisappear(perform: persist)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(SpotiglassL10n.string("look.panel.label"))
-        .accessibilityAddTraits(.isModal)
     }
 
     // MARK: Changing the look
@@ -339,7 +338,8 @@ struct LookColorField: View {
     let remove: () -> Void
 
     @State private var grabbed: Int?
-    @FocusState private var isFocused: Bool
+    /// The handle the keyboard moves: Tab goes from one handle to the next, the main one first.
+    @FocusState private var focused: Int?
 
     static let mainDot: CGFloat = 34
     static let otherDot: CGFloat = 22
@@ -359,9 +359,11 @@ struct LookColorField: View {
                 LookFieldDots(lens: centers.first ?? .zero, dot: Self.mainDot)
                     .equatable()
                     .frame(width: area.width, height: area.height)
-                ForEach(Array(colors.enumerated().reversed()), id: \.offset) { index, color in
+                // In order, so Tab goes main color first; the smaller handles still sit on top.
+                ForEach(Array(colors.enumerated()), id: \.offset) { index, color in
                     handle(index: index, color: color)
                         .position(centers[index])
+                        .zIndex(Double(index))
                 }
             }
             .frame(width: area.width, height: area.height)
@@ -373,7 +375,7 @@ struct LookColorField: View {
                         if grabbed == nil {
                             grabbed = index
                             chosen = index
-                            isFocused = true
+                            focused = index
                         }
                         move(index, Self.color(at: drag.location, in: area))
                     }
@@ -389,33 +391,40 @@ struct LookColorField: View {
         .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay {
-            if isFocused {
+            if focused != nil {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
                     .allowsHitTesting(false)
             }
         }
-        .focusable()
-        .focused($isFocused)
-        .focusEffectDisabled()
-        .onMoveCommand { direction in
-            let index = chosen.flatMap { colors.indices.contains($0) ? $0 : nil } ?? 0
-            var next = colors[index]
-            switch direction {
-            case .left: next.hue -= 1.0 / 72
-            case .right: next.hue += 1.0 / 72
-            case .up: next.reach += 0.05
-            case .down: next.reach -= 0.05
-            @unknown default: return
-            }
-            move(index, next.clamped())
-            ended()
+        .onChange(of: focused) { _, index in
+            if let index { chosen = index }
         }
+        .onAppear {
+            // Opened from the keyboard with Full Keyboard Access on: the main handle takes focus,
+            // so the arrow keys work at once without tabbing through the window first.
+            if NSApp.isFullKeyboardAccessEnabled { focused = 0 }
+        }
+    }
+
+    /// ← → move a handle's hue, ↑ ↓ its amount of color, as dragging it would.
+    private func moveByKey(_ index: Int, _ direction: MoveCommandDirection) {
+        guard colors.indices.contains(index) else { return }
+        var next = colors[index]
+        switch direction {
+        case .left: next.hue -= 1.0 / 72
+        case .right: next.hue += 1.0 / 72
+        case .up: next.reach += 0.05
+        case .down: next.reach -= 0.05
+        @unknown default: return
+        }
+        move(index, next.clamped())
+        ended()
     }
 
     private func handle(index: Int, color: LookColor) -> some View {
         let size = index == 0 ? Self.mainDot : Self.otherDot
-        let isChosen = chosen == index && isFocused
+        let isChosen = focused == index
         return Circle()
             .fill(Color(nsColor: Self.handleColor(color)))
             .overlay(Circle().strokeBorder(.white, lineWidth: index == 0 ? 3 : 2.5))
@@ -431,6 +440,10 @@ struct LookColorField: View {
             .scaleEffect(grabbed == index ? 1.12 : 1)
             .animation(LookEditorMotion.grab, value: grabbed == index)
             .allowsHitTesting(false)
+            .focusable()
+            .focused($focused, equals: index)
+            .focusEffectDisabled()
+            .onMoveCommand { moveByKey(index, $0) }
             .accessibilityElement()
             .accessibilityLabel(
                 index == 0

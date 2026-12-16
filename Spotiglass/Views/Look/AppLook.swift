@@ -201,11 +201,12 @@ enum LookPaint {
         }
     }
 
-    /// The accent lifted toward white, for the top of an icon tile.
+    /// The accent lifted toward white, for the top of an icon tile. Less in light mode, where the
+    /// glyph on it is white and has to stay readable on the lighter top too.
     static func accentTop(_ look: AppLook, dark: Bool) -> NSColor {
         let shade = accentShade(dark: dark, increasedContrast: false)
         return LookOKLCH.nsColor(
-            lightness: min(0.9, shade.lightness + 0.12), color: accentColor(look), cap: shade.cap)
+            lightness: min(0.9, shade.lightness + (dark ? 0.12 : 0.08)), color: accentColor(look), cap: shade.cap)
     }
 }
 

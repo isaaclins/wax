@@ -130,7 +130,7 @@ struct SidebarSymbolTile: View {
             .overlay {
                 Image(systemName: systemImage)
                     .font(.system(size: SidebarTileShape.size * WaxLook.tileGlyphShare, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(WaxLook.TileColor.glyph(look: look))
                     .symbolRenderingMode(.monochrome)
             }
             .sidebarTileShape()

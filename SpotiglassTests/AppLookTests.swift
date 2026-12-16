@@ -199,6 +199,32 @@ final class AppLookTests: XCTestCase {
         }
     }
 
+    /// The icon tiles (sidebar, Settings, Liked Songs) take the accent, which is light in dark
+    /// mode. Their glyph was always white, about 1.6:1 on a gray look's tile there; it is picked
+    /// like a label on an accent fill, and reads at 3:1 (the bar for icons) on the tile's lighter
+    /// top as well as its bottom, for every color of the field.
+    func testEveryTileGlyphReadsOnItsTile() {
+        for hueStep in 0..<36 {
+            for reach in stride(from: 0.0, through: 1.0, by: 0.25) {
+                let look = AppLook(colors: [LookColor(hue: Double(hueStep) / 36, reach: reach)])
+                let glyph = NSColor(WaxLook.TileColor.glyph(look: look))
+                for name in [NSAppearance.Name.aqua, .darkAqua] {
+                    let dark = name == .darkAqua
+                    let place = "hue \(hueStep * 10)°, reach \(reach), \(name.rawValue)"
+                    var label = NSColor.white
+                    NSAppearance(named: name)!.performAsCurrentDrawingAppearance {
+                        label = glyph.usingColorSpace(.sRGB) ?? .white
+                    }
+                    let bottom = LookPaint.accent(look, dark: dark, increasedContrast: false)
+                    let top = LookPaint.accentTop(look, dark: dark)
+                    XCTAssertGreaterThanOrEqual(contrast(label, bottom), 3, "glyph on the tile's bottom, \(place)")
+                    XCTAssertGreaterThanOrEqual(contrast(label, top), 3, "glyph on the tile's top, \(place)")
+                }
+            }
+        }
+        XCTAssertEqual(WaxLook.TileColor.glyph(look: nil), .white, "the Wax look keeps white glyphs")
+    }
+
     func testTheWindowShadeFollowsTheHueAndAGrayStaysGray() {
         let shade = LookPaint.windowShade(dark: false, increasedContrast: false)
         let gray = LookOKLCH.nsColor(lightness: shade.lightness, color: LookColor(hue: 0.3, reach: 0), cap: shade.cap)

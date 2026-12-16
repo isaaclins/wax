@@ -690,6 +690,13 @@ enum WaxLook {
     enum TileColor: Equatable {
         case orange, purple, blue, pink, indigo, teal, green, gray, yellow, red, accent
 
+        /// The glyph on a tile: white on the Wax look's colors. A look's accent is light in dark
+        /// mode, where a white glyph wouldn't read, so there the glyph is picked by the color's own
+        /// luminance, like a label on an accent fill (#1205).
+        static func glyph(look: AppLook?) -> Color {
+            look.map { SpotiglassDesign.onAccent(appearsActive: true, look: $0) } ?? .white
+        }
+
         func gradient(look: AppLook?) -> (top: Color, bottom: Color) {
             if let look {
                 return (
@@ -817,7 +824,7 @@ struct WaxIconTile: View {
             .overlay {
                 Image(systemName: systemImage)
                     .font(.system(size: size * glyphShare, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(WaxLook.TileColor.glyph(look: look))
                     .symbolRenderingMode(.monochrome)
             }
             .overlay {

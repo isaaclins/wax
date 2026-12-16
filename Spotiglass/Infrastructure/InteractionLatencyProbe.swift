@@ -371,6 +371,7 @@ final class InteractionLatencyProbe {
             Step(
                 id: "look.color",
                 title: "Moving a color on Edit Look's field recolors the whole app",
+                prepare: { probe in await probe.openLookEditor() },
                 start: { probe in probe.stageLook { $0.colors[0].hue += 0.13 } },
                 done: { probe in probe.restoreLook() },
                 available: { _ in SpotiglassL10n.settingsStore != nil }
@@ -378,6 +379,7 @@ final class InteractionLatencyProbe {
             Step(
                 id: "look.grain",
                 title: "Moving Edit Look's grain slider changes the grain on the whole app",
+                prepare: { probe in await probe.openLookEditor() },
                 start: { probe in probe.stageLook { $0.grain = $0.grain > 0.5 ? 0.2 : 0.8 } },
                 done: { probe in probe.restoreLook() },
                 available: { _ in SpotiglassL10n.settingsStore != nil }
@@ -2732,9 +2734,23 @@ final class InteractionLatencyProbe {
         return { drag.look == target }
     }
 
-    /// Lets go of the probe's drag without saving it: the settings keep the look they had.
+    /// Lets go of the probe's drag without saving it, and closes the panel: the settings keep the
+    /// look they had.
     private func restoreLook() {
         LookDrag.shared.cancel()
+        scene.commandPaletteManager.lookEditor.close()
+    }
+
+    /// A drag happens with the panel open, and the panel redraws with every move too: it is
+    /// opened, and its opening has settled, before a move is timed.
+    private func openLookEditor() async -> Bool {
+        let editor = scene.commandPaletteManager.lookEditor
+        guard scene.commandPaletteManager.editLook != nil else { return false }
+        if !editor.isOpen {
+            editor.open()
+            try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
+        }
+        return editor.isOpen
     }
 
     private var popOutWindow: NSWindow? {
