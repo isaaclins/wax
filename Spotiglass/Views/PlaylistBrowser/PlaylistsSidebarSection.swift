@@ -122,6 +122,7 @@ struct PlaylistsSidebarSectionContent: View {
                 isPinned: false
             )
         }
+        .sidebarRowLabelOnLook(tag: SidebarSelection.likedSongs)
         .id(SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID)
         .tag(SidebarSelection.likedSongs)
         .modifier(SidebarPinDropTarget())
@@ -133,6 +134,7 @@ struct PlaylistsSidebarSectionContent: View {
             value: { [id = playlist.id] in $0.isPinned(spotifyID: id, kind: .playlist) },
             content: { pinned in pinnablePlaylistRow(playlist: playlist, pinned: pinned) }
         )
+        .sidebarRowLabelOnLook(tag: SidebarSelection.playlist(playlist.id))
         .tag(SidebarSelection.playlist(playlist.id))
         .id(playlist.id)
     }

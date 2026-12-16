@@ -1,0 +1,219 @@
+import AppKit
+import SwiftUI
+import XCTest
+
+@testable import Spotiglass
+
+/// With a look of your own, the sidebars' selected row takes the look's accent instead of the
+/// system's blue (#1216). These run a real sidebar `List` in a window, as both sidebars are built.
+@MainActor
+final class SidebarLookSelectionTests: XCTestCase {
+    private let sunset = AppLook(colors: [LookColor(hue: 0.11, reach: 0.75), LookColor(hue: 0.92, reach: 0.6)])
+
+    /// What the window shows: the selection and the look can change from the test.
+    @MainActor
+    private final class Model: ObservableObject {
+        @Published var selection: String? = "b"
+        @Published var look: AppLook?
+        let highlight = SidebarLookHighlight()
+    }
+
+    private struct Sidebar: View {
+        @ObservedObject var model: Model
+
+        var body: some View {
+            List(selection: $model.selection) {
+                ForEach(["a", "b", "c"], id: \.self) { Text($0).tag($0) }
+            }
+            .listStyle(.sidebar)
+            .background(SidebarLookSelection(look: model.look, selection: model.selection, highlight: model.highlight))
+        }
+    }
+
+    private var window: NSWindow?
+
+    override func tearDown() {
+        window?.orderOut(nil)
+        window = nil
+        super.tearDown()
+    }
+
+    private func show(_ model: Model, appearance: NSAppearance.Name = .aqua) -> NSWindow {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 240, height: 200), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: appearance)
+        window.contentView = NSHostingView(rootView: Sidebar(model: model))
+        window.orderFront(nil)
+        self.window = window
+        settle()
+        return window
+    }
+
+    private func settle() {
+        for _ in 0..<5 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    }
+
+    private func table(in window: NSWindow) throws -> NSTableView {
+        var stack: [NSView] = window.contentView.map { [$0] } ?? []
+        while let view = stack.popLast() {
+            if let table = view as? NSTableView { return table }
+            stack.append(contentsOf: view.subviews)
+        }
+        throw XCTSkip("no table behind the sidebar list")
+    }
+
+    private func highlight(in table: NSTableView) -> SidebarLookHighlightView? {
+        var found: SidebarLookHighlightView?
+        for row in 0..<table.numberOfRows {
+            guard let rowView = table.rowView(atRow: row, makeIfNecessary: false) else { continue }
+            for case let view as SidebarLookHighlightView in rowView.subviews {
+                XCTAssertNil(found, "one highlight only")
+                XCTAssertEqual(row, table.selectedRow, "the highlight sits in the selected row")
+                found = view
+            }
+        }
+        return found
+    }
+
+    private func srgb(_ color: NSColor) -> [CGFloat] {
+        let rgb = color.usingColorSpace(.sRGB) ?? color
+        return [rgb.redComponent, rgb.greenComponent, rgb.blueComponent, rgb.alphaComponent]
+    }
+
+    // MARK: Done means 2: the Wax look stays exactly as macOS draws it
+
+    func testWithTheWaxLookTheListKeepsTheSystemHighlight() throws {
+        let model = Model()
+        let window = show(model)
+        let table = try table(in: window)
+        let systemStyle = table.selectionHighlightStyle
+
+        XCTAssertNotEqual(systemStyle, .none, "the sidebar list draws its own highlight")
+        XCTAssertNil(highlight(in: table))
+    }
+
+    // MARK: Done means 1: a look of your own paints the selection in its accent
+
+    func testALookReplacesTheSystemBlueWithItsAccentAndTheWaxLookBringsItBack() throws {
+        let model = Model()
+        let window = show(model)
+        let table = try table(in: window)
+        let systemStyle = table.selectionHighlightStyle
+
+        model.look = sunset
+        settle()
+        XCTAssertEqual(table.selectionHighlightStyle, .none, "the system's blue highlight is off")
+        let drawn = try XCTUnwrap(highlight(in: table), "the selected row has the look's highlight")
+        // The window isn't key in a test run, so it is the background window's gray.
+        XCTAssertEqual(
+            srgb(drawn.fill),
+            srgb(
+                SidebarLookSelectionPaint.resolved(
+                    SidebarLookSelectionPaint.fill(sunset, state: .inactive), in: window.effectiveAppearance)))
+
+        // A new selection moves it along.
+        model.selection = "c"
+        settle()
+        XCTAssertEqual(table.selectedRow, 2)
+        XCTAssertNotNil(highlight(in: table))
+
+        model.look = nil
+        settle()
+        XCTAssertEqual(table.selectionHighlightStyle, systemStyle, "the Wax look gets the system highlight back")
+        XCTAssertNil(highlight(in: table))
+    }
+
+    func testTheFocusedFillIsTheLooksAccentTheUnfocusedASoftWashAndTheBackgroundWindowGray() {
+        let light = NSAppearance(named: .aqua)!
+        let accent = SpotiglassDesign.accentNSColor(appearsActive: true, look: sunset)
+        let focused = SidebarLookSelectionPaint.resolved(
+            SidebarLookSelectionPaint.fill(sunset, state: .focused), in: light)
+        let unfocused = SidebarLookSelectionPaint.resolved(
+            SidebarLookSelectionPaint.fill(sunset, state: .unfocused), in: light)
+        let inactive = SidebarLookSelectionPaint.resolved(
+            SidebarLookSelectionPaint.fill(sunset, state: .inactive), in: light)
+
+        XCTAssertEqual(srgb(focused), srgb(SidebarLookSelectionPaint.resolved(accent, in: light)))
+        XCTAssertEqual(srgb(unfocused)[0..<3], srgb(focused)[0..<3], "the same hue, softer")
+        XCTAssertEqual(srgb(unfocused)[3], SidebarLookSelectionPaint.unfocusedAccentOpacity, accuracy: 0.001)
+        var hue: CGFloat = 0
+        var saturation: CGFloat = 0
+        var brightness: CGFloat = 0
+        var alpha: CGFloat = 0
+        (inactive.usingColorSpace(.sRGB) ?? inactive).getHue(
+            &hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        XCTAssertLessThan(saturation, 0.05, "a background window's selection is gray")
+    }
+
+    func testTheStateFollowsTheKeyWindowAndTheKeyboard() {
+        XCTAssertEqual(SidebarLookSelectionPaint.state(windowIsKey: true, listHasKeyboard: true), .focused)
+        XCTAssertEqual(SidebarLookSelectionPaint.state(windowIsKey: true, listHasKeyboard: false), .unfocused)
+        XCTAssertEqual(SidebarLookSelectionPaint.state(windowIsKey: false, listHasKeyboard: true), .inactive)
+        XCTAssertEqual(SidebarLookSelectionPaint.state(windowIsKey: false, listHasKeyboard: false), .inactive)
+    }
+
+    // MARK: Done means 3: the label is picked by the accent's luminance
+
+    private struct Probe: View {
+        let onRead: (Color?) -> Void
+        @Environment(\.sidebarLabelOnAccent) private var label
+
+        var body: some View {
+            let _ = onRead(label)
+            Color.clear.frame(width: 10, height: 10)
+        }
+    }
+
+    /// The label a row tagged `tag` takes when the sidebar highlights `highlighted`.
+    private func label(look: AppLook?, highlighted: String?, tag: String = "b", scheme: ColorScheme) -> Color? {
+        var seen: Color?
+        let highlight = SidebarLookHighlight()
+        highlight.row = highlighted.map(AnyHashable.init)
+        let view = Probe { seen = $0 }
+            .sidebarRowLabelOnLook(tag: tag)
+            .environment(\.sidebarLookHighlight, highlight)
+            .environment(\.waxCustomLook, look)
+            .environment(\.colorScheme, scheme)
+        let host = NSHostingView(rootView: view)
+        host.frame = NSRect(x: 0, y: 0, width: 10, height: 10)
+        host.layoutSubtreeIfNeeded()
+        return seen
+    }
+
+    private func isWhite(_ color: Color, scheme: ColorScheme) -> Bool {
+        var environment = EnvironmentValues()
+        environment.colorScheme = scheme
+        return color.resolve(in: environment).red > 0.5
+    }
+
+    func testOnTheFullAccentTheLabelIsPickedByTheAccentsLuminance() throws {
+        for (scheme, name) in [(ColorScheme.light, NSAppearance.Name.aqua), (.dark, .darkAqua)] {
+            let label = try XCTUnwrap(
+                label(look: sunset, highlighted: "b", scheme: scheme), "\(scheme): the highlighted row takes a label")
+            let fill = SidebarLookSelectionPaint.resolved(
+                SidebarLookSelectionPaint.fill(sunset, state: .focused), in: NSAppearance(named: name)!)
+            let wantsWhite =
+                SpotiglassDesign.contrastingLabel(on: fill, threshold: SpotiglassDesign.lookLabelThreshold) == .white
+            XCTAssertEqual(isWhite(label, scheme: scheme), wantsWhite, "\(scheme)")
+        }
+        // The look's accent is light in dark mode: a black label there, where the list puts white.
+        XCTAssertFalse(isWhite(try XCTUnwrap(label(look: sunset, highlighted: "b", scheme: .dark)), scheme: .dark))
+    }
+
+    func testOtherRowsAndTheWaxLookKeepTheirLabels() {
+        XCTAssertNil(label(look: sunset, highlighted: "a", scheme: .dark), "another row is highlighted")
+        XCTAssertNil(label(look: sunset, highlighted: nil, scheme: .dark), "nothing on the full accent")
+        XCTAssertNil(label(look: nil, highlighted: "b", scheme: .dark), "the Wax look keeps the system's labels")
+    }
+
+    /// The sidebar tells its rows which one is on the full accent only while the list has the
+    /// keyboard in the key window; a test window is never key, so here it says none.
+    func testABackgroundWindowHighlightsNoRowsLabel() throws {
+        let model = Model()
+        model.look = sunset
+        _ = show(model)
+        XCTAssertNil(model.highlight.row)
+    }
+}

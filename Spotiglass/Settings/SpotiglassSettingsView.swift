@@ -105,6 +105,9 @@ struct SpotiglassSettingsView: View {
     @State private var isRecordingHotkey = false
     /// A look of your own (#1205): Settings wears it like the main window.
     @Environment(\.waxCustomLook) private var look
+    /// Which sidebar row sits on the look's full accent (#1216).
+    /// Kept, not observed: only the highlighted rows change with it, not the whole list.
+    @State private var lookHighlight = SidebarLookHighlight()
 
     private var searchQuery: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -179,17 +182,21 @@ struct SpotiglassSettingsView: View {
                                 SettingsSidebarRow(section: sec, settingsStore: settingsStore)
                             }
                         }
+                        .sidebarRowLabelOnLook(tag: sec)
                         .tag(sec)
                         .listRowSeparator(.hidden)
                     }
                 }
                 .listStyle(.sidebar)
+                // With a look of your own the selected row takes its accent; with the Wax look
+                // the list draws its highlight itself (#1216).
+                .environment(\.sidebarLookHighlight, lookHighlight)
+                .background(SidebarLookSelection(look: look, selection: section, highlight: lookHighlight))
             }
         }
-        // The search field, the row highlight and the window background all come
-        // from the system here. A settings window is opaque on this platform, and
-        // `List` already de-emphasizes its selection when the window is not key,
-        // which a hand-painted highlight cannot do (#174, #175, #176).
+        // The search field and, with the Wax look, the row highlight and the window
+        // background come from the system here. A settings window is opaque on this
+        // platform (#174, #175, #176).
         .searchable(
             text: $searchText,
             placement: .sidebar,
