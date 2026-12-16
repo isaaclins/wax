@@ -330,9 +330,10 @@ struct SpotiglassTintStyle: ShapeStyle {
 }
 
 /// The keyboard focus ring of the app's own controls (#1220): the system's ring color with the Wax
-/// look, and the look's accent with a look of your own, as see-through as the system's ring and
-/// gray while the window is in the background, like the other accents. macOS paints the ring
-/// `.focusable()` draws in the system accent itself, and `.tint` doesn't reach it.
+/// look, and the look's accent with a look of your own, as see-through as the system's ring. macOS
+/// paints the ring `.focusable()` draws in the system accent itself, and `.tint` doesn't reach it.
+/// Edit Look's own rings turn gray in it while the window is in the background, like the other
+/// accents; the equalizer's ring (``LookFocusRing``) is gone there instead, as the system's is.
 struct SpotiglassFocusRingStyle: ShapeStyle {
     func resolve(in environment: EnvironmentValues) -> Color {
         Color(

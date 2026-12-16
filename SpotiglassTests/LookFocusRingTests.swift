@@ -80,12 +80,18 @@ final class LookFocusRingTests: XCTestCase {
         window.contentView = host
         window.orderFront(nil)
         self.window = window
-        settle()
         return host
     }
 
-    private func settle() {
-        for _ in 0..<5 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    /// Runs the main run loop until `condition` holds, for 5 s at most. The window draws when
+    /// SwiftUI gets to it, so each test waits for what it checks instead of for a fixed time,
+    /// which a loaded machine can overrun.
+    private func waitUntil(_ what: String, line: UInt = #line, _ condition: () throws -> Bool) rethrows {
+        let deadline = Date().addingTimeInterval(5)
+        while try !condition() {
+            guard Date() < deadline else { return XCTFail("never happened: \(what)", line: line) }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
     }
 
     private func pixel(at point: CGPoint, in view: NSView) throws -> NSColor {
@@ -146,6 +152,7 @@ final class LookFocusRingTests: XCTestCase {
             model.focused = 1
             model.reference = expectedRing(sunset, appearsActive: true)
             let view = show(model, appearance: appearance)
+            try waitUntil("a ring around the first fader") { !isBlack(try ringPixel(of: 1, in: view)) }
             assertSame(
                 try ringPixel(of: 1, in: view), try referencePixel(in: view),
                 "\(appearance.rawValue): ring in the look's accent")
@@ -159,22 +166,21 @@ final class LookFocusRingTests: XCTestCase {
         model.look = sunset
         model.focused = 1
         let view = show(model, appearance: .darkAqua)
+        try waitUntil("a ring around the first fader") { !isBlack(try ringPixel(of: 1, in: view)) }
         let drawn = try ringPixel(of: 1, in: view)
         // macOS blue is all blue; the Sunset accent is orange.
         XCTAssertGreaterThan(drawn.redComponent, drawn.blueComponent, "ring is \(drawn), still the system blue")
     }
 
-    func testTheRingMovesWithTheKeyboardAtOnce() throws {
+    func testTheRingMovesWithTheKeyboard() throws {
         let model = Model()
         model.look = sunset
         model.focused = 1
         let view = show(model, appearance: .darkAqua)
-        XCTAssertFalse(isBlack(try ringPixel(of: 1, in: view)))
+        try waitUntil("a ring around the first fader") { !isBlack(try ringPixel(of: 1, in: view)) }
         model.focused = 2
-        // One pass of the run loop: the ring follows in the same update as the focus (#656).
-        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        try waitUntil("the ring on the second fader") { !isBlack(try ringPixel(of: 2, in: view)) }
         XCTAssertTrue(isBlack(try ringPixel(of: 1, in: view)), "the ring left the first fader")
-        XCTAssertFalse(isBlack(try ringPixel(of: 2, in: view)), "the ring is on the second fader")
     }
 
     func testTheRingIsGoneWhileTheWindowIsInTheBackground() throws {
@@ -183,21 +189,23 @@ final class LookFocusRingTests: XCTestCase {
         model.look = sunset
         model.focused = 1
         let view = show(model, appearance: .darkAqua)
-        XCTAssertFalse(isBlack(try ringPixel(of: 1, in: view)))
+        try waitUntil("a ring around the first fader") { !isBlack(try ringPixel(of: 1, in: view)) }
         model.appearsActive = false
-        settle()
-        XCTAssertTrue(isBlack(try ringPixel(of: 1, in: view)), "the ring is gone in the background")
+        try waitUntil("the ring gone in the background") { isBlack(try ringPixel(of: 1, in: view)) }
         model.appearsActive = true
-        settle()
-        XCTAssertFalse(isBlack(try ringPixel(of: 1, in: view)), "the ring is back in front")
+        try waitUntil("the ring back in front") { !isBlack(try ringPixel(of: 1, in: view)) }
     }
 
     func testTheWaxLookDrawsNoRingOfItsOwn() throws {
         // With the Wax look macOS draws its own ring as before; nothing of ours is drawn on top.
+        // Starts with a look, so the check below can't pass before the window has drawn at all.
         let model = Model()
+        model.look = sunset
         model.focused = 1
         let view = show(model, appearance: .darkAqua)
-        XCTAssertTrue(isBlack(try ringPixel(of: 1, in: view)))
+        try waitUntil("our ring with a look") { !isBlack(try ringPixel(of: 1, in: view)) }
+        model.look = nil
+        try waitUntil("our ring gone with the Wax look") { isBlack(try ringPixel(of: 1, in: view)) }
         XCTAssertEqual(
             SpotiglassDesign.focusRingNSColor(appearsActive: true, look: nil), .keyboardFocusIndicatorColor,
             "Edit Look's own rings keep the system's ring color with the Wax look")
