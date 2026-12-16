@@ -385,7 +385,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                 id: "q\($0)", name: "Song \($0)", subtitle: "Artist", albumArtURL: nil, albumName: nil,
                 albumID: nil, durationMilliseconds: 180_000, uri: "spotify:track:q\($0)", artistTapTargets: [])
         }
-        return List(selection: .constant([selected])) {
+        return List(selection: .constant(Set([selected]))) {
             Section("Now playing") {
                 ZStack {
                     QueueRowView(
