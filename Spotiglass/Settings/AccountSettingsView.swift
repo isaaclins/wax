@@ -117,7 +117,7 @@ struct AccountSettingsView: View {
                         .textSelection(.enabled)
                 }
             }
-            LabeledContent(SpotiglassL10n.string("settings.account.diagnostics.logFileLabel")) {
+            LabeledContent {
                 if let url = SpotiglassLog.logFileURL {
                     HStack(spacing: SpotiglassDesign.spacingS) {
                         // Truncate the front, not the middle, so the file name stays
@@ -149,12 +149,19 @@ struct AccountSettingsView: View {
                     Text(SpotiglassL10n.string("settings.account.diagnostics.logFileUnavailable"))
                         .foregroundStyle(.secondary)
                 }
+            } label: {
+                // As tall as the glass buttons beside the path, so it sits centred with them (#1202).
+                Text(SpotiglassL10n.string("settings.account.diagnostics.logFileLabel"))
+                    .frame(minHeight: SpotiglassDesign.Layout.glassButtonHeight)
             }
             if let url = SpotiglassLog.logFileURL {
-                LabeledContent(SpotiglassL10n.string("settings.account.diagnostics.reportLabel")) {
+                LabeledContent {
                     Button(SpotiglassL10n.string("settings.account.diagnostics.saveForReport")) {
                         Self.saveCopyForBugReport(logFolder: url.deletingLastPathComponent())
                     }
+                } label: {
+                    Text(SpotiglassL10n.string("settings.account.diagnostics.reportLabel"))
+                        .frame(minHeight: SpotiglassDesign.Layout.glassButtonHeight)
                 }
             }
         } header: {
