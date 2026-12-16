@@ -222,9 +222,9 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `palette.close` | Esc closes the palette | 72 → 37 → 29-43 | 78 → 46 → 37-45 | #671, #949 (12 runs, load 4-200) |
 | `sidebar.toggle` | ⌘S hides or shows the sidebar | 81 → 43 → 40-51 | 83 → 43 → 51-54 | #672, now #873 (at full window size) |
 | `queue.toggle` | ⌥⌘Q opens or closes the queue | 72 → 52† | 77 → 61† | #673 |
-| `look.open` | View › Edit Look… opens or closes the look panel | 29 | 39 | new in #1205 |
-| `look.color` | A color moved on Edit Look's field: the whole app takes it, frame by frame while dragging (a drag changes no setting until it ends) | 51 → 45 (load 26) | 53 → 45 (load 26) | new in #1205 |
-| `look.grain` | Edit Look's grain slider moved: the grain changes on the whole app | 52 → 44 (load 26) | 55 → 45 (load 26) | new in #1205 |
+| `look.open` | View › Edit Look… opens or closes the look panel | 29-30 | 39-40 | new in #1205 |
+| `look.color` | A color moved on Edit Look's field with the panel open: the whole app takes it, frame by frame while dragging (a drag changes no setting until it ends) | 51 → 45 (load 26, panel closed); 45 (load 8-11, panel open) | 53 → 45; 47 | new in #1205 |
+| `look.grain` | Edit Look's grain slider moved with the panel open: the grain changes on the whole app | 52 → 44 (load 26, panel closed); 44 (load 8-11, panel open) | 55 → 45; 46 | new in #1205 |
 | `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 | 40 → 38 | fixed in #674 (was 114 / 123)‡, #870 |
 | `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 per refresh | #752‖, #933, #987 |
 | `page.search` | ⌘F opens Search | 86 → 25-27 | 89 → 28-30 | fixed in #701 and #799° |
