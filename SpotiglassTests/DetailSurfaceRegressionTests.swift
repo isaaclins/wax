@@ -444,16 +444,27 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         }
         let playing = try color(ofRow: playingRow)
         let selected = try color(ofRow: selectedRow)
-        // The playing row stays grey; the selected row carries the accent: its blue clearly above its
-        // red, where the playing row's isn't.
-        func blueCast(_ color: NSColor) -> CGFloat { color.blueComponent - color.redComponent }
+        // The playing row stays grey; the selected row carries the accent: it sits clearly nearer the
+        // accent this Mac uses than the playing row does. Measured against the accent itself, not a
+        // fixed blue, so the test holds with any system accent (graphite and red too).
+        func spread(_ color: NSColor) -> CGFloat {
+            let channels = [color.redComponent, color.greenComponent, color.blueComponent]
+            return (channels.max() ?? 0) - (channels.min() ?? 0)
+        }
+        func distance(_ lhs: NSColor, _ rhs: NSColor) -> CGFloat {
+            let red = lhs.redComponent - rhs.redComponent
+            let green = lhs.greenComponent - rhs.greenComponent
+            let blue = lhs.blueComponent - rhs.blueComponent
+            return (red * red + green * green + blue * blue).squareRoot()
+        }
+        let accent = try XCTUnwrap(NSColor.controlAccentColor.usingColorSpace(.deviceRGB), file: file, line: line)
         XCTAssertLessThan(
-            abs(blueCast(playing)), 0.03, "the playing row of a \(what) isn't grey (\(scheme)): \(playing)",
+            spread(playing), 0.03, "the playing row of a \(what) isn't grey (\(scheme)): \(playing)",
             file: file, line: line)
         XCTAssertGreaterThan(
-            blueCast(selected) - blueCast(playing), 0.12,
+            distance(playing, accent) - distance(selected, accent), 0.12,
             "the selected row of a \(what) that isn't focused looks like the playing row (\(scheme)): "
-                + "\(selected) vs \(playing)", file: file, line: line)
+                + "\(selected) vs \(playing), accent \(accent)", file: file, line: line)
     }
 
     func testDetailHeaderPlaybackTargetsCoverPlaylistAlbumLikedSongsAndArtist() {

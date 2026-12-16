@@ -308,7 +308,7 @@ struct QueuePanelView: View {
             // The ZStack is the list's row, so the playing row's background goes on it: the list
             // doesn't take one set on the row inside (#1204).
             .listRowBackground(
-                queueViewModel.nowPlayingItem.flatMap {
+                queueViewModel.nowPlayingItem.map {
                     QueueRowView.highlight(
                         isSelected: selectedItemIDs.contains($0.id), isCurrent: true, isHovering: false)
                 })
