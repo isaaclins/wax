@@ -110,7 +110,6 @@ struct QueuePanelView: View {
                 .help(SpotiglassL10n.string("queue.clear.help"))
             }
             QueueAutoplayButton(autoplay: queueViewModel.autoplay)
-                .buttonStyle(.spotiglassGlassIcon)
             Button {
                 Task { await queueViewModel.toggleShuffle() }
             } label: {
@@ -390,6 +389,7 @@ struct QueueAutoplayButton: View {
                             : AnyShapeStyle(.primary)
                     )
             }
+            .buttonStyle(.spotiglassGlassIcon)
             .accessibilityLabel(SpotiglassL10n.string("queue.autoplay.label"))
             .accessibilityValue(SpotiglassL10n.string(autoplay.isEnabled ? "queue.autoplay.on" : "queue.autoplay.off"))
             .help(SpotiglassL10n.string(Self.helpKey(isEnabled: autoplay.isEnabled, service: autoplay.service)))
