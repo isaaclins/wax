@@ -56,9 +56,8 @@ final class LookFocusRingTests: XCTestCase {
         var body: some View {
             Color.black
                 .frame(width: Faders.width, height: Faders.height)
-                .focusable()
+                .focusable(withLookRing: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .focused($hasKeyboard)
-                .lookFocusRing(isFocused: hasKeyboard, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .onChange(of: model.focused, initial: true) { _, focused in hasKeyboard = focused == index }
         }
     }

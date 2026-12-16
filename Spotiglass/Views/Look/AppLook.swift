@@ -363,14 +363,28 @@ extension SpotiglassDesign {
     }
 }
 
-/// Has a `.focusable()` view of our own ring in the look's accent while a look of your own is worn
+/// Makes a view focusable, with our own ring in the look's accent while a look of your own is worn
 /// (#1220): the system's ring is switched off there and the same ring drawn in its place. With the
-/// Wax look it changes nothing, so the system's ring shows exactly as before. `isFocused` comes
-/// from the view's own `@FocusState`, so the ring follows the keyboard in the same update (#656).
-/// Like the system's ring it's gone while the window is in the background.
-struct LookFocusRing<RingShape: InsettableShape>: ViewModifier {
-    let isFocused: Bool
+/// Wax look the system's ring shows exactly as before. Use it in place of `.focusable()`.
+struct LookFocusable<RingShape: InsettableShape>: ViewModifier {
     let shape: RingShape
+    @Environment(\.waxCustomLook) private var look
+
+    func body(content: Content) -> some View {
+        content
+            // Inside the focusable view, so the ring reads its focus from the environment: no
+            // `@FocusState` binding, which made every Tab between the bands a frame slower (#656).
+            .overlay { LookFocusRing(shape: shape) }
+            .focusable()
+            .focusEffectDisabled(look != nil)
+    }
+}
+
+/// The ring ``LookFocusable`` draws: as wide as the system's and standing as far out of the view,
+/// and like the system's ring gone while the window is in the background.
+struct LookFocusRing<RingShape: InsettableShape>: View {
+    let shape: RingShape
+    @Environment(\.isFocused) private var isFocused
     @Environment(\.waxCustomLook) private var look
     @Environment(\.appearsActive) private var appearsActive
 
@@ -379,23 +393,19 @@ struct LookFocusRing<RingShape: InsettableShape>: ViewModifier {
     static var lineWidth: CGFloat { 4 }
     static var outset: CGFloat { 3.5 }
 
-    func body(content: Content) -> some View {
-        content
-            .focusEffectDisabled(look != nil)
-            .overlay {
-                if look != nil, isFocused, appearsActive {
-                    shape.strokeBorder(.spotiglassFocusRing, lineWidth: Self.lineWidth)
-                        .padding(-Self.outset)
-                        .allowsHitTesting(false)
-                }
-            }
+    var body: some View {
+        if look != nil, isFocused, appearsActive {
+            shape.strokeBorder(.spotiglassFocusRing, lineWidth: Self.lineWidth)
+                .padding(-Self.outset)
+                .allowsHitTesting(false)
+        }
     }
 }
 
 extension View {
-    /// See ``LookFocusRing``. Put it after `.focusable()` and `.focused(_:)`.
-    func lookFocusRing<RingShape: InsettableShape>(isFocused: Bool, in shape: RingShape) -> some View {
-        modifier(LookFocusRing(isFocused: isFocused, shape: shape))
+    /// See ``LookFocusable``.
+    func focusable<RingShape: InsettableShape>(withLookRing shape: RingShape) -> some View {
+        modifier(LookFocusable(shape: shape))
     }
 }
 

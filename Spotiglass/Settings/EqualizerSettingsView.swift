@@ -596,7 +596,6 @@ private struct CenterOriginGainFader: View {
     private let step = EqualizerSettingsView.bandGainStep
     private let trackWidth: CGFloat = 5
     private let thumbDiameter: CGFloat = 16
-    @FocusState private var hasKeyboard: Bool
 
     /// Maps a dB value to a y-coordinate within the track (top = max boost, bottom = max cut).
     private func yPosition(for value: Double, usable: CGFloat) -> CGFloat {
@@ -654,10 +653,8 @@ private struct CenterOriginGainFader: View {
         // Replacing Slider with a custom drag surface removed macOS key-view
         // focus. Opt back into keyboard traversal and handle repeats here while
         // leaving the drag gesture and VoiceOver action below intact (#263).
-        .focusable()
-        .focused($hasKeyboard)
         // With a look of your own the ring takes the look's accent instead of macOS blue (#1220).
-        .lookFocusRing(isFocused: hasKeyboard, in: RoundedRectangle(cornerRadius: 3, style: .continuous))
+        .focusable(withLookRing: RoundedRectangle(cornerRadius: 3, style: .continuous))
         .onKeyPress(keys: EqualizerSettingsView.bandGainKeyboardKeys) { press in
             guard
                 let adjusted = EqualizerSettingsView.bandGainKeyboardAdjustment(
