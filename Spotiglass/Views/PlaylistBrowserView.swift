@@ -259,6 +259,11 @@ struct PlaylistBrowserView: View {
                         playerBarInset: playerBarHeight
                     )
                 }
+                // Edit Look… stands at the page's top left, beside the sidebar, over the lyrics too,
+                // so the whole window shows the look while it changes (#1205).
+                .overlay(alignment: .topLeading) {
+                    LookEditorLayer(presentation: commandPaletteManager.lookEditor)
+                }
             } queueColumn: {
                 QueuePanelColumn(
                     browserViewModel: viewModel,

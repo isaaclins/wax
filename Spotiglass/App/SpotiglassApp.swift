@@ -261,7 +261,20 @@ struct SpotiglassApp: App {
             updater: sparkleUpdater.updater
         )
         .environmentObject(authViewModel)
+        .environment(\.openLookEditor, openLookEditor)
         .spotiglassLanguage(settingsStore)
+    }
+
+    /// Settings › Appearance › Edit Look…: the main window in front comes forward with the panel
+    /// open beside its sidebar, so the whole app shows the look while it changes (#1205).
+    private var openLookEditor: OpenLookEditorAction {
+        OpenLookEditorAction { [sceneRegistry] in
+            guard let scene = sceneRegistry.activeScene else { return }
+            let manager = scene.commandPaletteManager
+            guard manager.editLook != nil else { return }
+            scene.window?.makeKeyAndOrderFront(nil)
+            manager.lookEditor.open()
+        }
     }
 
     private var openSettings: OpenWaxSettingsAction {

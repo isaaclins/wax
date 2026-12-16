@@ -208,6 +208,7 @@ struct CommandPalettePanelView: View {
     @ObservedObject var viewModel: CommandPaletteViewModel
     var focusedField: FocusState<CommandPaletteSearchFocusField?>.Binding
     let accessibilityReduceMotion: Bool
+    @Environment(\.waxCustomLook) private var look
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: SpotiglassDesign.cornerL, style: .continuous)
@@ -232,7 +233,13 @@ struct CommandPalettePanelView: View {
             CommandPaletteFooterView(viewModel: viewModel)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: shape)
+        .background {
+            ZStack {
+                shape.fill(.regularMaterial)
+                // A look of your own (#1205) tints the card like the player bar's glass.
+                if let look { LookTintLayer(look: look, floating: true).clipShape(shape) }
+            }
+        }
         .clipShape(shape)
         .overlay {
             shape.strokeBorder(.separator, lineWidth: 0.5)

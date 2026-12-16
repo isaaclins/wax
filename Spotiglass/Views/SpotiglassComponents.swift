@@ -58,6 +58,8 @@ private struct SpotiglassPillStyleBody: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appearsActive) private var appearsActive
+    /// A look of your own sets the accent (#1205).
+    @Environment(\.waxCustomLook) private var customLook
     @State private var isHovering = false
 
     var body: some View {
@@ -87,7 +89,7 @@ private struct SpotiglassPillStyleBody: View {
         switch variant {
         case .accent:
             configuration.label
-                .foregroundStyle(SpotiglassDesign.onAccent(appearsActive: appearsActive))
+                .foregroundStyle(SpotiglassDesign.onAccent(appearsActive: appearsActive, look: customLook))
         case .glass, .material:
             configuration.label
         }

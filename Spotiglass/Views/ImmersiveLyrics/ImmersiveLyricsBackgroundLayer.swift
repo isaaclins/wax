@@ -6,23 +6,32 @@ struct ImmersiveLyricsBackgroundLayer: View {
     let reduceTransparency: Bool
     let albumArtURL: URL?
 
+    /// A look of your own (#1205) darkens the cover with its own deep shade instead of black, so
+    /// the lyrics stay light on dark and take the look's colors.
+    @Environment(\.waxCustomLook) private var look
+
+    private var base: Color {
+        guard let look else { return .black }
+        return Color(nsColor: LookOKLCH.nsColor(lightness: 0.16, color: look.main, cap: 0.06))
+    }
+
     var body: some View {
         Group {
             if reduceTransparency {
-                Color.black
+                base
             } else {
                 ZStack {
                     if let url = albumArtURL {
                         ImmersiveBlurredArtwork(url: url)
                     } else {
-                        Color.black
+                        base
                     }
 
                     LinearGradient(
                         colors: [
-                            Color.black.opacity(0.5),
-                            Color.black.opacity(0.78),
-                            Color.black.opacity(0.88),
+                            base.opacity(0.5),
+                            base.opacity(0.78),
+                            base.opacity(0.88),
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
@@ -30,6 +39,7 @@ struct ImmersiveLyricsBackgroundLayer: View {
                 }
             }
         }
+        .overlay { LookGrainLayer(amount: look?.grain ?? 0) }
     }
 }
 

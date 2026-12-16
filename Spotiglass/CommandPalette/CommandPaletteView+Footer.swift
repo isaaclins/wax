@@ -152,6 +152,10 @@ private struct CommandPaletteFilterChipBody: View {
     let isSelected: Bool
 
     @Environment(\.appearsActive) private var appearsActive
+
+    /// A look of your own sets the accent (#1205).
+
+    @Environment(\.waxCustomLook) private var customLook
     @State private var isHovering = false
 
     var body: some View {
@@ -174,7 +178,7 @@ private struct CommandPaletteFilterChipBody: View {
 
     private var labelStyle: AnyShapeStyle {
         isSelected
-            ? AnyShapeStyle(SpotiglassDesign.onAccent(appearsActive: appearsActive))
+            ? AnyShapeStyle(SpotiglassDesign.onAccent(appearsActive: appearsActive, look: customLook))
             : AnyShapeStyle(.primary)
     }
 }

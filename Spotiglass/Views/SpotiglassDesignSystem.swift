@@ -25,6 +25,25 @@ enum SpotiglassDesign {
         appearsActive ? controlAccent : inactiveAccent
     }
 
+    /// The accent for a look made with Edit Look… (#1205): its main color, greyed the same way
+    /// while the window is not key. Nil is the Wax look, the system accent.
+    static func accent(appearsActive: Bool, look: AppLook?) -> Color {
+        guard let look else { return accent(appearsActive: appearsActive) }
+        return Color(nsColor: accentNSColor(appearsActive: appearsActive, look: look))
+    }
+
+    static func accentNSColor(appearsActive: Bool, look: AppLook) -> NSColor {
+        let live = LookPaint.dynamicAccent(look)
+        guard !appearsActive else { return live }
+        return NSColor(name: nil) { appearance in
+            var resolved = live
+            appearance.performAsCurrentDrawingAppearance {
+                resolved = subduedForInactiveWindow(live)
+            }
+            return resolved
+        }
+    }
+
     /// `controlAccent` with the color drained out but the brightness kept, so a subdued
     /// control still reads at the same visual weight instead of fading off the surface.
     ///
@@ -69,8 +88,21 @@ enum SpotiglassDesign {
     /// blue accent resolves to plain white in a background window, and white on white is
     /// invisible. Pick the label from the fill's luminance instead, so the selected control
     /// stays readable both while the window is key and while it is not.
-    static func onAccent(appearsActive: Bool) -> Color {
-        Color(
+    static func onAccent(appearsActive: Bool, look: AppLook? = nil) -> Color {
+        if let look {
+            let fill = accentNSColor(appearsActive: appearsActive, look: look)
+            return Color(
+                nsColor: NSColor(name: nil) { appearance in
+                    var label = NSColor.white
+                    appearance.performAsCurrentDrawingAppearance {
+                        // The plain WCAG crossover: a look's accent is light in dark mode, where
+                        // the Mac-like white label of the system accent would not read.
+                        label = contrastingLabel(on: fill, threshold: 0.179)
+                    }
+                    return label
+                })
+        }
+        return Color(
             nsColor: NSColor(name: nil) { appearance in
                 var fill = NSColor.controlAccentColor
                 appearance.performAsCurrentDrawingAppearance {
@@ -90,7 +122,7 @@ enum SpotiglassDesign {
     /// crossover would flip every accent control to black text and stop looking like a Mac.
     /// The job here is only to stop the label disappearing, which happens when the drained
     /// inactive accent turns near white, so the flip waits until the fill is genuinely light.
-    static func contrastingLabel(on background: NSColor) -> NSColor {
+    static func contrastingLabel(on background: NSColor, threshold: CGFloat = 0.5) -> NSColor {
         guard let rgb = background.usingColorSpace(.sRGB) else { return .white }
         func linear(_ component: CGFloat) -> CGFloat {
             component <= 0.03928 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
@@ -99,7 +131,7 @@ enum SpotiglassDesign {
             0.2126 * linear(rgb.redComponent)
             + 0.7152 * linear(rgb.greenComponent)
             + 0.0722 * linear(rgb.blueComponent)
-        return luminance > 0.5 ? .black : .white
+        return luminance > threshold ? .black : .white
     }
 
     // MARK: - Layout grid
@@ -481,7 +513,7 @@ enum SpotiglassDesign {
 /// to be softened.
 struct SpotiglassAccentStyle: ShapeStyle {
     func resolve(in environment: EnvironmentValues) -> Color {
-        SpotiglassDesign.accent(appearsActive: environment.appearsActive)
+        SpotiglassDesign.accent(appearsActive: environment.appearsActive, look: environment.waxCustomLook)
     }
 }
 
@@ -512,12 +544,17 @@ struct GlassPanel<Content: View>: View {
             .shadow(color: .black.opacity(reduceTransparency ? 0 : 0.12), radius: 18, y: 10)
     }
 
+    @Environment(\.waxCustomLook) private var look
+
     @ViewBuilder
     private var panelBackground: some View {
-        if reduceTransparency {
-            Color(nsColor: .windowBackgroundColor)
-        } else {
-            Rectangle().fill(.regularMaterial)
+        ZStack {
+            if reduceTransparency {
+                Color(nsColor: .windowBackgroundColor)
+            } else {
+                Rectangle().fill(.regularMaterial)
+            }
+            if let look { LookTintLayer(look: look, floating: true) }
         }
     }
 
@@ -531,11 +568,15 @@ struct GlassPanel<Content: View>: View {
 /// window keeps the name for the Window menu and VoiceOver (#495).
 struct ShellBackground: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.waxCustomLook) private var look
 
     var body: some View {
-        Color(nsColor: reduceTransparency ? .windowBackgroundColor : .underPageBackgroundColor)
-            .ignoresSafeArea()
-            .toolbar(removing: .title)
+        ZStack {
+            Color(nsColor: reduceTransparency ? .windowBackgroundColor : .underPageBackgroundColor)
+            if let look { LookTintLayer(look: look) }
+        }
+        .ignoresSafeArea()
+        .toolbar(removing: .title)
     }
 }
 
@@ -580,6 +621,11 @@ enum WaxLook {
     /// The hairline between the sidebar and the content.
     static func hairline(colorScheme: ColorScheme) -> Color {
         colorScheme == .dark ? .white.opacity(0.08) : rgb(60, 40, 20, 0.10)
+    }
+
+    /// The hairline without the warm tone, for a look of your own.
+    static func neutralHairline(colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? .white.opacity(0.08) : .black.opacity(0.10)
     }
 
     // MARK: Cards
@@ -639,9 +685,24 @@ enum WaxLook {
     // MARK: Icon tiles
 
     /// One color per kind of place, a gradient lighter at the top, as on the icons in Radian's
-    /// settings. `accent` follows the system accent color (Liked Songs).
+    /// settings. `accent` follows the system accent color (Liked Songs). With a look of your own
+    /// every tile takes its main color (#1205).
     enum TileColor: Equatable {
         case orange, purple, blue, pink, indigo, teal, green, gray, yellow, red, accent
+
+        func gradient(look: AppLook?) -> (top: Color, bottom: Color) {
+            if let look {
+                return (
+                    Color(
+                        nsColor: NSColor(name: nil) { appearance in
+                            LookPaint.accentTop(
+                                look, dark: appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+                        }),
+                    Color(nsColor: LookPaint.dynamicAccent(look))
+                )
+            }
+            return gradient
+        }
 
         var gradient: (top: Color, bottom: Color) {
             switch self {
@@ -693,6 +754,7 @@ struct WaxWindowGlass: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.waxCustomLook) private var look
 
     var body: some View {
         ZStack(alignment: .trailing) {
@@ -701,11 +763,17 @@ struct WaxWindowGlass: View {
             } else {
                 WaxBehindWindowBlur()
             }
-            WaxLook.windowTint(colorScheme: colorScheme)
+            if let look {
+                LookTintLayer(look: look)
+            } else {
+                WaxLook.windowTint(colorScheme: colorScheme)
+            }
             if region == .sidebar {
                 WaxLook.sidebarWash(colorScheme: colorScheme)
-                // The hairline between the sidebar and the content: one pixel.
-                WaxLook.hairline(colorScheme: colorScheme)
+                // The hairline between the sidebar and the content: one pixel. Neutral with a look
+                // of your own, so no warm brown is left on another color.
+                (look == nil
+                    ? WaxLook.hairline(colorScheme: colorScheme) : WaxLook.neutralHairline(colorScheme: colorScheme))
                     .frame(width: 1 / displayScale)
             }
         }
@@ -737,11 +805,13 @@ struct WaxIconTile: View {
     var cornerRadius: CGFloat?
     var glyphShare: CGFloat = WaxLook.tileGlyphShare
 
+    @Environment(\.waxCustomLook) private var look
+
     private var radius: CGFloat { cornerRadius ?? size * WaxLook.tileCornerShare }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let colors = color.gradient
+        let colors = color.gradient(look: look)
         shape
             .fill(LinearGradient(colors: [colors.top, colors.bottom], startPoint: .top, endPoint: .bottom))
             .overlay {
@@ -817,6 +887,7 @@ struct WaxFloatingGlass<Content: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.waxCustomLook) private var look
 
     let content: Content
 
@@ -828,7 +899,16 @@ struct WaxFloatingGlass<Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: WaxLook.floatingGlassCornerRadius, style: .continuous)
         content
             .background {
-                if reduceTransparency {
+                if let look {
+                    ZStack {
+                        if reduceTransparency {
+                            shape.fill(Color(nsColor: .windowBackgroundColor))
+                        } else {
+                            shape.fill(.thinMaterial)
+                        }
+                        LookTintLayer(look: look, floating: true).clipShape(shape)
+                    }
+                } else if reduceTransparency {
                     shape.fill(Color(nsColor: .windowBackgroundColor))
                 } else {
                     ZStack {

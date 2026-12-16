@@ -582,7 +582,32 @@ private struct LyricsPopOutGlass: View {
     /// never resizes the blur's view (#993); the glass's outline cuts it.
     let height: CGFloat
 
+    /// A look of your own (#1205) tints the glass with its colors at the dark shade, so the light
+    /// text on it stays readable.
+    @Environment(\.waxCustomLook) private var look
+    @Environment(\.colorSchemeContrast) private var contrast
+
     var body: some View {
+        glass
+            .overlay(alignment: .top) {
+                if let look {
+                    ZStack {
+                        LookPaint.windowTint(
+                            look, dark: true, increasedContrast: contrast == .increased,
+                            reduceTransparency: reduceTransparency
+                        )
+                        .opacity(reduceTransparency ? 1 : 0.7)
+                        LookGrainLayer(amount: look.grain)
+                    }
+                    .frame(height: LyricsPopOutSize.lyrics.glassSize.height)
+                    .scaleEffect(x: 1, y: height / LyricsPopOutSize.lyrics.glassSize.height, anchor: .top)
+                    .allowsHitTesting(false)
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var glass: some View {
         if reduceTransparency {
             LinearGradient(
                 colors: [Color(white: 0.10), Color(white: 0.18)],

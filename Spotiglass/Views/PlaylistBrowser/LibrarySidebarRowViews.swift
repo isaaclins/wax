@@ -121,8 +121,11 @@ struct SidebarSymbolTile: View {
     /// read as three styles (#1047).
     static let color: WaxLook.TileColor = .blue
 
+    /// A look of your own colors these tiles with its main color (#1205).
+    @Environment(\.waxCustomLook) private var look
+
     var body: some View {
-        let colors = Self.color.gradient
+        let colors = Self.color.gradient(look: look)
         LinearGradient(colors: [colors.top, colors.bottom], startPoint: .top, endPoint: .bottom)
             .overlay {
                 Image(systemName: systemImage)

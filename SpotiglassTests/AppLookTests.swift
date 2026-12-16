@@ -1,0 +1,309 @@
+import AppKit
+import Combine
+import SwiftUI
+import XCTest
+
+@testable import Spotiglass
+
+/// Edit Look… (#1205): a look of your own that the whole app wears.
+@MainActor
+final class AppLookTests: XCTestCase {
+    private func tempSettingsURL() -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("AppLookTests-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("settings.json")
+    }
+
+    private let sunset = AppLook(
+        colors: [LookColor(hue: 0.11, reach: 0.75), LookColor(hue: 0.92, reach: 0.6)],
+        transparency: 0.6, grain: 0.45)
+
+    // MARK: Done means 3: it survives a restart, and nothing changes for whoever never opens it
+
+    func testALookIsStillThereAfterARestart() throws {
+        let url = tempSettingsURL()
+        let first = SpotiglassSettingsStore(fileURL: url)
+        first.update { $0.appearance.look = self.sunset }
+
+        let relaunched = SpotiglassSettingsStore(fileURL: url)
+        XCTAssertEqual(relaunched.settings.appearance.look, sunset)
+    }
+
+    /// A drag moves only the windows' look, frame by frame; letting go puts it into the settings
+    /// and the file, so a quit right after a drag keeps it.
+    func testADragChangesNoSettingUntilItEndsAndIsWrittenThen() throws {
+        let url = tempSettingsURL()
+        let store = SpotiglassSettingsStore(fileURL: url)
+        let drag = LookDrag()
+        var settingsChanges = 0
+        let watch = store.$settings.dropFirst().sink { _ in settingsChanges += 1 }
+        defer { watch.cancel() }
+        for step in 1...20 {
+            drag.move(to: AppLook(colors: [LookColor(hue: Double(step) / 40, reach: 0.5)]))
+            XCTAssertEqual(drag.effective(in: store)?.main.hue, Double(step) / 40)
+        }
+        XCTAssertEqual(settingsChanges, 0, "a drag wakes no view that watches the settings")
+        XCTAssertNil(store.settings.appearance.look)
+
+        drag.end(in: store)
+        XCTAssertNil(drag.look)
+        XCTAssertEqual(store.settings.appearance.look?.main.hue, 0.5)
+        XCTAssertEqual(settingsChanges, 1)
+        XCTAssertEqual(SpotiglassSettingsStore(fileURL: url).settings.appearance.look?.main.hue, 0.5)
+    }
+
+    func testACancelledDragLeavesTheSavedLook() {
+        let store = SpotiglassSettingsStore(fileURL: tempSettingsURL())
+        store.update { $0.appearance.look = self.sunset }
+        let drag = LookDrag()
+        drag.move(to: AppLook(colors: [LookColor(hue: 0.3, reach: 0.3)]))
+        drag.cancel()
+        XCTAssertEqual(drag.effective(in: store), sunset)
+    }
+
+    func testWhoeverNeverOpensTheEditorKeepsTheWaxLookAndAFileWithoutALook() throws {
+        let url = tempSettingsURL()
+        let store = SpotiglassSettingsStore(fileURL: url)
+        store.update { $0.appearance.colorScheme = .dark }
+        XCTAssertNil(store.settings.appearance.look)
+        let json = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertFalse(json.contains("\"look\""), json)
+    }
+
+    func testResetToTheWaxLookTakesTheLookOutOfTheFile() throws {
+        let url = tempSettingsURL()
+        let store = SpotiglassSettingsStore(fileURL: url)
+        store.update { $0.appearance.look = self.sunset }
+        store.update { $0.appearance.look = nil }
+        let json = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertFalse(json.contains("\"look\""), json)
+        XCTAssertNil(SpotiglassSettingsStore(fileURL: url).settings.appearance.look)
+    }
+
+    /// A settings file from before #1205 has no look: it opens with the Wax look and loses nothing.
+    func testASettingsFileFromBeforeTheEditorOpensWithTheWaxLook() throws {
+        let url = tempSettingsURL()
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let old = """
+            {"version":1,"appearance":{"language":"de","colorScheme":"dark","lyricsTextSize":"large","lyricsTextScale":1.5}}
+            """
+        try Data(old.utf8).write(to: url)
+        let store = SpotiglassSettingsStore(fileURL: url)
+        XCTAssertNil(store.settings.appearance.look)
+        XCTAssertEqual(store.settings.appearance.colorScheme, .dark)
+        XCTAssertEqual(store.settings.appearance.lyricsTextScale, 1.5)
+    }
+
+    /// A file edited by hand can't break the window: out of range values are brought in, extra
+    /// colors dropped, no colors at all become the Wax look's peach.
+    func testALookEditedByHandIsBroughtBackInRange() throws {
+        let url = tempSettingsURL()
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let edited = """
+            {"appearance":{"look":{"colors":[{"hue":1.25,"reach":3},{"hue":-0.25,"reach":-1},\
+            {"hue":0.5,"reach":0.5},{"hue":0.6,"reach":0.5}],"transparency":7,"grain":-2}}}
+            """
+        try Data(edited.utf8).write(to: url)
+        let look = try XCTUnwrap(SpotiglassSettingsStore(fileURL: url).settings.appearance.look)
+        XCTAssertEqual(look.colors.count, AppLook.maxColors)
+        XCTAssertEqual(look.colors[0].hue, 0.25, accuracy: 1e-9)
+        XCTAssertEqual(look.colors[0].reach, 1)
+        XCTAssertEqual(look.colors[1].hue, 0.75, accuracy: 1e-9)
+        XCTAssertEqual(look.colors[1].reach, 0)
+        XCTAssertEqual(look.transparency, 1)
+        XCTAssertEqual(look.grain, 0)
+
+        XCTAssertEqual(AppLook(colors: []).clamped().colors, AppLook.waxStart.colors)
+    }
+
+    /// A look set in another copy of the settings file (another Wax, a sync) reaches this one,
+    /// and a local change to something else doesn't overwrite it.
+    func testALookChangedOnDiskIsMergedWithALocalChange() throws {
+        let url = tempSettingsURL()
+        let store = SpotiglassSettingsStore(fileURL: url)
+        let other = SpotiglassSettingsStore(fileURL: url)
+        other.update { $0.appearance.look = self.sunset }
+        store.update { $0.appearance.lyricsTextScale = 2 }
+        let reread = SpotiglassSettingsStore(fileURL: url)
+        XCTAssertEqual(reread.settings.appearance.look, sunset)
+        XCTAssertEqual(reread.settings.appearance.lyricsTextScale, 2)
+    }
+
+    // MARK: Done means 2: readable on any color, light and dark
+
+    private func luminance(_ color: NSColor) -> Double {
+        let rgb = color.usingColorSpace(.sRGB)!
+        func linear(_ c: CGFloat) -> Double {
+            let c = Double(c)
+            return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent)
+            + 0.0722 * linear(rgb.blueComponent)
+    }
+
+    private func contrast(_ a: NSColor, _ b: NSColor) -> Double {
+        let (la, lb) = (luminance(a), luminance(b))
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+
+    /// Every spot of the field, in light and dark, with and without Increase Contrast: text on the
+    /// window, the accent on the window, and a label on the accent all stay readable.
+    func testEveryColorOnTheFieldStaysReadable() {
+        let appearances: [NSAppearance.Name] = [
+            .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
+        ]
+        for hueStep in 0..<36 {
+            for reach in stride(from: 0.0, through: 1.0, by: 0.25) {
+                let look = AppLook(colors: [LookColor(hue: Double(hueStep) / 36, reach: reach)])
+                for name in appearances {
+                    let dark = name == .darkAqua || name == .accessibilityHighContrastDarkAqua
+                    let increased = name.rawValue.contains("HighContrast")
+                    let shade = LookPaint.windowShade(dark: dark, increasedContrast: increased)
+                    let window = LookOKLCH.nsColor(lightness: shade.lightness, color: look.main, cap: shade.cap)
+                    let text: NSColor = dark ? .white : .black
+                    let place = "hue \(hueStep * 10)°, reach \(reach), \(name.rawValue)"
+                    XCTAssertGreaterThanOrEqual(contrast(text, window), 12, "text on the window, \(place)")
+
+                    let accent = LookPaint.accent(look, dark: dark, increasedContrast: increased)
+                    XCTAssertGreaterThanOrEqual(contrast(accent, window), 3, "accent on the window, \(place)")
+
+                    let appearance = NSAppearance(named: name)!
+                    var label = NSColor.white
+                    appearance.performAsCurrentDrawingAppearance {
+                        label = SpotiglassDesign.contrastingLabel(on: accent, threshold: 0.179)
+                    }
+                    XCTAssertGreaterThanOrEqual(contrast(label, accent), 4.5, "label on the accent, \(place)")
+                }
+            }
+        }
+    }
+
+    func testTheWindowShadeFollowsTheHueAndAGrayStaysGray() {
+        let shade = LookPaint.windowShade(dark: false, increasedContrast: false)
+        let gray = LookOKLCH.nsColor(lightness: shade.lightness, color: LookColor(hue: 0.3, reach: 0), cap: shade.cap)
+            .usingColorSpace(.sRGB)!
+        XCTAssertEqual(gray.redComponent, gray.greenComponent, accuracy: 0.01)
+        XCTAssertEqual(gray.greenComponent, gray.blueComponent, accuracy: 0.01)
+
+        let blue = LookOKLCH.nsColor(lightness: shade.lightness, color: LookColor(hue: 0.68, reach: 1), cap: shade.cap)
+            .usingColorSpace(.sRGB)!
+        XCTAssertGreaterThan(blue.blueComponent, blue.redComponent + 0.05)
+    }
+
+    // MARK: Transparency and grain
+
+    func testTransparencyGoesFromSolidToGlassAndReduceTransparencyKeepsItSolid() {
+        var look = sunset
+        look.transparency = 0
+        XCTAssertEqual(LookPaint.tintOpacity(look, reduceTransparency: false), 1)
+        look.transparency = 1
+        XCTAssertEqual(LookPaint.tintOpacity(look, reduceTransparency: false), 0.3, accuracy: 1e-9)
+        XCTAssertEqual(LookPaint.tintOpacity(look, reduceTransparency: true), 1)
+        // The standard is as much glass as the Wax look's tint lets through.
+        look.transparency = AppLook.standardTransparency
+        XCTAssertEqual(LookPaint.tintOpacity(look, reduceTransparency: false), 0.755, accuracy: 0.01)
+    }
+
+    func testGrainIsATileMadeOnceAndNothingAtNone() throws {
+        let image = try XCTUnwrap(LookGrain.image)
+        XCTAssertEqual(image.width, LookGrain.tileSize)
+        XCTAssertTrue(LookGrain.image === image, "made once")
+        XCTAssertEqual(LookGrain.opacity(0), 0)
+        XCTAssertGreaterThan(LookGrain.opacity(1), 0.4, "clearly printed at the most")
+    }
+
+    // MARK: Done means 4: accents follow the look, the Wax look stays as it is
+
+    func testTheWaxLookKeepsTheSystemAccentAndTheTilesTheirColors() {
+        for tile in [WaxLook.TileColor.orange, .blue, .accent] {
+            XCTAssertEqual(tile.gradient(look: nil).top, tile.gradient.top)
+            XCTAssertEqual(tile.gradient(look: nil).bottom, tile.gradient.bottom)
+        }
+        XCTAssertEqual(SpotiglassDesign.accent(appearsActive: true, look: nil), SpotiglassDesign.controlAccent)
+        XCTAssertEqual(SpotiglassDesign.accent(appearsActive: false, look: nil), SpotiglassDesign.inactiveAccent)
+    }
+
+    private func resolved(_ color: Color, in name: NSAppearance.Name = .aqua) -> NSColor {
+        var out = NSColor.clear
+        NSAppearance(named: name)!.performAsCurrentDrawingAppearance {
+            out = NSColor(color).usingColorSpace(.sRGB)!
+        }
+        return out
+    }
+
+    func testALookOfYourOwnColorsTheAccentAndEveryTile() throws {
+        let ocean = AppLook(colors: [LookColor(hue: 0.68, reach: 0.65)])
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let accent = resolved(SpotiglassDesign.accent(appearsActive: true, look: ocean), in: name)
+            XCTAssertGreaterThan(accent.blueComponent, accent.redComponent + 0.2, "\(name.rawValue)")
+            let orangeTile = resolved(WaxLook.TileColor.orange.gradient(look: ocean).bottom, in: name)
+            let blueTile = resolved(WaxLook.TileColor.blue.gradient(look: ocean).bottom, in: name)
+            XCTAssertEqual(
+                orangeTile.redComponent, blueTile.redComponent, accuracy: 0.001, "every tile takes the main color")
+            XCTAssertEqual(orangeTile.blueComponent, accent.blueComponent, accuracy: 0.001)
+        }
+    }
+
+    func testABackgroundWindowGreysTheLooksAccentLikeTheSystemOne() throws {
+        let ocean = AppLook(colors: [LookColor(hue: 0.68, reach: 0.65)])
+        let inactive = SpotiglassDesign.accentNSColor(appearsActive: false, look: ocean)
+        var resolved = NSColor.clear
+        NSAppearance(named: .aqua)!.performAsCurrentDrawingAppearance {
+            resolved = inactive.usingColorSpace(.sRGB)!
+        }
+        XCTAssertEqual(resolved.redComponent, resolved.blueComponent, accuracy: 0.01)
+    }
+
+    // MARK: The field
+
+    func testAHandleDraggedAnywhereGivesTheColorUnderIt() {
+        let size = CGSize(width: 264, height: 168)
+        for color in [LookColor(hue: 0.1, reach: 0.9), LookColor(hue: 0.5, reach: 0.2), LookColor(hue: 0.9, reach: 0)] {
+            let back = LookColorField.color(at: LookColorField.center(of: color, in: size), in: size)
+            XCTAssertEqual(back.hue, color.hue, accuracy: 1e-6)
+            XCTAssertEqual(back.reach, color.reach, accuracy: 1e-6)
+        }
+        // Past the edges: the edge, and the right edge stays right instead of wrapping to red.
+        let right = LookColorField.color(at: CGPoint(x: 900, y: -40), in: size)
+        XCTAssertGreaterThan(right.hue, 0.99)
+        XCTAssertEqual(right.reach, 1)
+    }
+
+    func testAPressTakesTheSmallHandleUnderItOrElseTheMainOne() {
+        let centers = [CGPoint(x: 40, y: 40), CGPoint(x: 120, y: 60), CGPoint(x: 200, y: 90)]
+        XCTAssertEqual(LookColorField.hit(CGPoint(x: 122, y: 62), centers: centers), 1)
+        XCTAssertEqual(LookColorField.hit(CGPoint(x: 199, y: 88), centers: centers), 2)
+        XCTAssertEqual(LookColorField.hit(CGPoint(x: 10, y: 150), centers: centers), 0)
+    }
+
+    func testTheReadyMadeLooksFillWholePagesAndAllHaveNames() {
+        XCTAssertEqual(LookPresets.all.count % LookPresets.pageSize, 0)
+        XCTAssertEqual(Set(LookPresets.all.map(\.id)).count, LookPresets.all.count)
+        for preset in LookPresets.all {
+            XCTAssertNotEqual(preset.name, "look.preset.\(preset.id)", "\(preset.id) has no name")
+            XCTAssertLessThanOrEqual(preset.look.colors.count, AppLook.maxColors)
+        }
+    }
+
+    // MARK: Opening it
+
+    func testEditLookIsInThePaletteOnlyWhereThePanelCanOpenAndOpensIt() {
+        let settings = SpotiglassSettingsStore(fileURL: tempSettingsURL())
+        let keymap = CommandPaletteKeymapStore(settingsStore: settings)
+        let manager = CommandPaletteManager(keymapStore: keymap)
+        manager.isSignedIn = true
+        XCTAssertFalse(manager.viewModel.staticItemsProvider().contains { $0.id == CommandPaletteCommandID.editLook })
+
+        manager.editLook = { [weak manager] in manager?.lookEditor.toggle() }
+        XCTAssertTrue(manager.viewModel.staticItemsProvider().contains { $0.id == CommandPaletteCommandID.editLook })
+        manager.execute(commandID: CommandPaletteCommandID.editLook)
+        XCTAssertTrue(manager.lookEditor.isOpen)
+        manager.execute(commandID: CommandPaletteCommandID.editLook)
+        XCTAssertFalse(manager.lookEditor.isOpen)
+
+        manager.execute(commandID: CommandPaletteCommandID.editLook)
+        manager.detach()
+        XCTAssertFalse(manager.lookEditor.isOpen, "a sign-out or a closed window closes it")
+        XCTAssertNil(manager.editLook)
+    }
+}
