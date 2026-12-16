@@ -323,6 +323,139 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         )
     }
 
+    /// With the list not focused, macOS paints the selected row the same grey as the tint behind the
+    /// playing song, and since #1204 in the same frame, so in the queue nothing told the two apart
+    /// (#1214). Rendered as the app draws them, the two must differ clearly in colour, in light and
+    /// dark, in a song list and in the queue. (A test window never gets the keyboard for real, so it
+    /// always draws a selection grey: the focused list is the next test.)
+    func testTheSelectedRowOfAListThatIsNotFocusedDoesNotLookLikeThePlayingRow() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let tracks = TrackRowViewModel.numberedTopTracks(
+                (1...3).map {
+                    PlaylistBrowsingTestFixtures.fallbackTrack(id: "t\($0)", name: "Song \($0)", artistId: "a")
+                })
+            let songList = TrackListView(
+                tracks: tracks,
+                selection: .constant(["t3"]),
+                rowBuilder: { row in
+                    TrackListRow(
+                        trackNumber: row.listPosition, track: row, playURI: { _ in }, togglePlayPause: {},
+                        isCurrent: row.id == "t1", isPlaying: true, openArtist: { _ in },
+                        drawsRowHighlights: false, isKeyboardFocusable: false, handlesClicks: false)
+                }
+            )
+            .pinnedItemsStore(pinnedStore())
+            try assertSelectedRowStandsApartFromPlayingRow(
+                songList, rowCount: tracks.count, playingRow: 0, selectedRow: 2, scheme: scheme, what: "song list")
+            try assertSelectedRowStandsApartFromPlayingRow(
+                queueList(selected: "q3"), rowCount: 5, playingRow: 1, selectedRow: 4, scheme: scheme, what: "queue")
+        }
+    }
+
+    /// A focused list draws its selection in the system's blue, and Wax adds nothing over it: the
+    /// accent goes only over the grey of a list that isn't focused (#1214). Each row's highlight in
+    /// every state.
+    func testOnlyASelectedRowOfAListThatIsNotFocusedGetsTheAccent() {
+        func fill(_ selected: Bool, _ current: Bool, _ hovering: Bool, _ prominence: BackgroundProminence) -> Color? {
+            TableRowHighlight.fill(
+                isSelected: selected, isCurrent: current, isHovering: hovering, prominence: prominence)
+        }
+        for current in [false, true] {
+            for hovering in [false, true] {
+                XCTAssertNil(fill(true, current, hovering, .increased), "a focused selection got a tint")
+                XCTAssertEqual(
+                    fill(true, current, hovering, .standard),
+                    Color.accentColor.opacity(TrackRowMetrics.unfocusedSelectionTintOpacity))
+            }
+        }
+        for prominence in [BackgroundProminence.standard, .increased] {
+            XCTAssertEqual(
+                fill(false, true, true, prominence), Color.primary.opacity(TrackRowMetrics.currentTintOpacity))
+            XCTAssertEqual(
+                fill(false, false, true, prominence), Color.primary.opacity(TrackRowMetrics.hoverTintOpacity))
+            XCTAssertNil(fill(false, false, false, prominence))
+        }
+    }
+
+    /// The queue's rows in an inset list, as `QueuePanelView` lays them out: the playing row `q1` in a
+    /// ZStack under "Now playing", `q2` and `q3` under "Up next".
+    private func queueList(selected: String) -> some View {
+        let items = (1...3).map {
+            QueueItem(
+                id: "q\($0)", name: "Song \($0)", subtitle: "Artist", albumArtURL: nil, albumName: nil,
+                albumID: nil, durationMilliseconds: 180_000, uri: "spotify:track:q\($0)", artistTapTargets: [])
+        }
+        return List(selection: .constant([selected])) {
+            Section("Now playing") {
+                ZStack {
+                    QueueRowView(
+                        item: items[0], isCurrent: true, isPlaying: true, isSelected: selected == "q1",
+                        onSelect: {}, openArtist: { _ in }, trackOpsMenuItems: nil
+                    )
+                    .tag(items[0].id)
+                }
+                .listRowBackground(
+                    QueueRowView.highlight(isSelected: selected == "q1", isCurrent: true, isHovering: false))
+            }
+            Section("Up next") {
+                ForEach(items.dropFirst()) { item in
+                    QueueRowView(
+                        item: item, isCurrent: false, isPlaying: false, isSelected: selected == item.id,
+                        onSelect: {}, openArtist: { _ in }, trackOpsMenuItems: nil
+                    )
+                    .tag(item.id)
+                }
+            }
+        }
+        .listStyle(.inset)
+        .scrollContentBackground(.hidden)
+    }
+
+    /// Renders `view`, a list that isn't focused with one playing row and one selected row, and
+    /// compares the two rows' colours, read beside the highlight's right end where no text draws.
+    private func assertSelectedRowStandsApartFromPlayingRow<V: View>(
+        _ view: V, rowCount: Int, playingRow: Int, selectedRow: Int, scheme: ColorScheme, what: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        defer { ViewTestHost.tearDownAll() }
+        // On the window's own background, as in the app, so every pixel read is opaque.
+        let controller = ViewTestHost.host(
+            view.background(Color(nsColor: .windowBackgroundColor)).environment(\.colorScheme, scheme),
+            size: CGSize(width: 700, height: 400), measuresLayout: true)
+        controller.view.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: {
+                (Self.firstTableView(in: controller.view)?.numberOfRows ?? 0) == rowCount
+            }), "the list never showed its rows", file: file, line: line)
+        let table = try XCTUnwrap(Self.firstTableView(in: controller.view), file: file, line: line)
+        AppKitTestSupport.settle()
+        controller.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: selectedRow), file: file, line: line)
+        let host = controller.view
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds), file: file, line: line)
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+        /// The row's colour 4 pt in from the highlight's right end, at its middle.
+        func color(ofRow index: Int) throws -> NSColor {
+            let rect = table.convert(table.rect(ofRow: index), to: host)
+            let y = Int((host.isFlipped ? rect.midY : host.bounds.height - rect.midY) * scale)
+            let x = Int((rect.maxX - SpotiglassDesign.Layout.insetListSelectionMargin - 4) * scale)
+            return try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), file: file, line: line)
+        }
+        let playing = try color(ofRow: playingRow)
+        let selected = try color(ofRow: selectedRow)
+        // The playing row stays grey; the selected row carries the accent: its blue clearly above its
+        // red, where the playing row's isn't.
+        func blueCast(_ color: NSColor) -> CGFloat { color.blueComponent - color.redComponent }
+        XCTAssertLessThan(
+            abs(blueCast(playing)), 0.03, "the playing row of a \(what) isn't grey (\(scheme)): \(playing)",
+            file: file, line: line)
+        XCTAssertGreaterThan(
+            blueCast(selected) - blueCast(playing), 0.12,
+            "the selected row of a \(what) that isn't focused looks like the playing row (\(scheme)): "
+                + "\(selected) vs \(playing)", file: file, line: line)
+    }
+
     func testDetailHeaderPlaybackTargetsCoverPlaylistAlbumLikedSongsAndArtist() {
         let playlist = PlaylistDetailViewModel(
             playlist: PlaylistRowViewModel(
