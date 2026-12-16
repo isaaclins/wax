@@ -421,15 +421,6 @@ enum SpotiglassDesign {
         }
     }
 
-    static func chromeCapsuleBorderColor(colorScheme: ColorScheme) -> Color {
-        switch colorScheme {
-        case .dark:
-            return .white.opacity(0.12)
-        default:
-            return .black.opacity(0.08)
-        }
-    }
-
     static func mediaBadgeForegroundColor(colorScheme: ColorScheme) -> Color {
         .white
     }
