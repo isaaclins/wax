@@ -217,11 +217,15 @@ final class DetailSurfaceRegressionTests: XCTestCase {
             var selection: Set<String> = ["q3"]
             let view = List(selection: Binding(get: { selection }, set: { selection = $0 })) {
                 Section("Now playing") {
-                    QueueRowView(
-                        item: items[0], isCurrent: true, isPlaying: true, isSelected: selection.contains("q1"),
-                        onSelect: {}, openArtist: { _ in }, trackOpsMenuItems: nil
-                    )
-                    .tag(items[0].id)
+                    // In a ZStack, as the queue has it for its change to "Nothing playing".
+                    ZStack {
+                        QueueRowView(
+                            item: items[0], isCurrent: true, isPlaying: true, isSelected: selection.contains("q1"),
+                            onSelect: {}, openArtist: { _ in }, trackOpsMenuItems: nil
+                        )
+                        .tag(items[0].id)
+                    }
+                    .listRowBackground(QueueRowView.highlight(isSelected: false, isCurrent: true, isHovering: false))
                 }
                 Section("Up next") {
                     ForEach(items.dropFirst()) { item in
@@ -241,7 +245,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
     }
 
     /// Renders `view`, a list with one playing row and one selected row, and checks that the two
-    /// highlights cover the same columns and are as tall as each other.
+    /// highlights cover the same columns, are as tall as each other and have the same corners.
     private func assertRowHighlightsAreOneShape<V: View>(
         _ view: V, rowCount: Int, playingRow: Int, selectedRow: Int, scheme: ColorScheme, selectsRow: Bool = true,
         file: StaticString = #filePath, line: UInt = #line
@@ -278,7 +282,9 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         /// The frame of row `index`'s highlight: the painted columns across the row's middle, and the
         /// painted lines just inside its rounded corner at the right, where no row or section title draws
         /// anything.
-        func highlight(ofRow index: Int) throws -> (columns: ClosedRange<CGFloat>, height: CGFloat) {
+        func highlight(ofRow index: Int) throws -> (
+            columns: ClosedRange<CGFloat>, height: CGFloat, cornerInset: CGFloat
+        ) {
             let rect = table.convert(table.rect(ofRow: index), to: host)
             func pixelY(_ y: CGFloat) -> Int { Int((host.isFlipped ? y : host.bounds.height - y) * scale) }
             let y = pixelY(rect.midY)
@@ -293,7 +299,14 @@ final class DetailSurfaceRegressionTests: XCTestCase {
             var bottom = y
             while top > 0, isPainted(x: x, y: top - 1) { top -= 1 }
             while bottom < bitmap.pixelsHigh - 1, isPainted(x: x, y: bottom + 1) { bottom += 1 }
-            return (CGFloat(first) / scale...CGFloat(last) / scale, CGFloat(bottom - top + 1) / scale)
+            // How far in the corner's curve starts 2 pt below the top: 0 for a clipped, square corner.
+            let cornerY = top + Int(2 * scale)
+            let cornerFirst = try XCTUnwrap(
+                (0..<bitmap.pixelsWide).first { isPainted(x: $0, y: cornerY) }, file: file, line: line)
+            return (
+                CGFloat(first) / scale...CGFloat(last) / scale, CGFloat(bottom - top + 1) / scale,
+                CGFloat(cornerFirst - first) / scale
+            )
         }
         let playing = try highlight(ofRow: playingRow)
         let selected = try highlight(ofRow: selectedRow)
@@ -305,6 +318,9 @@ final class DetailSurfaceRegressionTests: XCTestCase {
             file: file, line: line)
         XCTAssertEqual(
             playing.height, selected.height, accuracy: 1, "heights differ (\(scheme))", file: file, line: line)
+        XCTAssertEqual(
+            playing.cornerInset, selected.cornerInset, accuracy: 1, "corners differ (\(scheme))", file: file, line: line
+        )
     }
 
     func testDetailHeaderPlaybackTargetsCoverPlaylistAlbumLikedSongsAndArtist() {

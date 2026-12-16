@@ -139,9 +139,6 @@ enum SpotiglassDesign {
         /// A highlight Wax draws itself in such a list (the playing song, the pointer) covers the
         /// same frame, so only its colour tells it from the selection (#1204).
         static let insetListSelectionMargin: CGFloat = 10
-        /// The space a `.inset` `List` leaves above and below a row's content when the row keeps the
-        /// list's own insets, as the queue's do (macOS 26).
-        static let insetListRowVerticalInset: CGFloat = spacingXS
         /// Gap between two sections of a page.
         static let sectionSpacing: CGFloat = spacingL
         /// Gap between a section's title and its content.

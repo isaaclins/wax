@@ -305,6 +305,13 @@ struct QueuePanelView: View {
                 }
             }
             .animation(.smooth(duration: 0.3), value: queueViewModel.nowPlayingItem?.id)
+            // The ZStack is the list's row, so the playing row's background goes on it: the list
+            // doesn't take one set on the row inside (#1204).
+            .listRowBackground(
+                queueViewModel.nowPlayingItem.flatMap {
+                    QueueRowView.highlight(
+                        isSelected: selectedItemIDs.contains($0.id), isCurrent: true, isHovering: false)
+                })
         }
     }
 
@@ -481,16 +488,7 @@ struct QueueRowView: View {
         }
         .padding(.vertical, TrackRowMetrics.verticalPadding)
         .padding(.horizontal, TrackRowMetrics.horizontalPadding)
-        .background {
-            // The list paints a selected row. The playing row and the row under the pointer get
-            // theirs over the same frame (#1204).
-            if !isSelected, isCurrent || isHovering {
-                TableRowHighlight(
-                    tint: isCurrent ? TrackRowMetrics.currentTintOpacity : TrackRowMetrics.hoverTintOpacity,
-                    contentInset: SpotiglassDesign.Layout.insetListMargin,
-                    verticalInset: SpotiglassDesign.Layout.insetListRowVerticalInset)
-            }
-        }
+        .listRowBackground(Self.highlight(isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering))
         .contentShape(Rectangle())
         .onHover { isHovering = $0 }
         // Single click selects, the way a Mac list row does; playing is the
@@ -520,6 +518,16 @@ struct QueueRowView: View {
             String(format: SpotiglassL10n.string("queue.item.accessibility"), item.name, item.subtitleInAppLanguage)
         )
         .accessibilityValue(item.durationLabel)
+    }
+
+    /// The row's background in the list. The list paints a selected row. The playing row and the
+    /// row under the pointer get theirs as the row's own background, which covers the whole row as
+    /// the selection does: drawn out from the row's content instead, the list clipped its corners
+    /// square (#1204). Set by the view that is the list's row.
+    static func highlight(isSelected: Bool, isCurrent: Bool, isHovering: Bool) -> TableRowHighlight? {
+        guard !isSelected, isCurrent || isHovering else { return nil }
+        return TableRowHighlight(
+            tint: isCurrent ? TrackRowMetrics.currentTintOpacity : TrackRowMetrics.hoverTintOpacity, contentInset: 0)
     }
 
     @ViewBuilder

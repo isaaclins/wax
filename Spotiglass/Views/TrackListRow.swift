@@ -710,16 +710,13 @@ struct TrackRowSelectionLook: View {
 /// row in a song list, and 8 pt taller in the queue (#1204).
 struct TableRowHighlight: View {
     let tint: Double
-    /// How far the row's content, where this is drawn, starts from the list's edge.
+    /// How far the view this is drawn behind starts from the list's edge: 0 for a row's background.
     let contentInset: CGFloat
-    /// The space the list leaves between the row's content and its top and bottom.
-    var verticalInset: CGFloat = 0
 
     var body: some View {
         RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
             .fill(Color.primary.opacity(tint))
             .padding(.horizontal, SpotiglassDesign.Layout.insetListSelectionMargin - contentInset)
-            .padding(.vertical, -verticalInset)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
