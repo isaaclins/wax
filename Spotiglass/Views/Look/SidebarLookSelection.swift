@@ -147,7 +147,9 @@ struct SidebarLookSelection: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ nsView: SidebarLookSelectionAnchor, coordinator: ()) {
-        nsView.detach()
+        // Inside SwiftUI's update: the rows' highlight isn't told, since publishing here is not
+        // allowed, and the sidebar is going away with it.
+        nsView.withoutTellingRows { nsView.detach() }
     }
 }
 
@@ -166,8 +168,10 @@ final class SidebarLookSelectionAnchor: NSView {
         didSet {
             guard look != oldValue else { return }
             // At once, so no frame shows the old highlight, and again once the list has updated
-            // with it (the list may set its own highlight style again in the same update).
-            refresh()
+            // with it (the list may set its own highlight style again in the same update). This
+            // runs inside SwiftUI's update, where the rows' highlight may not change: the
+            // scheduled refresh tells them.
+            withoutTellingRows { refresh() }
             scheduleRefresh()
         }
     }
@@ -181,6 +185,8 @@ final class SidebarLookSelectionAnchor: NSView {
     private var observers: [NSObjectProtocol] = []
     private var firstResponderWatch: NSKeyValueObservation?
     private var refreshScheduled = false
+    /// Set while SwiftUI is updating the view: the rows' highlight is published only outside it.
+    private var holdsRowHighlight = false
 
     override var isFlipped: Bool { true }
 
@@ -229,7 +235,11 @@ final class SidebarLookSelectionAnchor: NSView {
         if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
 
         let row = table.selectedRow
-        guard row >= 0, let rowView = table.rowView(atRow: row, makeIfNecessary: false) else {
+        // A new style drops the table's row views until its next layout, which nothing announces
+        // (a sidebar opened with a look already worn): a selected row on screen gets its view now.
+        // One scrolled away has none; scrolling it back in refreshes.
+        let onScreen = row >= 0 && table.rows(in: table.visibleRect).contains(row)
+        guard row >= 0, let rowView = table.rowView(atRow: row, makeIfNecessary: onScreen) else {
             highlight.removeFromSuperview()
             setHighlightedRow(nil)
             return
@@ -249,8 +259,15 @@ final class SidebarLookSelectionAnchor: NSView {
             SidebarLookSelectionPaint.fill(look, state: state), in: window.effectiveAppearance)
     }
 
+    /// Runs `body` without telling the rows which one is on the full accent.
+    func withoutTellingRows(_ body: () -> Void) {
+        holdsRowHighlight = true
+        defer { holdsRowHighlight = false }
+        body()
+    }
+
     private func setHighlightedRow(_ row: AnyHashable?) {
-        guard let rowHighlight, rowHighlight.row != row else { return }
+        guard !holdsRowHighlight, let rowHighlight, rowHighlight.row != row else { return }
         rowHighlight.row = row
     }
 

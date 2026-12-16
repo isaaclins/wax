@@ -47,12 +47,22 @@ final class SidebarLookSelectionTests: XCTestCase {
         window.contentView = NSHostingView(rootView: Sidebar(model: model))
         window.orderFront(nil)
         self.window = window
-        settle()
+        waitUntil("the list shows its selected row") {
+            (try? self.table(in: window)).map {
+                $0.selectedRow >= 0 && $0.rowView(atRow: $0.selectedRow, makeIfNecessary: false) != nil
+            } ?? false
+        }
         return window
     }
 
-    private func settle() {
-        for _ in 0..<5 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    /// Runs the main loop until `condition` holds: on the list's own signals, however busy the
+    /// Mac is, not after a fixed time (`RunLoop.run(until:)` returns early after any event).
+    private func waitUntil(_ what: String, timeout: TimeInterval = 10, _ condition: @escaping () -> Bool) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() && Date() < deadline {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        XCTAssertTrue(condition(), "timed out: \(what)")
     }
 
     private func table(in window: NSWindow) throws -> NSTableView {
@@ -64,17 +74,18 @@ final class SidebarLookSelectionTests: XCTestCase {
         throw XCTSkip("no table behind the sidebar list")
     }
 
+    /// The look's highlight when there is exactly one and it sits in the selected row.
     private func highlight(in table: NSTableView) -> SidebarLookHighlightView? {
-        var found: SidebarLookHighlightView?
-        for row in 0..<table.numberOfRows {
-            guard let rowView = table.rowView(atRow: row, makeIfNecessary: false) else { continue }
-            for case let view as SidebarLookHighlightView in rowView.subviews {
-                XCTAssertNil(found, "one highlight only")
-                XCTAssertEqual(row, table.selectedRow, "the highlight sits in the selected row")
-                found = view
-            }
+        let found = highlights(in: table)
+        guard found.count == 1, found[0].row == table.selectedRow else { return nil }
+        return found[0].view
+    }
+
+    private func highlights(in table: NSTableView) -> [(row: Int, view: SidebarLookHighlightView)] {
+        (0..<table.numberOfRows).flatMap { row -> [(row: Int, view: SidebarLookHighlightView)] in
+            guard let rowView = table.rowView(atRow: row, makeIfNecessary: false) else { return [] }
+            return rowView.subviews.compactMap { $0 as? SidebarLookHighlightView }.map { (row, $0) }
         }
-        return found
     }
 
     private func srgb(_ color: NSColor) -> [CGFloat] {
@@ -91,7 +102,7 @@ final class SidebarLookSelectionTests: XCTestCase {
         let systemStyle = table.selectionHighlightStyle
 
         XCTAssertNotEqual(systemStyle, .none, "the sidebar list draws its own highlight")
-        XCTAssertNil(highlight(in: table))
+        XCTAssertTrue(highlights(in: table).isEmpty)
     }
 
     // MARK: Done means 1: a look of your own paints the selection in its accent
@@ -103,7 +114,7 @@ final class SidebarLookSelectionTests: XCTestCase {
         let systemStyle = table.selectionHighlightStyle
 
         model.look = sunset
-        settle()
+        waitUntil("the look's highlight is in the selected row") { self.highlight(in: table) != nil }
         XCTAssertEqual(table.selectionHighlightStyle, .none, "the system's blue highlight is off")
         let drawn = try XCTUnwrap(highlight(in: table), "the selected row has the look's highlight")
         // The window isn't key in a test run, so it is the background window's gray.
@@ -115,12 +126,14 @@ final class SidebarLookSelectionTests: XCTestCase {
 
         // A new selection moves it along.
         model.selection = "c"
-        settle()
-        XCTAssertEqual(table.selectedRow, 2)
-        XCTAssertNotNil(highlight(in: table))
+        waitUntil("the highlight moves to the new selection") {
+            table.selectedRow == 2 && self.highlight(in: table) != nil
+        }
 
         model.look = nil
-        settle()
+        waitUntil("the Wax look puts the system highlight back") {
+            table.selectionHighlightStyle == systemStyle && self.highlights(in: table).isEmpty
+        }
         XCTAssertEqual(table.selectionHighlightStyle, systemStyle, "the Wax look gets the system highlight back")
         XCTAssertNil(highlight(in: table))
     }
@@ -213,7 +226,9 @@ final class SidebarLookSelectionTests: XCTestCase {
     func testABackgroundWindowHighlightsNoRowsLabel() throws {
         let model = Model()
         model.look = sunset
-        _ = show(model)
+        let window = show(model)
+        let table = try table(in: window)
+        waitUntil("the look's highlight is in the selected row") { self.highlight(in: table) != nil }
         XCTAssertNil(model.highlight.row)
     }
 }
