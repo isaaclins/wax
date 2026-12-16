@@ -43,6 +43,9 @@ struct ImmersiveLyricsLyricsPhaseColumn: View {
                                 .foregroundStyle(.white)
                         }
                         .buttonStyle(.spotiglassGlass)
+                        // The lyrics sit on darkened artwork in either appearance, so the glass is the
+                        // dark one under the white title, as in the pop-out (#1202).
+                        .environment(\.colorScheme, .dark)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

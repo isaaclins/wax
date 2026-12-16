@@ -792,6 +792,8 @@ struct LyricsReturnToCurrentLinePill: View {
             }
         }
         .buttonStyle(.spotiglassGlass)
+        // Dark glass under the white title: the lyrics sit on darkened artwork in either appearance (#1202).
+        .environment(\.colorScheme, .dark)
         .onAppear {
             if LyricsMotion.shouldAnimate(reduceMotion: reduceMotion) {
                 iconPulse.toggle()
