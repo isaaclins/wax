@@ -374,7 +374,7 @@ struct LookFocusRing<RingShape: InsettableShape>: ViewModifier {
 
     /// The system ring's width and how far it stands out of the view's frame, measured on its ring
     /// around the equalizer's bands.
-    static var lineWidth: CGFloat { 3.5 }
+    static var lineWidth: CGFloat { 4 }
     static var outset: CGFloat { 3.5 }
 
     func body(content: Content) -> some View {
