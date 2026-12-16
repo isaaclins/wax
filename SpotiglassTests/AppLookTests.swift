@@ -80,6 +80,27 @@ final class AppLookTests: XCTestCase {
         XCTAssertNil(SpotiglassSettingsStore(fileURL: url).settings.appearance.look)
     }
 
+    /// A drag the system cut off never reaches its end (the window lost focus mid-drag), so its
+    /// look stays staged. A click afterwards (Reset, a ready-made look) still shows and is saved:
+    /// the leftover drag goes with it instead of hiding it until the next drag.
+    func testAClickAfterADragThatNeverEndedStillShows() throws {
+        let url = tempSettingsURL()
+        let store = SpotiglassSettingsStore(fileURL: url)
+        store.update { $0.appearance.look = self.sunset }
+        let drag = LookDrag()
+        drag.move(to: AppLook(colors: [LookColor(hue: 0.3, reach: 0.3)]))
+
+        drag.commit(nil, in: store)
+        XCTAssertNil(drag.effective(in: store), "Reset shows the Wax look at once")
+        XCTAssertNil(SpotiglassSettingsStore(fileURL: url).settings.appearance.look)
+
+        drag.move(to: AppLook(colors: [LookColor(hue: 0.6, reach: 0.4)]))
+        let tide = LookPresets.all.first { $0.id == "tide" }!.look
+        drag.commit(tide, in: store)
+        XCTAssertEqual(drag.effective(in: store), tide, "a ready-made look shows at once")
+        XCTAssertEqual(SpotiglassSettingsStore(fileURL: url).settings.appearance.look, tide)
+    }
+
     /// A settings file from before #1205 has no look: it opens with the Wax look and loses nothing.
     func testASettingsFileFromBeforeTheEditorOpensWithTheWaxLook() throws {
         let url = tempSettingsURL()
@@ -267,6 +288,21 @@ final class AppLookTests: XCTestCase {
         let right = LookColorField.color(at: CGPoint(x: 900, y: -40), in: size)
         XCTAssertGreaterThan(right.hue, 0.99)
         XCTAssertEqual(right.reach, 1)
+    }
+
+    /// Automatic, Light, Dark and ⋯ ✕ stand over the field's top. A handle at full color used to
+    /// sit under them (its center 17 pt from the top, under a 28 pt plate): half hidden, and a press
+    /// on it hit the button. Every handle at every color stays below them, and the travel is as
+    /// long as before they moved down.
+    func testNoHandleGoesUnderTheButtonsOverTheField() {
+        let size = CGSize(width: LookEditorPanel.inner, height: LookMetrics.fieldHeight - LookColorField.buttonRow)
+        for hueStep in 0...20 {
+            let top = LookColorField.center(of: LookColor(hue: Double(hueStep) / 20, reach: 1), in: size)
+            XCTAssertGreaterThanOrEqual(top.y - LookColorField.mainDot / 2, LookColorField.topRow)
+        }
+        XCTAssertGreaterThanOrEqual(LookColorField.travel(in: size).height, 134)
+        // A press on the top strip itself takes full color, as the dots printed there show.
+        XCTAssertEqual(LookColorField.color(at: CGPoint(x: 100, y: 4), in: size).reach, 1)
     }
 
     func testAPressTakesTheSmallHandleUnderItOrElseTheMainOne() {

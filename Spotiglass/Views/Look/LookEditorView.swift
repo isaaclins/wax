@@ -60,7 +60,7 @@ struct LookEditorLayer: View {
 
 /// The panel's own sizes, on the 4 pt grid.
 enum LookMetrics {
-    static let fieldHeight: CGFloat = 196
+    static let fieldHeight: CGFloat = 228
     static let button: CGFloat = 24
     static let wideButton: CGFloat = 28
     static let presetRowHeight: CGFloat = 28
@@ -141,6 +141,9 @@ struct LookEditorPanel: View {
         .frame(width: Self.width)
         .background { LookPanelBackground() }
         .onExitCommand(perform: close)
+        // Closed in the middle of a drag (Esc, the menu, the palette): the look under the hand is
+        // kept, as letting go would have.
+        .onDisappear(perform: persist)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(SpotiglassL10n.string("look.panel.label"))
         .accessibilityAddTraits(.isModal)
@@ -160,13 +163,10 @@ struct LookEditorPanel: View {
     private func commit(animated: Bool = false, _ change: (inout AppLook) -> Void) {
         var next = look
         change(&next)
-        let clamped = next.clamped()
         if animated {
-            withAnimation(LookEditorMotion.settle) {
-                settingsStore.update { $0.appearance.look = clamped }
-            }
+            withAnimation(LookEditorMotion.settle) { drag.commit(next, in: settingsStore) }
         } else {
-            settingsStore.update { $0.appearance.look = clamped }
+            drag.commit(next, in: settingsStore)
         }
     }
 
@@ -184,9 +184,7 @@ struct LookEditorPanel: View {
 
     private func reset() {
         chosen = nil
-        withAnimation(LookEditorMotion.settle) {
-            settingsStore.update { $0.appearance.look = nil }
-        }
+        withAnimation(LookEditorMotion.settle) { drag.commit(nil, in: settingsStore) }
     }
 
     /// A color more: it comes out a third of the way round the wheel from the main one (the
@@ -298,6 +296,8 @@ private struct LookCornerButtons: View {
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
+            // Gray like ✕ beside it: a borderless menu would take the look's tint.
+            .tint(Color.secondary)
             .fixedSize()
             .frame(width: LookMetrics.button, height: LookMetrics.button)
             .help(SpotiglassL10n.string("look.more"))
@@ -344,12 +344,16 @@ struct LookColorField: View {
     static let mainDot: CGFloat = 34
     static let otherDot: CGFloat = 22
     static let buttonRow: CGFloat = 28
+    /// The strip under Automatic, Light, Dark and ⋯ ✕ at the field's top: the handles stay below
+    /// it, so a handle at full color is never covered by those buttons or caught by their clicks.
+    static let topRow: CGFloat = SpotiglassDesign.spacingXXS + LookMetrics.button + 4
     /// The lightness the grid is printed at: the field shows each hue at its truest.
     static let printLightness = 0.72
 
     var body: some View {
         GeometryReader { geo in
-            let area = CGSize(width: geo.size.width, height: max(Self.mainDot, geo.size.height - Self.buttonRow))
+            let area = CGSize(
+                width: geo.size.width, height: max(Self.topRow + Self.mainDot, geo.size.height - Self.buttonRow))
             let centers = colors.map { Self.center(of: $0, in: area) }
             ZStack(alignment: .topLeading) {
                 LookFieldDots(lens: centers.first ?? .zero, dot: Self.mainDot)
@@ -481,18 +485,25 @@ struct LookColorField: View {
 
     // MARK: Geometry
 
+    /// How far a handle's center can go across and down a field of `size`: a main handle's half in
+    /// from every edge, and below the top strip (``topRow``).
+    static func travel(in size: CGSize) -> CGSize {
+        CGSize(width: max(1, size.width - mainDot), height: max(1, size.height - topRow - mainDot))
+    }
+
     /// Where a color's handle sits in a field of `size`: the hue across, more color higher up,
-    /// kept a main handle's half in from every edge.
+    /// kept a main handle's half in from every edge and under the buttons at the top.
     static func center(of color: LookColor, in size: CGSize) -> CGPoint {
-        let travel = CGSize(width: max(1, size.width - mainDot), height: max(1, size.height - mainDot))
-        return CGPoint(x: mainDot / 2 + color.hue * travel.width, y: mainDot / 2 + (1 - color.reach) * travel.height)
+        let travel = Self.travel(in: size)
+        return CGPoint(
+            x: mainDot / 2 + color.hue * travel.width, y: topRow + mainDot / 2 + (1 - color.reach) * travel.height)
     }
 
     /// The color under a point of a field of `size`.
     static func color(at point: CGPoint, in size: CGSize) -> LookColor {
-        let travel = CGSize(width: max(1, size.width - mainDot), height: max(1, size.height - mainDot))
+        let travel = Self.travel(in: size)
         let across = min(1, max(0, (point.x - mainDot / 2) / travel.width))
-        let down = min(1, max(0, (point.y - mainDot / 2) / travel.height))
+        let down = min(1, max(0, (point.y - topRow - mainDot / 2) / travel.height))
         // The right edge is the same red as the left: keep it just short of a full turn, so a
         // handle dragged there stays there instead of jumping to the left.
         return LookColor(hue: min(across, 0.9999), reach: 1 - down)
@@ -528,14 +539,16 @@ private struct LookFieldDots: View, Equatable {
 
     var body: some View {
         Canvas { context, size in
-            let travel = CGSize(width: max(1, size.width - dot), height: max(1, size.height - dot))
+            // The same mapping as the handles (above their reach the top rows print full color), so
+            // the dot under a handle is its color.
+            let travel = LookColorField.travel(in: size)
             var x = Self.pitch / 2
             while x < size.width {
                 let hue = min(0.9999, max(0, (x - dot / 2) / travel.width))
                 let most = LookOKLCH.maxChroma(lightness: LookColorField.printLightness, hue: hue)
                 var y = Self.pitch / 2
                 while y < size.height {
-                    let reach = 1 - min(1, max(0, (y - dot / 2) / travel.height))
+                    let reach = 1 - min(1, max(0, (y - LookColorField.topRow - dot / 2) / travel.height))
                     let rgb =
                         LookOKLCH.srgb(lightness: LookColorField.printLightness, chroma: most * reach, hue: hue)
                         ?? (0.6, 0.6, 0.6)
@@ -737,7 +750,7 @@ struct LookSlider: View {
         }
     }
 
-    /// Where the pill goes for a pointer at `x`, in twentieths, as the grain's dial in Arc.
+    /// Where the pill goes for a pointer at `x`, in whole percent, the steps its label shows.
     static func value(at x: CGFloat, travel: CGFloat) -> Double {
         let raw = Double(min(1, max(0, (x - thumb.width / 2) / travel)))
         return (raw * 100).rounded() / 100

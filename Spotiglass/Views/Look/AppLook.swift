@@ -218,7 +218,7 @@ enum LookPresets {
         let look: AppLook
 
         /// The name VoiceOver reads.
-        var name: String { SpotiglassL10n.string("look.preset.\(id)") }
+        var name: String { SpotiglassL10n.string(forKey: "look.preset.\(id)") }
     }
 
     static let pageSize = 9
@@ -282,6 +282,14 @@ final class LookDrag: ObservableObject {
     func end(in store: SpotiglassSettingsStore) {
         guard let look else { return }
         store.update { $0.appearance.look = look }
+        self.look = nil
+    }
+
+    /// A change made by a click (a ready-made look, a color more or fewer, Reset): the settings
+    /// take it at once, and a drag the system cut off before it ended (the window lost focus
+    /// mid-drag) is dropped with it, so it can't hide the new look.
+    func commit(_ look: AppLook?, in store: SpotiglassSettingsStore) {
+        store.update { $0.appearance.look = look?.clamped() }
         self.look = nil
     }
 
