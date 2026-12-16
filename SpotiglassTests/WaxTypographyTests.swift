@@ -128,6 +128,46 @@ final class WaxTypographyTests: XCTestCase {
         }
     }
 
+    /// A sidebar row (a name over a detail line) keeps the exact height it has with System in
+    /// fonts whose line box is taller than the system font's (Avenir Next, Noteworthy) or whose
+    /// letters reach far above and below (Zapfino). Before, a Zapfino row grew by half and the
+    /// toolbar's Refresh was cut off; Avenir Next rows grew a few points each.
+    func testARowKeepsItsHeightInATallFont() throws {
+        let store = try ViewTestHost.makeSettingsStore()
+        let row = NSHostingView(
+            rootView: VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: "Liked Songs").waxFont(.body.weight(.medium)).lineLimit(1)
+                Text(verbatim: "You • Saved tracks").waxFont(.caption).lineLimit(1)
+            }
+            .frame(width: 240, alignment: .leading)
+            .waxTypography(store))
+        let systemHeight = row.fittingSize.height
+        for family in ["Avenir Next", "Noteworthy", "Zapfino", "Chalkduster"]
+        where InstalledFontFamilies.contains(family) {
+            store.update { $0.appearance.font = .installed(family: family) }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            XCTAssertEqual(row.fittingSize.height, systemHeight, accuracy: 0.5, family)
+        }
+    }
+
+    /// The few decorative families whose letters would run into the next line are drawn smaller;
+    /// ordinary ones keep the size the text style has, and so do the SF Symbols beside them.
+    func testOnlyOversizedLettersAreDrawnSmaller() throws {
+        XCTAssertEqual(WaxTypeface.inkScale("Helvetica Neue"), 1)
+        XCTAssertEqual(WaxTypeface.inkScale("Avenir Next"), 1)
+        XCTAssertEqual(WaxTypeface.inkScale("Times New Roman"), 1)
+        if InstalledFontFamilies.contains("Zapfino") {
+            XCTAssertLessThan(WaxTypeface.inkScale("Zapfino"), 0.5)
+        }
+
+        let store = try ViewTestHost.makeSettingsStore()
+        let symbol = NSHostingView(rootView: Image(systemName: "repeat").fixedSize().waxTypography(store))
+        let systemSize = symbol.fittingSize
+        store.update { $0.appearance.font = .installed(family: "Avenir Next") }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        XCTAssertEqual(symbol.fittingSize.height, systemSize.height, accuracy: 1)
+    }
+
     /// Headers macOS styles itself keep the system's own font with System, and take the pick
     /// otherwise.
     func testSystemStyledHeadersFollowOnlyAPickedFont() throws {

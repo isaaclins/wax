@@ -84,7 +84,10 @@ enum InstalledFontFamilies {
     }
 
     /// Forgets the list, so the next lookup sees fonts installed or removed since.
-    static func invalidate() { cached = nil }
+    static func invalidate() {
+        cached = nil
+        WaxTypeface.forgetInkScales()
+    }
 }
 
 /// The resolved font family every text in Wax is drawn in.
@@ -112,6 +115,7 @@ enum WaxTypeface: Hashable {
     }
 
     /// `spec` drawn in this typeface. System builds exactly the font Wax used before (#1206).
+    /// A decorative family is drawn smaller so its letters stay on their line (``inkScale(_:)``).
     func font(_ spec: WaxFontSpec) -> Font {
         var font: Font
         switch (self, spec.size) {
@@ -126,16 +130,46 @@ enum WaxTypeface: Hashable {
         case (.system(let design), .points(let size)):
             font = .system(size: size, weight: spec.weight ?? .regular, design: design)
         case (.family(let name), .style(let style)):
-            font = .custom(name, size: Self.pointSize(style), relativeTo: style)
+            font = .custom(name, size: Self.pointSize(style) * Self.inkScale(name), relativeTo: style)
             // The system headline is bold; a custom face has to be asked for it.
             if let weight = spec.weight ?? (style == .headline ? .bold : nil) { font = font.weight(weight) }
         case (.family(let name), .points(let size)):
-            font = .custom(name, fixedSize: size)
+            font = .custom(name, fixedSize: size * Self.inkScale(name))
             if let weight = spec.weight { font = font.weight(weight) }
         }
         if spec.alignsDigits { font = font.monospacedDigit() }
         return font
     }
+
+    /// The line height `spec` gets: a picked family keeps the one the system font has at that
+    /// size, so rows, bars and toolbar labels keep their heights in fonts with a tall line box
+    /// (Avenir Next, Noteworthy, Zapfino); nil leaves the font's own, as System always had.
+    @MainActor
+    func lineHeight(_ spec: WaxFontSpec) -> AttributedString.LineHeight? {
+        guard case .family = self else { return nil }
+        let size =
+            switch spec.size {
+            case .style(let style): Self.pointSize(style)
+            case .points(let points): points
+            }
+        return .exact(points: Self.systemLineHeight(size))
+    }
+
+    /// The height SwiftUI gives one line of the system font at `size`. SwiftUI rounds the
+    /// system font's line in its own way (13 pt is 16, 16 pt is 19, 17 pt is 20), which no
+    /// font metric gives, so it is measured once per size.
+    @MainActor
+    static func systemLineHeight(_ size: CGFloat) -> CGFloat {
+        let key = (size * 2).rounded() / 2
+        if let height = systemLineHeights[key] { return height }
+        let height = NSHostingView(rootView: Text(verbatim: "Hg").font(.system(size: key)).fixedSize())
+            .fittingSize.height
+        if systemLineHeights.count > 64 { systemLineHeights.removeAll() }
+        systemLineHeights[key] = height
+        return height
+    }
+
+    @MainActor private static var systemLineHeights: [CGFloat: CGFloat] = [:]
 
     /// The same choice for text AppKit draws itself (the shortcut recorder in Settings).
     func nsFont(size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
@@ -158,8 +192,42 @@ enum WaxTypeface: Hashable {
                 .family: name,
                 .traits: [NSFontDescriptor.TraitKey.weight: weight.rawValue],
             ])
-            return NSFont(descriptor: descriptor, size: size) ?? base
+            return NSFont(descriptor: descriptor, size: size * Self.inkScale(name)) ?? base
         }
+    }
+
+    /// How much smaller `family` is drawn so its letters fit the line the system font has: 1 for
+    /// almost every font; less for the few decorative ones whose letters reach far above and below
+    /// (Zapfino, Chalkduster, Papyrus), which would otherwise run into the line below or be cut
+    /// off. SF Symbols that take their size from the window's default font follow it, like the
+    /// text beside them. Measured once per family, again after fonts are installed or removed.
+    static func inkScale(_ family: String) -> CGFloat {
+        inkScaleLock.lock()
+        defer { inkScaleLock.unlock() }
+        if let scale = inkScales[family] { return scale }
+        let size: CGFloat = 100
+        func inkHeight(_ font: NSFont) -> CGFloat {
+            NSAttributedString(string: "Hdgyl", attributes: [.font: font])
+                .boundingRect(with: .zero, options: [.usesDeviceMetrics, .usesFontLeading]).height
+        }
+        var scale: CGFloat = 1
+        if let font = NSFont(descriptor: NSFontDescriptor(fontAttributes: [.family: family]), size: size) {
+            let ratio = inkHeight(font) / inkHeight(.systemFont(ofSize: size))
+            if ratio > maxInkRatio { scale = maxInkRatio / ratio }
+        }
+        inkScales[family] = scale
+        return scale
+    }
+
+    /// How much taller than the system font's a family's letters may be before it is drawn smaller.
+    private static let maxInkRatio: CGFloat = 1.25
+    private static let inkScaleLock = NSLock()
+    nonisolated(unsafe) private static var inkScales: [String: CGFloat] = [:]
+
+    static func forgetInkScales() {
+        inkScaleLock.lock()
+        inkScales = [:]
+        inkScaleLock.unlock()
     }
 
     /// The size macOS gives a text style, so a custom face matches the system one's size.
@@ -276,7 +344,7 @@ private struct WaxFontModifier: ViewModifier {
         if onlyWhenPicked && typeface == .standard {
             content
         } else {
-            content.font(typeface.font(spec))
+            content.font(typeface.font(spec)).lineHeight(typeface.lineHeight(spec))
         }
     }
 }
@@ -293,6 +361,7 @@ private struct WaxTypographyEnvironment: ViewModifier {
             .environment(\.waxTypeface, typeface)
             // System leaves the default alone, so controls keep the sizes macOS gives them.
             .environment(\.font, typeface == .standard ? nil : typeface.font(.body))
+            .environment(\.lineHeight, typeface.lineHeight(.body))
             .onReceive(NotificationCenter.default.publisher(for: NSFont.fontSetChangedNotification)) { _ in
                 InstalledFontFamilies.invalidate()
                 fontSetGeneration += 1
