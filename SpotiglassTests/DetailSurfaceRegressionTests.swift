@@ -177,6 +177,71 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         XCTAssertEqual(selection, [track.id])
     }
 
+    /// In a song list the table painted the selected row 14 pt wider on each side than the tint
+    /// Wax painted behind the playing song, so one stuck out past the other (#1204). Both are
+    /// rendered here as the app draws them and must cover the same columns.
+    func testTheSelectedRowAndThePlayingRowOfASongListAreOneShape() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let tracks = TrackRowViewModel.numberedTopTracks(
+                (1...3).map {
+                    PlaylistBrowsingTestFixtures.fallbackTrack(id: "t\($0)", name: "Song \($0)", artistId: "a")
+                })
+            var selection: Set<String> = []
+            let view = TrackListView(
+                tracks: tracks,
+                selection: Binding(get: { selection }, set: { selection = $0 }),
+                rowBuilder: { row in
+                    TrackListRow(
+                        trackNumber: row.listPosition, track: row, playURI: { _ in }, togglePlayPause: {},
+                        isCurrent: row.id == "t1", isPlaying: true, openArtist: { _ in },
+                        drawsRowHighlights: false, isKeyboardFocusable: false, handlesClicks: false)
+                }
+            )
+            .pinnedItemsStore(pinnedStore())
+            .environment(\.colorScheme, scheme)
+            let controller = ViewTestHost.host(view, size: CGSize(width: 700, height: 300), measuresLayout: true)
+            controller.view.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: {
+                    (Self.firstTableView(in: controller.view)?.numberOfRows ?? 0) == tracks.count
+                }), "the track list never showed its rows")
+            let table = try XCTUnwrap(Self.firstTableView(in: controller.view))
+            table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+            AppKitTestSupport.settle()
+            controller.view.layoutSubtreeIfNeeded()
+
+            let host = controller.view
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+            /// The leftmost and rightmost point of row `index` painted differently from the list
+            /// under it, across the row's middle.
+            func paintedColumns(ofRow index: Int) throws -> ClosedRange<CGFloat> {
+                let rect = table.convert(table.rect(ofRow: index), to: host)
+                let midY = host.isFlipped ? rect.midY : host.bounds.height - rect.midY
+                let y = Int(midY * scale)
+                let empty = try XCTUnwrap(bitmap.colorAt(x: 0, y: y))
+                let painted = (0..<bitmap.pixelsWide).filter { x in
+                    guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                        let base = empty.usingColorSpace(.deviceRGB)
+                    else { return false }
+                    return abs(color.redComponent - base.redComponent) + abs(color.greenComponent - base.greenComponent)
+                        + abs(color.blueComponent - base.blueComponent)
+                        + abs(color.alphaComponent - base.alphaComponent)
+                        > 0.02
+                }
+                let first = try XCTUnwrap(painted.first, "row \(index) shows no highlight (\(scheme))")
+                let last = try XCTUnwrap(painted.last)
+                return CGFloat(first) / scale...CGFloat(last) / scale
+            }
+            let playing = try paintedColumns(ofRow: 0)
+            let selected = try paintedColumns(ofRow: 1)
+            XCTAssertEqual(playing.lowerBound, selected.lowerBound, accuracy: 1, "left edges differ (\(scheme))")
+            XCTAssertEqual(playing.upperBound, selected.upperBound, accuracy: 1, "right edges differ (\(scheme))")
+            ViewTestHost.tearDownAll()
+        }
+    }
+
     func testDetailHeaderPlaybackTargetsCoverPlaylistAlbumLikedSongsAndArtist() {
         let playlist = PlaylistDetailViewModel(
             playlist: PlaylistRowViewModel(

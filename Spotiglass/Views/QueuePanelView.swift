@@ -278,6 +278,7 @@ struct QueuePanelView: View {
                         item: item,
                         isCurrent: true,
                         isPlaying: queueViewModel.isPlaybackPlaying,
+                        isSelected: selectedItemIDs.contains(item.id),
                         onSelect: {
                             Task { await queueViewModel.playItem(item) }
                         },
@@ -327,6 +328,7 @@ struct QueuePanelView: View {
                         item: item,
                         isCurrent: false,
                         isPlaying: false,
+                        isSelected: selectedItemIDs.contains(item.id),
                         onSelect: {
                             Task { await queueViewModel.playItem(item) }
                         },
@@ -441,11 +443,15 @@ struct QueueRowView: View {
     let item: QueueItem
     let isCurrent: Bool
     let isPlaying: Bool
+    /// Whether the list has the row selected: the list paints that, so the row adds no tint of its own.
+    var isSelected = false
     let onSelect: () -> Void
     let openArtist: (ArtistTapTarget) -> Void
     /// Remove from Queue for an upcoming row; `nil` for the playing one.
     var removeMenuItem: (() -> AnyView)? = nil
     let trackOpsMenuItems: (() -> AnyView)?
+
+    @State private var isHovering = false
 
     var body: some View {
         HStack(spacing: SpotiglassDesign.spacingS) {
@@ -475,8 +481,18 @@ struct QueueRowView: View {
         }
         .padding(.vertical, TrackRowMetrics.verticalPadding)
         .padding(.horizontal, TrackRowMetrics.horizontalPadding)
-        .background(rowBackground, in: RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous))
+        .background {
+            // The list paints a selected row. The playing row and the row under the pointer get
+            // theirs over the same frame (#1204).
+            if !isSelected, isCurrent || isHovering {
+                TableRowHighlight(
+                    tint: isCurrent ? TrackRowMetrics.currentTintOpacity : TrackRowMetrics.hoverTintOpacity,
+                    contentInset: SpotiglassDesign.Layout.insetListMargin,
+                    verticalInset: SpotiglassDesign.Layout.insetListRowVerticalInset)
+            }
+        }
         .contentShape(Rectangle())
+        .onHover { isHovering = $0 }
         // Single click selects, the way a Mac list row does; playing is the
         // double click, Return on the selection, or the VoiceOver action below.
         .modifier(
@@ -538,13 +554,6 @@ struct QueueRowView: View {
             }
             .lineLimit(1)
         }
-    }
-
-    /// Only the currently playing row paints a background. Every other row now
-    /// takes its highlight from the list's own selection, which also means it
-    /// de-emphasizes when the panel is not the focused control.
-    private var rowBackground: Color {
-        isCurrent ? Color.primary.opacity(TrackRowMetrics.currentTintOpacity) : Color.clear
     }
 }
 
