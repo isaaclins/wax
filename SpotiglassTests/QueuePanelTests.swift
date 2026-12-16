@@ -1919,7 +1919,8 @@ extension QueuePanelTests {
         let view = QueuePanelView(
             queueViewModel: queue, playbackViewModel: session, openArtist: { _ in },
             prepareMenus: { browser.prepareTrackMenus(for: $0, on: .queue) })
-        let window = try XCTUnwrap(ViewTestHost.host(view, size: CGSize(width: 420, height: 640)).view.window)
+        let window = try XCTUnwrap(
+            ViewTestHost.host(view, size: CGSize(width: 420, height: 640), takesClicks: true).view.window)
         // In the window list, as a real window is: rows off it never come on screen.
         window.orderFrontRegardless()
         // The window starts at the list's ideal size, which has no rows; a real panel has its
@@ -1995,7 +1996,8 @@ extension QueuePanelTests {
         let view = QueuePanelView(
             queueViewModel: queue, playbackViewModel: session, openArtist: { _ in },
             prepareMenus: { browser.prepareTrackMenus(for: $0, on: .queue) })
-        let window = try XCTUnwrap(ViewTestHost.host(view, size: CGSize(width: 420, height: 640)).view.window)
+        let window = try XCTUnwrap(
+            ViewTestHost.host(view, size: CGSize(width: 420, height: 640), takesClicks: true).view.window)
         window.orderFrontRegardless()
         window.setContentSize(NSSize(width: 420, height: 640))
         await AppKitTestSupport.settle()
@@ -2043,7 +2045,8 @@ extension QueuePanelTests {
                 durationMilliseconds: 1, uri: "spotify:track:\(index)")
         }
         let view = QueuePanelView(queueViewModel: queue, playbackViewModel: session, openArtist: { _ in })
-        let window = try XCTUnwrap(ViewTestHost.host(view, size: CGSize(width: 420, height: 640)).view.window)
+        let window = try XCTUnwrap(
+            ViewTestHost.host(view, size: CGSize(width: 420, height: 640), takesClicks: true).view.window)
         window.orderFrontRegardless()
         window.setContentSize(NSSize(width: 420, height: 640))
         await AppKitTestSupport.settle()
@@ -2059,10 +2062,12 @@ extension QueuePanelTests {
 // MARK: - The playing song selects like every other row (#1215)
 
 extension QueuePanelTests {
-    private func hostedQueueWithPlayingSong() async throws -> (table: NSTableView, window: NSWindow, playing: Int) {
-        let playbackAPI = MockPlaybackAPI()
+    private func hostedQueueWithPlayingSong(
+        playbackAPI: SpotifyPlaybackControlling = MockPlaybackAPI(), deviceReady: Bool = false
+    ) async throws -> (table: NSTableView, window: NSWindow, playing: Int) {
         let session = PlaybackSessionViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: playbackAPI, webCommander: MockWebPlaybackCommander()))
+        if deviceReady { session.handle(.ready(deviceID: "device-1")) }
         let queue = QueueViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: playbackAPI), playbackSession: session,
             pollIntervalNanoseconds: 60_000_000_000)
@@ -2075,7 +2080,8 @@ extension QueuePanelTests {
                 durationMilliseconds: 1, uri: "spotify:track:\(index)")
         }
         let view = QueuePanelView(queueViewModel: queue, playbackViewModel: session, openArtist: { _ in })
-        let window = try XCTUnwrap(ViewTestHost.host(view, size: CGSize(width: 420, height: 640)).view.window)
+        let window = try XCTUnwrap(
+            ViewTestHost.host(view, size: CGSize(width: 420, height: 640), takesClicks: true).view.window)
         window.orderFrontRegardless()
         window.setContentSize(NSSize(width: 420, height: 640))
         await AppKitTestSupport.settle()
@@ -2143,5 +2149,50 @@ extension QueuePanelTests {
         XCTAssertEqual(QueueRowView.background(isCurrent: true, isSelected: true), Color.clear)
         XCTAssertNotEqual(QueueRowView.background(isCurrent: true, isSelected: false), Color.clear)
         XCTAssertEqual(QueueRowView.background(isCurrent: false, isSelected: false), Color.clear)
+    }
+
+    /// Where clicks posted to the app don't select rows (`TEST_RUNNER_WAX_POSTED_CLICKS_DONT_SELECT=1`,
+    /// see `LongListScrollCostTests`), a click can't be checked.
+    private var postedClicksSelectRows: Bool {
+        ProcessInfo.processInfo.environment["WAX_POSTED_CLICKS_DONT_SELECT"] != "1"
+    }
+
+    /// Double-clicks `row` of the queue clear of its artist links, posted to the app's event queue
+    /// and handed out as the app's event loop does. Every half is queued before any is handed out:
+    /// an Up next row can be dragged, so the table waits in the mouse-down for the mouse to move or
+    /// come up.
+    private func postDoubleClick(on row: Int, of table: NSTableView, in window: NSWindow) throws {
+        let rect = table.rect(ofRow: row)
+        let point = table.convert(NSPoint(x: rect.minX + rect.width * 0.75, y: rect.minY + rect.height * 0.3), to: nil)
+        for click in 1...2 {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = try XCTUnwrap(
+                    NSEvent.mouseEvent(
+                        with: type, location: point, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, eventNumber: 0, clickCount: click, pressure: type == .leftMouseDown ? 1 : 0))
+                NSApp.postEvent(event, atStart: false)
+            }
+        }
+        while let next = NSApp.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) {
+            NSApp.sendEvent(next)
+        }
+    }
+
+    /// A double-click still plays the row, now that the list watches for it instead of each row: a
+    /// double-click gesture on each row held every single click back until macOS knew it wasn't the
+    /// first of two, about 380 ms (#1215). `queue.clickPlaying` in the latency probe times the click.
+    func testADoubleClickPlaysTheRow() async throws {
+        try XCTSkipUnless(postedClicksSelectRows, "clicks posted to the app don't select rows on this Mac")
+        let api = QueueTestPlaybackAPI()
+        let (table, window, playing) = try await hostedQueueWithPlayingSong(playbackAPI: api, deviceReady: true)
+        defer { window.close() }
+        try postDoubleClick(on: playing + 3, of: table, in: window)
+        for _ in 0..<50 where !api.actions.contains(where: { $0.hasSuffix(":spotify:track:1") }) {
+            await AppKitTestSupport.settle()
+        }
+        XCTAssertTrue(
+            api.actions.contains { $0.hasPrefix("play:") && $0.hasSuffix(":spotify:track:1") },
+            "the double-click didn't play its song: \(api.actions)")
     }
 }
