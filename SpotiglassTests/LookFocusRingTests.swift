@@ -178,19 +178,19 @@ final class LookFocusRingTests: XCTestCase {
         XCTAssertFalse(isBlack(try ringPixel(of: 2, in: view)), "the ring is on the second fader")
     }
 
-    func testTheRingIsGrayWhileTheWindowIsInTheBackground() throws {
+    func testTheRingIsGoneWhileTheWindowIsInTheBackground() throws {
+        // macOS draws no focus ring in a window in the background; with a look there's none either.
         let model = Model()
         model.look = sunset
         model.focused = 1
-        model.appearsActive = false
-        model.reference = expectedRing(sunset, appearsActive: false)
         let view = show(model, appearance: .darkAqua)
-        let drawn = try ringPixel(of: 1, in: view)
-        assertSame(drawn, try referencePixel(in: view), "ring in the background window's gray")
-        let spread =
-            max(drawn.redComponent, drawn.greenComponent, drawn.blueComponent)
-            - min(drawn.redComponent, drawn.greenComponent, drawn.blueComponent)
-        XCTAssertLessThan(spread, 0.04, "the background ring is gray, not \(drawn)")
+        XCTAssertFalse(isBlack(try ringPixel(of: 1, in: view)))
+        model.appearsActive = false
+        settle()
+        XCTAssertTrue(isBlack(try ringPixel(of: 1, in: view)), "the ring is gone in the background")
+        model.appearsActive = true
+        settle()
+        XCTAssertFalse(isBlack(try ringPixel(of: 1, in: view)), "the ring is back in front")
     }
 
     func testTheWaxLookDrawsNoRingOfItsOwn() throws {

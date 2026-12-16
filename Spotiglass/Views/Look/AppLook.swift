@@ -367,10 +367,12 @@ extension SpotiglassDesign {
 /// (#1220): the system's ring is switched off there and the same ring drawn in its place. With the
 /// Wax look it changes nothing, so the system's ring shows exactly as before. `isFocused` comes
 /// from the view's own `@FocusState`, so the ring follows the keyboard in the same update (#656).
+/// Like the system's ring it's gone while the window is in the background.
 struct LookFocusRing<RingShape: InsettableShape>: ViewModifier {
     let isFocused: Bool
     let shape: RingShape
     @Environment(\.waxCustomLook) private var look
+    @Environment(\.appearsActive) private var appearsActive
 
     /// The system ring's width and how far it stands out of the view's frame, measured on its ring
     /// around the equalizer's bands.
@@ -381,7 +383,7 @@ struct LookFocusRing<RingShape: InsettableShape>: ViewModifier {
         content
             .focusEffectDisabled(look != nil)
             .overlay {
-                if look != nil, isFocused {
+                if look != nil, isFocused, appearsActive {
                     shape.strokeBorder(.spotiglassFocusRing, lineWidth: Self.lineWidth)
                         .padding(-Self.outset)
                         .allowsHitTesting(false)
