@@ -29,6 +29,7 @@ struct EqualizerSettingsView: View {
                             : "settings.eq.description.disabled"
                     )
                 )
+                .waxFontWhenPicked(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -62,6 +63,7 @@ struct EqualizerSettingsView: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(SpotiglassL10n.string("settings.eq.removeDriver.footer"))
+                        .waxFontWhenPicked(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     // A spacer inside the Form's document (rather than a frame on
@@ -127,15 +129,15 @@ struct EqualizerSettingsView: View {
                         EqualizerPrivilegedHelperClient.openBackgroundItemSettings()
                     }
                     .buttonStyle(.link)
-                    .font(.caption)
+                    .waxFont(.caption)
                 }
             } else if equalizer.enabled, !engine.isRunning {
                 Label(SpotiglassL10n.string("settings.eq.starting"), systemImage: "hourglass")
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.secondary)
             } else if equalizer.enabled {
                 Label(SpotiglassL10n.string("settings.eq.live"), systemImage: "waveform")
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.green)
             }
         }
@@ -308,18 +310,17 @@ struct EqualizerSettingsView: View {
                     Text(SpotiglassL10n.string("settings.eq.preamp"))
                 } minimumValueLabel: {
                     Text(verbatim: "\(Int(EqualizerSettings.preampRangeDB.lowerBound)) dB")
-                        .font(.caption2)
+                        .waxFont(.caption2)
                         .foregroundStyle(.secondary)
                 } maximumValueLabel: {
                     Text(verbatim: "+\(Int(EqualizerSettings.preampRangeDB.upperBound)) dB")
-                        .font(.caption2)
+                        .waxFont(.caption2)
                         .foregroundStyle(.secondary)
                 }
                 .labelsHidden()
 
                 Text(formatGain(equalizer.preamp))
-                    .font(.system(.caption, design: .monospaced))
-                    .monospacedDigit()
+                    .waxFont(.caption.whenSystem(design: .monospaced).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .frame(width: SpotiglassDesign.Layout.gainLabelWidth, alignment: .trailing)
             }
@@ -363,11 +364,11 @@ struct EqualizerSettingsView: View {
                 ProgressView()
                     .controlSize(.small)
                 Text(SpotiglassL10n.string("settings.eq.removeDriver.removing"))
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.secondary)
             } else if engine.driverWasRemoved {
                 Label(SpotiglassL10n.string("settings.eq.removeDriver.done"), systemImage: "checkmark.circle.fill")
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.secondary)
             }
 
@@ -543,7 +544,7 @@ private struct EqualizerBandColumn: View {
             // The font is a relative text style, so a fixed 14 point box clipped
             // the readout as soon as the system text size grew (#143).
             Text(formattedGain)
-                .font(.system(.caption2, design: .monospaced))
+                .waxFont(.caption2.whenSystem(design: .monospaced))
                 .foregroundStyle(gain == 0 ? .secondary : .primary)
                 .fixedSize()
                 .frame(minHeight: SpotiglassDesign.Layout.iconSize)
@@ -553,7 +554,7 @@ private struct EqualizerBandColumn: View {
             CenterOriginGainFader(value: $gain, bandLabel: spokenFrequency)
 
             Text(formattedFrequency)
-                .font(.caption2)
+                .waxFont(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
@@ -690,9 +691,9 @@ private struct SavePresetSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingM) {
             Text(SpotiglassL10n.string("settings.eq.savePreset.title"))
-                .font(.headline)
+                .waxFont(.headline)
             Text(SpotiglassL10n.string("settings.eq.savePreset.message"))
-                .font(.caption)
+                .waxFont(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 

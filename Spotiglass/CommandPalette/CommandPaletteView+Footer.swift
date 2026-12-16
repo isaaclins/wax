@@ -20,7 +20,7 @@ struct CommandPaletteFooterView: View {
             CommandPaletteHintsChipView(viewModel: viewModel, detail: .withoutFilter)
             CommandPaletteHintsChipView(viewModel: viewModel, detail: .essentials)
         }
-        .font(.caption)
+        .waxFont(.caption)
         .foregroundStyle(.secondary)
         .lineLimit(1)
         .padding(.horizontal, SpotiglassDesign.spacingM)
@@ -156,7 +156,7 @@ private struct CommandPaletteFilterChipBody: View {
 
     var body: some View {
         configuration.label
-            .font(.callout.weight(.medium))
+            .waxFont(.callout.weight(.medium))
             .foregroundStyle(labelStyle)
             .padding(.horizontal, SpotiglassDesign.spacingM)
             .padding(.vertical, SpotiglassDesign.spacingXS)

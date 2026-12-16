@@ -220,7 +220,7 @@ struct PlaybackUnavailableBar: View {
     var body: some View {
         GlassPanel {
             Label(message, systemImage: "play.slash")
-                .font(.subheadline)
+                .waxFont(.subheadline)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, minHeight: SpotiglassDesign.Layout.nowPlayingArtworkSize)
                 .padding(.horizontal, SpotiglassDesign.spacingM)

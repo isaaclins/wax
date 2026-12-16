@@ -902,14 +902,14 @@ private struct LyricsPopOutTitleBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingHalf) {
             Text(title)
-                .font(isHeader ? .system(size: 14, weight: .semibold) : .headline)
+                .waxFont(isHeader ? .system(size: 14, weight: .semibold) : .headline)
                 .textCase(isHeader ? .uppercase : nil)
                 .tracking(isHeader ? 0.6 : 0)
                 .foregroundStyle(.white)
                 .lineLimit(1)
             if let subtitle {
                 Text(subtitle)
-                    .font(.subheadline)
+                    .waxFont(.subheadline)
                     .foregroundStyle(.white.opacity(0.72))
                     .lineLimit(1)
             }
@@ -1028,7 +1028,7 @@ private struct LyricsPopOutEmptyState: View {
 
     var body: some View {
         Text(message)
-            .font(.body)
+            .waxFont(.body)
             .foregroundStyle(.white.opacity(0.72))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             .multilineTextAlignment(.center)

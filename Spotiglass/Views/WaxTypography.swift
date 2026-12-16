@@ -1,0 +1,308 @@
+import AppKit
+import Combine
+import SwiftUI
+
+/// The font Wax draws its text in, picked in Settings › Appearance (#1206).
+///
+/// Saved as one string: `system`, `rounded`, `serif`, `mono`, or the family name of a font
+/// installed on the Mac. A family that is later removed stays saved, so it comes back when the
+/// font is installed again; until then ``WaxTypeface/resolve(_:isInstalled:)`` falls back to System.
+enum AppFontChoice: Hashable, Codable {
+    case system
+    case rounded
+    case serif
+    case mono
+    case installed(family: String)
+
+    /// The four built-in choices, in the order Settings shows them.
+    static let presets: [AppFontChoice] = [.system, .rounded, .serif, .mono]
+
+    init(storedValue: String) {
+        switch storedValue {
+        case "system", "": self = .system
+        case "rounded": self = .rounded
+        case "serif": self = .serif
+        case "mono": self = .mono
+        default: self = .installed(family: storedValue)
+        }
+    }
+
+    var storedValue: String {
+        switch self {
+        case .system: "system"
+        case .rounded: "rounded"
+        case .serif: "serif"
+        case .mono: "mono"
+        case .installed(let family): family
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        self.init(storedValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(storedValue)
+    }
+
+    var displayName: String {
+        switch self {
+        case .system: SpotiglassL10n.string("settings.appearance.font.system")
+        case .rounded: SpotiglassL10n.string("settings.appearance.font.rounded")
+        case .serif: SpotiglassL10n.string("settings.appearance.font.serif")
+        case .mono: SpotiglassL10n.string("settings.appearance.font.mono")
+        case .installed(let family): family
+        }
+    }
+
+    var installedFamily: String? {
+        if case .installed(let family) = self { return family }
+        return nil
+    }
+}
+
+/// The font families installed on this Mac, looked up once and again whenever macOS says
+/// fonts were added or removed.
+@MainActor
+enum InstalledFontFamilies {
+    private static var cached: [String]?
+
+    /// Every family, sorted the way Font Book lists them. Families whose name starts with a
+    /// dot are macOS's private system faces and can't be picked.
+    static var all: [String] {
+        if let cached { return cached }
+        let families = NSFontManager.shared.availableFontFamilies
+            .filter { !$0.hasPrefix(".") }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        cached = families
+        return families
+    }
+
+    static func contains(_ family: String) -> Bool {
+        NSFont(name: family, size: NSFont.systemFontSize) != nil || all.contains(family)
+    }
+
+    /// Forgets the list, so the next lookup sees fonts installed or removed since.
+    static func invalidate() { cached = nil }
+}
+
+/// The resolved font family every text in Wax is drawn in.
+enum WaxTypeface: Hashable {
+    case system(Font.Design)
+    case family(String)
+
+    /// What Wax used before the choice existed, and what it uses when nothing was picked.
+    static let standard = WaxTypeface.system(.default)
+
+    /// The typeface for `choice`, and the family that was picked but isn't installed any more
+    /// (then the typeface is System).
+    static func resolve(
+        _ choice: AppFontChoice,
+        isInstalled: (String) -> Bool
+    ) -> (typeface: WaxTypeface, missingFamily: String?) {
+        switch choice {
+        case .system: (.standard, nil)
+        case .rounded: (.system(.rounded), nil)
+        case .serif: (.system(.serif), nil)
+        case .mono: (.system(.monospaced), nil)
+        case .installed(let family):
+            isInstalled(family) ? (.family(family), nil) : (.standard, family)
+        }
+    }
+
+    /// `spec` drawn in this typeface. System builds exactly the font Wax used before (#1206).
+    func font(_ spec: WaxFontSpec) -> Font {
+        var font: Font
+        switch (self, spec.size) {
+        case (.system(.default), .style(let style)):
+            font = spec.systemDesign.map { Font.system(style, design: $0) } ?? Font.system(style)
+            if let weight = spec.weight { font = font.weight(weight) }
+        case (.system(.default), .points(let size)):
+            font = .system(size: size, weight: spec.weight ?? .regular)
+        case (.system(let design), .style(let style)):
+            font = .system(style, design: design)
+            if let weight = spec.weight { font = font.weight(weight) }
+        case (.system(let design), .points(let size)):
+            font = .system(size: size, weight: spec.weight ?? .regular, design: design)
+        case (.family(let name), .style(let style)):
+            font = .custom(name, size: Self.pointSize(style), relativeTo: style)
+            // The system headline is bold; a custom face has to be asked for it.
+            if let weight = spec.weight ?? (style == .headline ? .bold : nil) { font = font.weight(weight) }
+        case (.family(let name), .points(let size)):
+            font = .custom(name, fixedSize: size)
+            if let weight = spec.weight { font = font.weight(weight) }
+        }
+        if spec.alignsDigits { font = font.monospacedDigit() }
+        return font
+    }
+
+    /// The same choice for text AppKit draws itself (the shortcut recorder in Settings).
+    func nsFont(size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
+        let base = NSFont.systemFont(ofSize: size, weight: weight)
+        switch self {
+        case .system(.default):
+            return base
+        case .system(let design):
+            let systemDesign: NSFontDescriptor.SystemDesign =
+                switch design {
+                case .rounded: .rounded
+                case .serif: .serif
+                case .monospaced: .monospaced
+                default: .default
+                }
+            guard let descriptor = base.fontDescriptor.withDesign(systemDesign) else { return base }
+            return NSFont(descriptor: descriptor, size: size) ?? base
+        case .family(let name):
+            let descriptor = NSFontDescriptor(fontAttributes: [
+                .family: name,
+                .traits: [NSFontDescriptor.TraitKey.weight: weight.rawValue],
+            ])
+            return NSFont(descriptor: descriptor, size: size) ?? base
+        }
+    }
+
+    /// The size macOS gives a text style, so a custom face matches the system one's size.
+    static func pointSize(_ style: Font.TextStyle) -> CGFloat {
+        let appKitStyle: NSFont.TextStyle =
+            switch style {
+            case .largeTitle: .largeTitle
+            case .title: .title1
+            case .title2: .title2
+            case .title3: .title3
+            case .headline: .headline
+            case .subheadline: .subheadline
+            case .callout: .callout
+            case .footnote: .footnote
+            case .caption: .caption1
+            case .caption2: .caption2
+            default: .body
+            }
+        return NSFont.preferredFont(forTextStyle: appKitStyle).pointSize
+    }
+}
+
+/// A font as Wax's views ask for it: a text style or a size, a weight, and whether digits line
+/// up. Spelled like SwiftUI's `Font` (`.caption.weight(.semibold)`), so `.waxFont(...)` reads
+/// like the `.font(...)` it replaces; the family comes from the picked typeface.
+struct WaxFontSpec: Hashable {
+    enum Size: Hashable {
+        case style(Font.TextStyle)
+        case points(CGFloat)
+    }
+
+    var size: Size
+    var weight: Font.Weight?
+    var alignsDigits = false
+    /// A design kept only while the typeface is System, for the few readouts that were
+    /// monospaced before the choice existed; any picked font replaces it.
+    var systemDesign: Font.Design?
+
+    static func style(_ style: Font.TextStyle) -> WaxFontSpec { WaxFontSpec(size: .style(style)) }
+    static func system(size: CGFloat, weight: Font.Weight = .regular) -> WaxFontSpec {
+        WaxFontSpec(size: .points(size), weight: weight)
+    }
+
+    static var largeTitle: WaxFontSpec { .style(.largeTitle) }
+    static var title2: WaxFontSpec { .style(.title2) }
+    static var title3: WaxFontSpec { .style(.title3) }
+    static var headline: WaxFontSpec { .style(.headline) }
+    static var subheadline: WaxFontSpec { .style(.subheadline) }
+    static var body: WaxFontSpec { .style(.body) }
+    static var callout: WaxFontSpec { .style(.callout) }
+    static var caption: WaxFontSpec { .style(.caption) }
+    static var caption2: WaxFontSpec { .style(.caption2) }
+
+    func weight(_ weight: Font.Weight) -> WaxFontSpec {
+        var copy = self
+        copy.weight = weight
+        return copy
+    }
+
+    /// Keeps `design` while the typeface is System (see ``systemDesign``).
+    func whenSystem(design: Font.Design) -> WaxFontSpec {
+        var copy = self
+        copy.systemDesign = design
+        return copy
+    }
+
+    func monospacedDigit() -> WaxFontSpec {
+        var copy = self
+        copy.alignsDigits = true
+        return copy
+    }
+}
+
+private struct WaxTypefaceKey: EnvironmentKey {
+    static let defaultValue = WaxTypeface.standard
+}
+
+extension EnvironmentValues {
+    /// The typeface picked in Settings › Appearance, put into every window by ``View/waxTypography(_:)``.
+    var waxTypeface: WaxTypeface {
+        get { self[WaxTypefaceKey.self] }
+        set { self[WaxTypefaceKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Text in the font picked in Settings › Appearance (#1206). Use it for every text instead of
+    /// `.font(...)`; only SF Symbols keep `.font`, since a symbol has no family.
+    func waxFont(_ spec: WaxFontSpec) -> some View {
+        modifier(WaxFontModifier(spec: spec))
+    }
+
+    /// For text macOS styles itself (a sidebar's or a grouped form's section headers): System
+    /// leaves the system's own font, so it looks as it always did; a picked font takes `spec`,
+    /// the size and weight that style has.
+    func waxFontWhenPicked(_ spec: WaxFontSpec) -> some View {
+        modifier(WaxFontModifier(spec: spec, onlyWhenPicked: true))
+    }
+
+    /// Puts the picked typeface into a window's content, and makes it the default for text and
+    /// controls that ask for no font. A switch only changes the font: like the language, the
+    /// content keeps its identity, page, scroll position and selection.
+    func waxTypography(_ settingsStore: SpotiglassSettingsStore) -> some View {
+        modifier(WaxTypographyEnvironment(settingsStore: settingsStore))
+    }
+}
+
+private struct WaxFontModifier: ViewModifier {
+    let spec: WaxFontSpec
+    var onlyWhenPicked = false
+    @Environment(\.waxTypeface) private var typeface
+
+    func body(content: Content) -> some View {
+        if onlyWhenPicked && typeface == .standard {
+            content
+        } else {
+            content.font(typeface.font(spec))
+        }
+    }
+}
+
+private struct WaxTypographyEnvironment: ViewModifier {
+    @ObservedObject var settingsStore: SpotiglassSettingsStore
+    /// Bumped when fonts are installed or removed, so a removed pick falls back to System.
+    @State private var fontSetGeneration = 0
+
+    func body(content: Content) -> some View {
+        let _ = fontSetGeneration
+        let typeface = settingsStore.resolvedTypeface.typeface
+        content
+            .environment(\.waxTypeface, typeface)
+            // System leaves the default alone, so controls keep the sizes macOS gives them.
+            .environment(\.font, typeface == .standard ? nil : typeface.font(.body))
+            .onReceive(NotificationCenter.default.publisher(for: NSFont.fontSetChangedNotification)) { _ in
+                InstalledFontFamilies.invalidate()
+                fontSetGeneration += 1
+            }
+    }
+}
+
+extension SpotiglassSettingsStore {
+    /// The typeface the picked font resolves to now, and the picked family when it is missing.
+    var resolvedTypeface: (typeface: WaxTypeface, missingFamily: String?) {
+        WaxTypeface.resolve(settings.appearance.font, isInstalled: InstalledFontFamilies.contains)
+    }
+}

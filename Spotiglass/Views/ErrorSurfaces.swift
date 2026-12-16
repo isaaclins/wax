@@ -40,7 +40,7 @@ struct ErrorPage<Actions: View>: View {
                 .accessibilityHidden(true)
 
             Text(error.title)
-                .font(.title3.weight(.semibold))
+                .waxFont(.title3.weight(.semibold))
 
             Text(error.message)
                 .foregroundStyle(.secondary)
@@ -121,7 +121,7 @@ struct ErrorBanner: View {
                     .help(message)
                 buttons
             }
-            .font(.caption)
+            .waxFont(.caption)
             .padding(SpotiglassDesign.spacingS)
             .background(.background, in: Capsule())
             .padding(SpotiglassDesign.spacingM)
@@ -189,7 +189,7 @@ struct BannerLine<Actions: View>: View {
                     .buttonStyle(.link)
             }
         }
-        .font(.callout)
+        .waxFont(.callout)
         .accessibilityElement(children: .contain)
     }
 
@@ -241,7 +241,7 @@ struct ErrorToast: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.callout.weight(.medium))
+        .waxFont(.callout.weight(.medium))
         .padding(.horizontal, SpotiglassDesign.spacingM)
         .padding(.vertical, SpotiglassDesign.spacingS)
         .background(.regularMaterial, in: Capsule())

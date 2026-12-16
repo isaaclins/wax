@@ -74,7 +74,7 @@ struct CommandPaletteSettingsView: View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingM) {
             if presentation == .standalone {
                 Text(SpotiglassL10n.string("palette.settings.title"))
-                    .font(.title2.weight(.semibold))
+                    .waxFont(.title2.weight(.semibold))
             }
 
             if let unusable = keymapStore.unusableRowsNotice {
@@ -155,9 +155,9 @@ struct CommandPaletteSettingsView: View {
 
                 VStack(alignment: .leading, spacing: SpotiglassDesign.spacingHalf) {
                     Text(spec.title)
-                        .font(.subheadline.weight(.semibold))
+                        .waxFont(.subheadline.weight(.semibold))
                     Text(spec.subtitle)
-                        .font(.caption)
+                        .waxFont(.caption)
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -184,7 +184,7 @@ struct CommandPaletteSettingsView: View {
                             displayTitle(for: pending.otherCommandID)
                         )
                     )
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.orange)
                     Button(SpotiglassL10n.string("palette.settings.replace")) {
                         do {
@@ -220,7 +220,7 @@ struct CommandPaletteSettingsView: View {
                     usageNote(for: usage),
                     systemImage: "info.circle"
                 )
-                .font(.caption)
+                .waxFont(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.leading, SpotiglassDesign.Layout.iconButtonSize + SpotiglassDesign.spacingM)
@@ -304,7 +304,7 @@ struct CommandPaletteSettingsView: View {
     private var advancedJSONSection: some View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingS) {
             Text(String(format: SpotiglassL10n.string("palette.settings.file"), keymapStore.fileURL.path))
-                .font(.caption)
+                .waxFont(.caption)
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
 
@@ -327,7 +327,7 @@ struct CommandPaletteSettingsView: View {
             // The GUI shortcut controls above apply live; this JSON editor does not,
             // so make the Apply/Revert scope explicit to avoid the ambiguity in #29.
             Text(SpotiglassL10n.string("palette.settings.advanced.applyHint"))
-                .font(.caption)
+                .waxFont(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 

@@ -680,6 +680,7 @@ struct LyricsOverlayLayer: View {
                     .environmentObject(settingsStore)
                     .environment(\.locale, settingsStore.appLocale)
                     .environment(\.spotiglassLocale, settingsStore.appLocale)
+                    .waxTypography(settingsStore)
                     .environment(\.lyricsKeyboardFocus, keyboardFocus)
                     .safeAreaPadding(.bottom, playerBarInset),
                     isActive: immersiveLyricsReady,

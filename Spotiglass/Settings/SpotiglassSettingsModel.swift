@@ -278,6 +278,8 @@ struct AppearanceSettings: Codable, Equatable {
     var lyricsTextSize: LyricsTextSize
     /// Continuous multiplier applied on top of the ``lyricsTextSize`` preset (1.0 = preset as-is).
     var lyricsTextScale: Double
+    /// The font every text in Wax is drawn in (#1206). System is what Wax always used.
+    var font: AppFontChoice
 
     /// The preset and scale combined — what the immersive lyrics view renders with.
     var lyricsTextMetrics: LyricsTextMetrics {
@@ -288,12 +290,14 @@ struct AppearanceSettings: Codable, Equatable {
         language: AppLanguage = AppLanguage.resolvedDefault(),
         colorScheme: AppearanceColorScheme = .system,
         lyricsTextSize: LyricsTextSize = .medium,
-        lyricsTextScale: Double = 1.0
+        lyricsTextScale: Double = 1.0,
+        font: AppFontChoice = .system
     ) {
         self.language = language
         self.colorScheme = colorScheme
         self.lyricsTextSize = lyricsTextSize
         self.lyricsTextScale = Self.clampedLyricsTextScale(lyricsTextScale)
+        self.font = font
     }
 
     /// Backward-compatible and repairable decode for older `settings.json` files.
@@ -330,6 +334,12 @@ struct AppearanceSettings: Codable, Equatable {
                 at: container.codingPath + [CodingKeys.lyricsTextScale],
                 "\(rawScale) is out of range, set to \(lyricsTextScale)")
         }
+        font = container.decodeRepairing(
+            AppFontChoice.self,
+            forKey: .font,
+            default: .system,
+            tracker: tracker
+        )
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
@@ -337,6 +347,7 @@ struct AppearanceSettings: Codable, Equatable {
         case colorScheme
         case lyricsTextSize
         case lyricsTextScale
+        case font
     }
 }
 

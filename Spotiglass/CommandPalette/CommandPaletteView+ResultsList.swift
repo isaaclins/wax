@@ -89,7 +89,7 @@ struct CommandPaletteSectionedListView: View {
         HStack(alignment: .firstTextBaseline, spacing: SpotiglassDesign.spacingS) {
             // Title case, no letter spacing: section headers no longer render in all caps.
             Text(section.displayLabel)
-                .font(.caption.weight(.semibold))
+                .waxFont(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
@@ -197,7 +197,7 @@ struct CommandPaletteResultRowView: View {
                         .lineLimit(1)
                     if item.isExplicit {
                         Text(SpotiglassL10n.string("palette.explicit"))
-                            .font(.caption2.weight(.medium))
+                            .waxFont(.caption2.weight(.medium))
                             .padding(SpotiglassDesign.Layout.badgeInsets)
                             .background(.secondary.opacity(0.15), in: Capsule())
                             .fixedSize(horizontal: true, vertical: false)
@@ -205,7 +205,7 @@ struct CommandPaletteResultRowView: View {
                 }
                 if let subtitle = item.subtitle {
                     Text(subtitle)
-                        .font(.caption)
+                        .waxFont(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -292,7 +292,7 @@ struct CommandPaletteClearRecentsButton: View {
             viewModel.clearRecentSearches()
         }
         .buttonStyle(.plain)
-        .font(.caption)
+        .waxFont(.caption)
         .foregroundStyle(isHovering ? .primary : .secondary)
         .onHover { isHovering = $0 }
         .accessibilityLabel(SpotiglassL10n.string("palette.recentSearches.clear.accessibility"))

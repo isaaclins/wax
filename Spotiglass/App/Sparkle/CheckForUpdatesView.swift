@@ -119,8 +119,10 @@ struct UpdatesSettingsSection: View {
             }
         } header: {
             Text(SpotiglassL10n.string("settings.updates.header"))
+                .waxFontWhenPicked(.headline)
         } footer: {
             Text(SpotiglassL10n.string(viewModel.footerKey))
+                .waxFontWhenPicked(.subheadline)
                 .foregroundStyle(.secondary)
         }
     }

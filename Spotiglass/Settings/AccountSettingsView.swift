@@ -68,6 +68,7 @@ struct AccountSettingsView: View {
             }
         } header: {
             Text(MusicService.spotify.displayName)
+                .waxFontWhenPicked(.headline)
         }
 
         Section {
@@ -80,8 +81,10 @@ struct AccountSettingsView: View {
             }
         } header: {
             Text(SpotiglassL10n.string("settings.account.developerApp"))
+                .waxFontWhenPicked(.headline)
         } footer: {
             Text(SpotiglassL10n.string("settings.account.developerApp.hint"))
+                .waxFontWhenPicked(.subheadline)
                 .foregroundStyle(.secondary)
         }
     }
@@ -159,8 +162,10 @@ struct AccountSettingsView: View {
             }
         } header: {
             Text(SpotiglassL10n.string("settings.account.diagnostics.header"))
+                .waxFontWhenPicked(.headline)
         } footer: {
             Text(SpotiglassL10n.string("settings.account.diagnostics.footer"))
+                .waxFontWhenPicked(.subheadline)
                 .foregroundStyle(.secondary)
         }
     }
@@ -271,8 +276,10 @@ private struct AppleMusicAccountSection: View {
             }
         } header: {
             Text(MusicService.appleMusic.displayName)
+                .waxFontWhenPicked(.headline)
         } footer: {
             Text(SpotiglassL10n.string("settings.account.appleMusic.footer"))
+                .waxFontWhenPicked(.subheadline)
                 .foregroundStyle(.secondary)
         }
         .task {

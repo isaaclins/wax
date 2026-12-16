@@ -464,7 +464,7 @@ struct PlaylistDetailContent: View {
     private var playlistTitle: some View {
         if isEditingDisplayedPlaylistName {
             TextField("", text: $editedPlaylistName)
-                .font(.largeTitle.weight(.semibold))
+                .waxFont(.largeTitle.weight(.semibold))
                 .textFieldStyle(.plain)
                 .lineLimit(2)
                 .focused($isPlaylistNameFocused)
@@ -473,7 +473,7 @@ struct PlaylistDetailContent: View {
                 .onAppear { isPlaylistNameFocused = true }
         } else {
             Text(detail.playlist.localizedTitle(locale: spotiglassLocale))
-                .font(.largeTitle.weight(.semibold))
+                .waxFont(.largeTitle.weight(.semibold))
                 .lineLimit(2)
                 .onTapGesture(count: 2, perform: beginPlaylistNameEditing)
         }
@@ -1083,7 +1083,7 @@ private struct DetailHeaderDescriptionText: View {
                     }
             }
         }
-        .font(.callout)
+        .waxFont(.callout)
         .foregroundStyle(.secondary)
         // Wide enough for a sentence, narrow enough to read in one sweep beside the cover.
         .frame(maxWidth: SpotiglassDesign.Layout.paragraphMaxWidth, alignment: centered ? .center : .leading)

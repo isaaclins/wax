@@ -262,6 +262,7 @@ struct SpotiglassApp: App {
         )
         .environmentObject(authViewModel)
         .spotiglassLanguage(settingsStore)
+        .waxTypography(settingsStore)
     }
 
     private var openSettings: OpenWaxSettingsAction {
@@ -296,6 +297,7 @@ struct SpotiglassApp: App {
                 settingsWindow.prepare { settingsContent }
             }
             .spotiglassLanguage(settingsStore)
+            .waxTypography(settingsStore)
             .modifier(QueuePanelWindowMinSize())
         }
         .windowResizability(.contentMinSize)
@@ -372,6 +374,7 @@ struct SpotiglassApp: App {
                 .environmentObject(settingsStore)
                 .environment(\.likedSongsHub, likedSongsHub)
                 .spotiglassLanguage(settingsStore)
+                .waxTypography(settingsStore)
         }
         .windowStyle(.hiddenTitleBar)
         // Its sizes come from the content (#977): the glass's own edges resize it (#1131), not the

@@ -957,6 +957,23 @@ final class InteractionLatencyProbe {
                 finish: { $0.showMainWindowAgain() }
             ),
             Step(
+                id: "settings.font",
+                title: "Click another font in Settings",
+                prepare: { await $0.showAppearanceSettings() },
+                start: { probe in
+                    guard let control = probe.settingsFontSegments(),
+                        let store = SpotiglassL10n.settingsStore
+                    else { return nil }
+                    let target: AppFontChoice = store.settings.appearance.font == .serif ? .system : .serif
+                    guard let index = AppFontChoice.presets.firstIndex(of: target) else { return nil }
+                    probe.click(segment: index, of: control)
+                    // Shown once every window draws from the new font (#1206).
+                    return { store.settings.appearance.font == target }
+                },
+                finish: { $0.showMainWindowAgain() },
+                done: { _ in SpotiglassL10n.settingsStore?.update { $0.appearance.font = .system } }
+            ),
+            Step(
                 id: "settings.shortcut",
                 title: "Press a new shortcut in Settings' Keyboard page",
                 // Untimed: the field is clicked and records, as when you click it to change it.
@@ -2270,6 +2287,15 @@ final class InteractionLatencyProbe {
             colorScheme
             ? AppearanceColorScheme.allCases.map(\.displayName)
             : AppLanguage.allCases.map(\.nativeDisplayName)
+        return views(in: settingsWindow?.contentView) { view in
+            guard let control = view as? NSSegmentedControl, control.segmentCount == names.count else { return false }
+            return (0..<control.segmentCount).map { control.label(forSegment: $0) ?? "" } == names
+        }.first as? NSSegmentedControl
+    }
+
+    /// Settings' Font switch (System, Rounded, Serif, Mono) on the Appearance page (#1206).
+    private func settingsFontSegments() -> NSSegmentedControl? {
+        let names = AppFontChoice.presets.map(\.displayName)
         return views(in: settingsWindow?.contentView) { view in
             guard let control = view as? NSSegmentedControl, control.segmentCount == names.count else { return false }
             return (0..<control.segmentCount).map { control.label(forSegment: $0) ?? "" } == names

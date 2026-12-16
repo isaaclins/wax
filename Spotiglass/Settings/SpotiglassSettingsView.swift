@@ -213,7 +213,7 @@ struct SpotiglassSettingsView: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
             Text(SpotiglassL10n.string("settings.search.noResults"))
-                .font(.callout)
+                .waxFont(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
@@ -252,9 +252,9 @@ struct SpotiglassSettingsView: View {
                 .symbolRenderingMode(.palette)
             VStack(alignment: .leading, spacing: 0) {
                 Text(SpotiglassL10n.string("settings.account.maintainer"))
-                    .font(.callout.weight(.semibold))
+                    .waxFont(.callout.weight(.semibold))
                 Text(SpotiglassL10n.string("settings.account.section"))
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
@@ -375,7 +375,7 @@ struct SpotiglassSettingsView: View {
                 .shadow(color: active.iconAccent.opacity(0.35), radius: SpotiglassDesign.spacingXS, x: 0, y: 2)
 
             L10nText(active.localizationKey, locale: settingsStore.appLocale)
-                .font(.title2.weight(.semibold))
+                .waxFont(.title2.weight(.semibold))
             Spacer()
         }
         .padding(.horizontal, SpotiglassDesign.spacingL)
@@ -440,14 +440,14 @@ struct SettingsSidebarRow: View {
                 )
 
             L10nText(section.localizationKey, locale: settingsStore.appLocale)
-                .font(.body)
+                .waxFont(.body)
                 .foregroundStyle(.primary)
 
             Spacer(minLength: 0)
 
             if let badge = pillBadge {
                 Text(badge)
-                    .font(.caption2.weight(.semibold))
+                    .waxFont(.caption2.weight(.semibold))
                     .padding(.horizontal, SpotiglassDesign.spacingXS)
                     .background(
                         Capsule().fill(section.iconAccent.opacity(0.18))

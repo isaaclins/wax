@@ -211,7 +211,7 @@ extension PlaybackControlsView {
                         systemImage: viewModel.trayOutputSymbolName
                     )
                     .labelStyle(.iconOnly)
-                    .font(.body.weight(.medium))
+                    .waxFont(.body.weight(.medium))
                     .foregroundStyle(.primary)
                 }
                 .frame(width: SpotiglassDesign.Layout.iconButtonSize, height: SpotiglassDesign.Layout.iconButtonSize)

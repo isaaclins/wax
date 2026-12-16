@@ -214,6 +214,7 @@
 		EFT000000000000000000001 /* EqualizerForwardingTargetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFT000000000000000000002 /* EqualizerForwardingTargetTests.swift */; };
 		EQR000000000000000000001 /* EqualizerSettingsRowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EQR000000000000000000002 /* EqualizerSettingsRowTests.swift */; };
 		F60000000000000000000001 /* SpotiglassDesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = F60000000000000000000011 /* SpotiglassDesignSystem.swift */; };
+		F1206000000000000000000A /* WaxTypography.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1206000000000000000000B /* WaxTypography.swift */; };
 		F60000000000000000000002 /* SpotiglassComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = F60000000000000000000012 /* SpotiglassComponents.swift */; };
 		SRC000000000000000000001E /* MediaBadges.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC000000000000000008001E /* MediaBadges.swift */; };
 		FA00000000000000000000001 /* ArtworkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA00000000000000000000011 /* ArtworkView.swift */; };
@@ -348,6 +349,7 @@
 		TST00000000000000000000D9 /* PlaylistBrowserPlaybackHelpersTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000100D9 /* PlaylistBrowserPlaybackHelpersTests.swift */; };
 		TST00000000000000000000DA /* HiddenPlaybackWebViewConfigurationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000100DA /* HiddenPlaybackWebViewConfigurationTests.swift */; };
 		TST00000000000000000000DB /* AppearanceSettingsViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000100DB /* AppearanceSettingsViewTests.swift */; };
+		F1206000000000000000000C /* WaxTypographyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1206000000000000000000D /* WaxTypographyTests.swift */; };
 		TST00000000000000000000DC /* AccountSettingsViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000100DC /* AccountSettingsViewTests.swift */; };
 		15D23789C4F82C5741290378 /* AppBundleMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E49E8058C2543F152AB95A /* AppBundleMigration.swift */; };
 		1F1DBD633189E4B7894A7B91 /* AppBundleMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF8BCE6974FBAEFF3B42B50A /* AppBundleMigrationTests.swift */; };
@@ -789,6 +791,7 @@
 		EFT000000000000000000002 /* EqualizerForwardingTargetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerForwardingTargetTests.swift; sourceTree = "<group>"; };
 		EQR000000000000000000002 /* EqualizerSettingsRowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerSettingsRowTests.swift; sourceTree = "<group>"; };
 		F60000000000000000000011 /* SpotiglassDesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotiglassDesignSystem.swift; sourceTree = "<group>"; };
+		F1206000000000000000000B /* WaxTypography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaxTypography.swift; sourceTree = "<group>"; };
 		F60000000000000000000012 /* SpotiglassComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotiglassComponents.swift; sourceTree = "<group>"; };
 		SRC000000000000000008001E /* MediaBadges.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaBadges.swift; sourceTree = "<group>"; };
 		FA00000000000000000000011 /* ArtworkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtworkView.swift; sourceTree = "<group>"; };
@@ -992,6 +995,7 @@
 		TST00000000000000000100D9 /* PlaylistBrowserPlaybackHelpersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistBrowserPlaybackHelpersTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000100DA /* HiddenPlaybackWebViewConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HiddenPlaybackWebViewConfigurationTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000100DB /* AppearanceSettingsViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceSettingsViewTests.swift; sourceTree = "<group>"; };
+		F1206000000000000000000D /* WaxTypographyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaxTypographyTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000100DC /* AccountSettingsViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSettingsViewTests.swift; sourceTree = "<group>"; };
 		A7E49E8058C2543F152AB95A /* AppBundleMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppBundleMigration.swift; sourceTree = "<group>"; };
 		DF8BCE6974FBAEFF3B42B50A /* AppBundleMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppBundleMigrationTests.swift; sourceTree = "<group>"; };
@@ -1213,6 +1217,7 @@
 				SRC00000000000000000800C1 /* MusicServiceSwitcher.swift */,
 				SRC0000000000000000080035 /* AppleMusicBrowserRoot.swift */,
 				F60000000000000000000011 /* SpotiglassDesignSystem.swift */,
+				F1206000000000000000000B /* WaxTypography.swift */,
 				F60000000000000000000012 /* SpotiglassComponents.swift */,
 				SRC000000000000000008001E /* MediaBadges.swift */,
 				FA00000000000000000000011 /* ArtworkView.swift */,
@@ -1521,6 +1526,7 @@
 				TST00000000000000000100DC /* AccountSettingsViewTests.swift */,
 				DF8BCE6974FBAEFF3B42B50A /* AppBundleMigrationTests.swift */,
 				TST00000000000000000100DB /* AppearanceSettingsViewTests.swift */,
+				F1206000000000000000000D /* WaxTypographyTests.swift */,
 				TST00000000000000000100DA /* HiddenPlaybackWebViewConfigurationTests.swift */,
 				TST00000000000000000100D9 /* PlaylistBrowserPlaybackHelpersTests.swift */,
 				TST00000000000000000100D8 /* PlaylistBrowserWidthPolicyTests.swift */,
@@ -2252,6 +2258,7 @@
 				E50000000000000000000042 /* MacDefaultAudioOutputNameProvider.swift in Sources */,
 				E50000000000000000000048 /* MacAudioOutputHardware.swift in Sources */,
 				F60000000000000000000001 /* SpotiglassDesignSystem.swift in Sources */,
+				F1206000000000000000000A /* WaxTypography.swift in Sources */,
 				F60000000000000000000002 /* SpotiglassComponents.swift in Sources */,
 				SRC000000000000000000001E /* MediaBadges.swift in Sources */,
 				FA00000000000000000000001 /* ArtworkView.swift in Sources */,
@@ -2490,6 +2497,7 @@
 				1F1DBD633189E4B7894A7B91 /* AppBundleMigrationTests.swift in Sources */,
 				728E7A132FEAA80B00FB3C01 /* PlaylistBrowserHomeFeedTests.swift in Sources */,
 				TST00000000000000000000DB /* AppearanceSettingsViewTests.swift in Sources */,
+				F1206000000000000000000C /* WaxTypographyTests.swift in Sources */,
 				TST00000000000000000000DA /* HiddenPlaybackWebViewConfigurationTests.swift in Sources */,
 				TST00000000000000000000D9 /* PlaylistBrowserPlaybackHelpersTests.swift in Sources */,
 				TST00000000000000000000D8 /* PlaylistBrowserWidthPolicyTests.swift in Sources */,

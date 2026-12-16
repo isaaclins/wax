@@ -97,7 +97,7 @@ struct CatalogSearchView: View {
                 text: $searchViewModel.query
             )
             .textFieldStyle(.plain)
-            .font(.title3)
+            .waxFont(.title3)
             .focused($isQueryFieldFocused)
             .onChange(of: searchViewModel.query) { _, _ in
                 searchViewModel.queryDidChange()
@@ -401,13 +401,13 @@ struct CatalogSearchArtistCard: View {
                     .clipShape(Circle())
                 // The same link look as the album and playlist cards' titles (#478).
                 Text(artist.name)
-                    .font(.subheadline.weight(.semibold))
+                    .waxFont(.subheadline.weight(.semibold))
                     .lineLimit(1)
                     .underline(isNameHovered)
                     .onHover { isNameHovered = $0 }
                     .pointerStyle(.link)
                 Text(SpotiglassL10n.string("browser.palette.subtitle.artist"))
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
