@@ -47,6 +47,74 @@ final class SettingsShellViewsTests: XCTestCase {
         XCTAssertThrowsError(try controller.rootView.inspect().find(text: "Appearance"))
     }
 
+    /// The account row at the top of Settings showed one fixed name to everyone who used Wax
+    /// (#1203). It now shows the name of the account that is signed in, and only "Account" when
+    /// nobody is; it is a row of the sidebar list, so it gets that list's selection.
+    func testAccountRowShowsTheSignedInAccountsNameAndNeverAFixedOne() async throws {
+        let store = try ViewTestHost.makeSettingsStore()
+        try store.mutate { $0.appearance.language = .english }
+        let manager = CommandPaletteManager()
+        let auth = AuthViewModel(
+            settings: SpotifyAuthSettings(defaults: makeEphemeralDefaults()),
+            refreshTokenStore: MemoryOnlyRefreshTokenStore(),
+            initialState: .signedOut
+        )
+        let services = MusicServiceStore(
+            storage: InMemoryMusicServiceSelectionStorage(services: [.spotify, .appleMusic], active: .appleMusic)
+        )
+        let appleMusic = AppleMusicSession(authorization: ScreenshotAppleMusicAuthorization())
+        await appleMusic.refresh()
+        XCTAssertEqual(appleMusic.state, .authorized)
+        var asked: [MusicService] = []
+        let model = SettingsAccountModel(auth: auth, services: services, appleMusic: appleMusic) { service in
+            asked.append(service)
+            return "Ana Example"
+        }
+
+        // In the sidebar it is a row of the list, so it gets the list's selection and arrow keys.
+        let settings = SpotiglassSettingsView(
+            keymapStore: manager.keymapStore,
+            settingsStore: store,
+            equalizerEngine: AudioEqualizerEngine(),
+            serviceStore: services,
+            appleMusicSession: appleMusic,
+            accountModel: model
+        )
+        .environmentObject(auth)
+        ViewTestHost.host(settings, size: CGSize(width: 760, height: 520))
+        XCTAssertNoThrow(
+            try settings.inspect().find(ViewType.List.self).find(SettingsAccountRow.self),
+            "the account row is a row of the sidebar list")
+        XCTAssertThrowsError(try settings.inspect().find(text: "Isaac Lins"), "no name written into the app")
+
+        // Showing the row asks the signed-in service for the name.
+        model.start()
+        await waitUntil("the name loaded", changes: model.objectWillChange) { model.name == "Ana Example" }
+        XCTAssertEqual(asked, [.appleMusic])
+        let named = SettingsAccountRow(name: model.name).environment(\.spotiglassLocale, Locale(identifier: "en"))
+        ViewTestHost.host(named)
+        XCTAssertNoThrow(try named.inspect().find(text: "Ana Example"))
+        XCTAssertNoThrow(try named.inspect().find(text: "Account"))
+
+        // Spotify is not signed in: the row says "Account" and no one's name, and asks nobody.
+        XCTAssertTrue(services.activate(.spotify))
+        await waitUntil("the name went", changes: model.objectWillChange) { model.name == nil }
+        XCTAssertEqual(model.account, SettingsAccount(service: .spotify, isSignedIn: false))
+        XCTAssertEqual(asked, [.appleMusic], "no name is asked for while nobody is signed in")
+        let unnamed = SettingsAccountRow(name: model.name).environment(\.spotiglassLocale, Locale(identifier: "en"))
+        ViewTestHost.host(unnamed)
+        XCTAssertNoThrow(try unnamed.inspect().find(text: "Account"))
+        XCTAssertThrowsError(try unnamed.inspect().find(text: "Ana Example"))
+        XCTAssertThrowsError(try unnamed.inspect().find(text: "Isaac Lins"))
+    }
+
+    func testAccountRowName() {
+        XCTAssertEqual(SettingsAccount.shownName("  Ana  ", isSignedIn: true), "Ana")
+        XCTAssertNil(SettingsAccount.shownName("Ana", isSignedIn: false))
+        XCTAssertNil(SettingsAccount.shownName(" ", isSignedIn: true))
+        XCTAssertNil(SettingsAccount.shownName(nil, isSignedIn: true))
+    }
+
     /// The Settings window must expose its native navigation shell (#23
     /// regression): AppKit autosaves the split view's collapsed flag, so the
     /// production shell binds column visibility explicitly instead of inheriting

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Sparkle
 import SwiftUI
 
@@ -91,6 +92,8 @@ struct SpotiglassSettingsView: View {
     var appleMusicSession: AppleMusicSession? = nil
     /// Settings › Account › Updates turns automatic installs on and off (#435).
     var updater: SPUUpdater? = nil
+    /// Whose account the row at the top of the sidebar names (#1203).
+    var accountModel: SettingsAccountModel? = nil
 
     @State private var section: SpotiglassSettingsSection? = .equalizer
     @State private var searchText: String = ""
@@ -113,26 +116,16 @@ struct SpotiglassSettingsView: View {
         return SpotiglassSettingsSection.allCases.filter { $0.matches(searchQuery: searchQuery) }
     }
 
-    /// Sidebar rows. Account is reached through the profile card, so it is not
-    /// repeated as a nav row (#30).
+    /// Sidebar rows that match the search, in sidebar order.
     private var navigationSections: [SpotiglassSettingsSection] {
-        visibleSections.filter(Self.isSidebarRow)
+        Self.sidebarRows.filter(visibleSections.contains)
     }
 
-    static func isSidebarRow(_ section: SpotiglassSettingsSection) -> Bool {
-        section != .account
-    }
-
-    /// The sidebar's rows, in order, while nothing is searched.
+    /// The sidebar's rows, in order, while nothing is searched. Account comes first, as the
+    /// account row heads macOS System Settings: a row of the list like the others, so it gets
+    /// the list's selection, arrow keys and VoiceOver (#1203).
     static var sidebarRows: [SpotiglassSettingsSection] {
-        SpotiglassSettingsSection.allCases.filter(isSidebarRow)
-    }
-
-    /// The profile card doubles as the Account entry, so hide it while searching
-    /// unless Account itself matches — otherwise it survives a filter it does
-    /// not match (#52).
-    private var showsProfileChip: Bool {
-        !isSearching || visibleSections.contains(.account)
+        [.account] + SpotiglassSettingsSection.allCases.filter { $0 != .account }
     }
 
     var body: some View {
@@ -166,21 +159,20 @@ struct SpotiglassSettingsView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if showsProfileChip {
-                profileChip
-                    .padding(.horizontal, SpotiglassDesign.spacingM)
-                    .padding(.top, SpotiglassDesign.spacingM)
-                    .padding(.bottom, SpotiglassDesign.spacingS)
-            }
-
             if isSearching, visibleSections.isEmpty {
                 noSearchResults
             } else {
                 List(selection: $section) {
                     ForEach(navigationSections) { sec in
-                        SettingsSidebarRow(section: sec, settingsStore: settingsStore)
-                            .tag(sec)
-                            .listRowSeparator(.hidden)
+                        Group {
+                            if sec == .account {
+                                settingsAccountSidebarRow(accountModel)
+                            } else {
+                                SettingsSidebarRow(section: sec, settingsStore: settingsStore)
+                            }
+                        }
+                        .tag(sec)
+                        .listRowSeparator(.hidden)
                     }
                 }
                 .listStyle(.sidebar)
@@ -219,57 +211,6 @@ struct SpotiglassSettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, SpotiglassDesign.spacingM)
-    }
-
-    /// Account is deliberately kept out of the navigation list, so this chip is
-    /// its only direct entry point. It has to be a real button, or the pane that
-    /// holds sign-out and the client ID is unreachable without a mouse and reads
-    /// as two unrelated strings to VoiceOver (#120, #125).
-    private var profileChip: some View {
-        Button {
-            section = .account
-        } label: {
-            profileChipLabel
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            SpotiglassL10n.string("settings.account.maintainer")
-                + SpotiglassL10n.string("common.comma")
-                + SpotiglassL10n.string("settings.account.section")
-        )
-    }
-
-    private var profileChipLabel: some View {
-        HStack(spacing: SpotiglassDesign.spacingS) {
-            Image(systemName: "person.crop.circle.fill")
-                .resizable()
-                .frame(
-                    width: SpotiglassDesign.settingsProfileAvatarSize,
-                    height: SpotiglassDesign.settingsProfileAvatarSize
-                )
-                .foregroundStyle(.tint, .quaternary)
-                .symbolRenderingMode(.palette)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(SpotiglassL10n.string("settings.account.maintainer"))
-                    .font(.callout.weight(.semibold))
-                Text(SpotiglassL10n.string("settings.account.section"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, SpotiglassDesign.spacingS)
-        .padding(.vertical, SpotiglassDesign.spacingXS)
-        .spotiglassSurface(
-            corner: .s,
-            fill: .quaternary.opacity(0.35),
-            stroke: .clear,
-            strokeWidth: 0
-        )
-        // Ahead of the button wrapper, so the whole padded chip is the hit area
-        // rather than just the text and glyph.
-        .contentShape(Rectangle())
     }
 
     // MARK: - Detail (right pane)
@@ -413,7 +354,7 @@ extension View {
 }
 
 /// Sidebar row matching macOS Tahoe System Settings style: a tinted square
-/// icon tile, the section title, and an optional pill badge on the right.
+/// icon tile and the section title.
 struct SettingsSidebarRow: View {
     let section: SpotiglassSettingsSection
     @ObservedObject var settingsStore: SpotiglassSettingsStore
@@ -444,26 +385,163 @@ struct SettingsSidebarRow: View {
                 .foregroundStyle(.primary)
 
             Spacer(minLength: 0)
+        }
+    }
+}
 
-            if let badge = pillBadge {
-                Text(badge)
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, SpotiglassDesign.spacingXS)
-                    .background(
-                        Capsule().fill(section.iconAccent.opacity(0.18))
-                    )
-                    .foregroundStyle(section.iconAccent)
+/// Which service the account row speaks for and whether anyone is signed in to it.
+struct SettingsAccount: Equatable {
+    var service: MusicService?
+    var isSignedIn: Bool
+
+    /// Follows the active service and its sign-in, so the row changes with a switch or a
+    /// sign-out while Settings stays open.
+    @MainActor
+    static func publisher(
+        auth: AuthViewModel,
+        services: MusicServiceStore?,
+        appleMusic: AppleMusicSession?
+    ) -> AnyPublisher<SettingsAccount, Never> {
+        let active: AnyPublisher<MusicService?, Never> =
+            services?.$active.eraseToAnyPublisher() ?? Just(nil).eraseToAnyPublisher()
+        let appleMusicState: AnyPublisher<AppleMusicSession.State, Never> =
+            appleMusic?.$state.eraseToAnyPublisher() ?? Just(.needsPermission).eraseToAnyPublisher()
+        return auth.$state.combineLatest(active, appleMusicState)
+            .map { spotifyState, service, appleMusicState in
+                SettingsAccount(
+                    service: service,
+                    isSignedIn: SpotiglassApp.menuIsSignedIn(
+                        service: service, spotifyState: spotifyState, appleMusicState: appleMusicState)
+                )
             }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
+    }
+
+    /// The name above "Account": the signed-in account's own, never one written into the app.
+    /// Nobody signed in, or no name to show, leaves "Account" alone (#1203).
+    static func shownName(_ name: String?, isSignedIn: Bool) -> String? {
+        guard isSignedIn, let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty
+        else { return nil }
+        return name
+    }
+}
+
+/// The account row's text: whose account is signed in, with that account's own name once it has
+/// loaded. One for the app; the name is first asked for when Settings shows the row (#1203).
+@MainActor
+final class SettingsAccountModel: ObservableObject {
+    @Published private(set) var account: SettingsAccount
+    @Published private(set) var loadedName: String?
+    private let loadName: @MainActor (MusicService) async -> String?
+    private var changes: AnyCancellable?
+    private var loading: Task<Void, Never>?
+    private let source: AnyPublisher<SettingsAccount, Never>
+
+    init(
+        auth: AuthViewModel,
+        services: MusicServiceStore?,
+        appleMusic: AppleMusicSession?,
+        loadName: @escaping @MainActor (MusicService) async -> String?
+    ) {
+        self.loadName = loadName
+        source = SettingsAccount.publisher(auth: auth, services: services, appleMusic: appleMusic)
+        account = SettingsAccount(
+            service: services?.active,
+            isSignedIn: SpotiglassApp.menuIsSignedIn(
+                service: services?.active, spotifyState: auth.state,
+                appleMusicState: appleMusic?.state ?? .needsPermission)
+        )
+    }
+
+    /// The name shown above "Account", or nil for "Account" alone.
+    var name: String? {
+        SettingsAccount.shownName(loadedName, isSignedIn: account.isSignedIn)
+    }
+
+    /// Starts following the account; Settings calls it when the row shows. Nothing is asked of a
+    /// service before that.
+    func start() {
+        guard changes == nil else { return }
+        changes = source.sink { [weak self] account in
+            guard let self else { return }
+            let changed = account != self.account
+            self.account = account
+            if changed || self.loading == nil { self.load() }
         }
     }
 
-    /// Short status badge shown on the right of a sidebar row. Only the
-    /// account row uses one for now — extend per-section as state becomes
-    /// available without re-architecting the row.
-    private var pillBadge: String? {
-        switch section {
-        case .account: return "Live"
-        default: return nil
+    private func load() {
+        loading?.cancel()
+        loadedName = nil
+        guard account.isSignedIn, let service = account.service else {
+            loading = Task {}
+            return
         }
+        let load = loadName
+        loading = Task { [weak self] in
+            let name = await load(service)
+            guard !Task.isCancelled, let self, self.account.service == service else { return }
+            self.loadedName = name
+        }
+    }
+}
+
+/// Keeps the row current with the app's account model; with none (previews, tests) it reads
+/// "Account" alone.
+private struct SettingsAccountSidebarRow: View {
+    @ObservedObject var model: SettingsAccountModel
+
+    var body: some View {
+        SettingsAccountRow(name: model.name)
+            .onAppear { model.start() }
+    }
+}
+
+/// The account row at the top of Settings' sidebar, like the one at the top of macOS System
+/// Settings: a round neutral picture, the signed-in account's name and "Account" under it. No
+/// box of its own; the list draws the same selection on it as on every other row (#1203).
+struct SettingsAccountRow: View {
+    let name: String?
+
+    var body: some View {
+        HStack(spacing: SpotiglassDesign.spacingS) {
+            Image(systemName: "person.crop.circle.fill")
+                .resizable()
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, Color(nsColor: .systemGray))
+                .frame(
+                    width: SpotiglassDesign.settingsProfileAvatarSize,
+                    height: SpotiglassDesign.settingsProfileAvatarSize
+                )
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                if let name {
+                    Text(name)
+                        .font(.body.weight(.semibold))
+                        .lineLimit(1)
+                    L10nText("settings.account.section")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    L10nText("settings.account.section")
+                        .font(.body.weight(.semibold))
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        // Its texts stay the row's own, as on every other row: VoiceOver reads the name and
+        // "Account", and the click log names the row by them (#1191).
+        .padding(.vertical, SpotiglassDesign.spacingXXS)
+    }
+}
+
+/// The sidebar's account row for `model`, or "Account" alone without one.
+@MainActor @ViewBuilder
+func settingsAccountSidebarRow(_ model: SettingsAccountModel?) -> some View {
+    if let model {
+        SettingsAccountSidebarRow(model: model)
+    } else {
+        SettingsAccountRow(name: nil)
     }
 }

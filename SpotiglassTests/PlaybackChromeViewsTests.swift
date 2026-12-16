@@ -82,6 +82,32 @@ final class PlaybackChromeViewsTests: XCTestCase {
         XCTAssertNoThrow(try view.inspect().find(viewWithAccessibilityLabel: "Lyrics"))
     }
 
+    /// The output button sat in a grey circle, and the system's bordered menu drew a rounded box
+    /// around that circle, while every button beside it is its icon alone (#1203). Its label is
+    /// the icon only, with no shape behind it, and the menu is drawn as a plain button, which
+    /// draws no box.
+    func testOutputButtonIsItsIconAloneLikeItsNeighbours() throws {
+        let playback = makePlayingPlayback()
+        let view = PlaybackControlsView(
+            viewModel: playback,
+            isLyricsPresented: .constant(false),
+            openArtist: { _ in }
+        )
+
+        ViewTestHost.host(view, size: CGSize(width: 900, height: 120))
+        let menu = try view.inspect().find(ViewType.Menu.self) {
+            (try? $0.accessibilityLabel().string()) == SpotiglassL10n.string("playback.controls.device")
+        }
+        let label = try menu.labelView()
+        XCTAssertNoThrow(try label.find(ViewType.Label.self), "the output icon is still shown")
+        let square = CGRect(x: 0, y: 0, width: 28, height: 28)
+        XCTAssertTrue(
+            label.findAll(ViewType.Shape.self).allSatisfy { (try? $0.path(in: square)) != Circle().path(in: square) },
+            "no circle behind the icon")
+        XCTAssertTrue(try menu.menuStyle() is ButtonMenuStyle, "drawn as a button, not a pop-up menu")
+        XCTAssertTrue(try menu.buttonStyle() is PlainButtonStyle, "a plain button: no box at rest")
+    }
+
     /// The bug (#355) was a near-transparent overlay swallowing clicks before
     /// they reached the native button. The guard is an alpha assertion, not a
     /// synthesized event: synthetic `NSEvent`s need a real key window on screen

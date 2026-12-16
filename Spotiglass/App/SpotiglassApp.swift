@@ -39,6 +39,8 @@ struct SpotiglassApp: App {
     /// The added services and the one on screen (#373), shared by every window, the menu bar
     /// and Settings.
     @StateObject private var serviceStore: MusicServiceStore
+    /// Whose account Settings' account row names (#1203).
+    @StateObject private var settingsAccount: SettingsAccountModel
     /// The language the menu titles and the pop-out window's title are built in.
     private var appLocale: Locale {
         settingsStore.appLocale
@@ -102,10 +104,9 @@ struct SpotiglassApp: App {
         _authViewModel = StateObject(wrappedValue: authVM)
         // Screenshot mode's Apple Music is a stand-in that needs no account (#805).
         let standIn = ScreenshotAppleMusic.isActive
-        _appleMusicSession = StateObject(
-            wrappedValue: standIn
-                ? AppleMusicSession(authorization: ScreenshotAppleMusicAuthorization()) : AppleMusicSession()
-        )
+        let appleMusic =
+            standIn ? AppleMusicSession(authorization: ScreenshotAppleMusicAuthorization()) : AppleMusicSession()
+        _appleMusicSession = StateObject(wrappedValue: appleMusic)
         let services = MusicServiceStore.live()
         services.followSpotifySignIn(authVM.$state)
         services.followSpotifyAccountSwitches(authVM.$spotifyAccountSwitches)
@@ -113,6 +114,12 @@ struct SpotiglassApp: App {
         // works when the old token has run out (#861).
         authVM.knownSpotifyAccountID = { [weak services] in services?.lastPinnedUserID[.spotify] }
         _serviceStore = StateObject(wrappedValue: services)
+        _settingsAccount = StateObject(
+            wrappedValue: SettingsAccountModel(auth: authVM, services: services, appleMusic: appleMusic) {
+                [weak authVM] service in
+                guard let authVM else { return nil }
+                return await Self.accountName(for: service, auth: authVM)
+            })
         let makeAppleMusicCatalog = Self.appleMusicCatalog
         let likedSongs = LikedSongsHub { [weak authVM] service in
             switch service {
@@ -258,10 +265,31 @@ struct SpotiglassApp: App {
             },
             serviceStore: serviceStore,
             appleMusicSession: appleMusicSession,
-            updater: sparkleUpdater.updater
+            updater: sparkleUpdater.updater,
+            accountModel: settingsAccount
         )
         .environmentObject(authViewModel)
         .spotiglassLanguage(settingsStore)
+    }
+
+    /// The name Settings' account row shows for the signed-in account (#1203). Spotify gives the
+    /// profile's display name. MusicKit gives no name for the Apple Account, and Music plays with
+    /// the Apple Account of the Mac's user, so Apple Music shows that user's full name, the way the
+    /// account row at the top of System Settings does.
+    @MainActor
+    static func accountName(for service: MusicService, auth: AuthViewModel) async -> String? {
+        switch service {
+        case .spotify:
+            // try?: without the profile the row says "Account" alone, which is still true.
+            return try? await SpotifyAPIClient(tokenProvider: auth, getResponseCache: .shared)
+                .currentUserProfile().displayName
+        case .appleMusic:
+            if ScreenshotAppleMusic.isActive {
+                // try?: the stand-in's profile is in memory and never fails.
+                return try? await ScreenshotAppleMusicLibrary().currentUserProfile().displayName
+            }
+            return NSFullUserName()
+        }
     }
 
     private var openSettings: OpenWaxSettingsAction {

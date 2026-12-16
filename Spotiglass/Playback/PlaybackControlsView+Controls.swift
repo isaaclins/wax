@@ -203,19 +203,19 @@ extension PlaybackControlsView {
                     }
                 }
             } label: {
-                ZStack {
-                    Circle()
-                        .fill(Color.primary.opacity(0.08))
-                    Label(
-                        SpotiglassL10n.string("playback.controls.device"),
-                        systemImage: viewModel.trayOutputSymbolName
-                    )
-                    .labelStyle(.iconOnly)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(.primary)
-                }
+                // The icon alone, like Lyrics beside it (#1203): no circle, and the plain style
+                // below keeps the system's menu box off it, so it is never one shape in another.
+                Label(
+                    SpotiglassL10n.string("playback.controls.device"),
+                    systemImage: viewModel.trayOutputSymbolName
+                )
+                .labelStyle(.iconOnly)
+                .foregroundStyle(.secondary)
                 .frame(width: SpotiglassDesign.Layout.iconButtonSize, height: SpotiglassDesign.Layout.iconButtonSize)
+                .contentShape(Rectangle())
             }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .disabled(!hasReadyDevice)
             .opacity(hasReadyDevice ? 1 : 0.45)
