@@ -161,12 +161,13 @@ struct EqualizerSettingsView: View {
             SpotiglassL10n.string("settings.eq.target.label"),
             selection: forwardingTargetBinding
         ) {
-            Text(SpotiglassL10n.string("settings.eq.target.auto")).tag(Optional<String>.none)
+            Text(SpotiglassL10n.string("settings.eq.target.auto")).waxFontWhenPicked(.body).tag(Optional<String>.none)
             ForEach(devices, id: \.id) { device in
-                Text(device.name).tag(Optional(device.uid))
+                Text(device.name).waxFontWhenPicked(.body).tag(Optional(device.uid))
             }
             if let unavailableSavedUID {
                 Text(SpotiglassL10n.string("settings.eq.target.unavailable"))
+                    .waxFontWhenPicked(.body)
                     .tag(Optional(unavailableSavedUID))
             }
         }
@@ -267,29 +268,30 @@ struct EqualizerSettingsView: View {
             Picker(SpotiglassL10n.string("settings.eq.preset.label"), selection: presetBinding) {
                 Section(SpotiglassL10n.string("settings.eq.preset.builtin")) {
                     ForEach(EqualizerPreset.builtIns) { preset in
-                        Text(preset.name).tag(Optional(preset.name))
+                        Text(preset.name).waxFontWhenPicked(.body).tag(Optional(preset.name))
                     }
                 }
                 if !equalizer.userPresets.isEmpty {
                     Section(SpotiglassL10n.string("settings.eq.preset.saved")) {
                         ForEach(equalizer.userPresets) { preset in
-                            Text(preset.name).tag(Optional(preset.name))
+                            Text(preset.name).waxFontWhenPicked(.body).tag(Optional(preset.name))
                         }
                     }
                 }
                 Text(SpotiglassL10n.string("settings.eq.preset.custom"))
+                    .waxFontWhenPicked(.body)
                     .tag(Optional<String>.none)
             }
             .labelsHidden()
             .frame(maxWidth: SpotiglassDesign.Layout.pickerMaxWidth)
 
-            Button(SpotiglassL10n.string("settings.eq.preset.save")) {
+            Button(waxTitle: SpotiglassL10n.string("settings.eq.preset.save")) {
                 pendingSavePresetName = ""
                 saveSheetError = nil
                 isPresentingSaveSheet = true
             }
 
-            Button(SpotiglassL10n.string("settings.eq.preset.delete"), role: .destructive) {
+            Button(waxTitle: SpotiglassL10n.string("settings.eq.preset.delete"), role: .destructive) {
                 deleteActiveUserPreset()
             }
             .disabled(!isActivePresetUserDefined)
@@ -343,7 +345,7 @@ struct EqualizerSettingsView: View {
 
     private var footerActions: some View {
         HStack(spacing: SpotiglassDesign.spacingS) {
-            Button(SpotiglassL10n.string("settings.eq.reset")) {
+            Button(waxTitle: SpotiglassL10n.string("settings.eq.reset")) {
                 applyPreset(EqualizerPreset.flat)
             }
 
@@ -355,7 +357,7 @@ struct EqualizerSettingsView: View {
     /// restart pauses every app's sound for a moment.
     private var driverRemovalRow: some View {
         HStack(spacing: SpotiglassDesign.spacingS) {
-            Button(SpotiglassL10n.string("settings.eq.removeDriver")) {
+            Button(waxTitle: SpotiglassL10n.string("settings.eq.removeDriver")) {
                 isConfirmingDriverRemoval = true
             }
             .disabled(engine.isRemovingDriver || !engine.isDriverPresent)
@@ -707,8 +709,9 @@ private struct SavePresetSheet: View {
 
             HStack {
                 Spacer()
-                Button(SpotiglassL10n.string("settings.eq.savePreset.cancel"), role: .cancel, action: onCancel)
-                Button(SpotiglassL10n.string("settings.eq.savePreset.save")) { onSave(name) }
+                Button(
+                    waxTitle: SpotiglassL10n.string("settings.eq.savePreset.cancel"), role: .cancel, action: onCancel)
+                Button(waxTitle: SpotiglassL10n.string("settings.eq.savePreset.save")) { onSave(name) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }

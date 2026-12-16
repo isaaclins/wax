@@ -82,34 +82,29 @@ final class WaxTypographyTests: XCTestCase {
     func testSwitchingTheFontRedrawsTextInPlace() throws {
         let store = try ViewTestHost.makeSettingsStore()
         let sample = "Midnight City Night Drive"
-        let styled = NSHostingView(
-            rootView: Text(sample).waxFont(.headline).fixedSize().waxTypography(store))
-        let plain = NSHostingView(rootView: Text(sample).fixedSize().waxTypography(store))
+        let styled = Self.host(Text(sample).waxFont(.headline).fixedSize(), store)
+        let plain = Self.host(Text(sample).fixedSize(), store)
 
-        let systemStyled = styled.fittingSize.width
-        let systemPlain = plain.fittingSize.width
+        let systemStyled = styled.view.fittingSize.width
+        let systemPlain = plain.view.fittingSize.width
         XCTAssertEqual(
             systemStyled, NSHostingView(rootView: Text(sample).font(.headline).fixedSize()).fittingSize.width,
             accuracy: 0.5)
 
-        store.update { $0.appearance.font = .mono }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        let monoStyled = styled.fittingSize.width
-        XCTAssertGreaterThan(monoStyled, systemStyled + 10, "the headline is drawn in the monospaced face")
-        XCTAssertGreaterThan(plain.fittingSize.width, systemPlain + 10, "text without its own font follows too")
+        Self.pick(.mono, in: store, styled, plain)
+        XCTAssertGreaterThan(
+            styled.view.fittingSize.width, systemStyled + 10, "the headline is drawn in the monospaced face")
+        XCTAssertGreaterThan(plain.view.fittingSize.width, systemPlain + 10, "text without its own font follows too")
 
-        store.update { $0.appearance.font = .installed(family: "Times New Roman") }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        let times = NSFont(name: "Times New Roman Bold", size: WaxTypeface.pointSize(.headline))
-        if let times {
+        Self.pick(.installed(family: "Times New Roman"), in: store, styled)
+        if let times = NSFont(name: "Times New Roman Bold", size: WaxTypeface.pointSize(.headline)) {
             let expected = (sample as NSString).size(withAttributes: [.font: times]).width
-            XCTAssertEqual(styled.fittingSize.width, expected, accuracy: 3, "the headline is bold Times New Roman")
+            XCTAssertEqual(styled.view.fittingSize.width, expected, accuracy: 3, "the headline is bold Times New Roman")
         }
 
-        store.update { $0.appearance.font = .system }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertEqual(styled.fittingSize.width, systemStyled, accuracy: 0.5)
-        XCTAssertEqual(plain.fittingSize.width, systemPlain, accuracy: 0.5)
+        Self.pick(.system, in: store, styled, plain)
+        XCTAssertEqual(styled.view.fittingSize.width, systemStyled, accuracy: 0.5)
+        XCTAssertEqual(plain.view.fittingSize.width, systemPlain, accuracy: 0.5)
     }
 
     /// A row keeps the height it has with System: with a one-line limit a long name in any
@@ -117,14 +112,12 @@ final class WaxTypographyTests: XCTestCase {
     func testALongNameShortensInEveryFont() throws {
         let store = try ViewTestHost.makeSettingsStore()
         let long = String(repeating: "A very long playlist name ", count: 8)
-        let row = NSHostingView(
-            rootView: Text(long).waxFont(.body).lineLimit(1).frame(width: 200).waxTypography(store))
-        let systemHeight = row.fittingSize.height
+        let row = Self.host(Text(long).waxFont(.body).lineLimit(1).frame(width: 200), store)
+        let systemHeight = row.view.fittingSize.height
         for choice in AppFontChoice.presets + [.installed(family: "Times New Roman")] {
-            store.update { $0.appearance.font = choice }
-            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-            XCTAssertEqual(row.fittingSize.width, 200, accuracy: 0.5, "\(choice)")
-            XCTAssertLessThan(row.fittingSize.height, systemHeight * 1.5, "\(choice) stays one line")
+            Self.pick(choice, in: store, row)
+            XCTAssertEqual(row.view.fittingSize.width, 200, accuracy: 0.5, "\(choice)")
+            XCTAssertEqual(row.view.fittingSize.height, systemHeight, accuracy: 2, "\(choice) stays one line")
         }
     }
 
@@ -134,19 +127,17 @@ final class WaxTypographyTests: XCTestCase {
     /// toolbar's Refresh was cut off; Avenir Next rows grew a few points each.
     func testARowKeepsItsHeightInATallFont() throws {
         let store = try ViewTestHost.makeSettingsStore()
-        let row = NSHostingView(
-            rootView: VStack(alignment: .leading, spacing: 2) {
+        let row = Self.host(
+            VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: "Liked Songs").waxFont(.body.weight(.medium)).lineLimit(1)
                 Text(verbatim: "You • Saved tracks").waxFont(.caption).lineLimit(1)
             }
-            .frame(width: 240, alignment: .leading)
-            .waxTypography(store))
-        let systemHeight = row.fittingSize.height
+            .frame(width: 240, alignment: .leading), store)
+        let systemHeight = row.view.fittingSize.height
         for family in ["Avenir Next", "Noteworthy", "Zapfino", "Chalkduster"]
         where InstalledFontFamilies.contains(family) {
-            store.update { $0.appearance.font = .installed(family: family) }
-            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-            XCTAssertEqual(row.fittingSize.height, systemHeight, accuracy: 0.5, family)
+            Self.pick(.installed(family: family), in: store, row)
+            XCTAssertEqual(row.view.fittingSize.height, systemHeight, accuracy: 0.5, family)
         }
     }
 
@@ -161,11 +152,10 @@ final class WaxTypographyTests: XCTestCase {
         }
 
         let store = try ViewTestHost.makeSettingsStore()
-        let symbol = NSHostingView(rootView: Image(systemName: "repeat").fixedSize().waxTypography(store))
-        let systemSize = symbol.fittingSize
-        store.update { $0.appearance.font = .installed(family: "Avenir Next") }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-        XCTAssertEqual(symbol.fittingSize.height, systemSize.height, accuracy: 1)
+        let symbol = Self.host(Image(systemName: "repeat").fixedSize(), store)
+        let systemSize = symbol.view.fittingSize
+        Self.pick(.installed(family: "Avenir Next"), in: store, symbol)
+        XCTAssertEqual(symbol.view.fittingSize.height, systemSize.height, accuracy: 1)
     }
 
     /// Headers macOS styles itself keep the system's own font with System, and take the pick
@@ -173,14 +163,102 @@ final class WaxTypographyTests: XCTestCase {
     func testSystemStyledHeadersFollowOnlyAPickedFont() throws {
         let store = try ViewTestHost.makeSettingsStore()
         let sample = "Library Playlists"
-        let header = NSHostingView(
-            rootView: Text(sample).waxFontWhenPicked(.body).fixedSize()
-                .waxTypography(store))
+        let header = Self.host(Text(sample).waxFontWhenPicked(.body).fixedSize(), store)
         let untouched = NSHostingView(rootView: Text(sample).fixedSize()).fittingSize.width
-        XCTAssertEqual(header.fittingSize.width, untouched, accuracy: 0.5)
-        store.update { $0.appearance.font = .mono }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertGreaterThan(header.fittingSize.width, untouched + 10)
+        XCTAssertEqual(header.view.fittingSize.width, untouched, accuracy: 0.5)
+        Self.pick(.mono, in: store, header)
+        XCTAssertGreaterThan(header.view.fittingSize.width, untouched + 10)
+    }
+
+    /// Settings' segmented switches and push buttons are drawn by AppKit, which ignores the
+    /// window's default font. They take the picked font from their own title; with System they
+    /// are exactly what SwiftUI drew before.
+    func testSwitchesAndButtonsFollowThePick() throws {
+        let store = try ViewTestHost.makeSettingsStore()
+        var selection: LyricsTextSize? = .medium
+        let binding = Binding(get: { selection }, set: { selection = $0 })
+        let switchHost = Self.host(
+            WaxSegmentedPicker("Size", options: LyricsTextSize.allCases, selection: binding, label: \.displayName)
+                .fixedSize(), store)
+        let button = Self.host(Button(waxTitle: "Save preset now") {}.fixedSize(), store)
+        let plainButton = NSHostingView(rootView: Button("Save preset now") {}.fixedSize())
+        let swiftUIPicker = ViewTestHost.host(
+            Picker("Size", selection: .constant(LyricsTextSize.medium)) {
+                ForEach(LyricsTextSize.allCases, id: \.self) { Text($0.displayName).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+        ).view
+        let control = try XCTUnwrap(Self.firstSegmentedControl(in: switchHost.view))
+        let original = try XCTUnwrap(Self.firstSegmentedControl(in: swiftUIPicker))
+        XCTAssertEqual(control.font, original.font)
+        XCTAssertEqual(
+            control.intrinsicContentSize, original.intrinsicContentSize, "with System it is the picker it replaces")
+        XCTAssertEqual(control.selectedSegment, LyricsTextSize.allCases.firstIndex(of: .medium))
+        XCTAssertEqual(button.view.fittingSize.width, plainButton.fittingSize.width, accuracy: 0.5)
+
+        Self.pick(.mono, in: store, switchHost, button)
+        XCTAssertTrue(control.font?.isFixedPitch ?? false, "the switch's labels are in the monospaced face")
+        XCTAssertGreaterThan(button.view.fittingSize.width, plainButton.fittingSize.width + 5)
+
+        selection = nil
+        Self.pick(.system, in: store, switchHost)
+        XCTAssertEqual(control.selectedSegment, -1, "no segment is selected while none applies")
+        XCTAssertEqual(control.font, original.font)
+    }
+
+    // MARK: - Hosting
+
+    /// Records the typeface a hosted view last drew from: the signal that a switch has reached
+    /// it, so the tests wait for that and not for a fixed time.
+    private final class SeenTypeface {
+        var value: WaxTypeface?
+    }
+
+    private struct TypefaceSignal: View {
+        let seen: SeenTypeface
+        @Environment(\.waxTypeface) private var typeface
+
+        var body: some View {
+            seen.value = typeface
+            return Color.clear.frame(width: 0, height: 0)
+        }
+    }
+
+    private struct Hosted {
+        let view: NSView
+        let seen: SeenTypeface
+    }
+
+    /// `content` under `.waxTypography(store)` in an offscreen window, as a window's content is.
+    private static func host<V: View>(_ content: V, _ store: SpotiglassSettingsStore) -> Hosted {
+        let seen = SeenTypeface()
+        let view = ViewTestHost.host(content.background(TypefaceSignal(seen: seen)).waxTypography(store)).view
+        return Hosted(view: view, seen: seen)
+    }
+
+    /// Picks `choice` and turns the run loop until every one of `hosts` has drawn from it.
+    private static func pick(
+        _ choice: AppFontChoice, in store: SpotiglassSettingsStore, _ hosts: Hosted...,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        store.update { $0.appearance.font = choice }
+        let expected = store.resolvedTypeface.typeface
+        let reached = AppKitTestSupport.pumpRunLoop(until: {
+            hosts.allSatisfy { host in
+                host.view.layoutSubtreeIfNeeded()
+                _ = host.view.fittingSize
+                return host.seen.value == expected
+            }
+        })
+        XCTAssertTrue(reached, "\(choice) reached every hosted view", file: file, line: line)
+    }
+
+    private static func firstSegmentedControl(in view: NSView) -> NSSegmentedControl? {
+        if let control = view as? NSSegmentedControl { return control }
+        for subview in view.subviews {
+            if let control = firstSegmentedControl(in: subview) { return control }
+        }
+        return nil
     }
 
     /// The shortcut recorder draws with AppKit; it gets the same family.
@@ -221,20 +299,22 @@ final class WaxTypographyTests: XCTestCase {
         XCTAssertEqual(offenders, [], "text with its own font won't follow Settings › Appearance › Font")
     }
 
-    /// The line that starts the modifier chain `index` is part of.
+    /// The line that starts the modifier chain `index` is part of. Closures above it are skipped
+    /// whole, so `Label { Text(…) } icon: { Image(…) }.font(…)` reads as the Label, not the Image.
     private static func chainHead(_ lines: [String], at index: Int) -> String {
         let line = lines[index]
         if !line.trimmingCharacters(in: .whitespaces).hasPrefix(".") { return line }
+        var depth = 0
         var cursor = index - 1
         while cursor >= 0 {
             let code = lines[cursor].trimmingCharacters(in: .whitespaces)
-            if code.hasPrefix(".") || code.hasPrefix(")") || code.hasPrefix("}") || code.isEmpty
-                || code.hasPrefix("//")
-            {
-                cursor -= 1
+            cursor -= 1
+            if code.hasPrefix("//") { continue }
+            depth += code.filter { $0 == "}" }.count - code.filter { $0 == "{" }.count
+            if depth > 0 || code.hasPrefix(".") || code.hasPrefix(")") || code.hasPrefix("}") || code.isEmpty {
                 continue
             }
-            return lines[cursor]
+            return code
         }
         return ""
     }

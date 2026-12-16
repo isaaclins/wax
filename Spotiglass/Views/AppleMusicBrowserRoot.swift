@@ -151,7 +151,7 @@ struct AppleMusicBrowserRoot: View {
                         Image(systemName: "music.note")
                             .symbolRenderingMode(.hierarchical)
                     }
-                    .font(.title2.weight(.semibold))
+                    .waxFont(.title2.weight(.semibold))
                     .labelStyle(.titleAndIcon)
 
                     Text(Self.permissionMessage(for: session.state))
@@ -160,19 +160,19 @@ struct AppleMusicBrowserRoot: View {
                         .frame(maxWidth: SpotiglassDesign.Layout.paragraphMaxWidth)
 
                     if session.state == .signedOut {
-                        Button(SpotiglassL10n.string("appleMusic.signedOut.openMusic")) {
+                        Button(waxTitle: SpotiglassL10n.string("appleMusic.signedOut.openMusic")) {
                             Self.openMusicApp()
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
                     } else if session.state == .denied {
-                        Button(SpotiglassL10n.string("appleMusic.permission.openSettings")) {
+                        Button(waxTitle: SpotiglassL10n.string("appleMusic.permission.openSettings")) {
                             NSWorkspace.shared.open(AppleMusicSession.privacySettingsURL)
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
                     } else {
-                        Button(SpotiglassL10n.string("appleMusic.permission.allow")) {
+                        Button(waxTitle: SpotiglassL10n.string("appleMusic.permission.allow")) {
                             Task { await session.requestAccess() }
                         }
                         .buttonStyle(.borderedProminent)

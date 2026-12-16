@@ -59,15 +59,9 @@ struct AppearanceSettingsView: View {
             Text(SpotiglassL10n.string("settings.appearance.font"))
                 .waxFont(.headline)
             HStack(spacing: SpotiglassDesign.spacingS) {
-                Picker(SpotiglassL10n.string("settings.appearance.font"), selection: fontPresetBinding) {
-                    ForEach(AppFontChoice.presets, id: \.self) { preset in
-                        Text(preset.displayName).tag(Optional(preset))
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .rebuildsOnLanguageChange(settingsStore.settings.appearance.language)
-                .fixedSize()
+                WaxSegmentedPicker(
+                    SpotiglassL10n.string("settings.appearance.font"), options: AppFontChoice.presets,
+                    selection: fontPresetBinding, label: \.displayName)
 
                 Button {
                     isShowingAllFonts = true
@@ -110,6 +104,7 @@ struct AppearanceSettingsView: View {
                     String(format: SpotiglassL10n.string("settings.appearance.font.installed.a11y"), installedFamily))
         } else {
             Text(SpotiglassL10n.string("settings.appearance.font.all"))
+                .waxFontWhenPicked(.body)
         }
     }
 
@@ -131,13 +126,9 @@ struct AppearanceSettingsView: View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
             Text(SpotiglassL10n.string("settings.appearance.language"))
                 .waxFont(.headline)
-            Picker(SpotiglassL10n.string("settings.appearance.language"), selection: languageBinding) {
-                ForEach(AppLanguage.allCases, id: \.self) { language in
-                    Text(language.nativeDisplayName).tag(language)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            WaxSegmentedPicker(
+                SpotiglassL10n.string("settings.appearance.language"), options: AppLanguage.allCases,
+                selection: languageBinding, label: \.nativeDisplayName)
             Text(SpotiglassL10n.string("settings.appearance.language.hint"))
                 .waxFont(.caption)
                 .foregroundStyle(.secondary)
@@ -159,14 +150,9 @@ struct AppearanceSettingsView: View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
             Text(SpotiglassL10n.string("settings.appearance.colorScheme"))
                 .waxFont(.headline)
-            Picker(SpotiglassL10n.string("settings.appearance.colorScheme"), selection: colorSchemeBinding) {
-                ForEach(AppearanceColorScheme.allCases, id: \.self) { scheme in
-                    Text(scheme.displayName).tag(scheme)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .rebuildsOnLanguageChange(settingsStore.settings.appearance.language)
+            WaxSegmentedPicker(
+                SpotiglassL10n.string("settings.appearance.colorScheme"), options: AppearanceColorScheme.allCases,
+                selection: colorSchemeBinding, label: \.displayName)
             Text(SpotiglassL10n.string("settings.appearance.colorScheme.hint"))
                 .waxFont(.caption)
                 .foregroundStyle(.secondary)
@@ -213,14 +199,9 @@ struct AppearanceSettingsView: View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingS) {
             Text(SpotiglassL10n.string("settings.appearance.lyricsTextSize"))
                 .waxFont(.headline)
-            Picker(SpotiglassL10n.string("settings.appearance.lyricsTextSize"), selection: lyricsTextSizeBinding) {
-                ForEach(LyricsTextSize.allCases, id: \.self) { size in
-                    Text(size.displayName).tag(size)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .rebuildsOnLanguageChange(settingsStore.settings.appearance.language)
+            WaxSegmentedPicker(
+                SpotiglassL10n.string("settings.appearance.lyricsTextSize"), options: LyricsTextSize.allCases,
+                selection: lyricsTextSizeBinding, label: \.displayName)
 
             lyricsTextScaleSlider
 

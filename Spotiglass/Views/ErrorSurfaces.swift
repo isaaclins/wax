@@ -48,7 +48,7 @@ struct ErrorPage<Actions: View>: View {
                 .frame(maxWidth: SpotiglassDesign.Layout.messageMaxWidth)
 
             if let retry {
-                Button(SpotiglassL10n.string("browser.retry"), action: retry)
+                Button(waxTitle: SpotiglassL10n.string("browser.retry"), action: retry)
             }
 
             actions

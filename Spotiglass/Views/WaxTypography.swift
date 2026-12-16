@@ -375,3 +375,106 @@ extension SpotiglassSettingsStore {
         WaxTypeface.resolve(settings.appearance.font, isInstalled: InstalledFontFamilies.contains)
     }
 }
+
+// MARK: - Controls macOS draws
+
+/// A push button's title in the picked font. A bordered or prominent button is drawn by AppKit,
+/// which ignores the window's default font and takes only a font set on the title itself; with
+/// System nothing is set, so the button looks as it always did (#1206).
+struct WaxButtonTitle: View {
+    let title: String
+
+    var body: some View {
+        Text(verbatim: title).waxFontWhenPicked(.body)
+    }
+}
+
+extension Button where Label == WaxButtonTitle {
+    /// `Button(title) { … }` whose title follows Settings › Appearance › Font.
+    init(waxTitle title: String, role: ButtonRole? = nil, action: @escaping () -> Void) {
+        self.init(role: role, action: action) { WaxButtonTitle(title: title) }
+    }
+}
+
+/// A segmented switch whose labels follow Settings › Appearance › Font. SwiftUI's segmented
+/// picker keeps the system font whatever font it is given, so this is the same AppKit control
+/// with its font set: with System it is the font the picker used, so the switch looks as before.
+/// `selection` nil selects no segment (the Font switch while an installed font is in use).
+/// Labels are set again on every update, so a language switch retitles the segments in place
+/// (SwiftUI's picker kept its first titles, "Hell / Dunkel" after a switch to English, #460).
+struct WaxSegmentedPicker<Value: Hashable>: NSViewRepresentable {
+    let title: String
+    let options: [Value]
+    let label: (Value) -> String
+    @Binding var selection: Value?
+    @Environment(\.waxTypeface) private var typeface
+
+    init(_ title: String, options: [Value], selection: Binding<Value?>, label: @escaping (Value) -> String) {
+        self.title = title
+        self.options = options
+        self._selection = selection
+        self.label = label
+    }
+
+    init(_ title: String, options: [Value], selection: Binding<Value>, label: @escaping (Value) -> String) {
+        self.init(
+            title, options: options,
+            selection: Binding<Value?>(
+                get: { selection.wrappedValue }, set: { if let value = $0 { selection.wrappedValue = value } }),
+            label: label)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = NSSegmentedControl(
+            labels: [], trackingMode: .selectOne, target: context.coordinator,
+            action: #selector(Coordinator.changed(_:)))
+        // Every segment as wide as the widest label, as SwiftUI's segmented picker draws them.
+        control.segmentDistribution = .fillEqually
+        control.setContentHuggingPriority(.required, for: .horizontal)
+        control.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        context.coordinator.picker = self
+        control.setAccessibilityLabel(title)
+        let labels = options.map(label)
+        let font = typeface.nsFont(size: NSFont.systemFontSize)
+        var changedSize = false
+        if control.font != font {
+            control.font = font
+            changedSize = true
+        }
+        if control.segmentCount != labels.count {
+            control.segmentCount = labels.count
+            changedSize = true
+        }
+        for (index, text) in labels.enumerated() where control.label(forSegment: index) != text {
+            control.setLabel(text, forSegment: index)
+            changedSize = true
+        }
+        // The segments fit their labels again in the new font or language.
+        if changedSize { control.invalidateIntrinsicContentSize() }
+        let selected = selection.flatMap { options.firstIndex(of: $0) } ?? -1
+        if control.selectedSegment != selected { control.selectedSegment = selected }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSSegmentedControl, context: Context) -> CGSize? {
+        nsView.intrinsicContentSize
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var picker: WaxSegmentedPicker
+
+        init(_ picker: WaxSegmentedPicker) { self.picker = picker }
+
+        @objc func changed(_ control: NSSegmentedControl) {
+            let index = control.selectedSegment
+            guard picker.options.indices.contains(index) else { return }
+            picker.selection = picker.options[index]
+        }
+    }
+}

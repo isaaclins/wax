@@ -803,7 +803,7 @@ struct RootView: View {
                         Image(systemName: "music.note")
                             .symbolRenderingMode(.hierarchical)
                     }
-                    .font(.title2.weight(.semibold))
+                    .waxFont(.title2.weight(.semibold))
                     .labelStyle(.titleAndIcon)
 
                     authStatusMessage

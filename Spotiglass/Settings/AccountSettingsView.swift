@@ -131,11 +131,11 @@ struct AccountSettingsView: View {
                             .truncationMode(.head)
                             .textSelection(.enabled)
                             .help(url.path)
-                        Button(SpotiglassL10n.string("settings.account.diagnostics.copyPath")) {
+                        Button(waxTitle: SpotiglassL10n.string("settings.account.diagnostics.copyPath")) {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(url.path, forType: .string)
                         }
-                        Button(SpotiglassL10n.string("settings.account.diagnostics.revealInFinder")) {
+                        Button(waxTitle: SpotiglassL10n.string("settings.account.diagnostics.revealInFinder")) {
                             // The earlier part of this launch and the previous launch's log too:
                             // a report is often sent after a relaunch.
                             let folder = url.deletingLastPathComponent()
@@ -155,7 +155,7 @@ struct AccountSettingsView: View {
             }
             if let url = SpotiglassLog.logFileURL {
                 LabeledContent(SpotiglassL10n.string("settings.account.diagnostics.reportLabel")) {
-                    Button(SpotiglassL10n.string("settings.account.diagnostics.saveForReport")) {
+                    Button(waxTitle: SpotiglassL10n.string("settings.account.diagnostics.saveForReport")) {
                         Self.saveCopyForBugReport(logFolder: url.deletingLastPathComponent())
                     }
                 }

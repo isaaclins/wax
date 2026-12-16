@@ -111,7 +111,7 @@ struct UpdatesSettingsSection: View {
             )
             HStack {
                 Spacer(minLength: 0)
-                Button(SpotiglassL10n.string("app.menu.checkForUpdates")) {
+                Button(waxTitle: SpotiglassL10n.string("app.menu.checkForUpdates")) {
                     viewModel.checkForUpdates()
                 }
                 .buttonStyle(.bordered)

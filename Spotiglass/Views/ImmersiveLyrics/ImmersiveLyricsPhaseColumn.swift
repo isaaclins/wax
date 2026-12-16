@@ -34,7 +34,7 @@ struct ImmersiveLyricsLyricsPhaseColumn: View {
                         .waxFont(.body)
                         .foregroundStyle(.white.opacity(0.9))
                     if let track = currentTrack {
-                        Button(SpotiglassL10n.string("lyrics.tryAgain")) {
+                        Button(waxTitle: SpotiglassL10n.string("lyrics.tryAgain")) {
                             // Immediate: loading shows in the tap's own turn, before any wait or fetch.
                             Task.immediate { await lyricsModel.retry(track: track) }
                         }

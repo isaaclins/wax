@@ -103,7 +103,7 @@ struct QueuePanelView: View {
             }
             Spacer()
             if queueViewModel.canEditQueue {
-                Button(SpotiglassL10n.string("queue.clear")) {
+                Button(waxTitle: SpotiglassL10n.string("queue.clear")) {
                     remove { await queueViewModel.clearUpcoming() }
                 }
                 .disabled(queueViewModel.upcomingItems.isEmpty)

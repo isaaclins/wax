@@ -84,6 +84,8 @@ struct CommandPaletteSettingsView: View {
                     ForEach(Array(keymapStore.unusableRows.enumerated()), id: \.offset) { _, row in
                         Text(Self.unusableRowLine(row))
                             .font(.caption.monospaced())
+                            // Its own line height, not the one a picked font gives body text.
+                            .lineHeight(nil)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                     }
@@ -126,7 +128,7 @@ struct CommandPaletteSettingsView: View {
             )
 
             HStack(spacing: SpotiglassDesign.spacingS) {
-                Button(SpotiglassL10n.string("palette.settings.reset")) {
+                Button(waxTitle: SpotiglassL10n.string("palette.settings.reset")) {
                     pendingConflictByCommand = [:]
                     captureErrorByCommand = [:]
                     keymapStore.resetToDefaults()
@@ -186,7 +188,7 @@ struct CommandPaletteSettingsView: View {
                     )
                     .waxFont(.caption)
                     .foregroundStyle(.orange)
-                    Button(SpotiglassL10n.string("palette.settings.replace")) {
+                    Button(waxTitle: SpotiglassL10n.string("palette.settings.replace")) {
                         do {
                             try keymapStore.setBinding(
                                 commandID: spec.commandID,
@@ -310,6 +312,7 @@ struct CommandPaletteSettingsView: View {
 
             TextEditor(text: $keymapStore.editorText)
                 .font(.system(.body, design: .monospaced))
+                .lineHeight(nil)
                 .frame(minHeight: SpotiglassDesign.Layout.textEditorMinHeight)
                 .padding(SpotiglassDesign.spacingXS)
                 .background(
@@ -332,20 +335,20 @@ struct CommandPaletteSettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: SpotiglassDesign.spacingS) {
-                Button(SpotiglassL10n.string("palette.settings.apply")) {
+                Button(waxTitle: SpotiglassL10n.string("palette.settings.apply")) {
                     keymapStore.applyEditorText()
                 }
-                Button(SpotiglassL10n.string("palette.settings.revert")) {
+                Button(waxTitle: SpotiglassL10n.string("palette.settings.revert")) {
                     pendingConflictByCommand = [:]
                     captureErrorByCommand = [:]
                     keymapStore.reloadFromDisk()
                 }
-                Button(SpotiglassL10n.string("palette.settings.resetDefaults")) {
+                Button(waxTitle: SpotiglassL10n.string("palette.settings.resetDefaults")) {
                     pendingConflictByCommand = [:]
                     captureErrorByCommand = [:]
                     keymapStore.resetToDefaults()
                 }
-                Button(SpotiglassL10n.string("palette.settings.openJSON")) {
+                Button(waxTitle: SpotiglassL10n.string("palette.settings.openJSON")) {
                     keymapStore.openKeymapFile()
                 }
             }

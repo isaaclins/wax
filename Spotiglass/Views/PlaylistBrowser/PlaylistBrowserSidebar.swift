@@ -172,10 +172,10 @@ struct PlaylistBrowserSidebar: View {
         if let notice = store.fileNotice {
             if let keptCopy = store.copyNamedInFileNotice {
                 BannerLine(notice.message, actionsBelow: true) {
-                    Button(SpotiglassL10n.string("settings.file.reveal")) {
+                    Button(waxTitle: SpotiglassL10n.string("settings.file.reveal")) {
                         NSWorkspace.shared.activateFileViewerSelecting([keptCopy])
                     }
-                    Button(SpotiglassL10n.string("settings.file.dismiss")) {
+                    Button(waxTitle: SpotiglassL10n.string("settings.file.dismiss")) {
                         store.dismissKeptCopyNotice()
                     }
                 }
