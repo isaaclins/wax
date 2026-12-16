@@ -179,7 +179,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
 
     /// In a song list the table painted the selected row 14 pt wider on each side than the tint
     /// Wax painted behind the playing song, so one stuck out past the other (#1204). Both are
-    /// rendered here as the app draws them and must cover the same columns.
+    /// rendered here as the app draws them and must cover the same frame.
     func testTheSelectedRowAndThePlayingRowOfASongListAreOneShape() throws {
         for scheme in [ColorScheme.light, .dark] {
             let tracks = TrackRowViewModel.numberedTopTracks(
@@ -198,48 +198,113 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                 }
             )
             .pinnedItemsStore(pinnedStore())
-            .environment(\.colorScheme, scheme)
-            let controller = ViewTestHost.host(view, size: CGSize(width: 700, height: 300), measuresLayout: true)
-            controller.view.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-            XCTAssertTrue(
-                AppKitTestSupport.pumpRunLoop(until: {
-                    (Self.firstTableView(in: controller.view)?.numberOfRows ?? 0) == tracks.count
-                }), "the track list never showed its rows")
-            let table = try XCTUnwrap(Self.firstTableView(in: controller.view))
-            table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
-            AppKitTestSupport.settle()
-            controller.view.layoutSubtreeIfNeeded()
-
-            let host = controller.view
-            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
-            /// The leftmost and rightmost point of row `index` painted differently from the list
-            /// under it, across the row's middle.
-            func paintedColumns(ofRow index: Int) throws -> ClosedRange<CGFloat> {
-                let rect = table.convert(table.rect(ofRow: index), to: host)
-                let midY = host.isFlipped ? rect.midY : host.bounds.height - rect.midY
-                let y = Int(midY * scale)
-                let empty = try XCTUnwrap(bitmap.colorAt(x: 0, y: y))
-                let painted = (0..<bitmap.pixelsWide).filter { x in
-                    guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
-                        let base = empty.usingColorSpace(.deviceRGB)
-                    else { return false }
-                    return abs(color.redComponent - base.redComponent) + abs(color.greenComponent - base.greenComponent)
-                        + abs(color.blueComponent - base.blueComponent)
-                        + abs(color.alphaComponent - base.alphaComponent)
-                        > 0.02
-                }
-                let first = try XCTUnwrap(painted.first, "row \(index) shows no highlight (\(scheme))")
-                let last = try XCTUnwrap(painted.last)
-                return CGFloat(first) / scale...CGFloat(last) / scale
-            }
-            let playing = try paintedColumns(ofRow: 0)
-            let selected = try paintedColumns(ofRow: 1)
-            XCTAssertEqual(playing.lowerBound, selected.lowerBound, accuracy: 1, "left edges differ (\(scheme))")
-            XCTAssertEqual(playing.upperBound, selected.upperBound, accuracy: 1, "right edges differ (\(scheme))")
-            ViewTestHost.tearDownAll()
+            // A row between the two, so neither highlight runs into the other.
+            try assertRowHighlightsAreOneShape(
+                view, rowCount: tracks.count, playingRow: 0, selectedRow: 2, scheme: scheme)
         }
+    }
+
+    /// In the queue the playing row's tint was 6 pt narrower on each side than the list's
+    /// selection and 8 pt shorter (56 of 64 pt) (#1204). The queue's rows in an inset list with a
+    /// selection, as `QueuePanelView` lays them out.
+    func testTheSelectedRowAndThePlayingRowOfTheQueueAreOneShape() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let items = (1...3).map {
+                QueueItem(
+                    id: "q\($0)", name: "Song \($0)", subtitle: "Artist", albumArtURL: nil, albumName: nil,
+                    albumID: nil, durationMilliseconds: 180_000, uri: "spotify:track:q\($0)", artistTapTargets: [])
+            }
+            var selection: Set<String> = ["q3"]
+            let view = List(selection: Binding(get: { selection }, set: { selection = $0 })) {
+                Section("Now playing") {
+                    QueueRowView(
+                        item: items[0], isCurrent: true, isPlaying: true, isSelected: selection.contains("q1"),
+                        onSelect: {}, openArtist: { _ in }, trackOpsMenuItems: nil
+                    )
+                    .tag(items[0].id)
+                }
+                Section("Up next") {
+                    ForEach(items.dropFirst()) { item in
+                        QueueRowView(
+                            item: item, isCurrent: false, isPlaying: false, isSelected: selection.contains(item.id),
+                            onSelect: {}, openArtist: { _ in }, trackOpsMenuItems: nil
+                        )
+                        .tag(item.id)
+                    }
+                }
+            }
+            .listStyle(.inset)
+            .scrollContentBackground(.hidden)
+            try assertRowHighlightsAreOneShape(
+                view, rowCount: 5, playingRow: 1, selectedRow: 4, scheme: scheme, selectsRow: false)
+        }
+    }
+
+    /// Renders `view`, a list with one playing row and one selected row, and checks that the two
+    /// highlights cover the same columns and are as tall as each other.
+    private func assertRowHighlightsAreOneShape<V: View>(
+        _ view: V, rowCount: Int, playingRow: Int, selectedRow: Int, scheme: ColorScheme, selectsRow: Bool = true,
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        defer { ViewTestHost.tearDownAll() }
+        let controller = ViewTestHost.host(
+            view.environment(\.colorScheme, scheme), size: CGSize(width: 700, height: 400), measuresLayout: true)
+        controller.view.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: {
+                (Self.firstTableView(in: controller.view)?.numberOfRows ?? 0) == rowCount
+            }), "the list never showed its rows", file: file, line: line)
+        let table = try XCTUnwrap(Self.firstTableView(in: controller.view), file: file, line: line)
+        if selectsRow {
+            table.selectRowIndexes(IndexSet(integer: selectedRow), byExtendingSelection: false)
+        }
+        AppKitTestSupport.settle()
+        controller.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: selectedRow), file: file, line: line)
+
+        let host = controller.view
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds), file: file, line: line)
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+        /// Whether the point at pixel (x, y) is painted differently from the list at its left edge.
+        func isPainted(x: Int, y: Int) -> Bool {
+            guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                let base = bitmap.colorAt(x: 0, y: y)?.usingColorSpace(.deviceRGB)
+            else { return false }
+            return abs(color.redComponent - base.redComponent) + abs(color.greenComponent - base.greenComponent)
+                + abs(color.blueComponent - base.blueComponent) + abs(color.alphaComponent - base.alphaComponent)
+                > 0.02
+        }
+        /// The frame of row `index`'s highlight: the painted columns across the row's middle, and the
+        /// painted lines just inside its rounded corner at the right, where no row or section title draws
+        /// anything.
+        func highlight(ofRow index: Int) throws -> (columns: ClosedRange<CGFloat>, height: CGFloat) {
+            let rect = table.convert(table.rect(ofRow: index), to: host)
+            func pixelY(_ y: CGFloat) -> Int { Int((host.isFlipped ? y : host.bounds.height - y) * scale) }
+            let y = pixelY(rect.midY)
+            let columns = (0..<bitmap.pixelsWide).filter { isPainted(x: $0, y: y) }
+            let first = try XCTUnwrap(
+                columns.first, "row \(index) shows no highlight (\(scheme))", file: file, line: line)
+            let last = try XCTUnwrap(columns.last, file: file, line: line)
+            let x = last - Int((SpotiglassDesign.cornerS + 1) * scale)
+            // Out from the row's middle for as long as the highlight goes on, so it may be taller
+            // than its row but a neighbour's paint further away doesn't count.
+            var top = y
+            var bottom = y
+            while top > 0, isPainted(x: x, y: top - 1) { top -= 1 }
+            while bottom < bitmap.pixelsHigh - 1, isPainted(x: x, y: bottom + 1) { bottom += 1 }
+            return (CGFloat(first) / scale...CGFloat(last) / scale, CGFloat(bottom - top + 1) / scale)
+        }
+        let playing = try highlight(ofRow: playingRow)
+        let selected = try highlight(ofRow: selectedRow)
+        XCTAssertEqual(
+            playing.columns.lowerBound, selected.columns.lowerBound, accuracy: 1, "left edges differ (\(scheme))",
+            file: file, line: line)
+        XCTAssertEqual(
+            playing.columns.upperBound, selected.columns.upperBound, accuracy: 1, "right edges differ (\(scheme))",
+            file: file, line: line)
+        XCTAssertEqual(
+            playing.height, selected.height, accuracy: 1, "heights differ (\(scheme))", file: file, line: line)
     }
 
     func testDetailHeaderPlaybackTargetsCoverPlaylistAlbumLikedSongsAndArtist() {
