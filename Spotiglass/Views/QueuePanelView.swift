@@ -269,42 +269,44 @@ struct QueuePanelView: View {
         }
     }
 
+    /// The playing row sits right in the section, tagged as the list's row itself: tagged inside
+    /// a stack that switched between it and "Nothing playing", the list refused to select it, so
+    /// a click left the selection where it was and ↑ stopped at Up next (#1215).
     @ViewBuilder
     private var nowPlayingSection: some View {
         Section(SpotiglassL10n.string("queue.nowPlaying")) {
-            ZStack {
-                if let item = queueViewModel.nowPlayingItem {
-                    QueueRowView(
-                        item: item,
-                        isCurrent: true,
-                        isPlaying: queueViewModel.isPlaybackPlaying,
-                        onSelect: {
-                            Task { await queueViewModel.playItem(item) }
-                        },
-                        openArtist: openArtist,
-                        trackOpsMenuItems: trackOpsMenuItems.map { builder in
-                            { builder(menuTargets(for: item)) }
-                        }
+            if let item = queueViewModel.nowPlayingItem {
+                QueueRowView(
+                    item: item,
+                    isCurrent: true,
+                    isPlaying: queueViewModel.isPlaybackPlaying,
+                    isSelected: selectedItemIDs.contains(item.id),
+                    onSelect: {
+                        Task { await queueViewModel.playItem(item) }
+                    },
+                    openArtist: openArtist,
+                    trackOpsMenuItems: trackOpsMenuItems.map { builder in
+                        { builder(menuTargets(for: item)) }
+                    }
+                )
+                .modifier(preparesMenu(of: item))
+                .id("now-playing-row:\(item.id)")
+                .tag(item.id)
+                .transition(.opacity.combined(with: .scale(scale: 0.98)))
+            } else {
+                Text(SpotiglassL10n.string("queue.nothingPlaying"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(SpotiglassDesign.spacingM)
+                    .background(
+                        .secondary.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
                     )
-                    .modifier(preparesMenu(of: item))
-                    .id("now-playing-row:\(item.id)")
-                    .tag(item.id)
-                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
-                } else {
-                    Text(SpotiglassL10n.string("queue.nothingPlaying"))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(SpotiglassDesign.spacingM)
-                        .background(
-                            .secondary.opacity(0.08),
-                            in: RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
-                        )
-                        .transition(.opacity)
-                }
+                    .transition(.opacity)
             }
-            .animation(.smooth(duration: 0.3), value: queueViewModel.nowPlayingItem?.id)
         }
+        .animation(.smooth(duration: 0.3), value: queueViewModel.nowPlayingItem?.id)
     }
 
     @ViewBuilder
@@ -441,6 +443,9 @@ struct QueueRowView: View {
     let item: QueueItem
     let isCurrent: Bool
     let isPlaying: Bool
+    /// The list's selection paints the selected row; the playing row's own tint steps aside
+    /// so no grey lies over the blue (#1215).
+    var isSelected: Bool = false
     let onSelect: () -> Void
     let openArtist: (ArtistTapTarget) -> Void
     /// Remove from Queue for an upcoming row; `nil` for the playing one.
@@ -540,11 +545,15 @@ struct QueueRowView: View {
         }
     }
 
-    /// Only the currently playing row paints a background. Every other row now
-    /// takes its highlight from the list's own selection, which also means it
+    /// Only the currently playing row paints a background, and only while it isn't selected.
+    /// Every row takes its highlight from the list's own selection, which also means it
     /// de-emphasizes when the panel is not the focused control.
     private var rowBackground: Color {
-        isCurrent ? Color.primary.opacity(TrackRowMetrics.currentTintOpacity) : Color.clear
+        Self.background(isCurrent: isCurrent, isSelected: isSelected)
+    }
+
+    static func background(isCurrent: Bool, isSelected: Bool) -> Color {
+        isCurrent && !isSelected ? Color.primary.opacity(TrackRowMetrics.currentTintOpacity) : Color.clear
     }
 }
 

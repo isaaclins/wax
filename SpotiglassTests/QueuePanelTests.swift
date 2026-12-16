@@ -2055,3 +2055,93 @@ extension QueuePanelTests {
         window.close()
     }
 }
+
+// MARK: - The playing song selects like every other row (#1215)
+
+extension QueuePanelTests {
+    private func hostedQueueWithPlayingSong() async throws -> (table: NSTableView, window: NSWindow, playing: Int) {
+        let playbackAPI = MockPlaybackAPI()
+        let session = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: playbackAPI, webCommander: MockWebPlaybackCommander()))
+        let queue = QueueViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: playbackAPI), playbackSession: session,
+            pollIntervalNanoseconds: 60_000_000_000)
+        queue.nowPlayingItem = QueueItem(
+            id: "queue:current", name: "Midnight City", subtitle: "M83", albumArtURL: nil,
+            durationMilliseconds: 1, uri: "spotify:track:current")
+        queue.upcomingItems = (0..<3).map { index in
+            QueueItem(
+                id: "queue:rest:occurrence:\(index)", name: "Song \(index)", subtitle: "Artist", albumArtURL: nil,
+                durationMilliseconds: 1, uri: "spotify:track:\(index)")
+        }
+        let view = QueuePanelView(queueViewModel: queue, playbackViewModel: session, openArtist: { _ in })
+        let window = try XCTUnwrap(ViewTestHost.host(view, size: CGSize(width: 420, height: 640)).view.window)
+        window.orderFrontRegardless()
+        window.setContentSize(NSSize(width: 420, height: 640))
+        await AppKitTestSupport.settle()
+        let table = try XCTUnwrap(
+            AppKitTestSupport.tables(in: window.contentView).first, "the queue's list has no table")
+        // "Now playing", the playing song, "Up next", its three songs.
+        XCTAssertEqual(table.numberOfRows, 6)
+        return (table, window, 1)
+    }
+
+    /// An arrow key as the keyboard sends it, handed to the list.
+    private func press(up: Bool, on table: NSTableView, in window: NSWindow) throws {
+        let key = String(Character(UnicodeScalar(UInt16(up ? NSUpArrowFunctionKey : NSDownArrowFunctionKey))!))
+        let event = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.numericPad, .function],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: up ? 126 : 125))
+        table.keyDown(with: event)
+    }
+
+    /// The report: a click on the playing song left the selection where it was. A click asks the
+    /// list which rows it may select; the playing song was not among them.
+    func testAClickSelectsThePlayingSong() async throws {
+        let (table, window, playing) = try await hostedQueueWithPlayingSong()
+        defer { window.close() }
+        let firstUpNext = playing + 2
+        table.selectRowIndexes(IndexSet(integer: firstUpNext), byExtendingSelection: false)
+        await AppKitTestSupport.settle()
+
+        // What a click asks first: whether the row may be selected at all.
+        if let outline = table as? NSOutlineView, let item = outline.item(atRow: playing) {
+            XCTAssertNotEqual(
+                outline.delegate?.outlineView?(outline, shouldSelectItem: item), false,
+                "the list refuses to select the playing song")
+        } else {
+            XCTAssertNotEqual(
+                table.delegate?.tableView?(table, shouldSelectRow: playing), false,
+                "the list refuses to select the playing song")
+        }
+        table.selectRowIndexes(IndexSet(integer: playing), byExtendingSelection: false)
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: playing), "the playing song didn't stay selected")
+    }
+
+    /// ↑ from the first song of Up next stayed there; it goes to the playing song, and ↓ back.
+    func testArrowKeysMoveBetweenThePlayingSongAndUpNext() async throws {
+        let (table, window, playing) = try await hostedQueueWithPlayingSong()
+        defer { window.close() }
+        let firstUpNext = playing + 2
+        table.selectRowIndexes(IndexSet(integer: firstUpNext), byExtendingSelection: false)
+        await AppKitTestSupport.settle()
+
+        try press(up: true, on: table, in: window)
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: playing), "↑ didn't reach the playing song")
+
+        try press(up: false, on: table, in: window)
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: firstUpNext), "↓ didn't go back to Up next")
+    }
+
+    /// Selected, the playing song shows the list's blue alone: its own grey tint stepped aside.
+    func testTheSelectedPlayingSongHasNoGreyOverTheSelection() {
+        XCTAssertEqual(QueueRowView.background(isCurrent: true, isSelected: true), Color.clear)
+        XCTAssertNotEqual(QueueRowView.background(isCurrent: true, isSelected: false), Color.clear)
+        XCTAssertEqual(QueueRowView.background(isCurrent: false, isSelected: false), Color.clear)
+    }
+}
