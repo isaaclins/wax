@@ -329,6 +329,74 @@ struct SpotiglassTintStyle: ShapeStyle {
     }
 }
 
+/// The keyboard focus ring of the app's own controls (#1220): the system's ring color with the Wax
+/// look, and the look's accent with a look of your own, as see-through as the system's ring and
+/// gray while the window is in the background, like the other accents. macOS paints the ring
+/// `.focusable()` draws in the system accent itself, and `.tint` doesn't reach it.
+struct SpotiglassFocusRingStyle: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> Color {
+        Color(
+            nsColor: SpotiglassDesign.focusRingNSColor(
+                appearsActive: environment.appearsActive, look: environment.waxCustomLook))
+    }
+}
+
+extension ShapeStyle where Self == SpotiglassFocusRingStyle {
+    /// See ``SpotiglassFocusRingStyle``.
+    static var spotiglassFocusRing: SpotiglassFocusRingStyle { SpotiglassFocusRingStyle() }
+}
+
+extension SpotiglassDesign {
+    /// See ``SpotiglassFocusRingStyle``. Nil is the Wax look.
+    static func focusRingNSColor(appearsActive: Bool, look: AppLook?) -> NSColor {
+        let system = NSColor.keyboardFocusIndicatorColor
+        guard let look else { return system }
+        let accent = accentNSColor(appearsActive: appearsActive, look: look)
+        return NSColor(name: nil) { appearance in
+            var resolved = accent
+            appearance.performAsCurrentDrawingAppearance {
+                let ringAlpha = system.usingColorSpace(.sRGB)?.alphaComponent ?? 0.5
+                resolved = (accent.usingColorSpace(.sRGB) ?? accent).withAlphaComponent(ringAlpha)
+            }
+            return resolved
+        }
+    }
+}
+
+/// Has a `.focusable()` view of our own ring in the look's accent while a look of your own is worn
+/// (#1220): the system's ring is switched off there and the same ring drawn in its place. With the
+/// Wax look it changes nothing, so the system's ring shows exactly as before. `isFocused` comes
+/// from the view's own `@FocusState`, so the ring follows the keyboard in the same update (#656).
+struct LookFocusRing<RingShape: InsettableShape>: ViewModifier {
+    let isFocused: Bool
+    let shape: RingShape
+    @Environment(\.waxCustomLook) private var look
+
+    /// The system ring's width and how far it stands out of the view's frame, measured on its ring
+    /// around the equalizer's bands.
+    static var lineWidth: CGFloat { 3.5 }
+    static var outset: CGFloat { 3.5 }
+
+    func body(content: Content) -> some View {
+        content
+            .focusEffectDisabled(look != nil)
+            .overlay {
+                if look != nil, isFocused {
+                    shape.strokeBorder(.spotiglassFocusRing, lineWidth: Self.lineWidth)
+                        .padding(-Self.outset)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+extension View {
+    /// See ``LookFocusRing``. Put it after `.focusable()` and `.focused(_:)`.
+    func lookFocusRing<RingShape: InsettableShape>(isFocused: Bool, in shape: RingShape) -> some View {
+        modifier(LookFocusRing(isFocused: isFocused, shape: shape))
+    }
+}
+
 /// Puts the look into a window's content and has its native controls take the accent. With the
 /// Wax look it sets no tint at all, so those controls stay exactly as they were. Follows a drag in
 /// Edit Look… frame by frame without the settings changing (``LookDrag``).
