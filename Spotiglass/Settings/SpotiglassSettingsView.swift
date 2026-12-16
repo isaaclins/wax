@@ -106,7 +106,7 @@ struct SpotiglassSettingsView: View {
     /// A look of your own (#1205): Settings wears it like the main window.
     @Environment(\.waxCustomLook) private var look
     /// Which sidebar row sits on the look's full accent (#1216).
-    /// Kept, not observed: only the highlighted rows change with it, not the whole list.
+    /// Kept, not observed: the list doesn't update with it, only each row's label modifier.
     @State private var lookHighlight = SidebarLookHighlight()
 
     private var searchQuery: String {

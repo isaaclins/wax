@@ -42,7 +42,7 @@ struct PlaylistBrowserSidebar: View {
     var keymapStore: CommandPaletteKeymapStore? = nil
     /// A look of your own draws the selected row in its accent (#1216).
     @Environment(\.waxCustomLook) private var look
-    /// Kept, not observed: only the highlighted rows change with it, not the whole list.
+    /// Kept, not observed: the list doesn't update with it, only each row's label modifier.
     @State private var lookHighlight = SidebarLookHighlight()
 
     var body: some View {

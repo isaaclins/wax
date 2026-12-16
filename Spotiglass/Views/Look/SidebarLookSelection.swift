@@ -220,6 +220,15 @@ final class SidebarLookSelectionAnchor: NSView {
         }
     }
 
+    /// A refresh once the current event or update is done but, unlike ``scheduleRefresh()``, in the
+    /// same turn of the main loop, before its frame is drawn.
+    private func refreshBeforeTheFrame() {
+        RunLoop.main.perform(inModes: [.common]) { [weak self] in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+        CFRunLoopWakeUp(CFRunLoopGetMain())
+    }
+
     /// Puts the highlight where the selection is now, in the color its state takes, or puts the
     /// list back as macOS draws it with the Wax look.
     func refresh() {
@@ -287,10 +296,20 @@ final class SidebarLookSelectionAnchor: NSView {
         let refreshNow: @Sendable (Notification) -> Void = { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
+        // The highlight moves at once. The table can post this inside SwiftUI's update of the list
+        // (a selection set from code, the selected playlist removed), where the rows' highlight may
+        // not change, so the rows are told just after: for a click or a key, still before the
+        // frame is drawn, so the label changes with the highlight.
         observers.append(
             center.addObserver(
                 forName: NSTableView.selectionDidChangeNotification, object: newTable, queue: .main,
-                using: refreshNow))
+                using: { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        self.withoutTellingRows { self.refresh() }
+                        self.refreshBeforeTheFrame()
+                    }
+                }))
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             observers.append(center.addObserver(forName: name, object: window, queue: .main, using: refreshNow))
         }
