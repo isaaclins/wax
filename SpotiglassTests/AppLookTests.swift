@@ -369,3 +369,235 @@ final class AppLookTests: XCTestCase {
         XCTAssertNil(manager.editLook)
     }
 }
+
+/// Edit Look's panel and the layers a look paints, drawn for real (#1205).
+@MainActor
+final class LookEditorRenderingTests: XCTestCase {
+    private func tempStore() -> SpotiglassSettingsStore {
+        SpotiglassSettingsStore(
+            fileURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent("LookEditorRenderingTests-\(UUID().uuidString)", isDirectory: true)
+                .appendingPathComponent("settings.json"))
+    }
+
+    /// Draws a view at one point a pixel.
+    private func render(_ view: some View, _ size: CGSize, dark: Bool = false) throws -> NSBitmapImageRep {
+        let renderer = ImageRenderer(
+            content: view.frame(width: size.width, height: size.height, alignment: .topLeading)
+                .environment(\.colorScheme, dark ? .dark : .light))
+        renderer.scale = 1
+        let image = try XCTUnwrap(renderer.cgImage)
+        return NSBitmapImageRep(cgImage: image)
+    }
+
+    private func pixel(_ rep: NSBitmapImageRep, _ point: CGPoint) throws -> NSColor {
+        try XCTUnwrap(rep.colorAt(x: Int(point.x), y: Int(point.y))?.usingColorSpace(.sRGB))
+    }
+
+    /// A color as this renderer draws it, so color management can't tell two equal colors apart.
+    private func drawn(_ color: NSColor, dark: Bool = false) throws -> NSColor {
+        try pixel(render(Color(nsColor: color), CGSize(width: 4, height: 4), dark: dark), CGPoint(x: 2, y: 2))
+    }
+
+    private func distance(_ a: NSColor, _ b: NSColor) -> CGFloat {
+        guard let a = a.usingColorSpace(.sRGB), let b = b.usingColorSpace(.sRGB) else { return 1 }
+        return max(
+            abs(a.redComponent - b.redComponent), abs(a.greenComponent - b.greenComponent),
+            abs(a.blueComponent - b.blueComponent))
+    }
+
+    // MARK: The panel
+
+    /// The first version let a handle at full color go under Automatic, Light, Dark: the panel
+    /// drawn with a cyan look at full color shows the handle's own color at its center, not the
+    /// buttons over the field.
+    func testAHandleAtFullColorIsDrawnAboveNothing() throws {
+        let store = tempStore()
+        let full = AppLook(colors: [LookColor(hue: 0.5, reach: 1)])
+        store.update { $0.appearance.look = full }
+        let drag = LookDrag()
+        let panel = LookEditorPanel(settingsStore: store, close: {}, drag: drag)
+        let inset = SpotiglassDesign.spacingS
+        let field = CGSize(width: LookEditorPanel.inner, height: LookMetrics.fieldHeight)
+        let rep = try render(panel, CGSize(width: LookEditorPanel.width, height: 420))
+        let center = LookColorField.center(
+            of: full.main, in: CGSize(width: field.width, height: field.height - LookColorField.buttonRow))
+        let atHandle = try pixel(rep, CGPoint(x: inset + center.x, y: inset + center.y))
+        let handle = try drawn(LookColorField.handleColor(full.main))
+        XCTAssertLessThan(distance(atHandle, handle), 0.02, "drawn: \(atHandle), handle: \(handle)")
+    }
+
+    /// The panel draws with no look of your own (the Wax look's peach to start from), with three
+    /// colors and with grain, in light and dark, and with the layer that opens it.
+    func testThePanelDrawsInEveryState() throws {
+        let store = tempStore()
+        for look in [nil, LookPresets.all.first { $0.id == "tide" }!.look] as [AppLook?] {
+            store.update {
+                $0.appearance.look = look.map {
+                    var l = $0
+                    l.grain = 0.5
+                    return l
+                }
+            }
+            for dark in [false, true] {
+                let panel = LookEditorPanel(settingsStore: store, close: {}, drag: LookDrag())
+                _ = try render(panel, CGSize(width: LookEditorPanel.width, height: 420), dark: dark)
+            }
+        }
+        let presentation = LookEditorPresentation()
+        presentation.open()
+        _ = try render(
+            LookEditorLayer(presentation: presentation).environmentObject(store), CGSize(width: 400, height: 460))
+        presentation.toggle()
+        XCTAssertFalse(presentation.isOpen)
+        _ = try render(
+            LookEditorLayer(presentation: presentation).environmentObject(store), CGSize(width: 400, height: 460))
+    }
+
+    // MARK: What the panel does
+
+    func testAReadyMadeLookChangesTheColorsAndKeepsTransparencyAndGrain() {
+        let store = tempStore()
+        store.update {
+            $0.appearance.look = AppLook(colors: [LookColor(hue: 0.1, reach: 0.5)], transparency: 0.8, grain: 0.3)
+        }
+        let panel = LookEditorPanel(settingsStore: store, close: {}, drag: LookDrag())
+        let tide = LookPresets.all.first { $0.id == "tide" }!
+        panel.pick(tide)
+        XCTAssertEqual(store.settings.appearance.look?.colors, tide.look.colors)
+        XCTAssertEqual(store.settings.appearance.look?.transparency, 0.8)
+        XCTAssertEqual(store.settings.appearance.look?.grain, 0.3)
+    }
+
+    /// Plus adds a color a third of the way round from the main one, then opposite it; three is the
+    /// most. Minus takes the last away and never the main one. Reset goes back to the Wax look.
+    func testPlusMinusAndReset() throws {
+        let store = tempStore()
+        let panel = LookEditorPanel(settingsStore: store, close: {}, drag: LookDrag())
+        panel.addColor()
+        var colors = try XCTUnwrap(store.settings.appearance.look?.colors)
+        XCTAssertEqual(colors.count, 2, "from the Wax look, the peach plus one")
+        XCTAssertEqual(
+            colors[1].hue, (AppLook.waxStart.main.hue + 1.0 / 3).truncatingRemainder(dividingBy: 1), accuracy: 1e-9)
+        panel.addColor()
+        panel.addColor()
+        colors = try XCTUnwrap(store.settings.appearance.look?.colors)
+        XCTAssertEqual(colors.count, AppLook.maxColors)
+        XCTAssertEqual(
+            colors[2].hue, (AppLook.waxStart.main.hue + 2.0 / 3).truncatingRemainder(dividingBy: 1), accuracy: 1e-9)
+        panel.removeColor()
+        panel.removeColor()
+        panel.removeColor()
+        XCTAssertEqual(store.settings.appearance.look?.colors, [AppLook.waxStart.main])
+        panel.reset()
+        XCTAssertNil(store.settings.appearance.look)
+    }
+
+    /// A move on the field or a slider stages the look for the windows only; letting go saves it.
+    func testAMoveIsStagedAndSavedWhenItEnds() {
+        let store = tempStore()
+        let drag = LookDrag()
+        let panel = LookEditorPanel(settingsStore: store, close: {}, drag: drag)
+        panel.stage { $0.grain = 0.7 }
+        XCTAssertEqual(drag.look?.grain, 0.7)
+        XCTAssertNil(store.settings.appearance.look)
+        panel.persist()
+        XCTAssertNil(drag.look)
+        XCTAssertEqual(store.settings.appearance.look?.grain, 0.7)
+    }
+
+    func testTheArrowKeysMoveAHandleRoundTheWheelAndUpToFullColor() throws {
+        let left = try XCTUnwrap(LookColorField.moved(LookColor(hue: 0, reach: 0.5), .left))
+        XCTAssertEqual(left.hue, 1 - 1.0 / 72, accuracy: 1e-9, "left of red is red again, round the wheel")
+        let right = try XCTUnwrap(LookColorField.moved(LookColor(hue: 0.5, reach: 0.5), .right))
+        XCTAssertEqual(right.hue, 0.5 + 1.0 / 72, accuracy: 1e-9)
+        XCTAssertEqual(LookColorField.moved(LookColor(hue: 0.5, reach: 0.98), .up)?.reach, 1)
+        XCTAssertEqual(LookColorField.moved(LookColor(hue: 0.5, reach: 0.02), .down)?.reach, 0)
+    }
+
+    func testTheSliderLabels() {
+        XCTAssertEqual(LookSlider.label(.grain, 0), SpotiglassL10n.string("look.grain.none"))
+        XCTAssertTrue(LookSlider.label(.grain, 0.45).contains("45"))
+        XCTAssertTrue(LookSlider.label(.transparency, 0.6).contains("60"))
+        XCTAssertEqual(LookSlider.value(at: LookSlider.thumb.width / 2 + 50, travel: 200), 0.25)
+    }
+
+    // MARK: The layers a look paints
+
+    /// Grain prints specks; none prints nothing at all.
+    func testGrainPrintsSpecksAndNoneNothing() throws {
+        let size = CGSize(width: 64, height: 64)
+        func spread(_ amount: Double) throws -> Int {
+            let rep = try render(
+                ZStack {
+                    Color.gray
+                    LookGrainLayer(amount: amount)
+                }, size)
+            var seen = Set<Int>()
+            for x in stride(from: 0, to: 64, by: 3) {
+                for y in stride(from: 0, to: 64, by: 3) {
+                    seen.insert(Int(try pixel(rep, CGPoint(x: x, y: y)).brightnessComponent * 255))
+                }
+            }
+            return seen.count
+        }
+        XCTAssertEqual(try spread(0), 1, "a flat gray without grain")
+        XCTAssertGreaterThan(try spread(1), 8, "specks with grain")
+    }
+
+    /// The window's tint is the look's color at the window shade, over the desktop's glass.
+    func testTheTintPaintsTheWindowShade() throws {
+        let look = AppLook(colors: [LookColor(hue: 0.6, reach: 0.8)], transparency: 0, grain: 0)
+        for dark in [false, true] {
+            let rep = try render(LookTintLayer(look: look), CGSize(width: 40, height: 40), dark: dark)
+            let shade = LookPaint.windowShade(dark: dark, increasedContrast: false)
+            let expected = LookOKLCH.nsColor(lightness: shade.lightness, color: look.main, cap: shade.cap)
+            let atCenter = try pixel(rep, CGPoint(x: 20, y: 20))
+            XCTAssertLessThan(distance(atCenter, try drawn(expected, dark: dark)), 0.02, "dark: \(dark)")
+            _ = try render(LookTintLayer(look: look, floating: true), CGSize(width: 40, height: 40), dark: dark)
+        }
+    }
+
+    /// Wax's own popovers take the look behind their content; with the Wax look they stay as macOS
+    /// draws them (nothing behind).
+    func testPopoversTakeTheLookOnlyWithALookOfYourOwn() throws {
+        let look = AppLook(colors: [LookColor(hue: 0.3, reach: 0.8)], transparency: 0, grain: 0)
+        let size = CGSize(width: 40, height: 40)
+        let plain = try render(Color.clear.lookPopoverBackground(), size)
+        XCTAssertEqual(try pixel(plain, CGPoint(x: 20, y: 20)).alphaComponent, 0)
+        let tinted = try render(Color.clear.lookPopoverBackground().environment(\.waxCustomLook, look), size)
+        XCTAssertGreaterThan(try pixel(tinted, CGPoint(x: 20, y: 20)).alphaComponent, 0.3)
+    }
+
+    /// Every window's root wears the saved look, or the one under the hand while a drag moves it,
+    /// and native controls take its accent; with the Wax look they take the system accent.
+    func testTheWindowsWearTheSavedLookOrTheOneBeingDragged() throws {
+        final class Seen { var look: AppLook?? }
+        struct Probe: View {
+            let seen: Seen
+            @Environment(\.waxCustomLook) private var look
+            var body: some View {
+                seen.look = .some(look)
+                return Rectangle().fill(SpotiglassTintStyle())
+            }
+        }
+        let store = tempStore()
+        let size = CGSize(width: 20, height: 20)
+        let seen = Seen()
+        _ = try render(Probe(seen: seen).modifier(WaxLookEnvironment(settingsStore: store)), size)
+        XCTAssertEqual(seen.look, .some(nil), "the Wax look")
+
+        let sunset = LookPresets.all.first { $0.id == "sunset" }!.look
+        store.update { $0.appearance.look = sunset }
+        let rep = try render(Probe(seen: seen).modifier(WaxLookEnvironment(settingsStore: store)), size)
+        XCTAssertEqual(seen.look, .some(sunset))
+        let accent = LookPaint.accent(sunset, dark: false, increasedContrast: false)
+        XCTAssertLessThan(
+            distance(try pixel(rep, CGPoint(x: 10, y: 10)), try drawn(accent)), 0.02, "the tint is the look's accent")
+
+        LookDrag.shared.move(to: AppLook(colors: [LookColor(hue: 0.5, reach: 0.4)]))
+        defer { LookDrag.shared.cancel() }
+        _ = try render(Probe(seen: seen).modifier(WaxLookEnvironment(settingsStore: store)), size)
+        XCTAssertEqual(seen.look??.main.hue, 0.5, "a drag shows before it is saved")
+    }
+}

@@ -90,7 +90,8 @@ enum LookEditorMotion {
 struct LookEditorPanel: View {
     @ObservedObject var settingsStore: SpotiglassSettingsStore
     let close: () -> Void
-    @ObservedObject private var drag = LookDrag.shared
+    /// The windows' look while a drag moves it; the app's one, a test's own.
+    @ObservedObject var drag = LookDrag.shared
 
     static let width: CGFloat = 288
     static let inner: CGFloat = width - 2 * SpotiglassDesign.spacingS
@@ -152,7 +153,7 @@ struct LookEditorPanel: View {
 
     /// A change made while dragging: only the windows' look follows it, so every frame can keep up
     /// with the hand (``LookDrag``).
-    private func stage(_ change: (inout AppLook) -> Void) {
+    func stage(_ change: (inout AppLook) -> Void) {
         var next = look
         change(&next)
         drag.move(to: next)
@@ -170,25 +171,25 @@ struct LookEditorPanel: View {
     }
 
     /// The end of a drag: the look goes into the settings and the file.
-    private func persist() {
+    func persist() {
         drag.end(in: settingsStore)
     }
 
-    private func pick(_ preset: LookPresets.Preset) {
+    func pick(_ preset: LookPresets.Preset) {
         chosen = nil
         commit(animated: true) { next in
             next.colors = preset.look.colors
         }
     }
 
-    private func reset() {
+    func reset() {
         chosen = nil
         withAnimation(LookEditorMotion.settle) { drag.commit(nil, in: settingsStore) }
     }
 
     /// A color more: it comes out a third of the way round the wheel from the main one (the
     /// second opposite it while there are two), as color harmonies go.
-    private func addColor() {
+    func addColor() {
         guard look.colors.count < AppLook.maxColors else { return }
         commit(animated: true) { next in
             let main = next.main
@@ -202,7 +203,7 @@ struct LookEditorPanel: View {
     }
 
     /// A color fewer: the one last touched, or the last. The main color always stays.
-    private func removeColor() {
+    func removeColor() {
         guard look.colors.count > 1 else { return }
         let index = chosen.flatMap { $0 > 0 && $0 < look.colors.count ? $0 : nil } ?? look.colors.count - 1
         chosen = nil
@@ -407,19 +408,23 @@ struct LookColorField: View {
         }
     }
 
-    /// ← → move a handle's hue, ↑ ↓ its amount of color, as dragging it would.
     private func moveByKey(_ index: Int, _ direction: MoveCommandDirection) {
-        guard colors.indices.contains(index) else { return }
-        var next = colors[index]
+        guard colors.indices.contains(index), let next = Self.moved(colors[index], direction) else { return }
+        move(index, next)
+        ended()
+    }
+
+    /// ← → move a handle's hue by 5°, round the wheel; ↑ ↓ its amount of color by a twentieth.
+    static func moved(_ color: LookColor, _ direction: MoveCommandDirection) -> LookColor? {
+        var next = color
         switch direction {
         case .left: next.hue -= 1.0 / 72
         case .right: next.hue += 1.0 / 72
         case .up: next.reach += 0.05
         case .down: next.reach -= 0.05
-        @unknown default: return
+        @unknown default: return nil
         }
-        move(index, next.clamped())
-        ended()
+        return next.clamped()
     }
 
     private func handle(index: Int, color: LookColor) -> some View {
@@ -773,7 +778,10 @@ struct LookSlider: View {
         "\(Int((value * 100).rounded()))%"
     }
 
-    private var label: String {
+    private var label: String { Self.label(kind, value) }
+
+    /// What shows over the pill while it is held or under the pointer.
+    static func label(_ kind: Kind, _ value: Double) -> String {
         switch kind {
         case .transparency:
             SpotiglassL10n.format("look.transparency.label", Int64((value * 100).rounded()))
