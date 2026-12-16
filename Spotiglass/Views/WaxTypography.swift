@@ -383,9 +383,23 @@ extension SpotiglassSettingsStore {
 /// System nothing is set, so the button looks as it always did (#1206).
 struct WaxButtonTitle: View {
     let title: String
+    @Environment(\.controlSize) private var controlSize
 
     var body: some View {
-        Text(verbatim: title).waxFontWhenPicked(.body)
+        Text(verbatim: title).waxFontWhenPicked(.system(size: Self.pointSize(controlSize)))
+    }
+
+    /// The size AppKit gives a button's title at `controlSize` (13 pt regular, 11 pt small).
+    static func pointSize(_ controlSize: ControlSize) -> CGFloat {
+        let appKitSize: NSControl.ControlSize =
+            switch controlSize {
+            case .mini: .mini
+            case .small: .small
+            case .large: .large
+            case .extraLarge: .extraLarge
+            default: .regular
+            }
+        return NSFont.systemFontSize(for: appKitSize)
     }
 }
 

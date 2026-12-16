@@ -199,6 +199,9 @@ final class WaxTypographyTests: XCTestCase {
         Self.pick(.mono, in: store, switchHost, button)
         XCTAssertTrue(control.font?.isFixedPitch ?? false, "the switch's labels are in the monospaced face")
         XCTAssertGreaterThan(button.view.fittingSize.width, plainButton.fittingSize.width + 5)
+        XCTAssertEqual(WaxButtonTitle.pointSize(.regular), NSFont.systemFontSize)
+        XCTAssertEqual(
+            WaxButtonTitle.pointSize(.small), NSFont.smallSystemFontSize, "a small button keeps its small title")
 
         selection = nil
         Self.pick(.system, in: store, switchHost)
