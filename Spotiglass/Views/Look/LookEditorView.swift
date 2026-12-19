@@ -14,9 +14,21 @@ final class LookEditorPresentation: ObservableObject {
     func toggle() { isOpen.toggle() }
 }
 
+/// Whether a main window can show Edit Look… now: false while signed out or with every main window
+/// closed, so Settings' button is dimmed instead of doing nothing.
+@MainActor
+final class LookEditorAvailability: ObservableObject {
+    @Published private(set) var isAvailable = false
+
+    func set(_ available: Bool) {
+        if isAvailable != available { isAvailable = available }
+    }
+}
+
 /// Settings › Appearance's Edit Look…: brings the main window in front forward and opens the panel
-/// there. Nil where no main window can show it (signed out, every main window closed).
+/// there. `availability` says whether there is one that can show it.
 struct OpenLookEditorAction {
+    let availability: LookEditorAvailability
     let run: () -> Void
 
     func callAsFunction() { run() }
@@ -126,7 +138,7 @@ struct LookEditorPanel: View {
             LookColorField(
                 colors: look.colors,
                 chosen: $chosen,
-                move: { index, color in stage { $0.colors[index] = color } },
+                move: { index, color in stage { $0 = Self.moving($0, color: index, to: color) } },
                 ended: persist,
                 add: addColor,
                 remove: removeColor
@@ -168,6 +180,15 @@ struct LookEditorPanel: View {
     }
 
     // MARK: Changing the look
+
+    /// `look` with its color at `index` moved to `color`; unchanged when that color is gone (a drag
+    /// that began before a preset, Reset or − took it away).
+    static func moving(_ look: AppLook, color index: Int, to color: LookColor) -> AppLook {
+        guard look.colors.indices.contains(index) else { return look }
+        var next = look
+        next.colors[index] = color
+        return next
+    }
 
     /// A change made while dragging: only the windows' look follows it, so every frame can keep up
     /// with the hand (``LookDrag``).
@@ -368,6 +389,9 @@ struct LookColorField: View {
     let remove: () -> Void
 
     @State private var grabbed: Int?
+    /// True only while a drag on the field is live: it goes back by itself when the system cuts a
+    /// drag off without ending it (the window lost focus mid-drag), which `onEnded` never hears.
+    @GestureState private var isDragging = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The handle the keyboard moves: Tab goes from one handle to the next, the main one first.
     @FocusState private var focused: Int?
@@ -401,8 +425,12 @@ struct LookColorField: View {
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($isDragging) { _, live, _ in live = true }
                     .onChanged { drag in
-                        let index = grabbed ?? Self.hit(drag.startLocation, centers: centers)
+                        // A handle grabbed before the colors changed (a preset, Reset, −) may be
+                        // gone: the press then takes the handle under it again.
+                        let index = Self.handleToMove(
+                            grabbed: grabbed, start: drag.startLocation, centers: centers)
                         if grabbed == nil {
                             grabbed = index
                             chosen = index
@@ -430,6 +458,14 @@ struct LookColorField: View {
         }
         .onChange(of: focused) { _, index in
             if let index { chosen = index }
+        }
+        // A drag cut off without an end lets go of its handle, so it shrinks back and the next
+        // press takes the handle under it.
+        .onChange(of: isDragging) { _, live in
+            if !live { grabbed = nil }
+        }
+        .onChange(of: colors.count) { _, _ in
+            if let grabbed, !colors.indices.contains(grabbed) { self.grabbed = nil }
         }
         .onAppear {
             // Opened from the keyboard with Full Keyboard Access on: the main handle takes focus,
@@ -555,6 +591,13 @@ struct LookColorField: View {
         // The right edge is the same red as the left: keep it just short of a full turn, so a
         // handle dragged there stays there instead of jumping to the left.
         return LookColor(hue: min(across, 0.9999), reach: 1 - down)
+    }
+
+    /// The handle a drag moves: the one it grabbed, while that color still exists, else the one
+    /// under the press (``hit(_:centers:)``).
+    static func handleToMove(grabbed: Int?, start: CGPoint, centers: [CGPoint]) -> Int {
+        if let grabbed, centers.indices.contains(grabbed) { return grabbed }
+        return hit(start, centers: centers)
     }
 
     /// The handle a press takes: the one under it (the smaller ones first, they sit on top), or
@@ -708,7 +751,9 @@ struct LookSlider: View {
     let change: (Double) -> Void
     let ended: () -> Void
 
-    @State private var isHeld = false
+    /// True only while the pill is held: it goes back by itself when the system cuts the drag off
+    /// without ending it, so the value label doesn't stay up.
+    @GestureState private var isHeld = false
     @State private var isHovered = false
     @FocusState private var isFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -762,15 +807,12 @@ struct LookSlider: View {
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($isHeld) { _, held, _ in held = true }
                     .onChanged { drag in
-                        isHeld = true
                         isFocused = true
                         change(Self.value(at: drag.location.x, travel: travel))
                     }
-                    .onEnded { _ in
-                        isHeld = false
-                        ended()
-                    }
+                    .onEnded { _ in ended() }
             )
         }
         .frame(height: Self.height)

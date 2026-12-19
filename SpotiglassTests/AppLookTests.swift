@@ -338,6 +338,23 @@ final class AppLookTests: XCTestCase {
         XCTAssertEqual(LookColorField.hit(CGPoint(x: 10, y: 150), centers: centers), 0)
     }
 
+    /// A drag on color 3 that the system cut off, then a one-color preset: the next drag used to
+    /// write color 3 of a one-color look and crash. It takes the handle under the press instead,
+    /// and a move of a color that is gone changes nothing.
+    func testADragAfterTheGrabbedColorIsGoneTakesTheHandleUnderThePress() {
+        let three = [CGPoint(x: 40, y: 40), CGPoint(x: 120, y: 60), CGPoint(x: 200, y: 90)]
+        XCTAssertEqual(LookColorField.handleToMove(grabbed: 2, start: CGPoint(x: 10, y: 150), centers: three), 2)
+
+        let one = [CGPoint(x: 40, y: 40)]
+        XCTAssertEqual(LookColorField.handleToMove(grabbed: 2, start: CGPoint(x: 199, y: 88), centers: one), 0)
+
+        let look = AppLook(colors: [LookColor(hue: 0.1, reach: 0.5)])
+        XCTAssertEqual(LookEditorPanel.moving(look, color: 2, to: LookColor(hue: 0.7, reach: 1)), look)
+        XCTAssertEqual(
+            LookEditorPanel.moving(look, color: 0, to: LookColor(hue: 0.7, reach: 1)).main,
+            LookColor(hue: 0.7, reach: 1))
+    }
+
     func testTheReadyMadeLooksFillWholePagesAndAllHaveNames() {
         XCTAssertEqual(LookPresets.all.count % LookPresets.pageSize, 0)
         XCTAssertEqual(Set(LookPresets.all.map(\.id)).count, LookPresets.all.count)
@@ -367,6 +384,26 @@ final class AppLookTests: XCTestCase {
         manager.detach()
         XCTAssertFalse(manager.lookEditor.isOpen, "a sign-out or a closed window closes it")
         XCTAssertNil(manager.editLook)
+    }
+
+    /// Settings' Edit Look… is dimmed while no main window can show the panel: signed out (the
+    /// browser hasn't wired it) or every main window closed. It used to stay enabled and do nothing.
+    func testSettingsEditLookFollowsWhetherAMainWindowCanShowThePanel() {
+        let registry = SpotiglassSceneRegistry()
+        let manager = CommandPaletteManager()
+        let scene = SpotiglassSceneHost(commandPaletteManager: manager)
+        XCTAssertFalse(registry.lookEditorAvailability.isAvailable)
+
+        registry.activate(scene)
+        XCTAssertFalse(registry.lookEditorAvailability.isAvailable, "signed out: nothing wired")
+        manager.editLook = {}
+        XCTAssertTrue(registry.lookEditorAvailability.isAvailable)
+        manager.editLook = nil
+        XCTAssertFalse(registry.lookEditorAvailability.isAvailable, "a sign-out takes it away")
+
+        manager.editLook = {}
+        registry.deactivate(scene)
+        XCTAssertFalse(registry.lookEditorAvailability.isAvailable, "the last main window closed")
     }
 }
 

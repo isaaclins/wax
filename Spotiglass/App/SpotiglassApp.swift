@@ -268,7 +268,7 @@ struct SpotiglassApp: App {
     /// Settings › Appearance › Edit Look…: the main window in front comes forward with the panel
     /// open beside its sidebar, so the whole app shows the look while it changes (#1205).
     private var openLookEditor: OpenLookEditorAction {
-        OpenLookEditorAction { [sceneRegistry] in
+        OpenLookEditorAction(availability: sceneRegistry.lookEditorAvailability) { [sceneRegistry] in
             guard let scene = sceneRegistry.activeScene else { return }
             let manager = scene.commandPaletteManager
             guard manager.editLook != nil else { return }
