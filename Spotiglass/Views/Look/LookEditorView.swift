@@ -82,9 +82,8 @@ struct LookEditorLayer: View {
 enum LookMetrics {
     static let fieldHeight: CGFloat = 228
     /// The field in a short window: the buttons over its top, one row of handles and ± under it.
-    static let fieldMinHeight: CGFloat = 96
-    static let button: CGFloat = 24
-    static let wideButton: CGFloat = 28
+    static let fieldMinHeight: CGFloat = 88
+    static let button: CGFloat = SpotiglassDesign.Layout.compactGlassButtonHeight
     static let presetRowHeight: CGFloat = 28
     static let thumbWidth: CGFloat = 10
     static let thumbHeight: CGFloat = 24
@@ -286,8 +285,6 @@ private struct LookPanelBackground: View {
 /// Over the top of the field: the app's own Appearance setting, the same one Settings shows.
 private struct LookModeSwitch: View {
     @ObservedObject var settingsStore: SpotiglassSettingsStore
-    @Environment(\.appearsActive) private var appearsActive
-    @Environment(\.waxCustomLook) private var customLook
 
     var body: some View {
         HStack(spacing: SpotiglassDesign.spacingHalf) {
@@ -296,28 +293,16 @@ private struct LookModeSwitch: View {
                 Button {
                     settingsStore.update { $0.appearance.colorScheme = scheme }
                 } label: {
-                    Image(systemName: Self.symbol(scheme))
+                    Label(scheme.displayName, systemImage: Self.symbol(scheme))
                         .font(.system(size: 12, weight: .semibold))
-                        .frame(width: LookMetrics.button, height: LookMetrics.button)
-                        // The chosen one the way a chosen pill is: the accent, with the label that
-                        // reads on it.
-                        .background {
-                            if isOn { Circle().fill(.spotiglassAccent) }
-                        }
-                        .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(
-                    isOn
-                        ? AnyShapeStyle(SpotiglassDesign.onAccent(appearsActive: appearsActive, look: customLook))
-                        : AnyShapeStyle(.secondary)
-                )
+                // The app's glass button at the panel's size, the chosen one tinted like a chosen
+                // pill (#1202).
+                .buttonStyle(.spotiglassGlassCompactIcon(selected: isOn))
                 .help(scheme.displayName)
-                .accessibilityLabel(scheme.displayName)
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
-        .lookPlate()
     }
 
     static func symbol(_ scheme: AppearanceColorScheme) -> String {
@@ -341,37 +326,21 @@ private struct LookCornerButtons: View {
                 Button(SpotiglassL10n.string("look.reset"), action: reset)
                     .disabled(!canReset)
             } label: {
-                Image(systemName: "ellipsis").font(.system(size: 12, weight: .semibold))
+                Label(SpotiglassL10n.string("look.more"), systemImage: "ellipsis")
+                    .font(.system(size: 12, weight: .semibold))
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.spotiglassGlassCompactIcon())
             .menuIndicator(.hidden)
-            // Gray like ✕ beside it: a borderless menu would take the look's tint.
-            .tint(Color.secondary)
             .fixedSize()
-            .frame(width: LookMetrics.button, height: LookMetrics.button)
             .help(SpotiglassL10n.string("look.more"))
-            .accessibilityLabel(SpotiglassL10n.string("look.more"))
             Button(action: close) {
-                Image(systemName: "xmark")
+                Label(SpotiglassL10n.string("look.close"), systemImage: "xmark")
                     .font(.system(size: 11, weight: .semibold))
-                    .frame(width: LookMetrics.button, height: LookMetrics.button)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .buttonStyle(.spotiglassGlassCompactIcon())
             .help(SpotiglassL10n.string("look.close"))
-            .accessibilityLabel(SpotiglassL10n.string("look.close"))
         }
-        .lookPlate()
-    }
-}
-
-extension View {
-    /// The glass the buttons over the field stand on, the top bar's (#1202), so they read over any
-    /// color and look like every other button in Wax.
-    fileprivate func lookPlate() -> some View {
-        padding(2)
-            .glassEffect(.regular, in: Capsule(style: .continuous))
     }
 }
 
@@ -546,24 +515,18 @@ struct LookColorField: View {
     private var plusMinus: some View {
         HStack(spacing: SpotiglassDesign.spacingHalf) {
             Button(action: remove) {
-                Image(systemName: "minus").frame(width: LookMetrics.wideButton, height: LookMetrics.button)
-                    .contentShape(Rectangle())
+                Label(SpotiglassL10n.string("look.color.remove"), systemImage: "minus")
             }
             .disabled(colors.count <= 1)
             .help(SpotiglassL10n.string("look.color.remove"))
-            .accessibilityLabel(SpotiglassL10n.string("look.color.remove"))
             Button(action: add) {
-                Image(systemName: "plus").frame(width: LookMetrics.wideButton, height: LookMetrics.button).contentShape(
-                    Rectangle())
+                Label(SpotiglassL10n.string("look.color.add"), systemImage: "plus")
             }
             .disabled(colors.count >= AppLook.maxColors)
             .help(SpotiglassL10n.string("look.color.add"))
-            .accessibilityLabel(SpotiglassL10n.string("look.color.add"))
         }
         .font(.system(size: 12, weight: .semibold))
-        .buttonStyle(.plain)
-        .foregroundStyle(.primary)
-        .lookPlate()
+        .buttonStyle(.spotiglassGlassCompactIcon())
         .padding(.bottom, SpotiglassDesign.spacingXXS)
     }
 
@@ -667,7 +630,7 @@ private struct LookPresetRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let dot: CGFloat = 20
-    static let arrow: CGFloat = 22
+    static let arrow: CGFloat = LookMetrics.button
 
     var body: some View {
         let track = LookEditorPanel.inner - 2 * Self.arrow
@@ -700,16 +663,14 @@ private struct LookPresetRow: View {
         return Button {
             withAnimation(LookEditorMotion.respecting(reduceMotion, LookEditorMotion.page)) { page = target }
         } label: {
-            Image(systemName: way < 0 ? "chevron.left" : "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
-                .frame(width: Self.arrow, height: LookMetrics.button)
-                .contentShape(Rectangle())
+            Label(
+                SpotiglassL10n.string(way < 0 ? "look.presets.previous" : "look.presets.next"),
+                systemImage: way < 0 ? "chevron.left" : "chevron.right"
+            )
+            .font(.system(size: 11, weight: .semibold))
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        .buttonStyle(.spotiglassGlassCompactIcon())
         .disabled(!possible)
-        .opacity(possible ? 1 : 0.35)
-        .accessibilityLabel(SpotiglassL10n.string(way < 0 ? "look.presets.previous" : "look.presets.next"))
     }
 
     private func dot(_ preset: LookPresets.Preset) -> some View {

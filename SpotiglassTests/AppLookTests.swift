@@ -386,6 +386,23 @@ final class AppLookTests: XCTestCase {
         XCTAssertNil(manager.editLook)
     }
 
+    /// The shortest the main window gets is 412 pt (CommandPalettePanelTests), less the 52 pt toolbar;
+    /// the player bar takes the bottom 100 pt (its card and margin, measured in screenshot mode at
+    /// 900 × 450). The panel stands 12 pt in from both: in that window its sliders ran under the bar.
+    /// The field gives up height now, and the panel stays its full size wherever there is room.
+    func testThePanelFitsAboveThePlayerBarInTheShortestWindow() {
+        let store = SpotiglassSettingsStore(fileURL: tempSettingsURL())
+        let controller = NSHostingController(rootView: LookEditorPanel(settingsStore: store, close: {}))
+        let room = 412 - 52 - 2 * SpotiglassDesign.spacingS - 100
+        let short = controller.sizeThatFits(in: CGSize(width: 900, height: room))
+        XCTAssertLessThanOrEqual(short.height, room, "the panel runs under the player bar")
+
+        let tall = controller.sizeThatFits(in: CGSize(width: 900, height: 2_000))
+        XCTAssertGreaterThanOrEqual(
+            tall.height, short.height + LookMetrics.fieldHeight - LookMetrics.fieldMinHeight - 8,
+            "the field keeps its full height where there is room")
+    }
+
     /// Settings' Edit Look… is dimmed while no main window can show the panel: signed out (the
     /// browser hasn't wired it) or every main window closed. It used to stay enabled and do nothing.
     func testSettingsEditLookFollowsWhetherAMainWindowCanShowThePanel() {

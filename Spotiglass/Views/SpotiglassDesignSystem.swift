@@ -257,6 +257,9 @@ enum SpotiglassDesign {
         /// Height of every glass button and pill: the window's top bar buttons are this tall,
         /// and everything else matches them (#1202). An icon-only one is a circle this wide.
         static let glassButtonHeight: CGFloat = 36
+        /// The same glass button in a panel of tools too small for the top bar's size, Edit Look…
+        /// (#1205): the same glass, hover, press and chosen tint, only smaller.
+        static let compactGlassButtonHeight: CGFloat = 24
         /// Inset from a glass button's edge to its title, as the top bar's Refresh has.
         static let glassButtonPadding: CGFloat = spacingM
         /// How much a disabled glass button's title fades; the glass itself stays.
