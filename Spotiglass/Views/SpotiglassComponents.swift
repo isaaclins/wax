@@ -40,6 +40,17 @@ struct SpotiglassGlassButtonStyle: ButtonStyle {
     /// Smaller, for a panel of tools that can't fit the top bar's size (Edit Look…).
     var isCompact = false
 
+    /// The selected pill's title color, the one that reads on the accent tint (which turns white
+    /// in a background window); nil for the primary color every other pill uses.
+    static func titleColor(isSelected: Bool, appearsActive: Bool, look: AppLook? = nil) -> Color? {
+        isSelected ? SpotiglassDesign.onAccent(appearsActive: appearsActive, look: look) : nil
+    }
+
+    /// The selected pill's glass tint, the accent; nil for the plain glass of every other pill.
+    static func tint(isSelected: Bool, appearsActive: Bool, look: AppLook? = nil) -> Color? {
+        isSelected ? SpotiglassDesign.accent(appearsActive: appearsActive, look: look) : nil
+    }
+
     func makeBody(configuration: Configuration) -> some View {
         SpotiglassGlassButtonBody(
             configuration: configuration, isSelected: isSelected, isIconOnly: isIconOnly, isCompact: isCompact)
@@ -88,18 +99,18 @@ private struct SpotiglassGlassButtonBody: View {
     private var label: some View {
         configuration.label
             .foregroundStyle(
-                isSelected
-                    ? AnyShapeStyle(SpotiglassDesign.onAccent(appearsActive: appearsActive, look: customLook))
-                    : AnyShapeStyle(.primary)
+                SpotiglassGlassButtonStyle.titleColor(
+                    isSelected: isSelected, appearsActive: appearsActive, look: customLook
+                )
+                .map(AnyShapeStyle.init) ?? AnyShapeStyle(.primary)
             )
             .opacity(isEnabled ? 1 : SpotiglassDesign.Layout.glassButtonDisabledOpacity)
     }
 
     private var glass: Glass {
         let base: Glass =
-            isSelected
-            ? .regular.tint(SpotiglassDesign.accent(appearsActive: appearsActive, look: customLook))
-            : .regular
+            SpotiglassGlassButtonStyle.tint(isSelected: isSelected, appearsActive: appearsActive, look: customLook)
+            .map { Glass.regular.tint($0) } ?? .regular
         return isEnabled ? base.interactive() : base
     }
 }
