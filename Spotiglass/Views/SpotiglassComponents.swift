@@ -37,20 +37,23 @@ struct SpotiglassGlassButtonStyle: ButtonStyle {
     var isSelected = false
     /// A glyph alone: the top bar's circle instead of a capsule around a title.
     var isIconOnly = false
+    /// Smaller, for a panel of tools that can't fit the top bar's size (Edit Look…).
+    var isCompact = false
 
     /// The selected pill's title color, the one that reads on the accent tint (which turns white
     /// in a background window); nil for the primary color every other pill uses.
-    static func titleColor(isSelected: Bool, appearsActive: Bool) -> Color? {
-        isSelected ? SpotiglassDesign.onAccent(appearsActive: appearsActive) : nil
+    static func titleColor(isSelected: Bool, appearsActive: Bool, look: AppLook? = nil) -> Color? {
+        isSelected ? SpotiglassDesign.onAccent(appearsActive: appearsActive, look: look) : nil
     }
 
     /// The selected pill's glass tint, the accent; nil for the plain glass of every other pill.
-    static func tint(isSelected: Bool, appearsActive: Bool) -> Color? {
-        isSelected ? SpotiglassDesign.accent(appearsActive: appearsActive) : nil
+    static func tint(isSelected: Bool, appearsActive: Bool, look: AppLook? = nil) -> Color? {
+        isSelected ? SpotiglassDesign.accent(appearsActive: appearsActive, look: look) : nil
     }
 
     func makeBody(configuration: Configuration) -> some View {
-        SpotiglassGlassButtonBody(configuration: configuration, isSelected: isSelected, isIconOnly: isIconOnly)
+        SpotiglassGlassButtonBody(
+            configuration: configuration, isSelected: isSelected, isIconOnly: isIconOnly, isCompact: isCompact)
     }
 }
 
@@ -58,9 +61,12 @@ private struct SpotiglassGlassButtonBody: View {
     let configuration: ButtonStyleConfiguration
     let isSelected: Bool
     let isIconOnly: Bool
+    let isCompact: Bool
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.appearsActive) private var appearsActive
+    /// A look of your own sets the accent (#1205).
+    @Environment(\.waxCustomLook) private var customLook
 
     var body: some View {
         sized
@@ -69,7 +75,8 @@ private struct SpotiglassGlassButtonBody: View {
     }
 
     @ViewBuilder private var sized: some View {
-        let height = SpotiglassDesign.Layout.glassButtonHeight
+        let height =
+            isCompact ? SpotiglassDesign.Layout.compactGlassButtonHeight : SpotiglassDesign.Layout.glassButtonHeight
         if isIconOnly {
             label
                 .labelStyle(.iconOnly)
@@ -77,7 +84,9 @@ private struct SpotiglassGlassButtonBody: View {
         } else {
             label
                 .lineLimit(1)
-                .padding(.horizontal, SpotiglassDesign.Layout.glassButtonPadding)
+                .padding(
+                    .horizontal, isCompact ? SpotiglassDesign.spacingS : SpotiglassDesign.Layout.glassButtonPadding
+                )
                 .frame(minWidth: height, minHeight: height)
         }
     }
@@ -90,15 +99,17 @@ private struct SpotiglassGlassButtonBody: View {
     private var label: some View {
         configuration.label
             .foregroundStyle(
-                SpotiglassGlassButtonStyle.titleColor(isSelected: isSelected, appearsActive: appearsActive)
-                    .map(AnyShapeStyle.init) ?? AnyShapeStyle(.primary)
+                SpotiglassGlassButtonStyle.titleColor(
+                    isSelected: isSelected, appearsActive: appearsActive, look: customLook
+                )
+                .map(AnyShapeStyle.init) ?? AnyShapeStyle(.primary)
             )
             .opacity(isEnabled ? 1 : SpotiglassDesign.Layout.glassButtonDisabledOpacity)
     }
 
     private var glass: Glass {
         let base: Glass = Glass.regular.tint(
-            SpotiglassGlassButtonStyle.tint(isSelected: isSelected, appearsActive: appearsActive))
+            SpotiglassGlassButtonStyle.tint(isSelected: isSelected, appearsActive: appearsActive, look: customLook))
         return isEnabled ? base.interactive() : base
     }
 }
@@ -122,6 +133,12 @@ extension ButtonStyle where Self == SpotiglassGlassButtonStyle {
     /// The top bar's glass button as one pill in a row of choices; the chosen one is tinted.
     static func spotiglassGlass(selected: Bool) -> SpotiglassGlassButtonStyle {
         SpotiglassGlassButtonStyle(isSelected: selected)
+    }
+
+    /// The round glass button at the compact size, for a panel of tools (Edit Look…); `selected`
+    /// tints it like a chosen pill.
+    static func spotiglassGlassCompactIcon(selected: Bool = false) -> SpotiglassGlassButtonStyle {
+        SpotiglassGlassButtonStyle(isSelected: selected, isIconOnly: true, isCompact: true)
     }
 }
 

@@ -352,6 +352,38 @@ final class InteractionLatencyProbe {
                 probe.press(.q, [.command, .option])
                 return { StoredFlag.queuePanelVisible.isOn != was }
             },
+            // Edit Look… (#1205): the panel opening beside the sidebar, and every change in it, which
+            // the whole app follows. A drag on the field or a slider stages the look the same way
+            // as these, frame after frame, so a slow one would lag behind the hand.
+            Step(
+                id: "look.open",
+                title: "View › Edit Look… opens or closes the look panel",
+                start: { probe in
+                    let editor = probe.scene.commandPaletteManager.lookEditor
+                    let was = editor.isOpen
+                    probe.inputSentAt = CACurrentMediaTime()
+                    probe.scene.commandPaletteManager.execute(commandID: CommandPaletteCommandID.editLook)
+                    return { editor.isOpen != was }
+                },
+                done: { probe in probe.scene.commandPaletteManager.lookEditor.close() },
+                available: { probe in probe.scene.commandPaletteManager.editLook != nil }
+            ),
+            Step(
+                id: "look.color",
+                title: "Moving a color on Edit Look's field recolors the whole app",
+                prepare: { probe in await probe.openLookEditor() },
+                start: { probe in probe.stageLook { $0.colors[0].hue += 0.13 } },
+                done: { probe in probe.restoreLook() },
+                available: { _ in SpotiglassL10n.settingsStore != nil }
+            ),
+            Step(
+                id: "look.grain",
+                title: "Moving Edit Look's grain slider changes the grain on the whole app",
+                prepare: { probe in await probe.openLookEditor() },
+                start: { probe in probe.stageLook { $0.grain = $0.grain > 0.5 ? 0.2 : 0.8 } },
+                done: { probe in probe.restoreLook() },
+                available: { _ in SpotiglassL10n.settingsStore != nil }
+            ),
             Step(
                 id: "lyrics.toggle",
                 title: "⌥⌘L opens or closes the lyrics",
@@ -833,6 +865,19 @@ final class InteractionLatencyProbe {
                         return false
                     }
                 }
+            ),
+            // The playing song selects like every other row of the queue (#1215).
+            Step(
+                id: "queue.clickPlaying",
+                title: "Click the playing song in the queue (it shows selected)",
+                prepare: { await $0.prepareQueueSelection() },
+                start: { probe in probe.clickQueueRow(Self.queuePlayingRow) }
+            ),
+            Step(
+                id: "queue.upToPlaying",
+                title: "↑ from the first song of Up next in the queue (the playing song shows selected)",
+                prepare: { await $0.prepareQueueSelection() },
+                start: { probe in probe.pressInQueue(.upArrow, selecting: Self.queuePlayingRow) }
             ),
             Step(
                 id: "queue.playNow",
@@ -1482,7 +1527,7 @@ final class InteractionLatencyProbe {
         // Shift-clicks and the arrow keys after them are the list's own there too (#840).
         let selectedByTheTable =
             clicksReachTheList == false
-            && ["list.firstClick", "list.click", "list.clickAfterRange"].contains(step.id)
+            && ["list.firstClick", "list.click", "list.clickAfterRange", "queue.clickPlaying"].contains(step.id)
         let first = InteractionLatency.Measurement(
             id: step.id,
             title: step.title
@@ -2067,6 +2112,67 @@ final class InteractionLatencyProbe {
             if CollectionMenuAnchorView.handle(event) != nil { list.rightMouseDown(with: event) }
         }
         return { [unowned self] in self.menuOpenedSinceInput }
+    }
+
+    /// The queue's rows: "Now playing", the playing song, "Up next", then its songs.
+    private static let queuePlayingRow = 1
+    private static let queueFirstUpNextRow = 3
+
+    /// Untimed: the queue open with a song playing, the first song of Up next selected and the
+    /// queue's list holding the keyboard (#1215).
+    private func prepareQueueSelection() async -> Bool {
+        guard await showPage(.home) else { return false }
+        _ = await waitUntil { !$0.playback.isStartingPlay }
+        if !StoredFlag.queuePanelVisible.isOn { press(.q, [.command, .option]) }
+        guard
+            await waitUntil(
+                timeout: 5,
+                {
+                    $0.nowPlayingURI != nil && ($0.queueList()?.numberOfRows ?? 0) > Self.queueFirstUpNextRow
+                }),
+            let list = queueList()
+        else { return false }
+        let first = IndexSet(integer: Self.queueFirstUpNextRow)
+        list.selectRowIndexes(first, byExtendingSelection: false)
+        window?.makeFirstResponder(list)
+        // Once the selection has reached the queue's own state: a click before that is undone by it.
+        try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
+        // The first time the queue opens, SwiftUI can still move the keyboard after this: asked again.
+        return await waitUntil { probe in
+            if list.selectedRowIndexes != first { list.selectRowIndexes(first, byExtendingSelection: false) }
+            if probe.window?.firstResponder !== list { probe.window?.makeFirstResponder(list) }
+            return list.selectedRowIndexes == first && probe.window?.firstResponder === list
+        }
+    }
+
+    /// Clicks `row` of the queue clear of its artist links (the title's line, right of the title);
+    /// shown once the list shows that row selected alone.
+    private func clickQueueRow(_ row: Int) -> (() -> Bool)? {
+        guard let list = queueList(), row < list.numberOfRows else { return nil }
+        let rect = list.rect(ofRow: row)
+        let point = list.convert(NSPoint(x: rect.minX + rect.width * 0.75, y: rect.minY + rect.height * 0.3), to: nil)
+        let selected = IndexSet(integer: row)
+        if clicksReachTheList == false {
+            // As for a song in the long list: where posted clicks don't select, the click goes
+            // through the list's own handling and the table makes the selection after it.
+            click(at: point, handedOutAtOnce: true)
+            list.selectRowIndexes(selected, byExtendingSelection: false)
+        } else {
+            click(at: point)
+        }
+        return {
+            list.selectedRowIndexes == selected && list.rowView(atRow: row, makeIfNecessary: false)?.isSelected == true
+        }
+    }
+
+    /// Presses `key` with the queue's list holding the keyboard; shown once it shows `row` selected alone.
+    private func pressInQueue(_ key: Key, selecting row: Int) -> (() -> Bool)? {
+        guard let list = queueList(), window?.firstResponder === list else { return nil }
+        let selected = IndexSet(integer: row)
+        press(key)
+        return {
+            list.selectedRowIndexes == selected && list.rowView(atRow: row, makeIfNecessary: false)?.isSelected == true
+        }
     }
 
     /// The menu of the first song under Up Next (the list's headings are rows too) and where Play
@@ -2685,6 +2791,41 @@ final class InteractionLatencyProbe {
     private var popOutSizeBeforeSteps: LyricsPopOutSize?
     /// Which way the pop-out's medium size steps next in the resize step's tries.
     private var popOutResizeGrows = false
+
+    // MARK: Edit Look (#1205)
+
+    /// Moves the look as a drag in Edit Look does, frame by frame (``LookDrag``), and returns the
+    /// check that the windows wear the new one. From the Wax look the first change starts at its
+    /// peach.
+    private func stageLook(_ change: (inout AppLook) -> Void) -> (() -> Bool)? {
+        guard let store = SpotiglassL10n.settingsStore else { return nil }
+        let drag = LookDrag.shared
+        var next = drag.effective(in: store) ?? .waxStart
+        change(&next)
+        let target = next.clamped()
+        inputSentAt = CACurrentMediaTime()
+        drag.move(to: target)
+        return { drag.look == target }
+    }
+
+    /// Lets go of the probe's drag without saving it, and closes the panel: the settings keep the
+    /// look they had.
+    private func restoreLook() {
+        LookDrag.shared.cancel()
+        scene.commandPaletteManager.lookEditor.close()
+    }
+
+    /// A drag happens with the panel open, and the panel redraws with every move too: it is
+    /// opened, and its opening has settled, before a move is timed.
+    private func openLookEditor() async -> Bool {
+        let editor = scene.commandPaletteManager.lookEditor
+        guard scene.commandPaletteManager.editLook != nil else { return false }
+        if !editor.isOpen {
+            editor.open()
+            try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
+        }
+        return editor.isOpen
+    }
 
     private var popOutWindow: NSWindow? {
         NSApp.windows.first { LyricsPopOutWindow.isPopOut($0) && $0.isVisible }

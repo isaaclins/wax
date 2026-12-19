@@ -195,6 +195,8 @@ struct ScrubberView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.appearsActive) private var appearsActive
+    /// A look of your own sets the accent (#1205).
+    @Environment(\.waxCustomLook) private var customLook
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     private let restingHeight: CGFloat = 6
@@ -248,7 +250,7 @@ struct ScrubberView: View {
                         colorScheme: colorScheme,
                         contrast: colorSchemeContrast
                     ),
-                    played: SpotiglassDesign.accent(appearsActive: appearsActive),
+                    played: SpotiglassDesign.accent(appearsActive: appearsActive, look: customLook),
                     thumbFill: SpotiglassDesign.scrubberThumbFillColor(colorScheme: colorScheme),
                     thumbBorder: SpotiglassDesign.scrubberThumbBorderColor(colorScheme: colorScheme)
                 )

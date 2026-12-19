@@ -20,9 +20,13 @@ struct QueuePanelView: View {
     /// selected like in every other track list (click, shift-click, command-click, command-A),
     /// and Delete takes them out of the queue (#628).
     @State private var selectedItemIDs: Set<QueueItem.ID> = []
-    /// A click on a row selects it without focusing the list (the row's double-click gesture
-    /// takes the mouse-down), which left the selection grey and the keys unheard (#628).
+    /// A click on a row could select it without focusing the list (a row's double-click gesture
+    /// took the mouse-down then), which left the selection grey and the keys unheard (#628).
     @FocusState private var isListFocused: Bool
+    /// Watches the list's mouse-downs for a double-click on a selected row, as the playlist's list
+    /// does. A double-click gesture on each row held every single click back until macOS knew it
+    /// wasn't the first of two, so a click took about 380 ms to show its selection (#1215).
+    @State private var tableFocus = TrackListTableFocus()
     @Environment(\.undoManager) private var undoManager
 
     init(
@@ -180,7 +184,9 @@ struct QueuePanelView: View {
     /// used to be a `ScrollView` wrapping plain stacks, which meant the rows had
     /// no selection, no keyboard traversal and no row semantics for VoiceOver
     /// (#112, #123).
+    @ViewBuilder
     private var queueList: some View {
+        let _ = tableFocus.setDoubleClick { playFirstSelected() }
         List(selection: $selectedItemIDs) {
             nowPlayingSection
             upNextSection
@@ -188,14 +194,13 @@ struct QueuePanelView: View {
         .listStyle(.inset)
         .scrollContentBackground(.hidden)
         .background(QueueListHeaders())
+        .background(TrackListTableFocus.Probe(focus: tableFocus))
         .focused($isListFocused)
         .onChange(of: selectedItemIDs) {
             if !selectedItemIDs.isEmpty { isListFocused = true }
         }
         .onKeyPress(.return) {
-            guard let item = selectedItemsInOrder.first, item.playableURI != nil else { return .ignored }
-            Task { await queueViewModel.playItem(item) }
-            return .handled
+            playFirstSelected() ? .handled : .ignored
         }
         .onDeleteCommand {
             removeSelection(including: nil)
@@ -206,6 +211,15 @@ struct QueuePanelView: View {
         .onChange(of: queueViewModel.upcomingItems.map(\.uri)) {
             selectedItemIDs = []
         }
+    }
+
+    /// Plays the first selected row: Return, and a double-click (whose first click selected the
+    /// row alone). `false` when there is nothing to play.
+    @discardableResult
+    private func playFirstSelected() -> Bool {
+        guard let item = selectedItemsInOrder.first, item.playableURI != nil else { return false }
+        Task { await queueViewModel.playItem(item) }
+        return true
     }
 
     /// The selected rows in list order, the playing row first.
@@ -271,50 +285,44 @@ struct QueuePanelView: View {
         }
     }
 
+    /// The playing row sits right in the section, tagged as the list's row itself: tagged inside
+    /// a stack that switched between it and "Nothing playing", the list refused to select it, so
+    /// a click left the selection where it was and ↑ stopped at Up next (#1215).
     @ViewBuilder
     private var nowPlayingSection: some View {
         Section(SpotiglassL10n.string("queue.nowPlaying")) {
-            ZStack {
-                if let item = queueViewModel.nowPlayingItem {
-                    QueueRowView(
-                        item: item,
-                        isCurrent: true,
-                        isPlaying: queueViewModel.isPlaybackPlaying,
-                        isSelected: selectedItemIDs.contains(item.id),
-                        onSelect: {
-                            Task { await queueViewModel.playItem(item) }
-                        },
-                        openArtist: openArtist,
-                        trackOpsMenuItems: trackOpsMenuItems.map { builder in
-                            { builder(menuTargets(for: item)) }
-                        }
+            if let item = queueViewModel.nowPlayingItem {
+                QueueRowView(
+                    item: item,
+                    isCurrent: true,
+                    isPlaying: queueViewModel.isPlaybackPlaying,
+                    isSelected: selectedItemIDs.contains(item.id),
+                    onSelect: {
+                        Task { await queueViewModel.playItem(item) }
+                    },
+                    openArtist: openArtist,
+                    trackOpsMenuItems: trackOpsMenuItems.map { builder in
+                        { builder(menuTargets(for: item)) }
+                    }
+                )
+                .modifier(preparesMenu(of: item))
+                .id("now-playing-row:\(item.id)")
+                .tag(item.id)
+                .transition(.opacity.combined(with: .scale(scale: 0.98)))
+            } else {
+                Text(SpotiglassL10n.string("queue.nothingPlaying"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(SpotiglassDesign.spacingM)
+                    .background(
+                        .secondary.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
                     )
-                    .modifier(preparesMenu(of: item))
-                    .id("now-playing-row:\(item.id)")
-                    .tag(item.id)
-                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
-                } else {
-                    Text(SpotiglassL10n.string("queue.nothingPlaying"))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(SpotiglassDesign.spacingM)
-                        .background(
-                            .secondary.opacity(0.08),
-                            in: RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
-                        )
-                        .transition(.opacity)
-                }
+                    .transition(.opacity)
             }
-            .animation(.smooth(duration: 0.3), value: queueViewModel.nowPlayingItem?.id)
-            // The ZStack is the list's row, so the playing row's background goes on it: the list
-            // doesn't take one set on the row inside (#1204).
-            .listRowBackground(
-                queueViewModel.nowPlayingItem.flatMap {
-                    QueueRowView.highlight(
-                        isSelected: selectedItemIDs.contains($0.id), isCurrent: true, isHovering: false)
-                })
         }
+        .animation(.smooth(duration: 0.3), value: queueViewModel.nowPlayingItem?.id)
     }
 
     @ViewBuilder
@@ -453,7 +461,8 @@ struct QueueRowView: View {
     let item: QueueItem
     let isCurrent: Bool
     let isPlaying: Bool
-    /// Whether the list has the row selected: the list paints that, so the row adds no tint of its own.
+    /// Whether the list has the row selected: the list paints that, and the row adds a tint only once
+    /// the list paints it grey (#1214).
     var isSelected = false
     let onSelect: () -> Void
     let openArtist: (ArtistTapTarget) -> Void
@@ -495,7 +504,7 @@ struct QueueRowView: View {
         .contentShape(Rectangle())
         .onHover { isHovering = $0 }
         // Single click selects, the way a Mac list row does; playing is the
-        // double click, Return on the selection, or the VoiceOver action below.
+        // double click (the list watches for it), Return on the selection, or the VoiceOver action below.
         .modifier(
             QueueRowPlayInteractionModifier(
                 isPlayable: item.playableURI != nil,
@@ -523,14 +532,12 @@ struct QueueRowView: View {
         .accessibilityValue(item.durationLabel)
     }
 
-    /// The row's background in the list. The list paints a selected row. The playing row and the
-    /// row under the pointer get theirs as the row's own background, which covers the whole row as
-    /// the selection does: drawn out from the row's content instead, the list clipped its corners
-    /// square (#1204). Set by the view that is the list's row.
-    static func highlight(isSelected: Bool, isCurrent: Bool, isHovering: Bool) -> TableRowHighlight? {
-        guard !isSelected, isCurrent || isHovering else { return nil }
-        return TableRowHighlight(
-            tint: isCurrent ? TrackRowMetrics.currentTintOpacity : TrackRowMetrics.hoverTintOpacity, contentInset: 0)
+    /// The row's background in the list (``TableRowHighlight``). The playing row and the row under the
+    /// pointer get theirs as the row's own background, which covers the whole row as the selection
+    /// does: drawn out from the row's content instead, the list clipped its corners square (#1204).
+    /// Set by the view that is the list's row.
+    static func highlight(isSelected: Bool, isCurrent: Bool, isHovering: Bool) -> TableRowHighlight {
+        TableRowHighlight(isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering, contentInset: 0)
     }
 
     @ViewBuilder
@@ -577,7 +584,6 @@ private struct QueueRowPlayInteractionModifier: ViewModifier {
     func body(content: Content) -> some View {
         if isPlayable {
             content
-                .onTapGesture(count: 2, perform: action)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction(named: Text(accessibilityLabel), action)
         } else {

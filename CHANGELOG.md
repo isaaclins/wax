@@ -2,6 +2,36 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.267] - 2026-12-19
+
+### Fixed
+
+- When a song list or the queue was not the focused control, the selected row turned the same grey as the row of the song that was playing, so the two looked almost identical. In a song list only a thin blue rail at the left told them apart, and in the queue nothing did. A selected row in an unfocused list now gets a soft blue tint, so it reads as different from the playing row in both light and dark mode. ([#1214](https://github.com/isaaclins/wax/issues/1214), [#1217](https://github.com/isaaclins/wax/pull/1217))
+
+## [0.8.266] - 2026-12-19
+
+### New
+
+- Wax had one built-in look, so there was no way to change its colors, how see-through its windows are, or its grain. The look could not be adjusted anywhere in the app. Edit Look opens a panel beside the sidebar where you pick up to three colors, set transparency and grain, and see the whole app change as you drag. ([#1205](https://github.com/isaaclins/wax/issues/1205), [#1244](https://github.com/isaaclins/wax/issues/1244), [#1210](https://github.com/isaaclins/wax/pull/1210))
+
+## [0.8.265] - 2026-12-19
+
+### Fixed
+
+- With the pop-out player open, window switchers such as AltTab listed it as a second Wax window called "Lyrics", next to the main window. It was a small floating player, not a window you would switch to. The pop-out player is marked as a floating panel, so window switchers list only the main Wax window. ([#1201](https://github.com/isaaclins/wax/issues/1201), [#1208](https://github.com/isaaclins/wax/pull/1208))
+
+### Behind the scenes
+
+- Two network guard tests sometimes hung for the full two-minute time limit while the shared URL cache opened a slow disk file. Each hang restarted the test process and made the queue tests that ran next fail. The test process keeps its URL cache in memory only, so these tests finish in milliseconds and no longer wait on the disk. ([#1235](https://github.com/isaaclins/wax/issues/1235), [#1241](https://github.com/isaaclins/wax/pull/1241))
+
+## [0.8.264] - 2026-12-19
+
+### Fixed
+
+- The song that is playing in the queue couldn't be selected. A click on it under Now playing did nothing, and the up arrow from the first song under Up next didn't move the selection. The playing song can be selected with a click, and the up and down arrow keys move between it and Up next. ([#1215](https://github.com/isaaclins/wax/issues/1215), [#1218](https://github.com/isaaclins/wax/pull/1218))
+- When the playing song was selected, a grey tint sat over the blue selection. A selected playing song shows only the blue selection. ([#1215](https://github.com/isaaclins/wax/issues/1215), [#1218](https://github.com/isaaclins/wax/pull/1218))
+- Clicking a song in the queue took about 380 milliseconds before it showed as selected, because every click waited to see whether it was the first of a double-click. A click selects the song right away, and a double-click still plays it. ([#1215](https://github.com/isaaclins/wax/issues/1215), [#1218](https://github.com/isaaclins/wax/pull/1218))
+
 ## [0.8.263] - 2026-12-19
 
 ### Fixed

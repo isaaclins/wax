@@ -222,6 +222,9 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `palette.close` | Esc closes the palette | 72 → 37 → 29-43 | 78 → 46 → 37-45 | #671, #949 (12 runs, load 4-200) |
 | `sidebar.toggle` | ⌘S hides or shows the sidebar | 81 → 43 → 40-51 | 83 → 43 → 51-54 | #672, now #873 (at full window size) |
 | `queue.toggle` | ⌥⌘Q opens or closes the queue | 72 → 52† | 77 → 61† | #673 |
+| `look.open` | View › Edit Look… opens or closes the look panel | 29-30 | 39-40 | new in #1205 |
+| `look.color` | A color moved on Edit Look's field with the panel open: the whole app takes it, frame by frame while dragging (a drag changes no setting until it ends) | 51 → 45 (load 26, panel closed); 45 (load 8-11, panel open); 48-54, the same with a look of my own saved (six runs, after merging main) | 53 → 45; 47; 50-70 | new in #1205, listed for #1244 |
+| `look.grain` | Edit Look's grain slider moved with the panel open: the grain changes on the whole app | 52 → 44 (load 26, panel closed); 44 (load 8-11, panel open); 48-56, the same with a look of my own saved (six runs, after merging main) | 55 → 45; 46; 50-66 | new in #1205, listed for #1244 |
 | `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 | 40 → 38 | fixed in #674 (was 114 / 123)‡, #870 |
 | `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 per refresh | #752‖, #933, #987 |
 | `page.search` | ⌘F opens Search | 86 → 25-27 | 89 → 28-30 | fixed in #701 and #799° |
@@ -243,6 +246,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `player.volume` | Click in the volume slider (the volume is set) | 48-55 | 55-62 | #798 |
 | `player.volumeKey` | ⌘↑ or ⌘↓ turns the volume up or down a step (the slider moves) | 23 | 24 | new in #1063 |
 | `page.artistFromSong` | Click the artist under the song in the player bar (the artist's page opens) | 52-55 | 59-64 | #798 |
+| `queue.clickPlaying` | Click the playing song in the queue (it shows selected). The list refused to select it before, and a double-click gesture on every queue row held each click back until macOS knew it wasn't the first of two | never → 382 → 41 | never → 397 → 48 | new in #1218 (#1215) |
+| `queue.upToPlaying` | ↑ from the first song of Up next in the queue (the playing song shows selected) | never → 39-41 | never → 41-53 | new in #1218 (#1215) |
 | `queue.playNow` | Play Now on a song in the queue (the bar shows it starting) | 29 | 33-36 | |
 | `switcher.open` | Click the service switcher (its list opens) | 21-22 | 26-27 | |
 | `service.switch` | ⌃1 / ⌃2 switches to the other service (it shows with its sidebar's playlists) | 81-95 | 92-102 | #939 |
@@ -733,10 +738,11 @@ instead.
   Spotify's own player takes from the key to that report isn't measured. The playback log has it
   on a real account: `player state playing -> paused` when the report comes in, then
   `bar updated to paused … after the player reported it` (#651).
-- **Double-clicking a song in the queue.** A double-click the app posts to itself doesn't start
-  the song (SwiftUI's double-click on a row seems to need the real mouse). The double-click runs
-  the same action as Play Now in the row's menu, so `queue.playNow` times it, without the moment
-  macOS takes to tell a double-click from a single one.
+- **Double-clicking a song in the queue.** The double-click runs the same action as Play Now in
+  the row's menu, so `queue.playNow` times it, without the moment macOS takes to tell a
+  double-click from a single one. Since #1218 the queue watches its list's mouse-downs for the
+  double-click, as the playlist does, instead of a double-click gesture on each row, which held
+  every single click back for that moment (`QueuePanelTests.testADoubleClickPlaysTheRow`).
 
 Changing a shortcut in Settings is timed (`settings.shortcut`): the probe clicks Refresh's field on
 the Keyboard page (untimed), presses ⌃⌥⇧J, waits for the field to show it, and puts ⌘R back after
