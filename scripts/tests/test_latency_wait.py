@@ -77,6 +77,26 @@ class LatencyWaitTests(unittest.TestCase):
         self.assertRegex(result.stderr, r"(?m)^    \S")
         self.assertLess(time.monotonic() - started, 20)
 
+    def test_the_main_thread_of_a_long_sample_is_printed_without_failing_the_pipe(self):
+        # A real app's sample runs to thousands of lines over many threads. Stopping to read after
+        # the main thread broke the pipe, and the script ended with 141 instead of its message.
+        tools = Path(self.dir.name) / "bin"
+        tools.mkdir()
+        graph = Path(self.dir.name) / "graph.txt"
+        lines = ["Call graph:", "    792 Thread_1   DispatchQueue_1: com.apple.main-thread  (serial)"]
+        lines += [f"    {'+ ' * (n + 1)}792 frame{n}  (in Wax) + 4  [0x1]" for n in range(8)]
+        lines += ["    792 Thread_2"] + [f"      792 worker{n}  (in libsystem) + 8  [0x2]" for n in range(20000)]
+        graph.write_text("\n".join(lines) + "\n")
+        (tools / "sample").write_text(f'#!/bin/sh\ncat "{graph}"\n')
+        (tools / "sample").chmod(0o755)
+        env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}", LATENCY_STEP_LIMIT="30", LATENCY_LAUNCH_LIMIT="1")
+        result = subprocess.run(
+            [str(SCRIPT), str(self.report), str(self.app.pid)], env=env, capture_output=True, text=True, timeout=60
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("    frame7\n", result.stderr)
+        self.assertNotIn("worker", result.stderr)
+
     def test_a_launch_that_waits_on_a_condition_is_named_with_it(self):
         # The probe writes what it waits for while it launches (#1230); a launch past the step
         # limit names it instead of a bare "the launch".

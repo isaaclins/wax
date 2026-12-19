@@ -1374,7 +1374,7 @@ final class InteractionLatencyProbe {
         if launch.isReady {
             // Keys reach the window and the menu bar only while the app is active. Launched from a
             // script it may start behind another app, and a polite activate() can be turned down.
-            NSApp.activate(ignoringOtherApps: true)
+            bringAppForward()
             ensureWindowSize()
             window?.makeKeyAndOrderFront(nil)
             await waitUntil(timeout: 5) { _ in NSApp.isActive }
@@ -1471,6 +1471,21 @@ final class InteractionLatencyProbe {
         )
     }
 
+    /// Asks for the keyboard. macOS turns an app's own activate() down while it was launched in
+    /// the background or another app is in front, however often it asks: 10 of 10 runs launched
+    /// with `open -g` never got a key window that way (#1230). An open request through Launch
+    /// Services is what a click in the Dock sends, and macOS brings the app forward for it; for
+    /// the running app's own bundle it opens no second copy.
+    private func bringAppForward() {
+        NSApp.activate(ignoringOtherApps: true)
+        guard !NSApp.isActive else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        configuration.createsNewApplicationInstance = false
+        configuration.addsToRecentItems = false
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration)
+    }
+
     /// `loaded`, `connecting`: an enum case's name without what it carries (a whole playlist list).
     private static func caseName(_ value: Any) -> String {
         String(String(describing: value).prefix { $0 != "(" })
@@ -1495,7 +1510,7 @@ final class InteractionLatencyProbe {
             if state.isReady || now >= deadline { return state }
             if let window, !window.isKeyWindow || !NSApp.isActive, now - broughtForwardAt >= 1 {
                 broughtForwardAt = now
-                NSApp.activate(ignoringOtherApps: true)
+                bringAppForward()
                 window.makeKeyAndOrderFront(nil)
             }
             try? await Task.sleep(for: .milliseconds(20))  // try?: only cancelled when the app quits
@@ -1622,7 +1637,7 @@ final class InteractionLatencyProbe {
         // keys would go nowhere then. macOS turns a polite activate() down while another app is in
         // front, and every try then ran with no key window (#1195).
         if !NSApp.isActive || NSApp.keyWindow == nil {
-            NSApp.activate(ignoringOtherApps: true)
+            bringAppForward()
             window?.makeKeyAndOrderFront(nil)
             await waitUntil(timeout: 1) { _ in NSApp.isActive && NSApp.keyWindow != nil }
         }

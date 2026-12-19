@@ -220,10 +220,17 @@ JSON
         ${WAX_LATENCY_PROBE:+--env "WAX_LATENCY_PROBE=$WAX_LATENCY_PROBE"} \
         ${WAX_LATENCY_ONLY:+--env "WAX_LATENCY_ONLY=$WAX_LATENCY_ONLY"} \
         "$APP" --args -spotify.clientID screenshot-mode
-    for _ in $(seq 1 60); do
-        [ -n "$(app_pid)" ] && [ -n "$(windows 2>/dev/null)" ] && break
-        sleep 0.5
-    done
+    wait_for_window
+    # Under load a launch now and then leaves the app running with no window at all: the open
+    # event macOS sends a launching app never reached it, and SwiftUI opens the main window for
+    # that event. The app then sat with no window until a click on its Dock icon, and the latency
+    # test waited 5 minutes for a probe that never started (#1230). That click's reopen request
+    # brings the window; with a window already there it does nothing.
+    if [ -n "$(app_pid)" ] && [ -z "$(windows 2>/dev/null)" ]; then
+        echo "screenshots: the app shows no window (its launch's open event got lost); reopening it as a Dock click does" >&2
+        open -a "$APP"
+        wait_for_window
+    fi
     osascript -e "tell application \"System Events\" to tell (first process whose unix id is $(app_pid))
         set frontmost to true
         set {x, y, w, h} to {$WINDOW_FRAME}
@@ -232,6 +239,14 @@ JSON
     end tell" >/dev/null || echo "screenshots: could not place the window (no Accessibility access?); it keeps its size" >&2
     sleep 4   # let the library, artwork and player bar settle
     echo "running. capture with: $0 shot <name>"
+}
+
+# Up to 30 s for the app to show a window.
+wait_for_window() {
+    for _ in $(seq 1 60); do
+        [ -n "$(app_pid)" ] && [ -n "$(windows 2>/dev/null)" ] && return 0
+        sleep 0.5
+    done
 }
 
 # Captures the largest app window, or the first one whose title contains $2.

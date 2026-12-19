@@ -22,12 +22,13 @@ limit="${LATENCY_STEP_LIMIT:-300}"
 launch_limit="${LATENCY_LAUNCH_LIMIT:-120}"
 progress="$report.progress"
 
-# The innermost calls of the app's main thread, from one second of `sample`.
+# The innermost calls of the app's main thread (the first in the call graph), from one second of
+# `sample`. awk reads to the end: stopping early would fail the pipe under pipefail (#1023).
 main_thread() {
     local out
     out="$(sample "$1" 1 2>/dev/null)" || return 0
-    printf '%s\n' "$out" | awk '/^Call graph:/ {on = 1; next} on && /^    [0-9]+ Thread_/ && seen++ {exit} on' \
-        | sed -n 's/^[ +!:|]*[0-9][0-9]* //p' | sed 's/  (in .*//' | tail -n 6 | sed 's/^/    /'
+    printf '%s\n' "$out" | awk '/^Call graph:/ {on = 1; next} on && /^    [0-9]+ Thread_/ {n++} on && n == 1' \
+        | sed -n 's/^[ +!:|]*[0-9][0-9]* //p' | sed 's/  (in .*//' | tail -n 6 | sed 's/^/    /' || true
 }
 
 step="" since=0
