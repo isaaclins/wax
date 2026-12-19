@@ -374,8 +374,9 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         }
     }
 
-    /// The queue's rows in an inset list, as `QueuePanelView` lays them out: the playing row `q1` in a
-    /// ZStack under "Now playing", `q2` and `q3` under "Up next".
+    /// The queue's rows in an inset list, as `QueuePanelView` lays them out: the playing row `q1` right
+    /// in the "Now playing" section as the list's own row (#1215), `q2` and `q3` under "Up next". Each
+    /// row sets its own background.
     private func queueList(selected: String) -> some View {
         let items = (1...3).map {
             QueueItem(
@@ -384,15 +385,11 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         }
         return List(selection: .constant(Set([selected]))) {
             Section("Now playing") {
-                ZStack {
-                    QueueRowView(
-                        item: items[0], isCurrent: true, isPlaying: true, isSelected: selected == "q1",
-                        onSelect: {}, openArtist: { _ in }, trackOpsMenuItems: nil
-                    )
-                    .tag(items[0].id)
-                }
-                .listRowBackground(
-                    QueueRowView.highlight(isSelected: selected == "q1", isCurrent: true, isHovering: false))
+                QueueRowView(
+                    item: items[0], isCurrent: true, isPlaying: true, isSelected: selected == "q1",
+                    onSelect: {}, openArtist: { _ in }, trackOpsMenuItems: nil
+                )
+                .tag(items[0].id)
             }
             Section("Up next") {
                 ForEach(items.dropFirst()) { item in
