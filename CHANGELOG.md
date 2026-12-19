@@ -2,6 +2,21 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.262] - 2026-12-19
+
+### Fixed
+
+- In song lists, the grey highlight of the playing song was narrower than the blue selection, so the two rows stuck out past each other on both sides. The playing song's highlight, the selected row and the row under the pointer now share the same width, height and corners. ([#1204](https://github.com/isaaclins/wax/issues/1204), [#1213](https://github.com/isaaclins/wax/pull/1213))
+- In the queue, the playing row's grey highlight was narrower and shorter than the blue selection, so it did not line up with it. Playing, selected and hovered queue rows are now the same size and shape. ([#1204](https://github.com/isaaclins/wax/issues/1204), [#1213](https://github.com/isaaclins/wax/pull/1213))
+
+### Improved
+
+- Song lists did not highlight the row under the pointer at all. The row under the pointer gets a highlight in every song list, in the same shape as the selection. ([#1204](https://github.com/isaaclins/wax/issues/1204), [#1213](https://github.com/isaaclins/wax/pull/1213))
+
+### Behind the scenes
+
+- Nothing checked that the playing and selected highlights in song lists and the queue stayed the same shape. New tests compare the edges, height and corners of those highlights in light and dark mode. ([#1204](https://github.com/isaaclins/wax/issues/1204), [#1213](https://github.com/isaaclins/wax/pull/1213))
+
 ## [0.8.261] - 2026-12-19
 
 ### Improved
