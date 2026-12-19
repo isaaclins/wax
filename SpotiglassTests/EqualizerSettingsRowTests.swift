@@ -139,7 +139,7 @@ final class EqualizerSettingsRowTests: XCTestCase {
         let faderStart = try XCTUnwrap(source.range(of: "private struct CenterOriginGainFader"))
         let faderSource = source[faderStart.lowerBound...]
 
-        XCTAssertTrue(faderSource.contains(".focusable()"))
+        XCTAssertTrue(faderSource.contains(".focusable(withLookRing:"))
         XCTAssertTrue(faderSource.contains(".onKeyPress(keys: EqualizerSettingsView.bandGainKeyboardKeys)"))
         XCTAssertTrue(faderSource.contains("DragGesture(minimumDistance: 0)"))
         XCTAssertTrue(faderSource.contains(".accessibilityAdjustableAction"))

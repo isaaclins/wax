@@ -663,7 +663,8 @@ private struct CenterOriginGainFader: View {
         // Replacing Slider with a custom drag surface removed macOS key-view
         // focus. Opt back into keyboard traversal and handle repeats here while
         // leaving the drag gesture and VoiceOver action below intact (#263).
-        .focusable()
+        // With a look of your own the ring takes the look's accent instead of macOS blue (#1220).
+        .focusable(withLookRing: RoundedRectangle(cornerRadius: 3, style: .continuous))
         .onKeyPress(keys: EqualizerSettingsView.bandGainKeyboardKeys) { press in
             guard
                 let adjusted = EqualizerSettingsView.bandGainKeyboardAdjustment(
