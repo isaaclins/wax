@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.266] - 2026-12-19
+
+### New
+
+- Wax had one built-in look, so there was no way to change its colors, how see-through its windows are, or its grain. The look could not be adjusted anywhere in the app. Edit Look opens a panel beside the sidebar where you pick up to three colors, set transparency and grain, and see the whole app change as you drag. ([#1205](https://github.com/isaaclins/wax/issues/1205), [#1244](https://github.com/isaaclins/wax/issues/1244), [#1210](https://github.com/isaaclins/wax/pull/1210))
+
 ## [0.8.265] - 2026-12-19
 
 ### Fixed
