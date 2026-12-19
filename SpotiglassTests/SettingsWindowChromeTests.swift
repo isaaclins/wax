@@ -78,6 +78,29 @@ final class SettingsWindowChromeTests: XCTestCase {
         AppKitTestSupport.closeWindowSafely(window)
     }
 
+    /// The sidebar's search field is AppKit's, which ignores SwiftUI's font: the probe sets the
+    /// picked font on it, prompt included, and System gives back the font AppKit gave it (#1206).
+    func testSearchFieldTakesThePickedFontAndSystemGivesItsOwnBack() {
+        let window = makeWindow()
+        let field = NSSearchField()
+        field.placeholderString = "Search"
+        let probe = UnifiedTitlebarProbeView()
+        window.contentView?.addSubview(field)
+        window.contentView?.addSubview(probe)
+        let original = field.font
+
+        probe.typeface = .system(.monospaced)
+        XCTAssertTrue(field.font?.isFixedPitch ?? false, "the search field kept the system font")
+        XCTAssertEqual(field.font?.pointSize, original?.pointSize, "the field keeps its size")
+
+        probe.typeface = .family("Georgia")
+        XCTAssertEqual(field.font?.familyName, "Georgia")
+
+        probe.typeface = .standard
+        XCTAssertEqual(field.font, original, "System gives the field back AppKit's font")
+        AppKitTestSupport.closeWindowSafely(window)
+    }
+
     func testProbeViewIgnoresDetachedState() {
         let probe = UnifiedTitlebarProbeView()
         let window = makeWindow()

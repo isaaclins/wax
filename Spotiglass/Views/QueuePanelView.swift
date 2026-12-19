@@ -100,14 +100,14 @@ struct QueuePanelView: View {
         HStack {
             VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
                 Text(SpotiglassL10n.string("queue.title"))
-                    .font(.title2.weight(.semibold))
+                    .waxFont(.title2.weight(.semibold))
                 Text(subtitleText)
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
             if queueViewModel.canEditQueue {
-                Button(SpotiglassL10n.string("queue.clear")) {
+                Button(waxTitle: SpotiglassL10n.string("queue.clear")) {
                     remove { await queueViewModel.clearUpcoming() }
                 }
                 .disabled(queueViewModel.upcomingItems.isEmpty)
@@ -290,7 +290,7 @@ struct QueuePanelView: View {
     /// a click left the selection where it was and ↑ stopped at Up next (#1215).
     @ViewBuilder
     private var nowPlayingSection: some View {
-        Section(SpotiglassL10n.string("queue.nowPlaying")) {
+        Section {
             if let item = queueViewModel.nowPlayingItem {
                 QueueRowView(
                     item: item,
@@ -311,7 +311,7 @@ struct QueuePanelView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.98)))
             } else {
                 Text(SpotiglassL10n.string("queue.nothingPlaying"))
-                    .font(.subheadline)
+                    .waxFont(.subheadline)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(SpotiglassDesign.spacingM)
@@ -321,16 +321,19 @@ struct QueuePanelView: View {
                     )
                     .transition(.opacity)
             }
+        } header: {
+            Text(SpotiglassL10n.string("queue.nowPlaying"))
+                .waxFontWhenPicked(.subheadline.weight(.semibold))
         }
         .animation(.smooth(duration: 0.3), value: queueViewModel.nowPlayingItem?.id)
     }
 
     @ViewBuilder
     private var upNextSection: some View {
-        Section(SpotiglassL10n.string("queue.upNext")) {
+        Section {
             if queueViewModel.upcomingItems.isEmpty {
                 Text(upNextEmptyMessage)
-                    .font(.subheadline)
+                    .waxFont(.subheadline)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(SpotiglassDesign.spacingM)
@@ -377,6 +380,9 @@ struct QueuePanelView: View {
                 // line (#1059). Spotify's Web API can't reorder its queue: no drag there.
                 .onMove(perform: queueViewModel.canEditQueue ? moveRows : nil)
             }
+        } header: {
+            Text(SpotiglassL10n.string("queue.upNext"))
+                .waxFontWhenPicked(.subheadline.weight(.semibold))
         }
         .animation(.spring(response: 0.36, dampingFraction: 0.86), value: queueViewModel.upcomingItems.map(\.id))
     }
@@ -436,7 +442,7 @@ struct QueueAutoplayStatusLine: View {
         if let key = Self.key(for: autoplay.status, service: autoplay.service), autoplay.isEnabled {
             let text = SpotiglassL10n.string(key)
             Text(text)
-                .font(.caption)
+                .waxFont(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -486,7 +492,7 @@ struct QueueRowView: View {
 
             VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXXS) {
                 Text(item.name)
-                    .font(.headline)
+                    .waxFont(.headline)
                     .foregroundStyle(.primary)
                     .lineLimit(TrackRowMetrics.titleLineLimit)
                 subtitleLine
@@ -495,7 +501,7 @@ struct QueueRowView: View {
             Spacer(minLength: SpotiglassDesign.spacingXS)
 
             Text(item.durationLabel)
-                .font(.caption.monospacedDigit())
+                .waxFont(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, TrackRowMetrics.verticalPadding)
@@ -544,7 +550,7 @@ struct QueueRowView: View {
     private var subtitleLine: some View {
         if item.artistTapTargets.isEmpty {
             Text(item.subtitleInAppLanguage)
-                .font(.caption)
+                .waxFont(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         } else {
@@ -552,14 +558,14 @@ struct QueueRowView: View {
                 ForEach(Array(item.artistTapTargets.enumerated()), id: \.element.stableID) { index, target in
                     if index > 0 {
                         Text(SpotiglassL10n.string("common.comma"))
-                            .font(.caption)
+                            .waxFont(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Button {
                         openArtist(target)
                     } label: {
                         Text(target.nameInAppLanguage)
-                            .font(.caption)
+                            .waxFont(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -703,12 +709,12 @@ struct QueueRemovalNotice: View {
     var body: some View {
         HStack(spacing: SpotiglassDesign.spacingS) {
             Text(SpotiglassL10n.format("queue.removed.count", Int64(removal.count)))
-                .font(.callout.weight(.medium))
+                .waxFont(.callout.weight(.medium))
                 .lineLimit(1)
             Spacer(minLength: SpotiglassDesign.spacingS)
             Button(SpotiglassL10n.string("queue.undo"), action: undo)
                 .buttonStyle(.spotiglassTextLink)
-                .font(.callout.weight(.semibold))
+                .waxFont(.callout.weight(.semibold))
                 .foregroundStyle(.spotiglassAccent)
                 .help(SpotiglassL10n.string("queue.undo.help"))
         }

@@ -786,7 +786,7 @@ struct RootView: View {
                         ProgressView()
                             .controlSize(.large)
                         Text(viewModel.state.title)
-                            .font(.title2.weight(.semibold))
+                            .waxFont(.title2.weight(.semibold))
                         Text(viewModel.state.message)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -812,7 +812,7 @@ struct RootView: View {
                         Image(systemName: "music.note")
                             .symbolRenderingMode(.hierarchical)
                     }
-                    .font(.title2.weight(.semibold))
+                    .waxFont(.title2.weight(.semibold))
                     .labelStyle(.titleAndIcon)
 
                     authStatusMessage
@@ -844,10 +844,10 @@ struct RootView: View {
         case .signingIn:
             VStack(alignment: .center, spacing: SpotiglassDesign.spacingXS) {
                 Label(viewModel.state.title, systemImage: "safari")
-                    .font(.subheadline.weight(.medium))
+                    .waxFont(.subheadline.weight(.medium))
                     .symbolRenderingMode(.hierarchical)
                 Text(viewModel.state.message)
-                    .font(.subheadline)
+                    .waxFont(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: SpotiglassDesign.Layout.paragraphMaxWidth)
@@ -874,7 +874,7 @@ struct RootView: View {
             serviceSwitcher
             if case .paused(let pause) = spotifyState {
                 Label(pause.message, systemImage: pause.reason == .busy ? "clock" : "wifi.slash")
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.secondary)
                     .symbolRenderingMode(.hierarchical)
                     .fixedSize(horizontal: false, vertical: true)

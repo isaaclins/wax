@@ -32,7 +32,7 @@ struct CommandPaletteSearchCardView: View {
                 text: $viewModel.query
             )
             .textFieldStyle(.plain)
-            .font(.title3)
+            .waxFont(.title3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .focused(focusedField, equals: .query)
             .onChange(of: viewModel.query) { _, _ in

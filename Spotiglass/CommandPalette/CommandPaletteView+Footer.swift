@@ -20,7 +20,7 @@ struct CommandPaletteFooterView: View {
             CommandPaletteHintsChipView(viewModel: viewModel, detail: .withoutFilter)
             CommandPaletteHintsChipView(viewModel: viewModel, detail: .essentials)
         }
-        .font(.caption)
+        .waxFont(.caption)
         .foregroundStyle(.secondary)
         .lineLimit(1)
         .padding(.horizontal, SpotiglassDesign.spacingM)

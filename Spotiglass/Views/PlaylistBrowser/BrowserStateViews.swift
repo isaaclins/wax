@@ -15,7 +15,7 @@ struct EmptyStateView<Accessory: View>: View {
     var body: some View {
         VStack(spacing: SpotiglassDesign.spacingM) {
             Text(title)
-                .font(.title3.weight(.semibold))
+                .waxFont(.title3.weight(.semibold))
 
             Text(message)
                 .foregroundStyle(.secondary)

@@ -111,7 +111,7 @@ struct UpdatesSettingsSection: View {
             )
             HStack {
                 Spacer(minLength: 0)
-                Button(SpotiglassL10n.string("app.menu.checkForUpdates")) {
+                Button(waxTitle: SpotiglassL10n.string("app.menu.checkForUpdates")) {
                     viewModel.checkForUpdates()
                 }
                 .buttonStyle(.spotiglassGlass)
@@ -119,8 +119,10 @@ struct UpdatesSettingsSection: View {
             }
         } header: {
             Text(SpotiglassL10n.string("settings.updates.header"))
+                .waxFontWhenPicked(.headline)
         } footer: {
             Text(SpotiglassL10n.string(viewModel.footerKey))
+                .waxFontWhenPicked(.subheadline)
                 .foregroundStyle(.secondary)
         }
     }

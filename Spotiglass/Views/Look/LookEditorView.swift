@@ -296,6 +296,7 @@ private struct LookModeSwitch: View {
                 } label: {
                     Label(scheme.displayName, systemImage: Self.symbol(scheme))
                         .font(.system(size: 12, weight: .semibold))
+                        .labelStyle(.iconOnly)
                 }
                 // The app's glass button at the panel's size, the chosen one tinted like a chosen
                 // pill (#1202).
@@ -329,6 +330,7 @@ private struct LookCornerButtons: View {
             } label: {
                 Label(SpotiglassL10n.string("look.more"), systemImage: "ellipsis")
                     .font(.system(size: 12, weight: .semibold))
+                    .labelStyle(.iconOnly)
             }
             .menuStyle(.button)
             .buttonStyle(.spotiglassGlassCompactIcon())
@@ -338,6 +340,7 @@ private struct LookCornerButtons: View {
             Button(action: close) {
                 Label(SpotiglassL10n.string("look.close"), systemImage: "xmark")
                     .font(.system(size: 11, weight: .semibold))
+                    .labelStyle(.iconOnly)
             }
             .buttonStyle(.spotiglassGlassCompactIcon())
             .help(SpotiglassL10n.string("look.close"))
@@ -517,16 +520,19 @@ struct LookColorField: View {
         HStack(spacing: SpotiglassDesign.spacingHalf) {
             Button(action: remove) {
                 Label(SpotiglassL10n.string("look.color.remove"), systemImage: "minus")
+                    .font(.system(size: 12, weight: .semibold))
+                    .labelStyle(.iconOnly)
             }
             .disabled(colors.count <= 1)
             .help(SpotiglassL10n.string("look.color.remove"))
             Button(action: add) {
                 Label(SpotiglassL10n.string("look.color.add"), systemImage: "plus")
+                    .font(.system(size: 12, weight: .semibold))
+                    .labelStyle(.iconOnly)
             }
             .disabled(colors.count >= AppLook.maxColors)
             .help(SpotiglassL10n.string("look.color.add"))
         }
-        .font(.system(size: 12, weight: .semibold))
         .buttonStyle(.spotiglassGlassCompactIcon())
         .padding(.bottom, SpotiglassDesign.spacingXXS)
     }
@@ -669,6 +675,7 @@ private struct LookPresetRow: View {
                 systemImage: way < 0 ? "chevron.left" : "chevron.right"
             )
             .font(.system(size: 11, weight: .semibold))
+            .labelStyle(.iconOnly)
         }
         .buttonStyle(.spotiglassGlassCompactIcon())
         .disabled(!possible)
@@ -755,8 +762,7 @@ struct LookSlider: View {
                     .position(x: x, y: geo.size.height / 2)
                 if isHeld || isHovered {
                     Text(verbatim: label)
-                        .font(.system(size: 11, weight: .medium))
-                        .monospacedDigit()
+                        .waxFont(.system(size: 11, weight: .medium).monospacedDigit())
                         .foregroundStyle(Color(nsColor: .windowBackgroundColor))
                         .padding(.horizontal, SpotiglassDesign.spacingXS)
                         .padding(.vertical, SpotiglassDesign.spacingHalf)

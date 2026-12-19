@@ -253,6 +253,7 @@ struct SpotiglassApp: App {
         .environmentObject(authViewModel)
         .environment(\.openLookEditor, openLookEditor)
         .spotiglassLanguage(settingsStore)
+        .waxTypography(settingsStore)
     }
 
     /// Settings › Appearance › Edit Look…: the main window in front comes forward with the panel
@@ -314,6 +315,7 @@ struct SpotiglassApp: App {
                 settingsWindow.prepare { settingsContent }
             }
             .spotiglassLanguage(settingsStore)
+            .waxTypography(settingsStore)
             .modifier(QueuePanelWindowMinSize())
         }
         .windowResizability(.contentMinSize)
@@ -390,6 +392,7 @@ struct SpotiglassApp: App {
                 .environmentObject(settingsStore)
                 .environment(\.likedSongsHub, likedSongsHub)
                 .spotiglassLanguage(settingsStore)
+                .waxTypography(settingsStore)
         }
         .windowStyle(.hiddenTitleBar)
         // Its sizes come from the content (#977): the glass's own edges resize it (#1131), not the

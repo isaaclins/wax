@@ -175,7 +175,7 @@ private struct ScrubberTimeLabel: View {
                     }
                 }
             }
-            .font(.caption.monospacedDigit())
+            .waxFont(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
             .accessibilityHidden(true)
     }
