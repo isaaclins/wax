@@ -5,23 +5,19 @@ import Dispatch
 extension PlaybackSessionViewModel {
     func installAudioHardwareDevicesListener() {
         removeAudioHardwareDevicesListenerForTeardown()
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDevices,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+        let listener = CoreAudioPropertyListener(
+            object: AudioObjectID(kAudioObjectSystemObject), selector: kAudioHardwarePropertyDevices, queue: .main
+        ) { [weak self] in
             Task { @MainActor in
                 self?.refreshMacAudioOutputDevices()
             }
         }
-        hardwareDevicesListener = listener
-        let systemObject = AudioObjectID(kAudioObjectSystemObject)
         Self.logListenerStatus(
-            AudioObjectAddPropertyListenerBlock(systemObject, &address, DispatchQueue.main, listener),
+            listener.status,
             "Could not watch the Mac's output devices",
             consequence: "; the output list won't update when one is plugged in"
         )
+        if listener.status == noErr { hardwareDevicesListener = listener }
     }
 
     /// Core Audio's listener calls return a status that used to be dropped (#602).
@@ -90,17 +86,8 @@ extension PlaybackSessionViewModel {
     }
 
     nonisolated func removeAudioHardwareDevicesListenerForTeardown() {
-        guard let block = hardwareDevicesListener else { return }
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDevices,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        let systemObject = AudioObjectID(kAudioObjectSystemObject)
-        Self.logListenerStatus(
-            AudioObjectRemovePropertyListenerBlock(systemObject, &address, DispatchQueue.main, block),
-            "Could not stop watching the Mac's output devices"
-        )
+        guard let listener = hardwareDevicesListener else { return }
         hardwareDevicesListener = nil
+        Self.logListenerStatus(listener.remove(), "Could not stop watching the Mac's output devices")
     }
 }

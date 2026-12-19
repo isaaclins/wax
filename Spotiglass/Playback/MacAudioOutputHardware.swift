@@ -159,11 +159,11 @@ final class AudioOutputTrace: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.isaaclins.spotiglass.audio-trace", qos: .utility)
     private var started = false
     private var lastLine: String?
-    private var rateListeners: [AudioDeviceID: AudioObjectPropertyListenerBlock] = [:]
+    private var rateListeners: [AudioDeviceID: CoreAudioPropertyListener] = [:]
     /// Every device, inputs too: a device starting or stopping can be another app taking the
     /// Bluetooth microphone, which drops AirPods to call quality (#734).
-    private var runningListeners: [AudioDeviceID: AudioObjectPropertyListenerBlock] = [:]
-    private var systemListeners: [(AudioObjectPropertySelector, AudioObjectPropertyListenerBlock)] = []
+    private var runningListeners: [AudioDeviceID: CoreAudioPropertyListener] = [:]
+    private var systemListeners: [CoreAudioPropertyListener] = []
 
     init(write: ((String) -> Void)? = nil) {
         self.write = write
@@ -182,21 +182,11 @@ final class AudioOutputTrace: @unchecked Sendable {
     }
 
     private func stopOnQueue() {
-        let systemObject = AudioObjectID(kAudioObjectSystemObject)
-        for (selector, block) in systemListeners {
-            var address = Self.address(selector)
-            AudioObjectRemovePropertyListenerBlock(systemObject, &address, queue, block)
-        }
+        for listener in systemListeners { listener.remove() }
         systemListeners = []
-        for (id, block) in rateListeners {
-            var address = Self.address(kAudioDevicePropertyNominalSampleRate)
-            AudioObjectRemovePropertyListenerBlock(id, &address, queue, block)
-        }
+        for listener in rateListeners.values { listener.remove() }
         rateListeners = [:]
-        for (id, block) in runningListeners {
-            var address = Self.address(kAudioDevicePropertyDeviceIsRunningSomewhere)
-            AudioObjectRemovePropertyListenerBlock(id, &address, queue, block)
-        }
+        for listener in runningListeners.values { listener.remove() }
         runningListeners = [:]
         started = false
     }
@@ -214,11 +204,10 @@ final class AudioOutputTrace: @unchecked Sendable {
             kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices,
             kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyProcessObjectList,
         ] {
-            var address = Self.address(selector)
-            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.changed() }
-            if AudioObjectAddPropertyListenerBlock(systemObject, &address, queue, block) == noErr {
-                systemListeners.append((selector, block))
+            let listener = CoreAudioPropertyListener(object: systemObject, selector: selector, queue: queue) {
+                [weak self] in self?.changed()
             }
+            if listener.status == noErr { systemListeners.append(listener) }
         }
         changed()
     }
@@ -339,35 +328,31 @@ final class AudioOutputTrace: @unchecked Sendable {
     /// Follows the nominal sample rate of every output device, so a rate change is logged.
     private func listenToRates() {
         let current = Set(MacAudioOutputHardware.enumerateOutputDevices().map(\.id))
-        for (id, block) in rateListeners where !current.contains(id) {
-            var address = Self.address(kAudioDevicePropertyNominalSampleRate)
-            AudioObjectRemovePropertyListenerBlock(id, &address, queue, block)
+        for (id, listener) in rateListeners where !current.contains(id) {
+            listener.remove()
             rateListeners[id] = nil
         }
         let all: [AudioDeviceID] = Self.objectList(
             AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDevices)
-        for (id, block) in runningListeners where !all.contains(id) {
-            var address = Self.address(kAudioDevicePropertyDeviceIsRunningSomewhere)
-            AudioObjectRemovePropertyListenerBlock(id, &address, queue, block)
+        for (id, listener) in runningListeners where !all.contains(id) {
+            listener.remove()
             runningListeners[id] = nil
         }
         for id in all where runningListeners[id] == nil {
-            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            let listener = CoreAudioPropertyListener(
+                object: id, selector: kAudioDevicePropertyDeviceIsRunningSomewhere, queue: queue
+            ) { [weak self] in
                 self?.report(reason: "device \(id) started or stopped")
             }
-            var address = Self.address(kAudioDevicePropertyDeviceIsRunningSomewhere)
-            if AudioObjectAddPropertyListenerBlock(id, &address, queue, block) == noErr {
-                runningListeners[id] = block
-            }
+            if listener.status == noErr { runningListeners[id] = listener }
         }
         for id in current where rateListeners[id] == nil {
-            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            let listener = CoreAudioPropertyListener(
+                object: id, selector: kAudioDevicePropertyNominalSampleRate, queue: queue
+            ) { [weak self] in
                 self?.report(reason: "sample rate of \(id) changed")
             }
-            var address = Self.address(kAudioDevicePropertyNominalSampleRate)
-            if AudioObjectAddPropertyListenerBlock(id, &address, queue, block) == noErr {
-                rateListeners[id] = block
-            }
+            if listener.status == noErr { rateListeners[id] = listener }
         }
     }
 
@@ -414,5 +399,144 @@ final class AudioOutputTrace: @unchecked Sendable {
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
+    }
+}
+
+/// A Core Audio property listener that really stops when removed.
+///
+/// Core Audio's block listeners don't come off when added from Swift: `AudioObjectRemovePropertyListenerBlock` returns
+/// `noErr` and the block keeps being called (measured on macOS 26, also when the very same stored block is passed to
+/// both calls; #1253), so every listener the app "removed" lived on. The function listener API matches by function and
+/// client data, and its removal works. On top, `remove()` takes the listener out of ``Registry`` first and waits for a
+/// call of `onChange` that is running on another thread: a notification Core Audio had already sent never reaches
+/// `onChange` after it.
+final class CoreAudioPropertyListener {
+    /// What `AudioObjectAddPropertyListener` returned: anything but `noErr` means `onChange` is never called.
+    let status: OSStatus
+    private let object: AudioObjectID
+    private let address: AudioObjectPropertyAddress
+    private let key: UInt
+    private let entry: Registry.Entry
+
+    /// `onChange` runs on `queue`. It must never wait for a thread that removes this listener: the removal waits for
+    /// `onChange` to end.
+    init(
+        object: AudioObjectID,
+        selector: AudioObjectPropertySelector,
+        queue: DispatchQueue,
+        onChange: @escaping () -> Void
+    ) {
+        self.object = object
+        address = AudioObjectPropertyAddress(
+            mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        entry = Registry.Entry(queue: queue, onChange: onChange)
+        key = Registry.shared.add(entry)
+        var address = address
+        status = AudioObjectAddPropertyListener(object, &address, Self.proc, Self.clientData(key))
+        if status != noErr { Registry.shared.remove(key) }
+    }
+
+    deinit { remove() }
+
+    /// Stops the listener. No call reaches `onChange` once this returns, also one Core Audio had already sent, from
+    /// whatever thread it is called and however many threads remove it at once: each removal waits for a call already
+    /// running on another thread. Called from inside `onChange` itself, it returns at once. Later calls return `noErr`.
+    @discardableResult
+    func remove() -> OSStatus {
+        entry.cancel()
+        guard Registry.shared.remove(key) != nil else { return noErr }
+        var address = address
+        return AudioObjectRemovePropertyListener(object, &address, Self.proc, Self.clientData(key))
+    }
+
+    /// The client data is a key into ``Registry``, never a pointer: a late call for a removed listener finds nothing.
+    private static func clientData(_ key: UInt) -> UnsafeMutableRawPointer? {
+        UnsafeMutableRawPointer(bitPattern: key)
+    }
+
+    private static let proc: AudioObjectPropertyListenerProc = { _, _, _, clientData in
+        deliver(UInt(bitPattern: clientData))
+        return noErr
+    }
+
+    /// What a Core Audio notification for `key` does: calls `onChange` on its queue, unless it was removed by then.
+    static func deliver(_ key: UInt) {
+        guard let entry = Registry.shared.entry(key) else { return }
+        entry.queue.async { entry.run() }
+    }
+
+    /// Delivers a notification as Core Audio would. For tests.
+    // periphery:ignore
+    func simulateNotification() {
+        Self.deliver(key)
+    }
+
+    /// Called by a removal that has to wait for a call of `onChange` running on another thread, just before it waits.
+    /// For tests: set it before the listener can be called or removed.
+    // periphery:ignore
+    var waitsForRunningCall: (() -> Void)? {
+        get { entry.waitsForRunningCall }
+        set { entry.waitsForRunningCall = newValue }
+    }
+
+    /// The listeners that are on, by key. Core Audio calls ``proc`` on its own thread.
+    final class Registry: @unchecked Sendable {
+        /// One listener's closure. Its check for a removal and its call of `onChange` happen under one lock that
+        /// `cancel()` takes too, so a removal on another thread can't slip in between them (#1253).
+        final class Entry: @unchecked Sendable {
+            let queue: DispatchQueue
+            private let onChange: () -> Void
+            /// Recursive: `onChange` may remove its own listener.
+            private let lock = NSRecursiveLock()
+            private var cancelled = false
+            /// See ``CoreAudioPropertyListener/waitsForRunningCall``.
+            var waitsForRunningCall: (() -> Void)?
+
+            init(queue: DispatchQueue, onChange: @escaping () -> Void) {
+                self.queue = queue
+                self.onChange = onChange
+            }
+
+            /// Calls `onChange`, unless the listener was removed.
+            func run() {
+                lock.withLock {
+                    guard !cancelled else { return }
+                    onChange()
+                }
+            }
+
+            /// No `run()` calls `onChange` once this returns; one that is calling it is waited for.
+            func cancel() {
+                if !lock.try() {
+                    waitsForRunningCall?()
+                    lock.lock()
+                }
+                cancelled = true
+                lock.unlock()
+            }
+        }
+
+        static let shared = Registry()
+        private let lock = NSLock()
+        private var entries: [UInt: Entry] = [:]
+        private var lastKey: UInt = 0
+
+        func add(_ entry: Entry) -> UInt {
+            lock.withLock {
+                lastKey += 1
+                entries[lastKey] = entry
+                return lastKey
+            }
+        }
+
+        /// The entry `key` had, if it was on.
+        @discardableResult
+        func remove(_ key: UInt) -> Entry? {
+            lock.withLock { entries.removeValue(forKey: key) }
+        }
+
+        func entry(_ key: UInt) -> Entry? {
+            lock.withLock { entries[key] }
+        }
     }
 }
