@@ -33,11 +33,6 @@ enum SpotiglassDesign {
         return appearsActive ? accents.accentColor : accents.inactiveAccentColor
     }
 
-    static func accentNSColor(appearsActive: Bool, look: AppLook) -> NSColor {
-        let accents = LookAccentCache.shared.accents(look)
-        return appearsActive ? accents.accent : accents.inactiveAccent
-    }
-
     /// `controlAccent` with the color drained out but the brightness kept, so a subdued
     /// control still reads at the same visual weight instead of fading off the surface.
     ///

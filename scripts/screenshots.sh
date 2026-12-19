@@ -119,6 +119,12 @@ start() {
         echo "screenshots: WINDOW_FRAME must be 'x, y, width, height' in whole points, got '$WINDOW_FRAME'" >&2
         exit 1
     fi
+    # Checked before the build too: a look that isn't a JSON object would make the settings file
+    # unreadable, and the app would start with every setting at its default instead.
+    if [ -n "$look" ] && ! printf '%s' "$look" | python3 -c 'import json, sys; sys.exit(not isinstance(json.load(sys.stdin), dict))' 2>/dev/null; then
+        echo "screenshots: --look must be a JSON object, e.g. '{\"colors\":[{\"hue\":0.6,\"reach\":0.5}]}'" >&2
+        exit 1
+    fi
     [ -z "$(app_pid)" ] || { echo "screenshots: already running; run 'stop' first" >&2; exit 1; }
     # Another checkout's mock on the same port would answer the mock's health check, and the app
     # would show that library instead (without --long-playlist, say).
@@ -171,6 +177,10 @@ start() {
         fi
     fi
 
+    # Built here, not in the heredoc: bash drops the quotes inside ${look:+...} there, which wrote
+    # `look:` unquoted and made the whole file unreadable.
+    local look_entry=""
+    [ -z "$look" ] || look_entry=", \"look\": $look"
     echo "==> seeding settings ($scheme)"
     rm -rf "$FAKE_HOME"
     mkdir -p "$FAKE_HOME/Library/Application Support/Spotiglass"
@@ -179,7 +189,7 @@ start() {
     cat >"$FAKE_HOME/Library/Application Support/Spotiglass/settings.json" <<JSON
 {
   "version": 2, "keybinds": [], "seededKeybindCommands": [],
-  "appearance": { "colorScheme": "$scheme", "language": "en"${look:+, "look": $look} },
+  "appearance": { "colorScheme": "$scheme", "language": "en"$look_entry },
   "equalizer": { "enabled": true, "activePresetName": "Electronic", "preamp": -1,
                  "bands": [4, 3, 1, 0, -2, 2, 1, 1, 3, 4], "userPresets": [] }
 }
