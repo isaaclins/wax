@@ -474,8 +474,9 @@ struct LookFocusable<RingShape: InsettableShape>: ViewModifier {
             // `@FocusState` binding, which made every Tab between the bands a frame slower (#656).
             .overlay { LookFocusRing(shape: shape, isEffectEnabled: isFocusEffectEnabled) }
             .focusable()
-            // Never turns the system's ring back on inside a container that switched it off.
-            .focusEffectDisabled(look != nil || !isFocusEffectEnabled)
+            // `false` adds nothing to a container that switched focus effects off: inside search
+            // results' stack the system's ring stays off with the Wax look too.
+            .focusEffectDisabled(look != nil)
     }
 }
 
