@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.267] - 2026-12-19
+
+### Fixed
+
+- When a song list or the queue was not the focused control, the selected row turned the same grey as the row of the song that was playing, so the two looked almost identical. In a song list only a thin blue rail at the left told them apart, and in the queue nothing did. A selected row in an unfocused list now gets a soft blue tint, so it reads as different from the playing row in both light and dark mode. ([#1214](https://github.com/isaaclins/wax/issues/1214), [#1217](https://github.com/isaaclins/wax/pull/1217))
+
 ## [0.8.266] - 2026-12-19
 
 ### New
