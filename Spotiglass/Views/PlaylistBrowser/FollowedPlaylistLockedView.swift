@@ -22,7 +22,7 @@ struct FollowedPlaylistLockedView: View {
                 } label: {
                     Label(SpotiglassL10n.string("browser.playPlaylist"), systemImage: "play.fill")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.spotiglassGlass)
 
                 Button {
                     guard let url = info.externalURL else { return }
@@ -30,7 +30,7 @@ struct FollowedPlaylistLockedView: View {
                 } label: {
                     Label(SpotiglassL10n.string("browser.openInSpotify"), systemImage: "arrow.up.forward.app")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.spotiglassGlass)
             }
         }
     }

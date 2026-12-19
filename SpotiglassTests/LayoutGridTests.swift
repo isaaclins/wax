@@ -79,6 +79,8 @@ final class LayoutGridTests: XCTestCase {
         ("serviceChoiceWidth", SpotiglassDesign.Layout.serviceChoiceWidth),
         ("iconButtonSize", SpotiglassDesign.Layout.iconButtonSize),
         ("iconSize", SpotiglassDesign.Layout.iconSize),
+        ("glassButtonHeight", SpotiglassDesign.Layout.glassButtonHeight),
+        ("glassButtonPadding", SpotiglassDesign.Layout.glassButtonPadding),
         ("timeLabelMinWidth", SpotiglassDesign.Layout.timeLabelMinWidth),
         ("wideButtonWidth", SpotiglassDesign.Layout.wideButtonWidth),
         ("valueLabelMinWidth", SpotiglassDesign.Layout.valueLabelMinWidth),

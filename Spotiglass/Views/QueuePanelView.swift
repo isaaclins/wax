@@ -120,6 +120,7 @@ struct QueuePanelView: View {
                             : AnyShapeStyle(.primary)
                     )
             }
+            .buttonStyle(.spotiglassGlassIcon)
             .disabled(!playbackViewModel.isTransportMutationReady)
             .accessibilityLabel(
                 playbackViewModel.shuffleEnabled
@@ -131,6 +132,7 @@ struct QueuePanelView: View {
             )
             .help(PlaybackTransportTooltips.shuffleTooltip(isEnabled: playbackViewModel.shuffleEnabled))
         }
+        .buttonStyle(.spotiglassGlass)
     }
 
     private var subtitleText: String {
@@ -387,6 +389,7 @@ struct QueueAutoplayButton: View {
                             : AnyShapeStyle(.primary)
                     )
             }
+            .buttonStyle(.spotiglassGlassIcon)
             .accessibilityLabel(SpotiglassL10n.string("queue.autoplay.label"))
             .accessibilityValue(SpotiglassL10n.string(autoplay.isEnabled ? "queue.autoplay.on" : "queue.autoplay.off"))
             .help(SpotiglassL10n.string(Self.helpKey(isEnabled: autoplay.isEnabled, service: autoplay.service)))
@@ -681,15 +684,14 @@ struct QueueRemovalNotice: View {
                 .lineLimit(1)
             Spacer(minLength: SpotiglassDesign.spacingS)
             Button(SpotiglassL10n.string("queue.undo"), action: undo)
-                .buttonStyle(.borderless)
+                .buttonStyle(.spotiglassTextLink)
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(.spotiglassAccent)
                 .help(SpotiglassL10n.string("queue.undo.help"))
         }
         .padding(.horizontal, SpotiglassDesign.spacingM)
-        .padding(.vertical, SpotiglassDesign.spacingS)
-        .background(.regularMaterial, in: Capsule())
-        .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+        .padding(.vertical, SpotiglassDesign.spacingXS)
+        .spotiglassGlassCapsule()
         .accessibilityElement(children: .contain)
         .task(id: removal.id) {
             try? await Task.sleep(for: Self.visibleDuration)
