@@ -47,7 +47,8 @@ protocol EqualizerAudioHardware: AnyObject {
     /// Starts `renderer` on the device, using only the tap's input stream.
     func startRendering(on device: AudioObjectID, renderer: OpaquePointer) throws -> AudioDeviceIOProcID
     func stopRendering(on device: AudioObjectID, proc: AudioDeviceIOProcID)
-    /// Calls `changed` on the main queue whenever the process list or the default output changes.
+    /// Calls `changed` on the main queue whenever the process list, the default output or the
+    /// default output's sample rate changes.
     func observeChanges(_ changed: @escaping () -> Void)
     func stopObservingChanges()
 }
@@ -72,6 +73,9 @@ final class EqualizerTapRoute: @unchecked Sendable {
     }
 
     var isRunning: Bool { proc != nil }
+
+    /// The rate the running device plays at now, which the filters must be designed for.
+    var sampleRate: Double? { device.flatMap(hardware.nominalSampleRate(of:)) }
 
     /// Starts on `outputDeviceUID` and returns the sample rate the filters must be designed for.
     /// Undoes what it set up when a step fails.

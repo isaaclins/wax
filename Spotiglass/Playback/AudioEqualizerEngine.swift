@@ -61,7 +61,8 @@ final class AudioEqualizerEngine: ObservableObject {
     private var permissionTimer: Timer?
     private var activationObserver: NSObjectProtocol?
     private var currentSettings = EqualizerSettings()
-    private var sampleRate: UInt32 = 48_000
+    /// The rate the published filters are designed for.
+    private(set) var sampleRate: UInt32 = 48_000
 
     init(
         permission: EqualizerAudioCapturePermitting = SystemAudioCapturePermission(),
@@ -167,9 +168,9 @@ final class AudioEqualizerEngine: ObservableObject {
         followWaxSound()
     }
 
-    /// Puts the tap on the processes that play for Wax now, on the output the Mac uses now. Runs
-    /// when the equalizer starts, when one of Wax's players starts or ends, and when the Mac's
-    /// output changes.
+    /// Puts the tap on the processes that play for Wax now, on the output the Mac uses now, with
+    /// filters for the rate it plays at. Runs when the equalizer starts, when one of Wax's players
+    /// starts or ends, and when the Mac's output or its sample rate changes.
     private func followWaxSound() {
         guard state == .live else { return }
         let hardware = hardware
@@ -181,7 +182,7 @@ final class AudioEqualizerEngine: ObservableObject {
             if route.isRunning, route.outputDeviceUID == output {
                 do {
                     try route.update(processes: processes)
-                    return nil
+                    return route.sampleRate
                 } catch {
                     // A tap that can't change starts over below.
                     SpotiglassLog.info(.playback, "The equalizer starts over: \(SpotiglassLog.describe(error))")
@@ -197,7 +198,9 @@ final class AudioEqualizerEngine: ObservableObject {
             guard let self, state == .live else { return }
             switch result {
             case .success(let rate?):
-                sampleRate = UInt32(rate.rounded())
+                let rate = UInt32(rate.rounded())
+                guard rate != sampleRate else { return }
+                sampleRate = rate
                 publishCoefficients()
             case .success(nil):
                 break

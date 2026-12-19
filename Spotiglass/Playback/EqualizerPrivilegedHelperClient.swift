@@ -23,7 +23,6 @@ protocol LegacyEqualizerHelper {
 /// driver. The app keeps it only to remove that driver once, then unregisters it. It never
 /// registers it: that would ask the user for Login Items again.
 final class EqualizerPrivilegedHelperClient: @unchecked Sendable, LegacyEqualizerHelper {
-    private let bundle: Bundle
     private let injectedService: SMAppService?
 
     /// A fresh `SMAppService` per use: an instance kept since launch went on
@@ -34,11 +33,7 @@ final class EqualizerPrivilegedHelperClient: @unchecked Sendable, LegacyEqualize
             ?? SMAppService.daemon(plistName: EqualizerPrivilegedHelperIdentity.plistName)
     }
 
-    init(
-        bundle: Bundle = .main,
-        service: SMAppService? = nil
-    ) {
-        self.bundle = bundle
+    init(service: SMAppService? = nil) {
         self.injectedService = service
     }
 
@@ -67,72 +62,14 @@ final class EqualizerPrivilegedHelperClient: @unchecked Sendable, LegacyEqualize
         }
     }
 
-    /// Sends one request to the approved helper and, when a helper from another build could not
-    /// answer it, registers this build's helper and sends it once more.
+    /// Sends one request to the approved helper. A helper that can't answer is left as it is:
+    /// registering it again could bring back the Login Items question, so the next launch tries
+    /// again instead (after a restart the helper runs from the updated app).
     private func performWithHelper(
         _ send: (EqualizerPrivilegedHelperProtocol, @escaping (NSDictionary) -> Void) -> Void
     ) throws {
         guard isApproved else { throw EqualizerDriverInstallError.approvalRequired }
-        do {
-            try sendRequest(send)
-        } catch let error as EqualizerDriverInstallError {
-            // The helper answered badly or not at all. Re-registering is only
-            // worth it when the running helper is a different build from the
-            // one this app ships, and only while the registration is approved:
-            // unregistering an unapproved service throws its approval away and
-            // the next register needs the user again.
-            guard
-                Self.shouldReRegister(
-                    after: error,
-                    helperIsThisBuild: helperVersionMarkerMatches(),
-                    isEnabled: isApproved
-                )
-            else { throw error }
-            try unregister()
-            do {
-                try service.register()
-            } catch {
-                throw EqualizerDriverInstallError.registrationFailed(status: (error as NSError).code)
-            }
-            try awaitEnabledService()
-            try sendRequest(send)
-        }
-    }
-
-    /// `register()` returns before launchd has the daemon up.
-    private func awaitEnabledService(timeout: TimeInterval = 5) throws {
-        let deadline = Date().addingTimeInterval(timeout)
-        while service.status != .enabled, Date() < deadline {
-            if service.status == .requiresApproval { throw EqualizerDriverInstallError.approvalRequired }
-            Thread.sleep(forTimeInterval: 0.1)
-        }
-        guard service.status == .enabled else {
-            throw EqualizerDriverInstallError.registrationFailed(status: service.status.rawValue)
-        }
-    }
-
-    /// Whether a failed request is worth a fresh helper: only when the running helper is
-    /// another build than the one this app ships, and only while the registration is approved.
-    nonisolated static func shouldReRegister(
-        after error: EqualizerDriverInstallError,
-        helperIsThisBuild: Bool,
-        isEnabled: Bool
-    ) -> Bool {
-        guard !helperIsThisBuild, isEnabled else { return false }
-        switch error {
-        // A helper from an older build may not be able to answer at all, or may answer with
-        // a rejection: it keeps the app path it was started from until the Mac restarts, so
-        // after the update from Spotiglass it refuses the driver inside Wax.app.
-        case .helperUnavailable, .invalidReply, .helperRejected:
-            return true
-        // Retrying cannot clear a missing approval, and re-registering would
-        // throw away an approval the user has already granted.
-        case .approvalRequired,
-            .registrationFailed,
-            .unregistrationFailed,
-            .helperOperationFailed:
-            return false
-        }
+        try sendRequest(send)
     }
 
     private struct ReplyTransportError: Error {
@@ -234,27 +171,12 @@ final class EqualizerPrivilegedHelperClient: @unchecked Sendable, LegacyEqualize
             }
         }
     }
-
-    private func helperVersionMarkerMatches() -> Bool {
-        guard let expectedVersion = helperVersion,
-            let marker = try? String(
-                contentsOf: EqualizerPrivilegedHelperIdentity.helperVersionURL,
-                encoding: .utf8
-            )
-        else { return false }
-        return marker.trimmingCharacters(in: .whitespacesAndNewlines) == expectedVersion
-    }
-
-    private var helperVersion: String? {
-        bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-    }
 }
 
 enum EqualizerDriverInstallError: Error, Equatable {
     /// macOS is holding the helper until the user allows Wax to run in
     /// the background. No amount of retrying changes it.
     case approvalRequired
-    case registrationFailed(status: Int)
     case unregistrationFailed(status: Int)
     case helperUnavailable(message: String)
     case helperRejected(status: Int, message: String)

@@ -20,26 +20,9 @@ output device and applies a 10-band biquad cascade in its IO callback.
 
 ## Building the `.driver` bundle
 
-Two paths:
-
-1. **`make embed-driver`** (recommended) — builds the host app and the
-   `.driver`, then copies the driver into
-   `Wax.app/Contents/Library/Audio/Plug-Ins/HAL/`. This is the
-   no-Xcode-target shortcut; uses `clang` via `./build-driver.sh` and a
-   Makefile copy step.
-
-2. **`./build-driver.sh`** alone — produces a standalone driver bundle at
-   `../build/SpotiglassEQDriver.driver`. Useful for inspecting the Mach-O.
-
-The application now contains a separate Xcode target for
-`SpotiglassEQPrivilegedHelper`. That helper is registered through
-`SMAppService` and copies this bundle into the system HAL directory when the
-user enables EQ. The driver itself remains a standalone target for now, and
-`make embed-driver` places it inside the app before a signed manual check.
-`coreaudiod` on macOS 26 refuses to load `.driver` bundles signed only ad-hoc.
-The same helper deletes it again for Settings → Equalizer → Remove Equalizer
-Driver…; [docs/equalizer.md](../docs/equalizer.md#removing-the-driver) also
-says how to remove it by hand.
+`./build-driver.sh` (or `make build-driver`) produces a standalone driver bundle at
+`../build/SpotiglassEQDriver.driver`, and `./run-driver-tests.sh` runs its tests. Nothing embeds,
+signs or installs it any more.
 
 ## Status of property handlers
 

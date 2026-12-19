@@ -21,8 +21,9 @@ protocol EqualizerAudioCapturePermitting: Sendable {
 }
 
 /// macOS's own answer, read through TCC. Apple has no public call for this permission yet; this is
-/// the one Apple's tap sample code and AudioCap use, looked up at run time so a macOS without it
-/// still works: the access then reads as not asked, and the tap's start asks instead.
+/// the one Apple's tap sample code and AudioCap use, looked up at run time. Every macOS Wax runs on
+/// has it; if one ever doesn't, Wax can't tell whether it may filter, so it reads as not allowed
+/// and the pane points at System Settings instead of starting a tap that might play silence.
 struct SystemAudioCapturePermission: EqualizerAudioCapturePermitting {
     static let service = "kTCCServiceAudioCapture" as CFString
     /// System Settings › Privacy & Security › Screen & System Audio Recording.
@@ -49,7 +50,7 @@ struct SystemAudioCapturePermission: EqualizerAudioCapturePermitting {
     }
 
     func access() -> EqualizerAudioCaptureAccess {
-        guard let symbol = lookUp("TCCAccessPreflight") else { return .notAsked }
+        guard let symbol = lookUp("TCCAccessPreflight") else { return .denied }
         let preflight = unsafeBitCast(symbol, to: Preflight.self)
         return Self.access(preflightResult: preflight(Self.service, nil))
     }
@@ -64,8 +65,7 @@ struct SystemAudioCapturePermission: EqualizerAudioCapturePermitting {
     }
 
     func request(_ answered: @escaping @Sendable (Bool) -> Void) {
-        // Without the call, starting the tap is what makes macOS ask.
-        guard let symbol = lookUp("TCCAccessRequest") else { return answered(true) }
+        guard let symbol = lookUp("TCCAccessRequest") else { return answered(false) }
         let request = unsafeBitCast(symbol, to: Request.self)
         request(Self.service, nil) { granted in answered(granted) }
     }

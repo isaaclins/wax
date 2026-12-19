@@ -93,12 +93,12 @@ final class SystemAudioCapturePermissionTests: XCTestCase {
         wait(for: [answered], timeout: 1)
     }
 
-    func testWithoutTCCsFunctionsStartingTheTapIsWhatAsks() {
+    func testWithoutTCCsFunctionsItReadsAsNotAllowedSoNoTapCanPlaySilence() {
         let permission = SystemAudioCapturePermission(lookUp: { _ in nil })
-        XCTAssertEqual(permission.access(), .notAsked)
+        XCTAssertEqual(permission.access(), .denied)
         let answered = expectation(description: "answered")
         permission.request { granted in
-            XCTAssertTrue(granted)
+            XCTAssertFalse(granted)
             answered.fulfill()
         }
         wait(for: [answered], timeout: 1)

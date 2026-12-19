@@ -226,6 +226,22 @@ final class AudioEqualizerEngineTests: XCTestCase {
         XCTAssertEqual(hardware.liveTaps, 0)
     }
 
+    func testTheFiltersFollowARateChangeOnTheSameOutput() async throws {
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+        XCTAssertEqual(engine.sampleRate, 44_100, "filters for the rate the device plays at")
+
+        // The speakers' rate changed in Audio MIDI Setup; the output stays the same.
+        hardware.sampleRate = 96_000
+        hardware.changed?()
+        await settle(engine)
+        XCTAssertEqual(engine.sampleRate, 96_000)
+        XCTAssertEqual(hardware.tapsCreated, 1, "the route keeps playing; only the filters change")
+    }
+
     func testATapThatCanNotChangeStartsOver() async throws {
         try setSwitch(true)
         permission.current = .allowed
@@ -413,6 +429,7 @@ final class FakeEqualizerHardware: EqualizerAudioHardware, @unchecked Sendable {
         var tapFails = false
         var aggregateFails = false
         var updateFails = false
+        var sampleRate: Double = 44_100
         var changed: (() -> Void)?
     }
 
@@ -433,6 +450,10 @@ final class FakeEqualizerHardware: EqualizerAudioHardware, @unchecked Sendable {
     var defaultOutput: String? {
         get { with { $0.defaultOutput } }
         set { with { $0.defaultOutput = newValue } }
+    }
+    var sampleRate: Double {
+        get { with { $0.sampleRate } }
+        set { with { $0.sampleRate = newValue } }
     }
     var tapFails: Bool {
         get { with { $0.tapFails } }
@@ -495,7 +516,7 @@ final class FakeEqualizerHardware: EqualizerAudioHardware, @unchecked Sendable {
     }
 
     func destroyAggregateDevice(_ device: AudioObjectID) { with { _ = $0.aggregates.remove(device) } }
-    func nominalSampleRate(of device: AudioObjectID) -> Double? { 44_100 }
+    func nominalSampleRate(of device: AudioObjectID) -> Double? { with { $0.sampleRate } }
 
     func startRendering(on device: AudioObjectID, renderer: OpaquePointer) throws -> AudioDeviceIOProcID {
         with { _ = $0.rendering.insert(device) }

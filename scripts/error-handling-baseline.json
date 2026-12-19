@@ -454,22 +454,12 @@
   {
     "file": "Spotiglass/Playback/EqualizerPrivilegedHelperClient.swift",
     "rule": "blocking-wait",
-    "code": "Thread.sleep(forTimeInterval: 0.1)"
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerPrivilegedHelperClient.swift",
-    "rule": "blocking-wait",
     "code": "let waitResult = completion.wait(timeout: .now() + 30)"
   },
   {
     "file": "Spotiglass/Playback/EqualizerPrivilegedHelperClient.swift",
     "rule": "localized-text",
     "code": "replyBox.store(.failure(ReplyTransportError(message: error.localizedDescription)))"
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerPrivilegedHelperClient.swift",
-    "rule": "try-reason",
-    "code": "let marker = try? String("
   },
   {
     "file": "Spotiglass/Playback/MusicKitApplicationPlayer.swift",

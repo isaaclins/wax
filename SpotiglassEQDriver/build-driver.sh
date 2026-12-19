@@ -120,8 +120,6 @@ echo
 echo "OK: $OUT_ROOT"
 echo "    $(file "$OUT_BIN")"
 echo
-echo "Embed this bundle with: make embed-driver"
-echo "A signed Spotiglass build installs it through the registered privileged helper."
 echo
 if [ -z "$DRIVER_CODESIGN_IDENTITY" ]; then
     echo "NOTE: ad-hoc signing is not enough for coreaudiod on macOS 26 (kAudioHardwareIllegalOperationError)."

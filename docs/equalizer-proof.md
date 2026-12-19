@@ -30,11 +30,14 @@ process tap outside the equalizer, or a missing `NSAudioCaptureUsageDescription`
 - At Flat, Wax plays the tapped sound sample for sample; at −12 dB preamp it plays 0.25× of it.
   The output stayed "Mac mini Speakers", no device was added, another app kept its level.
   Turning the switch off put Apple Music straight back on the speakers.
+- Allowing Wax in System Settings after "Don't Allow": macOS applies it only after Wax quits and
+  offers "Quit & Reopen"; with "Later" Wax stays "not allowed". Reopened with the switch on, Wax
+  comes up live without a question, and its IO callback runs on the tap while Apple Music plays.
+  Taking the permission away while live also waits for Wax to quit; filtering continues until then.
+- With the old helper still registered (but no driver), launch unregistered it by itself.
 
 ## Still needs a real Mac
 
-- Turning Wax on in System Settings after "Don't Allow" (macOS wants the login password typed at
-  the keyboard there); the flow is covered by `AudioEqualizerEngineTests`.
 - A headset (AirPods) as the output, to confirm macOS keeps it out of call-quality mode.
 - The update from a release with the driver, on a Mac that has it installed. It needs a notarized
   build: the helper is a LaunchDaemon, and macOS runs one only from a notarized app ("Apps that
