@@ -43,6 +43,8 @@ final class InteractionLatencyProbe {
             serviceStore: serviceStore
         )
         running = probe
+        // Now, not in run(): the window's first frame can come before that task starts.
+        probe.watchLaunch()
         Task { await probe.run() }
     }
 
@@ -79,6 +81,9 @@ final class InteractionLatencyProbe {
     /// When the current try's menu started showing. A menu runs its own loop while it's open, in
     /// which neither the probe nor its frame observer run, so the menu ends its try itself.
     private var menuOpenedAt: CFTimeInterval?
+
+    /// The launch's times so far (#1236).
+    private var launch = InteractionLatency.Launch()
 
     private init(
         reportURL: URL,
@@ -1367,7 +1372,21 @@ final class InteractionLatencyProbe {
         var measurements: [InteractionLatency.Measurement] = []
         var setupFailure: String?
 
-        if await waitUntil(timeout: 90, { $0.isReady }) {
+        // The scene learns its window when the window first becomes key. Launched while another
+        // app keeps the focus (a system prompt on the desktop), it never does, and the probe waited
+        // the full 90 s for nothing: ask for the focus again each second until the scene has it.
+        var askedForFocusAt = 0.0
+        let ready = await waitUntil(timeout: 90) { probe in
+            if probe.window == nil, CACurrentMediaTime() - askedForFocusAt > 1,
+                let shown = NSApp.windows.first(where: { $0.canBecomeMain && $0.isVisible })
+            {
+                askedForFocusAt = CACurrentMediaTime()
+                NSApp.activate(ignoringOtherApps: true)
+                shown.makeKeyAndOrderFront(nil)
+            }
+            return probe.isReady
+        }
+        if ready {
             // Keys reach the window and the menu bar only while the app is active. Launched from a
             // script it may start behind another app, and a polite activate() can be turned down.
             NSApp.activate(ignoringOtherApps: true)
@@ -1395,7 +1414,8 @@ final class InteractionLatencyProbe {
             configuration: configuration,
             frameMilliseconds: frame,
             measurements: measurements,
-            setupFailure: setupFailure
+            setupFailure: setupFailure,
+            launch: launch
         )
         do {
             let encoder = JSONEncoder()
@@ -1667,6 +1687,39 @@ final class InteractionLatencyProbe {
 
     /// Core Animation commits the frame in an observer at order 2000000 before the run loop
     /// sleeps; this one runs right after it.
+    /// Times the launch (#1236): from the process starting to the first frame committed with the main
+    /// window on screen, and to the first with the library's playlists loaded, one refresh added as for
+    /// every interaction. The probe starts when the window's root view appears, before its first frame.
+    private func watchLaunch() {
+        guard let startedAt = InteractionLatency.Launch.processStartDate() else { return }
+        let frame = 1000.0 / Double(max(NSScreen.main?.maximumFramesPerSecond ?? 60, 1))
+        let observer = CFRunLoopObserverCreateWithHandler(
+            kCFAllocatorDefault,
+            CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue,
+            true,
+            2_000_001
+        ) { [weak self] observer, _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let window = self.window ?? NSApp.windows.first { $0.canBecomeMain }
+                let libraryShown: Bool
+                if let browser = self.browser, case .loaded = browser.playlistState {
+                    libraryShown = true
+                } else {
+                    libraryShown = false
+                }
+                self.launch.frameCommitted(
+                    afterMilliseconds: Date().timeIntervalSince(startedAt) * 1000 + frame,
+                    windowOnScreen: window.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false,
+                    libraryShown: libraryShown
+                )
+                // The run loop holds the observer until it's invalidated.
+                if self.launch.isComplete { CFRunLoopObserverInvalidate(observer) }
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+
     private func installCommitObserver() {
         let observer = CFRunLoopObserverCreateWithHandler(
             kCFAllocatorDefault,
