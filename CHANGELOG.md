@@ -2,6 +2,46 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.263] - 2026-12-19
+
+### Fixed
+
+- Settings showed the same fixed name for every Wax user, in a grey box with a generic person icon. The account row shows the name of the account that is signed in, or just Account if nobody is signed in. ([#1203](https://github.com/isaaclins/wax/issues/1203), [#1209](https://github.com/isaaclins/wax/pull/1209))
+
+### Improved
+
+- The output button in the player bar sat in a grey circle inside a rounded box, unlike the other buttons there. It is now just its icon, like its neighbours, and still shows the current output. ([#1203](https://github.com/isaaclins/wax/issues/1203), [#1209](https://github.com/isaaclins/wax/pull/1209))
+
+## [0.8.262] - 2026-12-19
+
+### Fixed
+
+- In song lists, the grey highlight of the playing song was narrower than the blue selection, so the two rows stuck out past each other on both sides. The playing song's highlight, the selected row and the row under the pointer now share the same width, height and corners. ([#1204](https://github.com/isaaclins/wax/issues/1204), [#1213](https://github.com/isaaclins/wax/pull/1213))
+- In the queue, the playing row's grey highlight was narrower and shorter than the blue selection, so it did not line up with it. Playing, selected and hovered queue rows are now the same size and shape. ([#1204](https://github.com/isaaclins/wax/issues/1204), [#1213](https://github.com/isaaclins/wax/pull/1213))
+
+### Improved
+
+- Song lists did not highlight the row under the pointer at all. The row under the pointer gets a highlight in every song list, in the same shape as the selection. ([#1204](https://github.com/isaaclins/wax/issues/1204), [#1213](https://github.com/isaaclins/wax/pull/1213))
+
+### Behind the scenes
+
+- Nothing checked that the playing and selected highlights in song lists and the queue stayed the same shape. New tests compare the edges, height and corners of those highlights in light and dark mode. ([#1204](https://github.com/isaaclins/wax/issues/1204), [#1213](https://github.com/isaaclins/wax/pull/1213))
+
+## [0.8.261] - 2026-12-19
+
+### Improved
+
+- The buttons and filter pills lower on each page looked different from the top bar's buttons: lower, flatter and drawn their own way. On Search, the All, Tracks, Albums, Artists and Playlists filters looked out of place under the top bar. Every button and pill in the app uses the same glass capsule as the top bar, and a selected pill is shown by a blue tint. ([#1202](https://github.com/isaaclins/wax/issues/1202), [#1212](https://github.com/isaaclins/wax/pull/1212))
+
+### Behind the scenes
+
+- A long-list scroll test checked the screen right after scrolling without waiting for the interface to settle, so the check could run before the interface had caught up. The test waits for the interface to settle after each scroll, the same way its other helpers do. ([#823](https://github.com/isaaclins/wax/issues/823), [#967](https://github.com/isaaclins/wax/pull/967))
+- When another app took the front during a latency check run, Wax's checks kept failing with no key window and were reported as slow interactions. The checks bring Wax back to the front properly, and a run that lost its keyboard is reported as a setup failure instead of a slow one. ([#1195](https://github.com/isaaclins/wax/issues/1195), [#1198](https://github.com/isaaclins/wax/pull/1198))
+- Apple Music's player lines in the full log said Spotify, such as Starting Spotify playback SDK connect for Apple Music. Those lines name the player they belong to, Apple Music or Spotify. ([#1191](https://github.com/isaaclins/wax/issues/1191), [#1200](https://github.com/isaaclins/wax/pull/1200))
+- The interaction log filled up with macOS's own menu bar and small helper window entries. Only Wax's own windows are logged, while menus and panels still appear. ([#1191](https://github.com/isaaclins/wax/issues/1191), [#1200](https://github.com/isaaclins/wax/pull/1200))
+- Clicks in Settings were logged without a name, such as an empty group or scroll area. Clicks on Settings rows and buttons are logged with their names, such as Check for Updates. ([#1191](https://github.com/isaaclins/wax/issues/1191), [#1200](https://github.com/isaaclins/wax/pull/1200))
+- The service list was saved and logged on every launch even when nothing had changed. The service list is saved and logged only when it changes. ([#1191](https://github.com/isaaclins/wax/issues/1191), [#1200](https://github.com/isaaclins/wax/pull/1200))
+
 ## [0.8.260] - 2026-12-15
 
 ### Fixed

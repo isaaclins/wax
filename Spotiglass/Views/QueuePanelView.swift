@@ -280,6 +280,7 @@ struct QueuePanelView: View {
                         item: item,
                         isCurrent: true,
                         isPlaying: queueViewModel.isPlaybackPlaying,
+                        isSelected: selectedItemIDs.contains(item.id),
                         onSelect: {
                             Task { await queueViewModel.playItem(item) }
                         },
@@ -306,6 +307,13 @@ struct QueuePanelView: View {
                 }
             }
             .animation(.smooth(duration: 0.3), value: queueViewModel.nowPlayingItem?.id)
+            // The ZStack is the list's row, so the playing row's background goes on it: the list
+            // doesn't take one set on the row inside (#1204).
+            .listRowBackground(
+                queueViewModel.nowPlayingItem.flatMap {
+                    QueueRowView.highlight(
+                        isSelected: selectedItemIDs.contains($0.id), isCurrent: true, isHovering: false)
+                })
         }
     }
 
@@ -329,6 +337,7 @@ struct QueuePanelView: View {
                         item: item,
                         isCurrent: false,
                         isPlaying: false,
+                        isSelected: selectedItemIDs.contains(item.id),
                         onSelect: {
                             Task { await queueViewModel.playItem(item) }
                         },
@@ -444,11 +453,15 @@ struct QueueRowView: View {
     let item: QueueItem
     let isCurrent: Bool
     let isPlaying: Bool
+    /// Whether the list has the row selected: the list paints that, so the row adds no tint of its own.
+    var isSelected = false
     let onSelect: () -> Void
     let openArtist: (ArtistTapTarget) -> Void
     /// Remove from Queue for an upcoming row; `nil` for the playing one.
     var removeMenuItem: (() -> AnyView)? = nil
     let trackOpsMenuItems: (() -> AnyView)?
+
+    @State private var isHovering = false
 
     var body: some View {
         HStack(spacing: SpotiglassDesign.spacingS) {
@@ -478,8 +491,9 @@ struct QueueRowView: View {
         }
         .padding(.vertical, TrackRowMetrics.verticalPadding)
         .padding(.horizontal, TrackRowMetrics.horizontalPadding)
-        .background(rowBackground, in: RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous))
+        .listRowBackground(Self.highlight(isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering))
         .contentShape(Rectangle())
+        .onHover { isHovering = $0 }
         // Single click selects, the way a Mac list row does; playing is the
         // double click, Return on the selection, or the VoiceOver action below.
         .modifier(
@@ -507,6 +521,16 @@ struct QueueRowView: View {
             String(format: SpotiglassL10n.string("queue.item.accessibility"), item.name, item.subtitleInAppLanguage)
         )
         .accessibilityValue(item.durationLabel)
+    }
+
+    /// The row's background in the list. The list paints a selected row. The playing row and the
+    /// row under the pointer get theirs as the row's own background, which covers the whole row as
+    /// the selection does: drawn out from the row's content instead, the list clipped its corners
+    /// square (#1204). Set by the view that is the list's row.
+    static func highlight(isSelected: Bool, isCurrent: Bool, isHovering: Bool) -> TableRowHighlight? {
+        guard !isSelected, isCurrent || isHovering else { return nil }
+        return TableRowHighlight(
+            tint: isCurrent ? TrackRowMetrics.currentTintOpacity : TrackRowMetrics.hoverTintOpacity, contentInset: 0)
     }
 
     @ViewBuilder
@@ -541,13 +565,6 @@ struct QueueRowView: View {
             }
             .lineLimit(1)
         }
-    }
-
-    /// Only the currently playing row paints a background. Every other row now
-    /// takes its highlight from the list's own selection, which also means it
-    /// de-emphasizes when the panel is not the focused control.
-    private var rowBackground: Color {
-        isCurrent ? Color.primary.opacity(TrackRowMetrics.currentTintOpacity) : Color.clear
     }
 }
 

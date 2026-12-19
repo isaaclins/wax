@@ -2221,7 +2221,7 @@ final class InteractionLatencyProbe {
             let settings = settingsWindow
         else { return false }
         if !isShown(self) {
-            // Settings' sidebar rows, which leave out Account (#800).
+            // Settings' sidebar rows, in the list's order (#800, #1203).
             guard
                 let sidebar = views(
                     in: settings.contentView,

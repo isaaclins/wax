@@ -134,6 +134,11 @@ enum SpotiglassDesign {
         /// What content inside an `.inset` `List` (track lists, the artist page) adds
         /// on top of the list's own inset to land on `contentMargin`.
         static let insetListContentInset: CGFloat = contentMargin - insetListMargin
+        /// How far in from a `.inset` `List`'s edges macOS draws a selected row, over the row's
+        /// whole height (macOS 26). The system's number, not one of ours, so it is off the grid.
+        /// A highlight Wax draws itself in such a list (the playing song, the pointer) covers the
+        /// same frame, so only its colour tells it from the selection (#1204).
+        static let insetListSelectionMargin: CGFloat = 10
         /// Gap between two sections of a page.
         static let sectionSpacing: CGFloat = spacingL
         /// Gap between a section's title and its content.
