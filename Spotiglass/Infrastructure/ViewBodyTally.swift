@@ -21,11 +21,12 @@ import SwiftUI
             onScreen?[name, default: 0] += 1
         }
 
+        /// A view that came on screen before anyone counted is ignored when it leaves: counting it
+        /// down would leave -1 behind, and the next appearance would read 0 as still on screen
+        /// (#1226).
         static func disappeared(_ name: String) {
-            onScreen?[name, default: 0] -= 1
-            if onScreen?[name] == 0 {
-                onScreen?[name] = nil
-            }
+            guard let count = onScreen?[name] else { return }
+            onScreen?[name] = count > 1 ? count - 1 : nil
         }
     }
 #endif

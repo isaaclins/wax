@@ -628,6 +628,20 @@ final class WindowResizeCostTests: XCTestCase {
         XCTAssertTrue(shown, "the queue panel never came on screen after the close landed")
     }
 
+    /// A view that was already on screen when counting started and leaves afterwards doesn't push
+    /// its count below zero (#1226): -1 would make the next appearance read 0, still "on screen",
+    /// and a test waiting for the view to leave would wait out its whole timeout.
+    func testAViewThatAppearedBeforeCountingLeavesWithoutAGhostOnScreen() {
+        ViewBodyTally.onScreen = [:]
+        defer { ViewBodyTally.onScreen = nil }
+        ViewBodyTally.disappeared("QueuePanelView")
+        XCTAssertNil(ViewBodyTally.onScreen?["QueuePanelView"])
+        ViewBodyTally.appeared("QueuePanelView")
+        XCTAssertEqual(ViewBodyTally.onScreen?["QueuePanelView"], 1)
+        ViewBodyTally.disappeared("QueuePanelView")
+        XCTAssertNil(ViewBodyTally.onScreen?["QueuePanelView"], "the view left, so it isn't on screen")
+    }
+
     /// What the browser does when the queue opens or closes runs from the flag's change signal
     /// now, not from a redraw of the browser (#673): the queue still starts and stops loading, and
     /// the toolbar's Refresh still knows whether the queue is open.
