@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import ViewInspector
 import XCTest
@@ -33,6 +34,43 @@ final class SettingsShellViewsTests: XCTestCase {
         ] {
             ViewTestHost.assertFindLocalizedText(key, in: view)
         }
+    }
+
+    /// The sidebar's search field follows the picked font in the real Settings view, and goes
+    /// back to AppKit's font with System (#1206).
+    func testSettingsSearchFieldFollowsThePickedFont() async throws {
+        let store = try ViewTestHost.makeSettingsStore()
+        let manager = CommandPaletteManager()
+        let auth = AuthViewModel(
+            settings: SpotifyAuthSettings(defaults: makeEphemeralDefaults()),
+            refreshTokenStore: MemoryOnlyRefreshTokenStore()
+        )
+        let view = SpotiglassSettingsView(
+            keymapStore: manager.keymapStore,
+            settingsStore: store,
+            equalizerEngine: AudioEqualizerEngine()
+        )
+        .environmentObject(auth)
+        .waxTypography(store)
+        let window = try XCTUnwrap(ViewTestHost.host(view).view.window)
+        let searchField = { Self.searchFields(in: window.contentView?.superview).first }
+        let shown = await AppKitTestSupport.settle(until: { searchField() != nil })
+        XCTAssertTrue(shown, "Settings showed no search field")
+        let original = try XCTUnwrap(searchField()?.font)
+
+        store.update { $0.appearance.font = .mono }
+        let followed = await AppKitTestSupport.settle(until: { searchField()?.font?.isFixedPitch == true })
+        XCTAssertTrue(followed, "the search field kept the system font under Mono")
+
+        store.update { $0.appearance.font = .system }
+        let back = await AppKitTestSupport.settle(until: { searchField()?.font == original })
+        XCTAssertTrue(back, "System didn't give the search field its own font back")
+    }
+
+    private static func searchFields(in view: NSView?) -> [NSSearchField] {
+        guard let view else { return [] }
+        if let field = view as? NSSearchField { return [field] }
+        return view.subviews.flatMap { searchFields(in: $0) }
     }
 
     func testSettingsSidebarRowsFollowLanguageChange() throws {

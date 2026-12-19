@@ -471,7 +471,7 @@ struct WaxSegmentedPicker<Value: Hashable>: NSViewRepresentable {
         }
         // The segments fit their labels again in the new font or language.
         if changedSize { control.invalidateIntrinsicContentSize() }
-        let selected = selection.flatMap { options.firstIndex(of: $0) } ?? -1
+        let selected = (context.coordinator.pending ?? selection).flatMap { options.firstIndex(of: $0) } ?? -1
         if control.selectedSegment != selected { control.selectedSegment = selected }
     }
 
@@ -482,6 +482,8 @@ struct WaxSegmentedPicker<Value: Hashable>: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject {
         var picker: WaxSegmentedPicker
+        /// A pick shown on the switch but not saved yet, so a redraw before it is saved keeps it.
+        var pending: Value?
 
         init(_ picker: WaxSegmentedPicker) { self.picker = picker }
 
@@ -493,7 +495,11 @@ struct WaxSegmentedPicker<Value: Hashable>: NSViewRepresentable {
             guard picker.options.indices.contains(index) else { return }
             let selection = picker.$selection
             let value = picker.options[index]
-            MainRunLoop.afterThisFrame { selection.wrappedValue = value }
+            pending = value
+            MainRunLoop.afterThisFrame { [weak self] in
+                selection.wrappedValue = value
+                if self?.pending == value { self?.pending = nil }
+            }
         }
     }
 }
