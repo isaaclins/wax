@@ -49,7 +49,11 @@ that state before the same commit, which is how it draws; the probe doesn't read
 The script waits as long as the steps keep coming: the app writes the step it starts to
 `build/latency/report.json.progress`, and a step that runs over 5 minutes stops the run with its
 name (`scripts/latency-wait.sh`). There's no limit for the whole run, so more steps never turn a
-slow run into "no report".
+slow run into "no report". Before the first step the app writes the launch stage it waits on in the
+same file: the main window, the library, the player, the window coming to the front (#1229). Each
+stage starts the 5 minutes over, so a launch on a busy Mac gets through as long as it keeps moving,
+and one that stops says where: `latency: the launch (waiting for the library) took over 300 s`. The
+probe itself gives each stage 90 s and then writes a report that names it.
 
 `menu.firstShortcut` runs before every other step and has one try: the first menu bar shortcut
 after launch, which no later try can be again. It took 69-110 ms while later ones took 8-40 ms,

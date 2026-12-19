@@ -1335,7 +1335,12 @@ final class InteractionLatencyProbe {
         var measurements: [InteractionLatency.Measurement] = []
         var setupFailure: String?
 
-        if await waitUntil(timeout: 90, { $0.isReady }) {
+        if let stuck = await waitForLaunch() {
+            setupFailure =
+                "the launch never got past waiting for \(stuck.rawValue) (window: \(window != nil), "
+                + "playlists: \(browser.map { "\($0.playlistState)" } ?? "none"), player: \(playback.connectionState))"
+        } else {
+            reportProgress(InteractionLatency.LaunchStage.front.progress)
             // Keys reach the window and the menu bar only while the app is active. Launched from a
             // script it may start behind another app, and a polite activate() can be turned down.
             NSApp.activate(ignoringOtherApps: true)
@@ -1352,10 +1357,6 @@ final class InteractionLatencyProbe {
                 reportProgress(step.id)
                 measurements += await measure(step, frameMilliseconds: frame)
             }
-        } else {
-            setupFailure =
-                "the library or the player never became ready (window: \(window != nil), "
-                + "playlists: \(browser.map { "\($0.playlistState)" } ?? "none"), player: \(playback.connectionState))"
         }
 
         let report = InteractionLatency.Report(
@@ -1396,8 +1397,36 @@ final class InteractionLatencyProbe {
     /// report as long as the steps keep coming, so a run with more steps can take longer without
     /// ending in "no report" instead of the step that got stuck (#680).
     private func reportProgress(_ stepID: String) {
-        let url = reportURL.appendingPathExtension("progress")
-        try? Data(stepID.utf8).write(to: url, options: .atomic)  // try?: only the script's wait reads it
+        InteractionLatency.writeProgress(stepID, besides: reportURL)
+    }
+
+    /// How long one launch stage may take before the probe gives up and writes a report that
+    /// says which. Each stage gets it anew, so a busy Mac's slow but moving launch gets through.
+    private static let launchStageSeconds = 90.0
+
+    /// Waits until the window, the library and the player are ready, writing each stage as it
+    /// starts (#1229). `nil` once ready, else the stage that ran over ``launchStageSeconds``.
+    private func waitForLaunch() async -> InteractionLatency.LaunchStage? {
+        var stage: InteractionLatency.LaunchStage?
+        var deadline = 0.0
+        while true {
+            guard let now = launchStage else { return nil }
+            if now != stage {
+                stage = now
+                deadline = CACurrentMediaTime() + Self.launchStageSeconds
+                reportProgress(now.progress)
+            } else if CACurrentMediaTime() >= deadline {
+                return now
+            }
+            try? await Task.sleep(for: .milliseconds(20))  // try?: only cancelled when the app quits
+        }
+    }
+
+    private var launchStage: InteractionLatency.LaunchStage? {
+        let libraryLoaded: Bool
+        if let browser, case .loaded = browser.playlistState { libraryLoaded = true } else { libraryLoaded = false }
+        return InteractionLatency.LaunchStage.waiting(
+            hasWindow: window != nil, libraryLoaded: libraryLoaded, isPlaying: isPlaying)
     }
 
     /// What the app shows now, for a try that went wrong.
@@ -1416,12 +1445,6 @@ final class InteractionLatencyProbe {
             + "menu items off: \(Self.disabledMenuShortcuts()), "
             + "songs selected \(browser?.selectedDetailTrackIDs.count ?? 0), "
             + "songs on screen a click reaches \(visibleSongRows().map { "\($0.count)" } ?? "none")"
-    }
-
-    private var isReady: Bool {
-        guard window != nil, let browser else { return false }
-        guard case .loaded = browser.playlistState else { return false }
-        return isPlaying
     }
 
     private func measure(_ step: Step, frameMilliseconds: Double) async -> [InteractionLatency.Measurement] {

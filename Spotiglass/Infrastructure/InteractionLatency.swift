@@ -22,6 +22,40 @@ enum InteractionLatency {
         return URL(fileURLWithPath: path)
     }
 
+    /// Where the probe writes what it is doing, next to the report. `scripts/latency-wait.sh`
+    /// waits as long as this keeps changing and names its last line when it stops (#680).
+    static func progressURL(for reportURL: URL) -> URL {
+        reportURL.appendingPathExtension("progress")
+    }
+
+    /// Writes what the run is at now: a step's id, or a ``LaunchStage``'s ``LaunchStage/progress``.
+    static func writeProgress(_ text: String, besides reportURL: URL) {
+        try? Data(text.utf8).write(to: progressURL(for: reportURL), options: .atomic)  // try?: only the script reads it
+    }
+
+    /// What a launch under the probe is waiting for before the first step (#1229). On a busy Mac
+    /// the launch ran over the script's limit with nothing to say where it stood. Each stage is
+    /// written as it starts: it names what got stuck, and it starts the script's limit over, so a
+    /// slow launch that keeps moving isn't stopped.
+    enum LaunchStage: String, Equatable {
+        case window = "the main window"
+        case library = "the library"
+        case player = "the player"
+        case front = "the window to come to the front"
+
+        /// The line `scripts/latency-wait.sh` puts into "latency: … took over N s".
+        var progress: String { "the launch (waiting for \(rawValue))" }
+
+        /// The stage a launch that has come this far waits on, or `nil` once it's ready to
+        /// bring the window to the front.
+        static func waiting(hasWindow: Bool, libraryLoaded: Bool, isPlaying: Bool) -> LaunchStage? {
+            if !hasWindow { return .window }
+            if !libraryLoaded { return .library }
+            if !isPlaying { return .player }
+            return nil
+        }
+    }
+
     /// The main thread's work during an animation, added up per display refresh (#937). Core
     /// Animation commits once per run loop pass, and a pass isn't a refresh: two short passes can
     /// share one refresh and together miss it. Each pass counts towards the refresh it started in,

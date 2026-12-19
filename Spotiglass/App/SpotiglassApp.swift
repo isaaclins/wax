@@ -55,6 +55,12 @@ struct SpotiglassApp: App {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         SpotiglassLog.info(.persistence, "Wax launching (version=\(version) build=\(build))")
+        // The latency probe's run (#1229): the process is up, the window is next.
+        if let reportURL = InteractionLatency.reportURL(
+            in: ProcessInfo.processInfo.environment, screenshotModeActive: ScreenshotMode.isActive)
+        {
+            InteractionLatency.writeProgress(InteractionLatency.LaunchStage.window.progress, besides: reportURL)
+        }
         if !AppMetadata.isRunningUnitTests {
             // Before anything starts: a copy about to rename itself must not touch the equalizer,
             // the updater or playback, because it quits as soon as the renamed copy is running.

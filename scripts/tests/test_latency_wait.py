@@ -55,6 +55,30 @@ class LatencyWaitTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("menu.song took over 2 s", result.stderr)
 
+    def test_a_launch_on_a_busy_mac_gets_through_while_its_stages_keep_coming(self):
+        # #1229: on a Mac at load 37 the launch alone ran past the limit and the run stopped
+        # before the first step. Each launch stage the app reports starts the limit over: four
+        # stages of 1.5 s take 6 s, twice a 3 s limit, and the steps follow.
+        stages = [f"the launch (waiting for {what})" for what in
+                  ("the main window", "the library", "the player", "the window to come to the front")]
+        thread = self.run_steps(stages + ["menu.firstShortcut"], 1.5)
+        result = self.wait(limit=3)
+        thread.join()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_stuck_launch_names_the_stage_it_waits_on(self):
+        # #1229: "the launch took over 300 s" said nothing about what the app was waiting for.
+        thread = self.run_steps(["the launch (waiting for the library)"], 6, then_report=False)
+        result = self.wait(limit=2)
+        thread.join()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("latency: the launch (waiting for the library) took over 2 s", result.stderr)
+
+    def test_an_app_that_never_got_to_write_anything_is_still_starting(self):
+        result = self.wait(limit=2)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("the launch (waiting for the app to start) took over 2 s", result.stderr)
+
     def test_an_app_that_quits_without_a_report_fails_at_once(self):
         self.progress.write_text("palette.pin")
         self.app.kill()
