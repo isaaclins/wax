@@ -458,16 +458,24 @@ extension SpotiglassDesign {
 /// Makes a view focusable, with our own ring in the look's accent while a look of your own is worn
 /// (#1220): the system's ring is switched off there and the same ring drawn in its place. With the
 /// Wax look the system's ring shows exactly as before. Use it in place of `.focusable()`.
+///
+/// Where a container switched focus effects off for what it holds (the stack of search results,
+/// whose rows take the keyboard one by one), macOS draws no ring, and neither does the look
+/// (#1224).
 struct LookFocusable<RingShape: InsettableShape>: ViewModifier {
     let shape: RingShape
     @Environment(\.waxCustomLook) private var look
+    /// Read here, outside the view's own `focusEffectDisabled`, so it says what the container wants.
+    @Environment(\.isFocusEffectEnabled) private var isFocusEffectEnabled
 
     func body(content: Content) -> some View {
         content
             // Inside the focusable view, so the ring reads its focus from the environment: no
             // `@FocusState` binding, which made every Tab between the bands a frame slower (#656).
-            .overlay { LookFocusRing(shape: shape) }
+            .overlay { LookFocusRing(shape: shape, isEffectEnabled: isFocusEffectEnabled) }
             .focusable()
+            // `false` adds nothing to a container that switched focus effects off: inside search
+            // results' stack the system's ring stays off with the Wax look too.
             .focusEffectDisabled(look != nil)
     }
 }
@@ -476,6 +484,8 @@ struct LookFocusable<RingShape: InsettableShape>: ViewModifier {
 /// and like the system's ring gone while the window is in the background.
 struct LookFocusRing<RingShape: InsettableShape>: View {
     let shape: RingShape
+    /// False where the container switched focus effects off: no ring, as macOS draws none there.
+    var isEffectEnabled = true
     @Environment(\.isFocused) private var isFocused
     @Environment(\.waxCustomLook) private var look
     @Environment(\.appearsActive) private var appearsActive
@@ -486,7 +496,7 @@ struct LookFocusRing<RingShape: InsettableShape>: View {
     static var outset: CGFloat { 3.5 }
 
     var body: some View {
-        if look != nil, isFocused, appearsActive {
+        if look != nil, isEffectEnabled, isFocused, appearsActive {
             shape.strokeBorder(.spotiglassFocusRing, lineWidth: Self.lineWidth)
                 .padding(-Self.outset)
                 .allowsHitTesting(false)
