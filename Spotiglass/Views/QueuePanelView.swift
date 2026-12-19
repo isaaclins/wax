@@ -290,7 +290,7 @@ struct QueuePanelView: View {
     /// a click left the selection where it was and ↑ stopped at Up next (#1215).
     @ViewBuilder
     private var nowPlayingSection: some View {
-        Section(SpotiglassL10n.string("queue.nowPlaying")) {
+        Section {
             if let item = queueViewModel.nowPlayingItem {
                 QueueRowView(
                     item: item,
@@ -321,13 +321,16 @@ struct QueuePanelView: View {
                     )
                     .transition(.opacity)
             }
+        } header: {
+            Text(SpotiglassL10n.string("queue.nowPlaying"))
+                .waxFontWhenPicked(.subheadline.weight(.semibold))
         }
         .animation(.smooth(duration: 0.3), value: queueViewModel.nowPlayingItem?.id)
     }
 
     @ViewBuilder
     private var upNextSection: some View {
-        Section(SpotiglassL10n.string("queue.upNext")) {
+        Section {
             if queueViewModel.upcomingItems.isEmpty {
                 Text(upNextEmptyMessage)
                     .waxFont(.subheadline)
@@ -377,6 +380,9 @@ struct QueuePanelView: View {
                 // line (#1059). Spotify's Web API can't reorder its queue: no drag there.
                 .onMove(perform: queueViewModel.canEditQueue ? moveRows : nil)
             }
+        } header: {
+            Text(SpotiglassL10n.string("queue.upNext"))
+                .waxFontWhenPicked(.subheadline.weight(.semibold))
         }
         .animation(.spring(response: 0.36, dampingFraction: 0.86), value: queueViewModel.upcomingItems.map(\.id))
     }

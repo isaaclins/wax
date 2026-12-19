@@ -327,6 +327,77 @@ final class WaxTypographyTests: XCTestCase {
         XCTAssertEqual(offenders, [], "text with its own font won't follow Settings › Appearance › Font")
     }
 
+    /// A Section titled with a plain string draws its header in the system's style, which ignores
+    /// the picked font, so headers are written out with `.waxFontWhenPicked`. Sections inside a
+    /// Picker are menu sections that AppKit draws and are left alone.
+    func testNoSectionTitleSkipsThePick() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Spotiglass")
+        var offenders: [String] = []
+        let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)!
+        for case let url as URL in files where url.pathExtension == "swift" {
+            let lines = try String(contentsOf: url, encoding: .utf8).components(separatedBy: "\n")
+            offenders += Self.titledSectionLines(lines).map { "\(url.lastPathComponent):\($0)" }
+        }
+        XCTAssertEqual(offenders, [], "a Section header that won't follow Settings › Appearance › Font")
+    }
+
+    func testATitledSectionIsCaughtOutsideAPicker() {
+        let form = """
+            var body: some View {
+                Form {
+                    Section(SpotiglassL10n.string("settings.eq.preamp")) {
+                        preampRow
+                    }
+                }
+            }
+            """
+        let picker = """
+            Picker("Preset", selection: $preset) {
+                if hasSaved {
+                    Section(SpotiglassL10n.string("settings.eq.preset.saved")) {
+                        Text("Mine")
+                    }
+                }
+            }
+            """
+        XCTAssertEqual(
+            Self.titledSectionLines(form.components(separatedBy: "\n")),
+            ["3: Section(SpotiglassL10n.string(\"settings.eq.preamp\")) {"]
+        )
+        XCTAssertEqual(Self.titledSectionLines(picker.components(separatedBy: "\n")), [])
+    }
+
+    /// "<line>: <code>" for each `Section("…")`/`Section(SpotiglassL10n…)` that isn't inside a Picker.
+    private static func titledSectionLines(_ lines: [String]) -> [String] {
+        var found: [String] = []
+        for (index, line) in lines.enumerated() {
+            let code = line.trimmingCharacters(in: .whitespaces)
+            guard code.hasPrefix("Section(\"") || code.hasPrefix("Section(SpotiglassL10n") else { continue }
+            if enclosingOpeners(lines, at: index).contains(where: { $0.contains("Picker(") }) { continue }
+            found.append("\(index + 1): \(code)")
+        }
+        return found
+    }
+
+    /// The lines that open the blocks `index` sits in, innermost first.
+    private static func enclosingOpeners(_ lines: [String], at index: Int) -> [String] {
+        var openers: [String] = []
+        var depth = 0
+        var cursor = index - 1
+        while cursor >= 0 {
+            let code = lines[cursor].trimmingCharacters(in: .whitespaces)
+            cursor -= 1
+            if code.hasPrefix("//") { continue }
+            depth += code.filter { $0 == "}" }.count - code.filter { $0 == "{" }.count
+            if depth < 0 {
+                openers.append(code)
+                depth = 0
+            }
+        }
+        return openers
+    }
+
     /// A Label that shows its title still has to take the picked font; only an icon-only one may
     /// keep its symbol's own size.
     func testOnlyAnIconOnlyLabelMayKeepItsOwnFont() {

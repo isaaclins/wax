@@ -38,13 +38,19 @@ struct EqualizerSettingsView: View {
             }
             .disabled(isEditorDisabled)
 
-            Section(SpotiglassL10n.string("settings.eq.preamp")) {
+            Section {
                 preampRow
+            } header: {
+                Text(SpotiglassL10n.string("settings.eq.preamp"))
+                    .waxFontWhenPicked(.headline)
             }
             .disabled(isEditorDisabled)
 
-            Section(SpotiglassL10n.string("settings.eq.bands")) {
+            Section {
                 bandsRow
+            } header: {
+                Text(SpotiglassL10n.string("settings.eq.bands"))
+                    .waxFontWhenPicked(.headline)
             }
             .disabled(isEditorDisabled)
 
