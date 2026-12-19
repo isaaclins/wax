@@ -181,14 +181,16 @@ final class AudioEqualizerEngine: ObservableObject {
         guard state == .live else { return }
         SpotiglassLog.info(.playback, "The Mac's sound service restarted; the equalizer starts over")
         onRouteQueue { route in route.forget() }
-        followWaxSound()
+        followWaxSound(rightAfterRestart: true)
     }
 
     /// Puts the tap on the processes that play for Wax now, on the output the Mac uses now, with
     /// filters for the rate it plays at. Runs when the equalizer starts, when one of Wax's players
     /// starts or ends, when the Mac's output or its sample rate changes, and after the Mac's sound
-    /// service restarted.
-    private func followWaxSound() {
+    /// service restarted. `rightAfterRestart`: Core Audio may still be coming back, so a failure
+    /// waits for its process and output notices (they follow a restart within seconds, #1237)
+    /// instead of switching the equalizer off.
+    private func followWaxSound(rightAfterRestart: Bool = false) {
         guard state == .live else { return }
         let hardware = hardware
         let ownPID = ownPID
@@ -222,6 +224,10 @@ final class AudioEqualizerEngine: ObservableObject {
                 publishCoefficients()
             case .success(nil):
                 break
+            case .failure(let error) where rightAfterRestart:
+                SpotiglassLog.info(
+                    .playback,
+                    "The equalizer tries again on Core Audio's next change: \(SpotiglassLog.describe(error))")
             case .failure(let error):
                 fail(error)
             }

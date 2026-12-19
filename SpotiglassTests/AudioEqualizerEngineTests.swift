@@ -298,6 +298,31 @@ final class AudioEqualizerEngineTests: XCTestCase {
         XCTAssertEqual(hardware.callsOnGoneObjects, 0)
     }
 
+    func testAFailedRebuildRightAfterTheRestartWaitsForCoreAudiosNextChange() async throws {
+        // Core Audio can still be coming back when it says it restarted. Its process and output
+        // notices follow within seconds, so one failed rebuild must not switch the equalizer off.
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+
+        hardware.aggregateFailuresLeft = 1
+        hardware.restartSoundService()
+        await settle(engine)
+        XCTAssertEqual(engine.state, .live, "no error for a service that is still starting")
+        XCTAssertFalse(hardware.isRendering)
+        XCTAssertEqual(hardware.liveTaps, 0, "the half-built tap would mute the players")
+        XCTAssertTrue(hardware.isObserving)
+
+        hardware.changed?()
+        await settle(engine)
+        XCTAssertEqual(engine.state, .live)
+        XCTAssertTrue(hardware.isRendering, "filtering again")
+        XCTAssertEqual(hardware.liveTaps, 1)
+        XCTAssertEqual(hardware.liveAggregates, 1)
+    }
+
     func testASoundServiceRestartWhileTheEqualizerIsOffChangesNothing() async throws {
         try setSwitch(true)
         permission.current = .allowed
