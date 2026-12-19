@@ -14,8 +14,8 @@
 # compiles cleanly on macOS 26 SDK and produces a valid Mach-O without
 # needing to add a new Xcode target.
 #
-# The Xcode-target version (which adds proper embed-in-host-app integration
-# and signing) is documented in docs/equalizer-xcode-target.md.
+# Since #1223 no release ships this driver; the app shares only
+# SpotiglassEQDSP.{h,c} with it. The build stays so the driver tests keep running.
 
 set -euo pipefail
 

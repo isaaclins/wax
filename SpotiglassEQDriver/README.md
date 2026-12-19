@@ -1,5 +1,10 @@
 # SpotiglassEQDriver
 
+> Since #1223 Wax no longer ships or installs this driver. The equalizer filters
+> Wax's own sound through a Core Audio process tap ([docs/equalizer.md](../docs/equalizer.md)),
+> and the app shares only `SpotiglassEQDSP.{h,c}` with this directory.
+> Releases that installed the driver have it removed once by the app after the update.
+
 CoreAudio AudioServerPlugIn that registers "Wax EQ" as a virtual
 output device and applies a 10-band biquad cascade in its IO callback.
 
