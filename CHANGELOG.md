@@ -2,6 +2,14 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.264] - 2026-12-19
+
+### Fixed
+
+- The song that is playing in the queue couldn't be selected. A click on it under Now playing did nothing, and the up arrow from the first song under Up next didn't move the selection. The playing song can be selected with a click, and the up and down arrow keys move between it and Up next. ([#1215](https://github.com/isaaclins/wax/issues/1215), [#1218](https://github.com/isaaclins/wax/pull/1218))
+- When the playing song was selected, a grey tint sat over the blue selection. A selected playing song shows only the blue selection. ([#1215](https://github.com/isaaclins/wax/issues/1215), [#1218](https://github.com/isaaclins/wax/pull/1218))
+- Clicking a song in the queue took about 380 milliseconds before it showed as selected, because every click waited to see whether it was the first of a double-click. A click selects the song right away, and a double-click still plays it. ([#1215](https://github.com/isaaclins/wax/issues/1215), [#1218](https://github.com/isaaclins/wax/pull/1218))
+
 ## [0.8.263] - 2026-12-19
 
 ### Fixed

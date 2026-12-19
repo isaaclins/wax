@@ -243,6 +243,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `player.volume` | Click in the volume slider (the volume is set) | 48-55 | 55-62 | #798 |
 | `player.volumeKey` | ⌘↑ or ⌘↓ turns the volume up or down a step (the slider moves) | 23 | 24 | new in #1063 |
 | `page.artistFromSong` | Click the artist under the song in the player bar (the artist's page opens) | 52-55 | 59-64 | #798 |
+| `queue.clickPlaying` | Click the playing song in the queue (it shows selected). The list refused to select it before, and a double-click gesture on every queue row held each click back until macOS knew it wasn't the first of two | never → 382 → 41 | never → 397 → 48 | new in #1218 (#1215) |
+| `queue.upToPlaying` | ↑ from the first song of Up next in the queue (the playing song shows selected) | never → 39-41 | never → 41-53 | new in #1218 (#1215) |
 | `queue.playNow` | Play Now on a song in the queue (the bar shows it starting) | 29 | 33-36 | |
 | `switcher.open` | Click the service switcher (its list opens) | 21-22 | 26-27 | |
 | `service.switch` | ⌃1 / ⌃2 switches to the other service (it shows with its sidebar's playlists) | 81-95 | 92-102 | #939 |
@@ -735,10 +737,11 @@ instead.
   Spotify's own player takes from the key to that report isn't measured. The playback log has it
   on a real account: `player state playing -> paused` when the report comes in, then
   `bar updated to paused … after the player reported it` (#651).
-- **Double-clicking a song in the queue.** A double-click the app posts to itself doesn't start
-  the song (SwiftUI's double-click on a row seems to need the real mouse). The double-click runs
-  the same action as Play Now in the row's menu, so `queue.playNow` times it, without the moment
-  macOS takes to tell a double-click from a single one.
+- **Double-clicking a song in the queue.** The double-click runs the same action as Play Now in
+  the row's menu, so `queue.playNow` times it, without the moment macOS takes to tell a
+  double-click from a single one. Since #1218 the queue watches its list's mouse-downs for the
+  double-click, as the playlist does, instead of a double-click gesture on each row, which held
+  every single click back for that moment (`QueuePanelTests.testADoubleClickPlaysTheRow`).
 
 Changing a shortcut in Settings is timed (`settings.shortcut`): the probe clicks Refresh's field on
 the Keyboard page (untimed), presses ⌃⌥⇧J, waits for the field to show it, and puts ⌘R back after
