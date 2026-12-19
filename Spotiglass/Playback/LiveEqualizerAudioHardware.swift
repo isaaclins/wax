@@ -11,10 +11,10 @@ private func responsibilityPIDResponsible(_ pid: pid_t) -> pid_t
 /// ``EqualizerAudioHardware`` on the Mac's real Core Audio.
 final class LiveEqualizerAudioHardware: EqualizerAudioHardware {
     private let system = AudioObjectID(kAudioObjectSystemObject)
-    private var listeners: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
+    private var listeners: [CoreAudioPropertyListener] = []
     /// The default output's sample rate, watched while the equalizer runs; moved to the new device
     /// when the default output changes.
-    private var rateListener: (device: AudioObjectID, block: AudioObjectPropertyListenerBlock)?
+    private var rateListener: CoreAudioPropertyListener?
 
     deinit { stopObservingChanges() }
 
@@ -101,24 +101,19 @@ final class LiveEqualizerAudioHardware: EqualizerAudioHardware {
     func observeChanges(_ changed: @escaping () -> Void) {
         stopObservingChanges()
         for selector in [kAudioHardwarePropertyProcessObjectList, kAudioHardwarePropertyDefaultOutputDevice] {
-            var address = Self.address(selector)
-            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            let listener = CoreAudioPropertyListener(object: system, selector: selector, queue: .main) {
+                [weak self] in
                 if selector == kAudioHardwarePropertyDefaultOutputDevice { self?.watchOutputRate(changed) }
                 changed()
             }
-            if AudioObjectAddPropertyListenerBlock(system, &address, DispatchQueue.main, block) == noErr {
-                listeners.append((address, block))
-            }
+            if listener.status == noErr { listeners.append(listener) }
         }
         watchOutputRate(changed)
     }
 
     func stopObservingChanges() {
-        for (address, block) in listeners {
-            var address = address
-            log(
-                AudioObjectRemovePropertyListenerBlock(system, &address, DispatchQueue.main, block),
-                "stop watching Wax's sound")
+        for listener in listeners {
+            log(listener.remove(), "stop watching Wax's sound")
         }
         listeners = []
         stopWatchingOutputRate()
@@ -131,20 +126,15 @@ final class LiveEqualizerAudioHardware: EqualizerAudioHardware {
         var device = AudioObjectID(kAudioObjectUnknown)
         guard read(system, kAudioHardwarePropertyDefaultOutputDevice, into: &device), device != kAudioObjectUnknown
         else { return }
-        var address = Self.address(kAudioDevicePropertyNominalSampleRate)
-        let block: AudioObjectPropertyListenerBlock = { _, _ in changed() }
-        if AudioObjectAddPropertyListenerBlock(device, &address, DispatchQueue.main, block) == noErr {
-            rateListener = (device, block)
-        }
+        let listener = CoreAudioPropertyListener(
+            object: device, selector: kAudioDevicePropertyNominalSampleRate, queue: .main, onChange: changed)
+        if listener.status == noErr { rateListener = listener }
     }
 
     private func stopWatchingOutputRate() {
-        guard let (device, block) = rateListener else { return }
-        var address = Self.address(kAudioDevicePropertyNominalSampleRate)
-        log(
-            AudioObjectRemovePropertyListenerBlock(device, &address, DispatchQueue.main, block),
-            "stop watching the output's sample rate")
+        guard let listener = rateListener else { return }
         rateListener = nil
+        log(listener.remove(), "stop watching the output's sample rate")
     }
 
     // MARK: - Helpers

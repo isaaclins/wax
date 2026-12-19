@@ -10,11 +10,18 @@ protocol MacDefaultAudioOutputProviding: AnyObject {
 
 /// Reads the system default **output** device name and notifies when it changes (e.g. Control Center output switch).
 final class MacDefaultAudioOutputNameProvider: MacDefaultAudioOutputProviding {
-    private(set) var listenerBlock: AudioObjectPropertyListenerBlock?
+    private(set) var listener: CoreAudioPropertyListener?
     private let callbackQueue: DispatchQueue
+    /// The property it follows. Tests pass one only their own process can change, so the Mac's real output switching
+    /// during a run can't reach them (#1253).
+    private let selector: AudioObjectPropertySelector
 
-    init(callbackQueue: DispatchQueue = .main) {
+    init(
+        callbackQueue: DispatchQueue = .main,
+        selector: AudioObjectPropertySelector = kAudioHardwarePropertyDefaultOutputDevice
+    ) {
         self.callbackQueue = callbackQueue
+        self.selector = selector
     }
 
     var currentOutputDisplayName: String {
@@ -23,40 +30,27 @@ final class MacDefaultAudioOutputNameProvider: MacDefaultAudioOutputProviding {
 
     func startListening(_ onChange: @escaping () -> Void) {
         stopListening()
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        let listener: AudioObjectPropertyListenerBlock = { [callbackQueue] _, _ in
-            callbackQueue.async {
-                onChange()
-            }
-        }
-        listenerBlock = listener
-        let systemObject = AudioObjectID(kAudioObjectSystemObject)
-        let status = AudioObjectAddPropertyListenerBlock(systemObject, &address, callbackQueue, listener)
-        if status != noErr {
+        let listener = CoreAudioPropertyListener(
+            object: AudioObjectID(kAudioObjectSystemObject), selector: selector, queue: callbackQueue,
+            onChange: onChange)
+        if listener.status != noErr {
             SpotiglassLog.error(
                 .playback,
-                "Could not watch the Mac's default output (OSStatus \(status)); the output name won't follow a change"
+                "Could not watch the Mac's default output (OSStatus \(listener.status)); the output name won't follow a change"
             )
+            return
         }
+        self.listener = listener
     }
 
+    /// No call reaches the closure once this returns.
     func stopListening() {
-        guard let listenerBlock else { return }
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        let systemObject = AudioObjectID(kAudioObjectSystemObject)
-        let status = AudioObjectRemovePropertyListenerBlock(systemObject, &address, callbackQueue, listenerBlock)
+        guard let listener else { return }
+        self.listener = nil
+        let status = listener.remove()
         if status != noErr {
             SpotiglassLog.error(.playback, "Could not stop watching the Mac's default output (OSStatus \(status))")
         }
-        self.listenerBlock = nil
     }
 
     deinit {
