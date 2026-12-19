@@ -112,7 +112,15 @@ final class CommandPaletteManager: ObservableObject {
     var toggleSidebar: (() -> Void)?
     /// Opens or closes Edit Look… in this window (#1205). Wired by the browser, where the panel
     /// stands beside the sidebar.
-    var editLook: (() -> Void)?
+    var editLook: (() -> Void)? {
+        didSet {
+            let can = editLook != nil
+            if canEditLook != can { canEditLook = can }
+        }
+    }
+    /// Whether this window can show Edit Look… now (signed in, browser up): Settings' button
+    /// follows it.
+    @Published private(set) var canEditLook = false
     /// Whether this window's Edit Look… is open.
     let lookEditor = LookEditorPresentation()
     /// Opens the list the song in the player bar plays from, with its row selected (#1062).

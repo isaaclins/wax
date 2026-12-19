@@ -29,19 +29,8 @@ enum SpotiglassDesign {
     /// while the window is not key. Nil is the Wax look, the system accent.
     static func accent(appearsActive: Bool, look: AppLook?) -> Color {
         guard let look else { return accent(appearsActive: appearsActive) }
-        return Color(nsColor: accentNSColor(appearsActive: appearsActive, look: look))
-    }
-
-    static func accentNSColor(appearsActive: Bool, look: AppLook) -> NSColor {
-        let live = LookPaint.dynamicAccent(look)
-        guard !appearsActive else { return live }
-        return NSColor(name: nil) { appearance in
-            var resolved = live
-            appearance.performAsCurrentDrawingAppearance {
-                resolved = subduedForInactiveWindow(live)
-            }
-            return resolved
-        }
+        let accents = LookAccentCache.shared.accents(look)
+        return appearsActive ? accents.accentColor : accents.inactiveAccentColor
     }
 
     /// `controlAccent` with the color drained out but the brightness kept, so a subdued
@@ -90,17 +79,8 @@ enum SpotiglassDesign {
     /// stays readable both while the window is key and while it is not.
     static func onAccent(appearsActive: Bool, look: AppLook? = nil) -> Color {
         if let look {
-            let fill = accentNSColor(appearsActive: appearsActive, look: look)
-            return Color(
-                nsColor: NSColor(name: nil) { appearance in
-                    var label = NSColor.white
-                    appearance.performAsCurrentDrawingAppearance {
-                        // The plain WCAG crossover: a look's accent is light in dark mode, where
-                        // the Mac-like white label of the system accent would not read.
-                        label = contrastingLabel(on: fill, threshold: 0.179)
-                    }
-                    return label
-                })
+            let accents = LookAccentCache.shared.accents(look)
+            return appearsActive ? accents.onAccent : accents.onInactiveAccent
         }
         return Color(
             nsColor: NSColor(name: nil) { appearance in
@@ -166,6 +146,11 @@ enum SpotiglassDesign {
         /// What content inside an `.inset` `List` (track lists, the artist page) adds
         /// on top of the list's own inset to land on `contentMargin`.
         static let insetListContentInset: CGFloat = contentMargin - insetListMargin
+        /// How far in from a `.inset` `List`'s edges macOS draws a selected row, over the row's
+        /// whole height (macOS 26). The system's number, not one of ours, so it is off the grid.
+        /// A highlight Wax draws itself in such a list (the playing song, the pointer) covers the
+        /// same frame, so only its colour tells it from the selection (#1204).
+        static let insetListSelectionMargin: CGFloat = 10
         /// Gap between two sections of a page.
         static let sectionSpacing: CGFloat = spacingL
         /// Gap between a section's title and its content.
@@ -254,6 +239,16 @@ enum SpotiglassDesign {
         /// Square hit area of an icon button (player bar, palette, queue).
         static let iconButtonSize: CGFloat = 28
         static let iconButtonFrame = CGSize(width: iconButtonSize, height: iconButtonSize)
+        /// Height of every glass button and pill: the window's top bar buttons are this tall,
+        /// and everything else matches them (#1202). An icon-only one is a circle this wide.
+        static let glassButtonHeight: CGFloat = 36
+        /// The same glass button in a panel of tools too small for the top bar's size, Edit Look…
+        /// (#1205): the same glass, hover, press and chosen tint, only smaller.
+        static let compactGlassButtonHeight: CGFloat = 24
+        /// Inset from a glass button's edge to its title, as the top bar's Refresh has.
+        static let glassButtonPadding: CGFloat = spacingM
+        /// How much a disabled glass button's title fades; the glass itself stays.
+        static let glassButtonDisabledOpacity: Double = 0.4
         /// Square frame of a small glyph next to a label (palette rows, toolbar).
         static let iconSize: CGFloat = 16
         /// Smallest width of the elapsed and remaining times beside the scrubber.
@@ -443,15 +438,6 @@ enum SpotiglassDesign {
             return .white.opacity(0.14)
         default:
             return .black.opacity(0.10)
-        }
-    }
-
-    static func chromeCapsuleBorderColor(colorScheme: ColorScheme) -> Color {
-        switch colorScheme {
-        case .dark:
-            return .white.opacity(0.12)
-        default:
-            return .black.opacity(0.08)
         }
     }
 
@@ -699,14 +685,8 @@ enum WaxLook {
 
         func gradient(look: AppLook?) -> (top: Color, bottom: Color) {
             if let look {
-                return (
-                    Color(
-                        nsColor: NSColor(name: nil) { appearance in
-                            LookPaint.accentTop(
-                                look, dark: appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
-                        }),
-                    Color(nsColor: LookPaint.dynamicAccent(look))
-                )
+                let accents = LookAccentCache.shared.accents(look)
+                return (accents.tileTop, accents.accentColor)
             }
             return gradient
         }

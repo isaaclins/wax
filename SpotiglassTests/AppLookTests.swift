@@ -291,9 +291,40 @@ final class AppLookTests: XCTestCase {
         }
     }
 
+    /// SwiftUI diffs colors by value, and two dynamic colors built from one look never compare
+    /// equal: built fresh in every body, each redraw of a tile, the scrubber or a selected row
+    /// read as a change. The same look gives the same colors.
+    func testTheSameLookGivesColorsThatCompareEqual() {
+        let ocean = AppLook(colors: [LookColor(hue: 0.68, reach: 0.65)])
+        let again = AppLook(colors: [LookColor(hue: 0.68, reach: 0.65)])
+        for active in [true, false] {
+            XCTAssertEqual(
+                SpotiglassDesign.accent(appearsActive: active, look: ocean),
+                SpotiglassDesign.accent(appearsActive: active, look: again))
+            XCTAssertEqual(
+                SpotiglassDesign.onAccent(appearsActive: active, look: ocean),
+                SpotiglassDesign.onAccent(appearsActive: active, look: again))
+        }
+        XCTAssertEqual(
+            WaxLook.TileColor.orange.gradient(look: ocean).top, WaxLook.TileColor.blue.gradient(look: again).top)
+        XCTAssertEqual(WaxLook.TileColor.glyph(look: ocean), WaxLook.TileColor.glyph(look: again))
+        XCTAssertTrue(LookPaint.dynamicAccent(ocean) === LookPaint.dynamicAccent(again))
+        XCTAssertNotEqual(
+            SpotiglassDesign.accent(appearsActive: true, look: ocean),
+            SpotiglassDesign.accent(appearsActive: true, look: AppLook(colors: [LookColor(hue: 0.1, reach: 0.65)])))
+    }
+
+    /// A drag passes through a new look every frame: the cache stays small.
+    func testTheColorCacheStaysSmallThroughADrag() {
+        for step in 0..<200 {
+            _ = LookAccentCache.shared.accents(AppLook(colors: [LookColor(hue: Double(step) / 200, reach: 0.5)]))
+        }
+        XCTAssertLessThanOrEqual(LookAccentCache.shared.count, LookAccentCache.limit)
+    }
+
     func testABackgroundWindowGreysTheLooksAccentLikeTheSystemOne() throws {
         let ocean = AppLook(colors: [LookColor(hue: 0.68, reach: 0.65)])
-        let inactive = SpotiglassDesign.accentNSColor(appearsActive: false, look: ocean)
+        let inactive = NSColor(SpotiglassDesign.accent(appearsActive: false, look: ocean))
         var resolved = NSColor.clear
         NSAppearance(named: .aqua)!.performAsCurrentDrawingAppearance {
             resolved = inactive.usingColorSpace(.sRGB)!
@@ -338,6 +369,23 @@ final class AppLookTests: XCTestCase {
         XCTAssertEqual(LookColorField.hit(CGPoint(x: 10, y: 150), centers: centers), 0)
     }
 
+    /// A drag on color 3 that the system cut off, then a one-color preset: the next drag used to
+    /// write color 3 of a one-color look and crash. It takes the handle under the press instead,
+    /// and a move of a color that is gone changes nothing.
+    func testADragAfterTheGrabbedColorIsGoneTakesTheHandleUnderThePress() {
+        let three = [CGPoint(x: 40, y: 40), CGPoint(x: 120, y: 60), CGPoint(x: 200, y: 90)]
+        XCTAssertEqual(LookColorField.handleToMove(grabbed: 2, start: CGPoint(x: 10, y: 150), centers: three), 2)
+
+        let one = [CGPoint(x: 40, y: 40)]
+        XCTAssertEqual(LookColorField.handleToMove(grabbed: 2, start: CGPoint(x: 199, y: 88), centers: one), 0)
+
+        let look = AppLook(colors: [LookColor(hue: 0.1, reach: 0.5)])
+        XCTAssertEqual(LookEditorPanel.moving(look, color: 2, to: LookColor(hue: 0.7, reach: 1)), look)
+        XCTAssertEqual(
+            LookEditorPanel.moving(look, color: 0, to: LookColor(hue: 0.7, reach: 1)).main,
+            LookColor(hue: 0.7, reach: 1))
+    }
+
     func testTheReadyMadeLooksFillWholePagesAndAllHaveNames() {
         XCTAssertEqual(LookPresets.all.count % LookPresets.pageSize, 0)
         XCTAssertEqual(Set(LookPresets.all.map(\.id)).count, LookPresets.all.count)
@@ -367,6 +415,47 @@ final class AppLookTests: XCTestCase {
         manager.detach()
         XCTAssertFalse(manager.lookEditor.isOpen, "a sign-out or a closed window closes it")
         XCTAssertNil(manager.editLook)
+    }
+
+    /// The shortest the main window gets is 412 pt (CommandPalettePanelTests), less the 52 pt toolbar;
+    /// the player bar takes the bottom 100 pt (its card and margin, measured in screenshot mode at
+    /// 900 × 450). The panel stands 12 pt in from both: in that window its sliders ran under the bar.
+    /// The field gives up height now, and the panel stays its full size wherever there is room.
+    func testThePanelFitsAboveThePlayerBarInTheShortestWindow() {
+        let store = SpotiglassSettingsStore(fileURL: tempSettingsURL())
+        let controller = NSHostingController(rootView: LookEditorPanel(settingsStore: store, close: {}))
+        let room = 412 - 52 - 2 * SpotiglassDesign.spacingS - 100
+        let short = controller.sizeThatFits(in: CGSize(width: 900, height: room))
+        XCTAssertLessThanOrEqual(short.height, room, "the panel runs under the player bar")
+
+        let tall = controller.sizeThatFits(in: CGSize(width: 900, height: 2_000))
+        XCTAssertGreaterThanOrEqual(
+            tall.height, short.height + LookMetrics.fieldHeight - LookMetrics.fieldMinHeight - 8,
+            "the field keeps its full height where there is room")
+        // At its smallest the field still holds the buttons over its top, a row of handles and
+        // − + under it, without one covering another.
+        XCTAssertGreaterThanOrEqual(
+            LookMetrics.fieldMinHeight, LookColorField.topRow + LookColorField.mainDot + LookColorField.buttonRow)
+    }
+
+    /// Settings' Edit Look… is dimmed while no main window can show the panel: signed out (the
+    /// browser hasn't wired it) or every main window closed. It used to stay enabled and do nothing.
+    func testSettingsEditLookFollowsWhetherAMainWindowCanShowThePanel() {
+        let registry = SpotiglassSceneRegistry()
+        let manager = CommandPaletteManager()
+        let scene = SpotiglassSceneHost(commandPaletteManager: manager)
+        XCTAssertFalse(registry.lookEditorAvailability.isAvailable)
+
+        registry.activate(scene)
+        XCTAssertFalse(registry.lookEditorAvailability.isAvailable, "signed out: nothing wired")
+        manager.editLook = {}
+        XCTAssertTrue(registry.lookEditorAvailability.isAvailable)
+        manager.editLook = nil
+        XCTAssertFalse(registry.lookEditorAvailability.isAvailable, "a sign-out takes it away")
+
+        manager.editLook = {}
+        registry.deactivate(scene)
+        XCTAssertFalse(registry.lookEditorAvailability.isAvailable, "the last main window closed")
     }
 }
 
@@ -556,6 +645,22 @@ final class LookEditorRenderingTests: XCTestCase {
             XCTAssertLessThan(distance(atCenter, try drawn(expected, dark: dark)), 0.02, "dark: \(dark)")
             _ = try render(LookTintLayer(look: look, floating: true), CGSize(width: 40, height: 40), dark: dark)
         }
+    }
+
+    /// At 0 % transparency the pop-out's glass is solid like the main window: nothing of the
+    /// desktop shows through the look's tint.
+    func testThePopOutIsSolidAtNoTransparency() throws {
+        let look = AppLook(colors: [LookColor(hue: 0.6, reach: 0.8)], transparency: 0, grain: 0)
+        let size = CGSize(width: 40, height: 40)
+        let rep = try render(
+            LyricsPopOutGlass(isDark: true, reduceTransparency: false, height: size.height)
+                .environment(\.waxCustomLook, look),
+            size, dark: true)
+        let center = try pixel(rep, CGPoint(x: 20, y: 4))
+        XCTAssertEqual(center.alphaComponent, 1, accuracy: 0.01)
+        let shade = LookPaint.windowShade(dark: true, increasedContrast: false)
+        let expected = LookOKLCH.nsColor(lightness: shade.lightness, color: look.main, cap: shade.cap)
+        XCTAssertLessThan(distance(center, try drawn(expected, dark: true)), 0.03)
     }
 
     /// Wax's own popovers take the look behind their content; with the Wax look they stay as macOS

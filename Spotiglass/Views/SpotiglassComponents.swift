@@ -19,199 +19,116 @@ enum SpotiglassMotion {
     static let transitionSpring: Animation = .spring(response: 0.46, dampingFraction: 0.82)
 }
 
-// MARK: - Pill button style
+// MARK: - Glass button style
 
-/// Capsule-shaped button chrome used for floating action pills, chips, and
-/// segmented-style category selectors. Replaces ad-hoc
-/// `Capsule()` + material + manual hover/press scale layering at call sites.
-struct SpotiglassPillStyle: ButtonStyle {
-    enum Variant {
-        /// Translucent capsule (`.ultraThinMaterial`) with a subtle white gradient
-        /// overlay — for floating pills on dark or busy backdrops (e.g. the
-        /// immersive lyrics "Return to current line" pill).
-        case glass
-        /// Plain material capsule — calmer, for chrome inside opaque surfaces.
-        case material(Material)
-        /// Solid accent fill — use for the selected segment in a row of pills.
-        case accent
-    }
-
-    var variant: Variant = .glass
-    var horizontalPadding: CGFloat = SpotiglassDesign.spacingM
-    var verticalPadding: CGFloat = SpotiglassDesign.spacingS
+/// The one look every button and pill in Wax has: the Liquid Glass capsule of the window's
+/// top bar buttons (sidebar, Back, queue, Refresh), at their height, with the glass's own
+/// hover and press (#1202).
+///
+/// Places used to draw their own: Search's filters were lower and flatter, the command
+/// palette's chips a flat tint, the queue's and Settings' buttons the system bordered look,
+/// the lyrics' "Return to current line" pill a hand-made gradient. Use this for any button
+/// that shows chrome; `.plain` and ``SpotiglassTextLinkStyle`` stay for rows, cards and names.
+///
+/// A selected pill (Search's "All", a palette filter) is the same pill with the glass tinted
+/// in the accent, not a pill of its own.
+struct SpotiglassGlassButtonStyle: ButtonStyle {
+    /// The selected one in a row of pills: the same glass, tinted with the accent.
+    var isSelected = false
+    /// A glyph alone: the top bar's circle instead of a capsule around a title.
+    var isIconOnly = false
+    /// Smaller, for a panel of tools that can't fit the top bar's size (Edit Look…).
+    var isCompact = false
 
     func makeBody(configuration: Configuration) -> some View {
-        SpotiglassPillStyleBody(
-            configuration: configuration,
-            variant: variant,
-            horizontalPadding: horizontalPadding,
-            verticalPadding: verticalPadding
-        )
+        SpotiglassGlassButtonBody(
+            configuration: configuration, isSelected: isSelected, isIconOnly: isIconOnly, isCompact: isCompact)
     }
 }
 
-private struct SpotiglassPillStyleBody: View {
+private struct SpotiglassGlassButtonBody: View {
     let configuration: ButtonStyleConfiguration
-    let variant: SpotiglassPillStyle.Variant
-    let horizontalPadding: CGFloat
-    let verticalPadding: CGFloat
+    let isSelected: Bool
+    let isIconOnly: Bool
+    let isCompact: Bool
 
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
     @Environment(\.appearsActive) private var appearsActive
     /// A look of your own sets the accent (#1205).
     @Environment(\.waxCustomLook) private var customLook
-    @State private var isHovering = false
 
     var body: some View {
-        label
-            .padding(.horizontal, horizontalPadding)
-            .padding(.vertical, verticalPadding)
-            .background {
-                pillFill(variant: variant, isHovering: isHovering)
-            }
-            .overlay {
-                Capsule(style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: 0.6)
-            }
+        sized
             .contentShape(Capsule(style: .continuous))
-            .scaleEffect(scale)
-            .shadow(color: shadowColor, radius: shadowRadius, x: 0, y: shadowY)
-            .onHover { isHovering = $0 }
-            .animation(SpotiglassMotion.controlSpring, value: isHovering)
-            .animation(SpotiglassMotion.controlSpring, value: configuration.isPressed)
+            .glassEffect(glass, in: Capsule(style: .continuous))
     }
 
-    /// Only `.accent` needs an explicit label color: it is the one variant that paints a
-    /// solid fill behind the title, and that fill turns white in a background window.
-    /// `.glass` and `.material` keep the inherited foreground so their call sites can
-    /// still tint their own labels.
-    @ViewBuilder private var label: some View {
-        switch variant {
-        case .accent:
-            configuration.label
-                .foregroundStyle(SpotiglassDesign.onAccent(appearsActive: appearsActive, look: customLook))
-        case .glass, .material:
-            configuration.label
-        }
-    }
-
-    private var scale: CGFloat {
-        if configuration.isPressed { return 0.95 }
-        if isHovering { return 1.03 }
-        return 1.0
-    }
-
-    private var borderColor: Color {
-        switch variant {
-        case .glass:
-            return .white.opacity(isHovering ? 0.32 : 0.20)
-        case .material:
-            return SpotiglassDesign.chromeCapsuleBorderColor(colorScheme: colorScheme)
-        case .accent:
-            return .white.opacity(0.18)
-        }
-    }
-
-    private var shadowColor: Color {
-        switch variant {
-        case .glass: return .black.opacity(0.45)
-        case .material: return .black.opacity(0.18)
-        case .accent: return .black.opacity(0.22)
-        }
-    }
-
-    private var shadowRadius: CGFloat {
-        switch variant {
-        case .glass: return 14
-        case .material: return 8
-        case .accent: return 10
-        }
-    }
-
-    private var shadowY: CGFloat {
-        switch variant {
-        case .glass: return 6
-        case .material: return 3
-        case .accent: return 4
-        }
-    }
-}
-
-@ViewBuilder
-private func pillFill(variant: SpotiglassPillStyle.Variant, isHovering: Bool) -> some View {
-    switch variant {
-    case .glass:
-        ZStack {
-            Capsule(style: .continuous).fill(.ultraThinMaterial)
-            Capsule(style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            .white.opacity(isHovering ? 0.18 : 0.10),
-                            .white.opacity(isHovering ? 0.06 : 0.02),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
+    @ViewBuilder private var sized: some View {
+        let height =
+            isCompact ? SpotiglassDesign.Layout.compactGlassButtonHeight : SpotiglassDesign.Layout.glassButtonHeight
+        if isIconOnly {
+            label
+                .labelStyle(.iconOnly)
+                .frame(width: height, height: height)
+        } else {
+            label
+                .lineLimit(1)
+                .padding(
+                    .horizontal, isCompact ? SpotiglassDesign.spacingS : SpotiglassDesign.Layout.glassButtonPadding
                 )
+                .frame(minWidth: height, minHeight: height)
         }
-    case .material(let material):
-        Capsule(style: .continuous).fill(material)
-    case .accent:
-        Capsule(style: .continuous).fill(.spotiglassAccent)
-    }
-}
-
-// MARK: - Pill background modifier (non-Button)
-
-/// Applies the same capsule chrome as `SpotiglassPillStyle` to non-interactive
-/// views — drag previews, badges, decorative chips.
-struct SpotiglassPillBackgroundModifier: ViewModifier {
-    let variant: SpotiglassPillStyle.Variant
-    let horizontalPadding: CGFloat
-    let verticalPadding: CGFloat
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    func body(content: Content) -> some View {
-        content
-            .padding(.horizontal, horizontalPadding)
-            .padding(.vertical, verticalPadding)
-            .background {
-                pillFill(variant: variant, isHovering: false)
-            }
-            .overlay {
-                Capsule(style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: 0.6)
-            }
     }
 
-    private var borderColor: Color {
-        switch variant {
-        case .glass:
-            return .white.opacity(0.20)
-        case .material:
-            return SpotiglassDesign.chromeCapsuleBorderColor(colorScheme: colorScheme)
-        case .accent:
-            return .white.opacity(0.18)
-        }
+    /// The title is the primary color, as on the top bar, wherever the button sits: a Settings
+    /// row hands its trailing controls the secondary color, which made "Save preset…" read as
+    /// disabled. The selected pill's title is the color that reads on the accent, which turns
+    /// white in a background window. A color the call site sets on its label still wins
+    /// (Shuffle's glyph when it is on, the lyrics' white).
+    private var label: some View {
+        configuration.label
+            .foregroundStyle(
+                isSelected
+                    ? AnyShapeStyle(SpotiglassDesign.onAccent(appearsActive: appearsActive, look: customLook))
+                    : AnyShapeStyle(.primary)
+            )
+            .opacity(isEnabled ? 1 : SpotiglassDesign.Layout.glassButtonDisabledOpacity)
+    }
+
+    private var glass: Glass {
+        let base: Glass =
+            isSelected
+            ? .regular.tint(SpotiglassDesign.accent(appearsActive: appearsActive, look: customLook))
+            : .regular
+        return isEnabled ? base.interactive() : base
     }
 }
 
 extension View {
-    /// Wraps the receiver in a capsule with the requested chrome — same look as
-    /// a ``SpotiglassPillStyle`` button, but without interactive scaling.
-    func spotiglassPillBackground(
-        variant: SpotiglassPillStyle.Variant = .glass,
-        horizontalPadding: CGFloat = SpotiglassDesign.spacingS,
-        verticalPadding: CGFloat = SpotiglassDesign.spacingXS
-    ) -> some View {
-        modifier(
-            SpotiglassPillBackgroundModifier(
-                variant: variant,
-                horizontalPadding: horizontalPadding,
-                verticalPadding: verticalPadding
-            ))
+    /// The glass of ``SpotiglassGlassButtonStyle`` behind something that is not a button (a
+    /// notice, a "Refreshing…" line), so a capsule in Wax always looks like the top bar's (#1202).
+    func spotiglassGlassCapsule() -> some View {
+        frame(minHeight: SpotiglassDesign.Layout.glassButtonHeight)
+            .glassEffect(.regular, in: Capsule(style: .continuous))
+    }
+}
+
+extension ButtonStyle where Self == SpotiglassGlassButtonStyle {
+    /// The top bar's glass button, for every button that shows chrome (#1202).
+    static var spotiglassGlass: SpotiglassGlassButtonStyle { SpotiglassGlassButtonStyle() }
+
+    /// The top bar's round glass button, for a glyph with no title (Autoplay, Shuffle).
+    static var spotiglassGlassIcon: SpotiglassGlassButtonStyle { SpotiglassGlassButtonStyle(isIconOnly: true) }
+
+    /// The top bar's glass button as one pill in a row of choices; the chosen one is tinted.
+    static func spotiglassGlass(selected: Bool) -> SpotiglassGlassButtonStyle {
+        SpotiglassGlassButtonStyle(isSelected: selected)
+    }
+
+    /// The round glass button at the compact size, for a panel of tools (Edit Look…); `selected`
+    /// tints it like a chosen pill.
+    static func spotiglassGlassCompactIcon(selected: Bool = false) -> SpotiglassGlassButtonStyle {
+        SpotiglassGlassButtonStyle(isSelected: selected, isIconOnly: true, isCompact: true)
     }
 }
 

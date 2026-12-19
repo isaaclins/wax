@@ -3,12 +3,38 @@
     <channel>
         <title>Wax</title>
         <item>
-            <title>0.8.260</title>
-            <pubDate>Tue, 15 Dec 2026 22:29:37 +0100</pubDate>
-            <sparkle:version>271</sparkle:version>
-            <sparkle:shortVersionString>0.8.260</sparkle:shortVersionString>
+            <title>0.8.267</title>
+            <pubDate>Sat, 19 Dec 2026 13:50:48 +0100</pubDate>
+            <sparkle:version>278</sparkle:version>
+            <sparkle:shortVersionString>0.8.267</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="plain-text"><![CDATA[0.8.260
+            <description sparkle:format="plain-text"><![CDATA[0.8.267
+• In unfocused song lists and the queue, the selected song now shows in soft blue instead of looking like the playing song.
+
+0.8.266
+• You can now make Wax your own look with colors, transparency and grain from the View menu, the command palette, or Settings › Appearance.
+
+0.8.265
+• The pop-out player no longer shows up as a separate Lyrics window in window switchers like AltTab.
+
+0.8.264
+• The playing song in the queue can be selected with a click or with the arrow keys.
+• The selected playing song in the queue shows just the blue highlight, with no grey over it.
+• Clicking a song in the queue selects it immediately.
+
+0.8.263
+• The account row at the top of Settings shows the name of your signed-in account.
+• The output button in the player bar is now just its icon, like the buttons next to it.
+
+0.8.262
+• Song lists keep the playing song's highlight the same width as the selected row.
+• Queue rows for the playing, selected and hovered song now line up in size and shape.
+• Song lists now highlight the row under your pointer.
+
+0.8.261
+• Buttons and filter pills across Wax now share the same glass look as the top bar.
+
+0.8.260
 • An open "You're up to date" alert is no longer logged as a freeze, and real freezes are still logged.
 • An error alert from saving a log copy no longer stops the rest of the app until you dismiss it.
 
@@ -660,42 +686,9 @@
 0.8.43
 • Apple Music artist pages list each album once, even when Apple repeats it on their page.
 
-0.8.42
-• Messages already on screen, like the device-lost line and sign-in errors, now switch language along with the rest of the app.
-• The sidebar stays below the window buttons when you change the language while the app is open.
-• Changing the language no longer sends you back to Home.
-• Apple Music previews show the right copies when several edits to the same song come in quickly.
-• Retry after a failed Spotify command runs that command again.
-• You can reorder tracks in a playlist by dragging them.
-• Items without a name show their placeholder in German and Spanish too.
-• Connect Playback is no longer offered for Apple Music.
-• The bar above Home is empty now instead of saying Spotiglass.
-• Screenshot mode no longer changes your saved Spotify settings.
-• Unavailable playlist rows explain why in German and Spanish.
-• The song info and the headphones button are centred in the player bar.
-• Keyboard settings work like Raycast's, and the Disconnect Spotify row is gone.
-
-0.8.41
-• Saved Apple Music songs that are explicit now show the Explicit label, and the clean-only setting hides them.
-
-0.8.38
-• Dragging an Apple Music library pin now shows its cover.
-
-0.8.37
-• Pinned Apple Music playlists show their cover again, even while they stay saved.
-
-0.8.36
-• The command palette no longer shows a saved Apple Music playlist twice, once next to its catalog copy.
-
-0.8.35
-• VoiceOver now stays inside the search palette while it is open, so it no longer reaches the page behind it.
-
-0.8.34
-• The play controls are centred in the player bar again.
-
 Notes for older versions: https://github.com/isaaclins/wax/releases
 ]]></description>
-            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.260/Wax-0.8.260.zip" length="22155531" type="application/octet-stream" sparkle:edSignature="vcLDh1LmXc+M2sAajmRocrZacHt02R8y6DENqRlTvANQf8OGQ4AKGw74pGPr3P6y+k7bYJdI9txHwXlQcA7zCg=="/>
+            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.267/Wax-0.8.267.zip" length="22690473" type="application/octet-stream" sparkle:edSignature="hqDfLik5w8I0Z35LzUvOLcbeF8TwAFHerorm8RaSzFHo/jYcwNCPESP084oYuQM7F3egUG0MvoTaGOPBdfKAAg=="/>
         </item>
     </channel>
 </rss>

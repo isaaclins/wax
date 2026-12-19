@@ -29,6 +29,14 @@
       "issue": 1077,
       "measuredMs": 54
     },
+    "look.color": {
+      "issue": 1244,
+      "measuredMs": 70
+    },
+    "look.grain": {
+      "issue": 1244,
+      "measuredMs": 66
+    },
     "page.artistFromSong": {
       "issue": 798,
       "measuredMs": 64
@@ -143,6 +151,8 @@
     "player.volume": 66,
     "player.volumeKey": 41,
     "page.artistFromSong": 153,
+    "queue.clickPlaying": null,
+    "queue.upToPlaying": null,
     "queue.playNow": 81,
     "switcher.open": 48,
     "palette.pick": 168,

@@ -246,8 +246,8 @@ struct HomeView: View {
             isCurrent: mark.isCurrent,
             isPlaying: mark.isPlaying,
             openArtist: openArtist,
-            // The table draws the selection and the hover, takes the keyboard focus, and
-            // handles the double-click and the menu.
+            // The table draws the selection, takes the keyboard focus, and handles the
+            // double-click and the menu.
             drawsRowHighlights: false,
             isKeyboardFocusable: false,
             handlesClicks: false
