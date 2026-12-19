@@ -9,8 +9,8 @@
 # counting as the first. Before the first step the app writes the launch stage it waits on (the
 # window, the library, the player: InteractionLatency.LaunchStage), each starting the limit over;
 # no line yet means the app hasn't started (#1229). A step is 8 tries of at most a 10 s setup, a
-# 3 s timeout and a few seconds of putting the app back, about 3 minutes at worst. Fails with the step that got stuck,
-# or when the app quit without a report. On CI the job's own timeout-minutes still caps the run.
+# 3 s timeout and a few seconds of putting the app back, about 3 minutes at worst. Fails with the
+# step that got stuck, or when the app quit without a report. On CI the job's own timeout-minutes still caps the run.
 set -euo pipefail
 
 report="${1:?report path}"
