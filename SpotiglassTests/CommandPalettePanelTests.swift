@@ -409,9 +409,10 @@ final class CommandPalettePanelTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
             let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: bitmap)
-            let image = try XCTUnwrap(bitmap.cgImage)
-            let top = try XCTUnwrap(Self.firstChangedRow(in: image))
-            return try XCTUnwrap(Self.panelHeight(in: image, from: top))
+            // Where the footer's divider sits: the panel grows downward from a fixed top, so a
+            // result that adds height moves it down. Read from the divider, not the filters
+            // above: their glass is drawn by the window server and doesn't show in a bitmap.
+            return try XCTUnwrap(Self.lastDividerRow(in: XCTUnwrap(bitmap.cgImage)))
         }
         let one = try panelHeight(rows: 1)
         let row = try panelHeight(rows: 2) - one
@@ -419,11 +420,10 @@ final class CommandPalettePanelTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(try panelHeight(rows: 30) - one, row, "fewer than two results fit")
     }
 
-    /// First row, down the middle column, clearly lighter than the dimmed backdrop at the top:
-    /// the panel's own edge (its shadow only ever darkens).
-    /// Rows from the panel's top edge down to where the dimmed backdrop shows again, read down a
-    /// column right of the footer hints and left of "> commands", where no text sits.
-    private static func panelHeight(in image: CGImage, from top: Int) -> Int? {
+    /// The lowest divider line in the panel, read down a column right of the footer hints and
+    /// left of "> commands", where no text sits: the lowest row clearly lighter than the dimmed
+    /// backdrop at the top.
+    private static func lastDividerRow(in image: CGImage) -> Int? {
         let width = image.width
         let height = image.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
@@ -439,10 +439,7 @@ final class CommandPalettePanelTests: XCTestCase {
             return (0..<3).map { Int(pixels[start + $0]) }.reduce(0, +)
         }
         let backdrop = brightness(1)
-        for row in (top + 1)..<height where brightness(row) <= backdrop + 30 {
-            return row - top
-        }
-        return height - top
+        return stride(from: height - 1, to: 1, by: -1).first { brightness($0) > backdrop + 30 }
     }
 
     private static func firstChangedRow(in image: CGImage) -> Int? {
@@ -536,34 +533,31 @@ final class CommandPalettePanelTests: XCTestCase {
         let last = try XCTUnwrap(viewModel.availableSearchCategories.last)
         XCTAssertNotEqual(last, viewModel.searchCategoryFilter)
 
+        // Read from the row's scroll view, not its pixels: the chips' glass is drawn by the window
+        // server, so a bitmap of the row doesn't show which one is selected. The last chip is in
+        // view once the row is scrolled to its end.
+        let scrollView = try XCTUnwrap(Self.firstScrollView(in: controller.view), "the row doesn't scroll")
+        func scrolledToTheEnd() -> Bool {
+            let clip = scrollView.contentView.bounds
+            let content = scrollView.documentView?.frame.width ?? 0
+            return clip.minX >= content - clip.width - 1
+        }
+        XCTAssertFalse(scrolledToTheEnd(), "the last chip starts past the edge, or this checks nothing")
+
         viewModel.selectCategory(last)
 
         // The row scrolls the chip in with an animation: wait until it is in view, however late
         // a busy machine gets there, instead of for the animation's length.
-        let host = controller.view
-        func accentPixels() -> Int {
-            guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return 0 }
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            return bitmap.cgImage.map(Self.accentPixelCount) ?? 0
-        }
-        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { accentPixels() > 40 }), "selected chip is out of view")
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: scrolledToTheEnd), "selected chip is out of view")
     }
 
-    /// Pixels that are clearly the blue accent fill.
-    private static func accentPixelCount(in image: CGImage) -> Int {
-        let width = image.width
-        let height = image.height
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        guard
-            let context = CGContext(
-                data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            )
-        else { return 0 }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        return stride(from: 0, to: pixels.count, by: 4).filter { index in
-            Int(pixels[index + 2]) - Int(pixels[index]) > 80
-        }.count
+    /// The first scroll view in `view`'s subtree.
+    private static func firstScrollView(in view: NSView) -> NSScrollView? {
+        if let scrollView = view as? NSScrollView { return scrollView }
+        for subview in view.subviews {
+            if let found = firstScrollView(in: subview) { return found }
+        }
+        return nil
     }
 
     /// The results list built every row at once. "Here" and "My Playlists" are uncapped, so a
@@ -589,51 +583,33 @@ final class CommandPalettePanelTests: XCTestCase {
 
     /// The selected chip drew a fixed white label on the accent, and the accent turns white while
     /// the window is not the active one: a white blob with no label.
+    ///
+    /// Reads the colors, not a bitmap: the chip is glass tinted with the accent (#1202), and glass
+    /// is drawn by the window server, so an `ImageRenderer` image holds only the label on macOS 26
+    /// and the contrast read 0 there whatever the colors were.
     func testTheSelectedFilterKeepsItsLabelInAnInactiveWindow() throws {
-        for scheme in [ColorScheme.dark, .light] {
+        for name in [NSAppearance.Name.darkAqua, .aqua] {
+            let appearance = try XCTUnwrap(NSAppearance(named: name))
             for active in [true, false] {
-                let viewModel = CommandPaletteViewModel()
-                viewModel.show()
-                let chip = CommandPaletteCategoryPillView(category: .all, viewModel: viewModel)
-                    .environment(\.appearsActive, active)
-                    .environment(\.colorScheme, scheme)
-                    .padding(SpotiglassDesign.spacingXS)
-                let renderer = ImageRenderer(content: chip)
-                renderer.scale = 2
-                let image = try XCTUnwrap(renderer.cgImage)
-                let contrast = try XCTUnwrap(Self.labelContrast(in: image))
+                let fill = try XCTUnwrap(
+                    Self.luminance(of: SpotiglassDesign.accent(appearsActive: active, look: nil), in: appearance))
+                let label = try XCTUnwrap(
+                    Self.luminance(
+                        of: SpotiglassDesign.onAccent(appearsActive: active, look: nil), in: appearance))
                 XCTAssertGreaterThan(
-                    contrast, 0.35, "label unreadable on the selected chip (\(scheme), active \(active))")
+                    abs(label - fill), 0.35,
+                    "label unreadable on the selected chip (\(name.rawValue), active \(active))")
             }
         }
     }
 
-    /// The spread between the fill (the most common opaque luminance) and the pixels furthest from it.
-    private static func labelContrast(in image: CGImage) -> Double? {
-        let width = image.width
-        let height = image.height
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        guard
-            let context = CGContext(
-                data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            )
-        else { return nil }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        var buckets = [Int](repeating: 0, count: 21)
-        var lumas: [Double] = []
-        for index in stride(from: 0, to: pixels.count, by: 4) where pixels[index + 3] > 250 {
-            let luma =
-                (0.2126 * Double(pixels[index]) + 0.7152 * Double(pixels[index + 1]) + 0.0722
-                    * Double(pixels[index + 2])) / 255
-            lumas.append(luma)
-            buckets[Int((luma * 20).rounded())] += 1
+    /// The luminance `color` resolves to in `appearance`, on the same scale as a pixel's (0...1).
+    private static func luminance(of color: Color, in appearance: NSAppearance) -> Double? {
+        var resolved: NSColor?
+        appearance.performAsCurrentDrawingAppearance {
+            resolved = NSColor(color).usingColorSpace(.sRGB)
         }
-        guard let fillBucket = buckets.indices.max(by: { buckets[$0] < buckets[$1] }) else { return nil }
-        let fill = Double(fillBucket) / 20
-        // Ignore the stray few per cent of anti-aliasing: the label must cover real pixels.
-        let far = lumas.map { abs($0 - fill) }.sorted(by: >)
-        guard !far.isEmpty else { return nil }
-        return far[min(far.count - 1, far.count / 50)]
+        guard let rgb = resolved else { return nil }
+        return 0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent + 0.0722 * rgb.blueComponent
     }
 }

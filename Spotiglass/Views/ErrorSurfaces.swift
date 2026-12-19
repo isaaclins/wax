@@ -49,6 +49,7 @@ struct ErrorPage<Actions: View>: View {
 
             if let retry {
                 Button(SpotiglassL10n.string("browser.retry"), action: retry)
+                    .buttonStyle(.spotiglassGlass)
             }
 
             actions
@@ -122,8 +123,9 @@ struct ErrorBanner: View {
                 buttons
             }
             .font(.caption)
-            .padding(SpotiglassDesign.spacingS)
-            .background(.background, in: Capsule())
+            .padding(.horizontal, SpotiglassDesign.spacingM)
+            .padding(.vertical, SpotiglassDesign.spacingXS)
+            .spotiglassGlassCapsule()
             .padding(SpotiglassDesign.spacingM)
             .accessibilityElement(children: .contain)
         }
@@ -243,8 +245,8 @@ struct ErrorToast: View {
         }
         .font(.callout.weight(.medium))
         .padding(.horizontal, SpotiglassDesign.spacingM)
-        .padding(.vertical, SpotiglassDesign.spacingS)
-        .background(.regularMaterial, in: Capsule())
+        .padding(.vertical, SpotiglassDesign.spacingXS)
+        .spotiglassGlassCapsule()
         .padding(.bottom, SpotiglassDesign.spacingL)
         .accessibilityElement(children: .combine)
     }

@@ -33,7 +33,7 @@ struct SpotifyClientIDAndActionsView: View {
                     Label(connectButtonTitle, systemImage: connectButtonIcon)
                         .symbolRenderingMode(.hierarchical)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.spotiglassGlass)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canSignIn)
                 .accessibilityHint(SpotiglassL10n.string("auth.connect.hint"))
@@ -45,7 +45,7 @@ struct SpotifyClientIDAndActionsView: View {
                         Label(SpotiglassL10n.string("auth.cancel.button"), systemImage: "xmark.circle")
                             .symbolRenderingMode(.hierarchical)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.spotiglassGlass)
                     .keyboardShortcut(.cancelAction)
                     .accessibilityHint(SpotiglassL10n.string("auth.cancel.hint"))
                 } else {
@@ -59,7 +59,7 @@ struct SpotifyClientIDAndActionsView: View {
                         )
                         .symbolRenderingMode(.hierarchical)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.spotiglassGlass)
                     .disabled(!canDisconnect)
                     .accessibilityHint(SpotiglassL10n.string("auth.disconnect.hint"))
                 }

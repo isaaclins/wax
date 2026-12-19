@@ -103,10 +103,12 @@ struct AppearanceSettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: SpotiglassDesign.spacingS)
-            Button(SpotiglassL10n.string("menu.view.editLook")) {
-                openLookEditor?()
+            if let openLookEditor {
+                EditLookButton(open: openLookEditor, availability: openLookEditor.availability)
+            } else {
+                Button(SpotiglassL10n.string("menu.view.editLook")) {}
+                    .disabled(true)
             }
-            .disabled(openLookEditor == nil)
         }
         .accessibilityElement(children: .contain)
     }
@@ -283,5 +285,17 @@ private struct LyricsTextSizePreview: View {
         .spotiglassSurface(corner: .m)
         .animation(SpotiglassMotion.surfaceSpring, value: metrics)
         .accessibilityLabel(SpotiglassL10n.string("settings.appearance.lyricsPreview.label.generic"))
+    }
+}
+
+/// Edit Look… in Settings: dimmed while no main window can show the panel (signed out, every main
+/// window closed), instead of a click that does nothing (#1205).
+private struct EditLookButton: View {
+    let open: OpenLookEditorAction
+    @ObservedObject var availability: LookEditorAvailability
+
+    var body: some View {
+        Button(SpotiglassL10n.string("menu.view.editLook")) { open() }
+            .disabled(!availability.isAvailable)
     }
 }

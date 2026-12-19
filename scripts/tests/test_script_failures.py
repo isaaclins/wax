@@ -3,6 +3,7 @@
 Each test injects one failure by putting a stub of the failing tool in front of the real one and
 checks the script stops, says so, and cleans up after itself.
 """
+import json
 import os
 from pathlib import Path
 import shutil
@@ -213,6 +214,29 @@ class ScreenshotMode(Scratch):
         self.assertIn('delete com.isaaclins.spotiglass', calls)
         self.assertIn(f'import com.isaaclins.spotiglass {state}/real-defaults.plist', calls)
         self.assertFalse(state.exists())
+
+    def seeded_settings(self):
+        return json.loads((self.checkout / 'build/screenshot-mode/home/Library/Application Support/Spotiglass'
+                           / 'settings.json').read_text())
+
+    def test_a_look_is_seeded_as_readable_json(self):
+        # The first --look wrote `look:` without quotes, so the app found the file unreadable and
+        # started with every setting at its default: the "saved look" runs had no look at all.
+        look = {'colors': [{'hue': 0.11, 'reach': 0.75}], 'transparency': 0.6, 'grain': 0.45}
+        self.stage_a_build()
+        self.run_script('start', '--look', json.dumps(look))
+        self.assertEqual(self.seeded_settings()['appearance']['look'], look)
+
+    def test_without_a_look_the_settings_have_none(self):
+        self.stage_a_build()
+        self.run_script('start')
+        self.assertNotIn('look', self.seeded_settings()['appearance'])
+
+    def test_a_look_that_is_not_json_is_refused_before_the_build(self):
+        result = self.run_script('start', '--look', '{colors: []}')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('--look', result.stderr)
+        self.assertFalse(self.made.exists(), 'it built the app before checking --look')
 
     def stage_a_build(self):
         """Build and staging succeed; whatever is stubbed next decides how `start` goes on."""

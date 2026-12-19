@@ -14,9 +14,21 @@ final class LookEditorPresentation: ObservableObject {
     func toggle() { isOpen.toggle() }
 }
 
+/// Whether a main window can show Edit Look… now: false while signed out or with every main window
+/// closed, so Settings' button is dimmed instead of doing nothing.
+@MainActor
+final class LookEditorAvailability: ObservableObject {
+    @Published private(set) var isAvailable = false
+
+    func set(_ available: Bool) {
+        if isAvailable != available { isAvailable = available }
+    }
+}
+
 /// Settings › Appearance's Edit Look…: brings the main window in front forward and opens the panel
-/// there. Nil where no main window can show it (signed out, every main window closed).
+/// there. `availability` says whether there is one that can show it.
 struct OpenLookEditorAction {
+    let availability: LookEditorAvailability
     let run: () -> Void
 
     func callAsFunction() { run() }
@@ -37,6 +49,9 @@ extension EnvironmentValues {
 /// the whole app shows around it while it changes.
 struct LookEditorLayer: View {
     @ObservedObject var presentation: LookEditorPresentation
+    /// The player bar's height: the layer covers the column down to the window's bottom, and the
+    /// panel stays above the bar.
+    var playerBarInset: CGFloat = 0
     @EnvironmentObject private var settingsStore: SpotiglassSettingsStore
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -46,8 +61,13 @@ struct LookEditorLayer: View {
             Color.clear.allowsHitTesting(false)
             if presentation.isOpen {
                 LookEditorPanel(settingsStore: settingsStore, close: { presentation.close() })
+                    // In a short window the field gives up height, so the sliders under it stay in
+                    // view above the player bar instead of running under it.
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.leading, SpotiglassDesign.spacingS)
-                    .padding(.top, SpotiglassDesign.spacingS)
+                    .padding(.vertical, SpotiglassDesign.spacingS)
+                    .padding(.bottom, playerBarInset)
                     .transition(
                         reduceMotion
                             ? .opacity
@@ -61,8 +81,10 @@ struct LookEditorLayer: View {
 /// The panel's own sizes, on the 4 pt grid.
 enum LookMetrics {
     static let fieldHeight: CGFloat = 228
-    static let button: CGFloat = 24
-    static let wideButton: CGFloat = 28
+    /// The field in a short window: the buttons over its top, one row of handles and ± under it,
+    /// none over another.
+    static let fieldMinHeight: CGFloat = LookColorField.topRow + LookColorField.mainDot + LookColorField.buttonRow
+    static let button: CGFloat = SpotiglassDesign.Layout.compactGlassButtonHeight
     static let presetRowHeight: CGFloat = 28
     static let thumbWidth: CGFloat = 10
     static let thumbHeight: CGFloat = 24
@@ -80,6 +102,12 @@ enum LookEditorMotion {
     static let grab = Animation.snappy(duration: 0.14)
     /// The row of ready-made looks sliding a page along.
     static let page = Animation.spring(response: 0.32, dampingFraction: 1)
+
+    /// `animation`, or none with Reduce Motion on: the change then just happens, nothing slides,
+    /// springs or grows.
+    static func respecting(_ reduceMotion: Bool, _ animation: Animation) -> Animation? {
+        reduceMotion ? nil : animation
+    }
 }
 
 // MARK: - The panel
@@ -98,6 +126,7 @@ struct LookEditorPanel: View {
 
     /// The color the − button takes away: the one last touched, or the last.
     @State private var chosen: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var stored: AppLook? { settingsStore.settings.appearance.look }
     /// What the controls show: the look under the hand, your look, or the Wax look's peach to
@@ -109,12 +138,13 @@ struct LookEditorPanel: View {
             LookColorField(
                 colors: look.colors,
                 chosen: $chosen,
-                move: { index, color in stage { $0.colors[index] = color } },
+                move: { index, color in stage { $0 = Self.moving($0, color: index, to: color) } },
                 ended: persist,
                 add: addColor,
                 remove: removeColor
             )
-            .frame(height: LookMetrics.fieldHeight)
+            .frame(minHeight: LookMetrics.fieldMinHeight, maxHeight: LookMetrics.fieldHeight)
+            .layoutPriority(-1)
             .overlay(alignment: .top) {
                 LookModeSwitch(settingsStore: settingsStore).padding(.top, SpotiglassDesign.spacingXXS)
             }
@@ -151,6 +181,15 @@ struct LookEditorPanel: View {
 
     // MARK: Changing the look
 
+    /// `look` with its color at `index` moved to `color`; unchanged when that color is gone (a drag
+    /// that began before a preset, Reset or − took it away).
+    static func moving(_ look: AppLook, color index: Int, to color: LookColor) -> AppLook {
+        guard look.colors.indices.contains(index) else { return look }
+        var next = look
+        next.colors[index] = color
+        return next
+    }
+
     /// A change made while dragging: only the windows' look follows it, so every frame can keep up
     /// with the hand (``LookDrag``).
     func stage(_ change: (inout AppLook) -> Void) {
@@ -164,7 +203,9 @@ struct LookEditorPanel: View {
         var next = look
         change(&next)
         if animated {
-            withAnimation(LookEditorMotion.settle) { drag.commit(next, in: settingsStore) }
+            withAnimation(LookEditorMotion.respecting(reduceMotion, LookEditorMotion.settle)) {
+                drag.commit(next, in: settingsStore)
+            }
         } else {
             drag.commit(next, in: settingsStore)
         }
@@ -184,7 +225,9 @@ struct LookEditorPanel: View {
 
     func reset() {
         chosen = nil
-        withAnimation(LookEditorMotion.settle) { drag.commit(nil, in: settingsStore) }
+        withAnimation(LookEditorMotion.respecting(reduceMotion, LookEditorMotion.settle)) {
+            drag.commit(nil, in: settingsStore)
+        }
     }
 
     /// A color more: it comes out a third of the way round the wheel from the main one (the
@@ -251,24 +294,16 @@ private struct LookModeSwitch: View {
                 Button {
                     settingsStore.update { $0.appearance.colorScheme = scheme }
                 } label: {
-                    Image(systemName: Self.symbol(scheme))
+                    Label(scheme.displayName, systemImage: Self.symbol(scheme))
                         .font(.system(size: 12, weight: .semibold))
-                        .frame(width: LookMetrics.button, height: LookMetrics.button)
-                        .background {
-                            if isOn {
-                                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.primary.opacity(0.14))
-                            }
-                        }
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(isOn ? .primary : .secondary)
+                // The app's glass button at the panel's size, the chosen one tinted like a chosen
+                // pill (#1202).
+                .buttonStyle(.spotiglassGlassCompactIcon(selected: isOn))
                 .help(scheme.displayName)
-                .accessibilityLabel(scheme.displayName)
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
-        .lookPlate()
     }
 
     static func symbol(_ scheme: AppearanceColorScheme) -> String {
@@ -292,36 +327,21 @@ private struct LookCornerButtons: View {
                 Button(SpotiglassL10n.string("look.reset"), action: reset)
                     .disabled(!canReset)
             } label: {
-                Image(systemName: "ellipsis").font(.system(size: 12, weight: .semibold))
+                Label(SpotiglassL10n.string("look.more"), systemImage: "ellipsis")
+                    .font(.system(size: 12, weight: .semibold))
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.spotiglassGlassCompactIcon())
             .menuIndicator(.hidden)
-            // Gray like ✕ beside it: a borderless menu would take the look's tint.
-            .tint(Color.secondary)
             .fixedSize()
-            .frame(width: LookMetrics.button, height: LookMetrics.button)
             .help(SpotiglassL10n.string("look.more"))
-            .accessibilityLabel(SpotiglassL10n.string("look.more"))
             Button(action: close) {
-                Image(systemName: "xmark")
+                Label(SpotiglassL10n.string("look.close"), systemImage: "xmark")
                     .font(.system(size: 11, weight: .semibold))
-                    .frame(width: LookMetrics.button, height: LookMetrics.button)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .buttonStyle(.spotiglassGlassCompactIcon())
             .help(SpotiglassL10n.string("look.close"))
-            .accessibilityLabel(SpotiglassL10n.string("look.close"))
         }
-        .lookPlate()
-    }
-}
-
-extension View {
-    /// The small blurred plate the buttons over the field stand on, so they read over any color.
-    fileprivate func lookPlate() -> some View {
-        padding(2)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.thinMaterial))
     }
 }
 
@@ -339,6 +359,10 @@ struct LookColorField: View {
     let remove: () -> Void
 
     @State private var grabbed: Int?
+    /// True only while a drag on the field is live: it goes back by itself when the system cuts a
+    /// drag off without ending it (the window lost focus mid-drag), which `onEnded` never hears.
+    @GestureState private var isDragging = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The handle the keyboard moves: Tab goes from one handle to the next, the main one first.
     @FocusState private var focused: Int?
 
@@ -371,8 +395,12 @@ struct LookColorField: View {
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($isDragging) { _, live, _ in live = true }
                     .onChanged { drag in
-                        let index = grabbed ?? Self.hit(drag.startLocation, centers: centers)
+                        // A handle grabbed before the colors changed (a preset, Reset, −) may be
+                        // gone: the press then takes the handle under it again.
+                        let index = Self.handleToMove(
+                            grabbed: grabbed, start: drag.startLocation, centers: centers)
                         if grabbed == nil {
                             grabbed = index
                             chosen = index
@@ -400,6 +428,14 @@ struct LookColorField: View {
         }
         .onChange(of: focused) { _, index in
             if let index { chosen = index }
+        }
+        // A drag cut off without an end lets go of its handle, so it shrinks back and the next
+        // press takes the handle under it.
+        .onChange(of: isDragging) { _, live in
+            if !live { grabbed = nil }
+        }
+        .onChange(of: colors.count) { _, _ in
+            if let grabbed, !colors.indices.contains(grabbed) { self.grabbed = nil }
         }
         .onAppear {
             // Opened from the keyboard with Full Keyboard Access on: the main handle takes focus,
@@ -442,8 +478,8 @@ struct LookColorField: View {
             }
             .frame(width: size, height: size)
             .shadow(color: .black.opacity(0.22), radius: 2, y: 1)
-            .scaleEffect(grabbed == index ? 1.12 : 1)
-            .animation(LookEditorMotion.grab, value: grabbed == index)
+            .scaleEffect(grabbed == index && !reduceMotion ? 1.12 : 1)
+            .animation(LookEditorMotion.respecting(reduceMotion, LookEditorMotion.grab), value: grabbed == index)
             .allowsHitTesting(false)
             .focusable()
             .focused($focused, equals: index)
@@ -480,24 +516,18 @@ struct LookColorField: View {
     private var plusMinus: some View {
         HStack(spacing: SpotiglassDesign.spacingHalf) {
             Button(action: remove) {
-                Image(systemName: "minus").frame(width: LookMetrics.wideButton, height: LookMetrics.button)
-                    .contentShape(Rectangle())
+                Label(SpotiglassL10n.string("look.color.remove"), systemImage: "minus")
             }
             .disabled(colors.count <= 1)
             .help(SpotiglassL10n.string("look.color.remove"))
-            .accessibilityLabel(SpotiglassL10n.string("look.color.remove"))
             Button(action: add) {
-                Image(systemName: "plus").frame(width: LookMetrics.wideButton, height: LookMetrics.button).contentShape(
-                    Rectangle())
+                Label(SpotiglassL10n.string("look.color.add"), systemImage: "plus")
             }
             .disabled(colors.count >= AppLook.maxColors)
             .help(SpotiglassL10n.string("look.color.add"))
-            .accessibilityLabel(SpotiglassL10n.string("look.color.add"))
         }
         .font(.system(size: 12, weight: .semibold))
-        .buttonStyle(.plain)
-        .foregroundStyle(.primary)
-        .lookPlate()
+        .buttonStyle(.spotiglassGlassCompactIcon())
         .padding(.bottom, SpotiglassDesign.spacingXXS)
     }
 
@@ -525,6 +555,13 @@ struct LookColorField: View {
         // The right edge is the same red as the left: keep it just short of a full turn, so a
         // handle dragged there stays there instead of jumping to the left.
         return LookColor(hue: min(across, 0.9999), reach: 1 - down)
+    }
+
+    /// The handle a drag moves: the one it grabbed, while that color still exists, else the one
+    /// under the press (``hit(_:centers:)``).
+    static func handleToMove(grabbed: Int?, start: CGPoint, centers: [CGPoint]) -> Int {
+        if let grabbed, centers.indices.contains(grabbed) { return grabbed }
+        return hit(start, centers: centers)
     }
 
     /// The handle a press takes: the one under it (the smaller ones first, they sit on top), or
@@ -591,9 +628,10 @@ private struct LookPresetRow: View {
     let pick: (LookPresets.Preset) -> Void
 
     @State private var page = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let dot: CGFloat = 20
-    static let arrow: CGFloat = 22
+    static let arrow: CGFloat = LookMetrics.button
 
     var body: some View {
         let track = LookEditorPanel.inner - 2 * Self.arrow
@@ -624,18 +662,16 @@ private struct LookPresetRow: View {
         let target = page + way
         let possible = target >= 0 && target < LookPresets.pageCount
         return Button {
-            withAnimation(LookEditorMotion.page) { page = target }
+            withAnimation(LookEditorMotion.respecting(reduceMotion, LookEditorMotion.page)) { page = target }
         } label: {
-            Image(systemName: way < 0 ? "chevron.left" : "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
-                .frame(width: Self.arrow, height: LookMetrics.button)
-                .contentShape(Rectangle())
+            Label(
+                SpotiglassL10n.string(way < 0 ? "look.presets.previous" : "look.presets.next"),
+                systemImage: way < 0 ? "chevron.left" : "chevron.right"
+            )
+            .font(.system(size: 11, weight: .semibold))
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        .buttonStyle(.spotiglassGlassCompactIcon())
         .disabled(!possible)
-        .opacity(possible ? 1 : 0.35)
-        .accessibilityLabel(SpotiglassL10n.string(way < 0 ? "look.presets.previous" : "look.presets.next"))
     }
 
     private func dot(_ preset: LookPresets.Preset) -> some View {
@@ -653,18 +689,10 @@ private struct LookPresetRow: View {
                 .frame(width: Self.dot, height: Self.dot)
                 .contentShape(Circle())
         }
-        .buttonStyle(LookPressStyle())
+        // A swatch, pressed like a card: a small dip, none with Reduce Motion on.
+        .buttonStyle(PressableCardButtonStyle(pressScale: reduceMotion ? 1 : 0.9))
         .help(preset.name)
         .accessibilityLabel(preset.name)
-    }
-}
-
-/// A small dip while pressed.
-private struct LookPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.9 : 1)
-            .animation(LookEditorMotion.grab, value: configuration.isPressed)
     }
 }
 
@@ -685,12 +713,16 @@ struct LookSlider: View {
     let change: (Double) -> Void
     let ended: () -> Void
 
-    @State private var isHeld = false
+    /// True only while the pill is held: it goes back by itself when the system cuts the drag off
+    /// without ending it, so the value label doesn't stay up.
+    @GestureState private var isHeld = false
     @State private var isHovered = false
     @FocusState private var isFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let thumb = CGSize(width: LookMetrics.thumbWidth, height: LookMetrics.thumbHeight)
-    static let height: CGFloat = 32
+    /// The pill and its lift while held or under the pointer, so a short window keeps both sliders.
+    static let height: CGFloat = LookMetrics.thumbHeight + LookMetrics.thumbLift
 
     var body: some View {
         GeometryReader { geo in
@@ -714,9 +746,12 @@ struct LookSlider: View {
                                 .padding(-LookMetrics.focusRingOutset)
                         }
                     }
-                    .frame(width: Self.thumb.width, height: Self.thumb.height + (lifted ? LookMetrics.thumbLift : 0))
+                    .frame(
+                        width: Self.thumb.width,
+                        height: Self.thumb.height + (lifted && !reduceMotion ? LookMetrics.thumbLift : 0)
+                    )
                     .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
-                    .animation(LookEditorMotion.grab, value: lifted)
+                    .animation(LookEditorMotion.respecting(reduceMotion, LookEditorMotion.grab), value: lifted)
                     .position(x: x, y: geo.size.height / 2)
                 if isHeld || isHovered {
                     Text(verbatim: label)
@@ -735,15 +770,12 @@ struct LookSlider: View {
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($isHeld) { _, held, _ in held = true }
                     .onChanged { drag in
-                        isHeld = true
                         isFocused = true
                         change(Self.value(at: drag.location.x, travel: travel))
                     }
-                    .onEnded { _ in
-                        isHeld = false
-                        ended()
-                    }
+                    .onEnded { _ in ended() }
             )
         }
         .frame(height: Self.height)

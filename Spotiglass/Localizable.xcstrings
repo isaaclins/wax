@@ -14360,29 +14360,6 @@
         }
       }
     },
-    "settings.account.maintainer": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Isaac Lins"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Isaac Lins"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Isaac Lins"
-          }
-        }
-      }
-    },
     "settings.account.reconnectFailed": {
       "comment": "Settings › Account, after a reconnect that didn't finish (cancelled excluded). %@ is the reason.",
       "localizations": {
@@ -21127,7 +21104,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reset to the Wax Look"
+            "value": "Reset to the Wax look"
           }
         },
         "es": {

@@ -121,9 +121,9 @@ final class LookFocusRingTests: XCTestCase {
 
     /// The look's accent, as see-through as the system's focus ring: what the ring should be,
     /// worked out here from the pieces rather than from the ring's own style.
-    private func expectedRing(_ look: AppLook, appearsActive: Bool) -> NSColor {
+    private func expectedRing(_ look: AppLook) -> NSColor {
         let system = NSColor.keyboardFocusIndicatorColor
-        let accent = SpotiglassDesign.accentNSColor(appearsActive: appearsActive, look: look)
+        let accent = LookPaint.dynamicAccent(look)
         return NSColor(name: nil) { appearance in
             var resolved = accent
             appearance.performAsCurrentDrawingAppearance {
@@ -152,7 +152,7 @@ final class LookFocusRingTests: XCTestCase {
             let model = Model()
             model.look = sunset
             model.focused = 1
-            model.reference = expectedRing(sunset, appearsActive: true)
+            model.reference = expectedRing(sunset)
             let view = show(model, appearance: appearance)
             try waitUntil("a ring around the first fader") { !isBlack(try ringPixel(of: 1, in: view)) }
             assertSame(
@@ -220,6 +220,32 @@ final class LookFocusRingTests: XCTestCase {
                 let system = NSColor.keyboardFocusIndicatorColor.usingColorSpace(.sRGB)!
                 XCTAssertEqual(ring.alphaComponent, system.alphaComponent, accuracy: 0.01)
             }
+        }
+    }
+
+    func testInABackgroundWindowEditLooksRingsAreTheGrayedAccent() {
+        // Edit Look's rings gray out with the other accents while the window is in the background.
+        let live = LookPaint.dynamicAccent(sunset)
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            NSAppearance(named: appearance)!.performAsCurrentDrawingAppearance {
+                let ring = SpotiglassDesign.focusRingNSColor(appearsActive: false, look: sunset)
+                    .usingColorSpace(.sRGB)!
+                let gray = SpotiglassDesign.subduedForInactiveWindow(live).usingColorSpace(.sRGB)!
+                let alpha = NSColor.keyboardFocusIndicatorColor.usingColorSpace(.sRGB)!.alphaComponent
+                XCTAssertEqual(ring.redComponent, gray.redComponent, accuracy: 0.01, "\(appearance)")
+                XCTAssertEqual(ring.greenComponent, gray.greenComponent, accuracy: 0.01, "\(appearance)")
+                XCTAssertEqual(ring.blueComponent, gray.blueComponent, accuracy: 0.01, "\(appearance)")
+                XCTAssertEqual(ring.alphaComponent, alpha, accuracy: 0.01, "\(appearance)")
+            }
+        }
+    }
+
+    func testTheSameLookHandsBackTheSameRingColor() {
+        // A ring color built anew on every redraw reads as a change to SwiftUI (#1205).
+        for active in [true, false] {
+            XCTAssertTrue(
+                SpotiglassDesign.focusRingNSColor(appearsActive: active, look: sunset)
+                    === SpotiglassDesign.focusRingNSColor(appearsActive: active, look: sunset))
         }
     }
 
@@ -302,7 +328,7 @@ final class LookFocusRingTests: XCTestCase {
             let model = Model()
             model.look = sunset
             model.focused = 1
-            model.reference = expectedRing(sunset, appearsActive: true)
+            model.reference = expectedRing(sunset)
             let view = showRow(model, appearance: appearance)
             try waitUntil("a ring around the row") { !isBlack(try rowRingPixel(in: view)) }
             let drawn = try rowRingPixel(in: view)
