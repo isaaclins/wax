@@ -23,7 +23,13 @@ PORT="${SPOTIGLASS_MOCK_PORT:-43900}"
 # keeps settings, caches and logs out of ~/Library.
 BUNDLE_ID="com.isaaclins.spotiglass.screenshots"
 APP="$WORK/Wax.app"
-FAKE_HOME="$WORK/home"
+# On the startup disk, one per checkout: with the checkout on an external drive, macOS holds the
+# app's first write there until someone answers "would like to access files on a removable
+# volume", and asks again for every new build. The app then sat at launch with no window and the
+# latency test waited 5 minutes for nothing (#1230).
+SYSTEM_WORK="${TMPDIR:-/tmp}"
+SYSTEM_WORK="${SYSTEM_WORK%/}/wax-screenshot-mode-$(printf '%s' "$ROOT" | shasum | cut -c1-12)"
+FAKE_HOME="$SYSTEM_WORK/home"
 WINDOW_FRAME="${WINDOW_FRAME:-120, 80, 1320, 860}"   # x, y, width, height in points
 
 usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
@@ -214,10 +220,17 @@ JSON
         ${WAX_LATENCY_PROBE:+--env "WAX_LATENCY_PROBE=$WAX_LATENCY_PROBE"} \
         ${WAX_LATENCY_ONLY:+--env "WAX_LATENCY_ONLY=$WAX_LATENCY_ONLY"} \
         "$APP" --args -spotify.clientID screenshot-mode
-    for _ in $(seq 1 60); do
-        [ -n "$(app_pid)" ] && [ -n "$(windows 2>/dev/null)" ] && break
-        sleep 0.5
-    done
+    wait_for_window
+    # Under load a launch now and then leaves the app running with no window at all: the open
+    # event macOS sends a launching app never reached it, and SwiftUI opens the main window for
+    # that event. The app then sat with no window until a click on its Dock icon, and the latency
+    # test waited 5 minutes for a probe that never started (#1230). That click's reopen request
+    # brings the window; with a window already there it does nothing.
+    if [ -n "$(app_pid)" ] && [ -z "$(windows 2>/dev/null)" ]; then
+        echo "screenshots: the app shows no window (its launch's open event got lost); reopening it as a Dock click does" >&2
+        open -a "$APP"
+        wait_for_window
+    fi
     osascript -e "tell application \"System Events\" to tell (first process whose unix id is $(app_pid))
         set frontmost to true
         set {x, y, w, h} to {$WINDOW_FRAME}
@@ -226,6 +239,14 @@ JSON
     end tell" >/dev/null || echo "screenshots: could not place the window (no Accessibility access?); it keeps its size" >&2
     sleep 4   # let the library, artwork and player bar settle
     echo "running. capture with: $0 shot <name>"
+}
+
+# Up to 30 s for the app to show a window.
+wait_for_window() {
+    for _ in $(seq 1 60); do
+        [ -n "$(app_pid)" ] && [ -n "$(windows 2>/dev/null)" ] && return 0
+        sleep 0.5
+    done
 }
 
 # Captures the largest app window, or the first one whose title contains $2.
@@ -417,7 +438,7 @@ stop() {
         fi
         release_state_if_unused
     fi
-    rm -rf "$FAKE_HOME" "$APP" "$WORK/windows.swift" "$WORK/key.swift" "$WORK/key" \
+    rm -rf "$SYSTEM_WORK" "$APP" "$WORK/windows.swift" "$WORK/key.swift" "$WORK/key" \
         "$WORK/appearance.swift" "$WORK/appearance" "$WORK/resize_timing" "$WORK/drag_check"
     [ "$restore_failed" = 0 ] || exit 1
     echo "stopped; screenshots stay in $SHOTS_DIR"

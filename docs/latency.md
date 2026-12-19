@@ -46,9 +46,18 @@ changed (the player says paused, the palette is open, the list has moved). One d
 the input delays that frame, so it counts in full. This rests on SwiftUI updating the views from
 that state before the same commit, which is how it draws; the probe doesn't read pixels back.
 
-The script waits as long as the steps keep coming: the app writes the step it starts to
-`build/latency/report.json.progress`, and a step that runs over 5 minutes stops the run with its
-name (`scripts/latency-wait.sh`). There's no limit for the whole run, so more steps never turn a
+The script waits as long as the steps keep coming: the app writes the step it starts to a
+`.progress` file next to its report, and a step that runs over 5 minutes stops the run with its
+name (`scripts/latency-wait.sh`). While it launches the app writes what it still waits for (the
+window, the library, the player), and a launch that never got ready says which in the report. An
+app that shows no window within 2 minutes stops the run with where its main thread is stuck. Under
+load a launch now and then leaves the app running without a window (its launch's open event never
+reached it); `scripts/screenshots.sh start` then sends the reopen a Dock click sends and says so.
+Launched behind another app, the probe asks for the keyboard through Launch Services, as a Dock
+click does: macOS turns the app's own activate() down then. The
+report and that file are written in `$TMPDIR` and the report copied to `build/latency/` after: from
+a checkout on an external drive, macOS would hold the app's writes there until someone allowed
+access to a removable volume (#1230). There's no limit for the whole run, so more steps never turn a
 slow run into "no report".
 
 `menu.firstShortcut` runs before every other step and has one try: the first menu bar shortcut
