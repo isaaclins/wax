@@ -80,6 +80,29 @@ final class InteractionLatencyTests: XCTestCase {
         XCTAssertNil(InteractionLatency.reportURL(in: ["WAX_LATENCY_PROBE": "report.json"], screenshotModeActive: true))
     }
 
+    /// #1229: a launch on a busy Mac ran past the script's limit and the log only said "the launch
+    /// took over 300 s". Each stage it waits on is written where the script reads the step, in
+    /// the order the launch gets there, and the line names it.
+    func testALaunchWritesEachStageItWaitsOnForTheScript() throws {
+        typealias Stage = InteractionLatency.LaunchStage
+        XCTAssertEqual(Stage.waiting(hasWindow: false, libraryLoaded: false, isPlaying: false), .window)
+        XCTAssertEqual(Stage.waiting(hasWindow: true, libraryLoaded: false, isPlaying: false), .library)
+        // The mock player can start before the library has loaded; the library is still what's missing.
+        XCTAssertEqual(Stage.waiting(hasWindow: true, libraryLoaded: false, isPlaying: true), .library)
+        XCTAssertEqual(Stage.waiting(hasWindow: true, libraryLoaded: true, isPlaying: false), .player)
+        XCTAssertNil(Stage.waiting(hasWindow: true, libraryLoaded: true, isPlaying: true))
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("latency-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }  // try?: cleanup only
+        let report = directory.appendingPathComponent("report.json")
+        InteractionLatency.writeProgress(Stage.library.progress, besides: report)
+        // scripts/latency-wait.sh reads <report>.progress and prints "latency: <it> took over N s".
+        let written = try String(contentsOf: directory.appendingPathComponent("report.json.progress"), encoding: .utf8)
+        XCTAssertEqual(written, "the launch (waiting for the library)")
+    }
+
     /// The times my work Mac logged for play/pause before #645 was fixed: 50-610 ms per press.
     func testPlayPauseTimesFrom645FailTheBudget() {
         let before645 = Measurement(

@@ -17,9 +17,13 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 OUT="$PWD/build/latency"
-REPORT="$OUT/report.json"
-mkdir -p "$OUT"
-rm -f "$REPORT" "$REPORT.progress"
+# The app writes the report and its progress on the startup disk, as screenshots.sh keeps its fake
+# home there: a file call on an external disk waits on a macOS prompt nobody answers (#1229). The
+# report is copied into build/latency when the run ends.
+RUN="/tmp/wax-latency-$(id -u)/$(printf %s "$PWD" | shasum | cut -c1-12)"
+REPORT="$RUN/report.json"
+mkdir -p "$OUT" "$RUN"
+rm -f "$REPORT" "$REPORT.progress" "$OUT/report.json"
 
 start_args=()
 mode=mac
@@ -31,14 +35,20 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-cleanup() { scripts/screenshots.sh stop >/dev/null 2>&1 || true; }
+cleanup() {
+    scripts/screenshots.sh stop >/dev/null 2>&1 || true
+    if [ -f "$REPORT" ]; then cp "$REPORT" "$OUT/report.json"; fi
+    rm -rf "$RUN"
+    rmdir "$(dirname "$RUN")" 2>/dev/null || true
+}
 trap cleanup EXIT
 
 # A playlist long enough that scrolling it is real work (#655).
 WAX_LATENCY_PROBE="$REPORT" scripts/screenshots.sh start --release --long-playlist 1000 ${start_args[@]+"${start_args[@]}"}
 
-pid="$(pgrep -f "$PWD/build/screenshot-mode/Wax.app/Contents/MacOS/Wax" | head -1 || true)"
 echo "==> measuring (the app quits by itself when it's done)"
-scripts/latency-wait.sh "$REPORT" "$pid"
+# The wait looks the app's process up itself: on a busy Mac it may not be there yet (#1229).
+LATENCY_APP="$PWD/build/screenshot-mode/Wax.app/Contents/MacOS/Wax" scripts/latency-wait.sh "$REPORT" ""
 
-python3 scripts/latency_gate.py "$REPORT" scripts/latency-baseline.json "$mode"
+cp "$REPORT" "$OUT/report.json"
+python3 scripts/latency_gate.py "$OUT/report.json" scripts/latency-baseline.json "$mode"

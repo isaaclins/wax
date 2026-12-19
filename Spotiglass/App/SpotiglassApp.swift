@@ -51,6 +51,13 @@ struct SpotiglassApp: App {
     static let windowMinHeight: CGFloat = 360
 
     init() {
+        // The latency probe's run (#1229): the process is up, the window is next. First, so a
+        // launch held up after this (by the log folder, as on a USB drive) says where.
+        if let reportURL = InteractionLatency.reportURL(
+            in: ProcessInfo.processInfo.environment, screenshotModeActive: ScreenshotMode.isActive)
+        {
+            InteractionLatency.writeProgress(InteractionLatency.LaunchStage.window.progress, besides: reportURL)
+        }
         SpotiglassLog.boot()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"

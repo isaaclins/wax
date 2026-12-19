@@ -136,7 +136,9 @@ terminal you run the script from.
 
 The script builds the Debug app, copies it to `build/screenshot-mode/Wax.app` with the
 bundle id `com.isaaclins.spotiglass.screenshots` and an ad-hoc signature, and launches it with
-`CFFIXED_USER_HOME=build/screenshot-mode/home`. Settings, caches and logs therefore land in that
-folder and preferences in their own domain, never in your real Wax data. `stop` deletes
-both. The client ID is passed as a launch argument (`-spotify.clientID screenshot-mode`) and is
-not saved.
+`CFFIXED_USER_HOME` pointing at a folder under `/tmp/wax-screenshot-mode-<uid>/`, one per
+checkout. Settings, caches and logs therefore land in that folder and preferences in their own
+domain, never in your real Wax data. `stop` deletes both. The folder is on the startup disk on
+purpose: with the checkout on an external drive, macOS asks before the app may touch files there,
+and asks again after every build, so the launch hung on a prompt nobody saw (#1229). The client
+ID is passed as a launch argument (`-spotify.clientID screenshot-mode`) and is not saved.

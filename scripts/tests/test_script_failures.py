@@ -3,6 +3,7 @@
 Each test injects one failure by putting a stub of the failing tool in front of the real one and
 checks the script stops, says so, and cleans up after itself.
 """
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -158,6 +159,7 @@ class ScreenshotMode(Scratch):
         self.made = self.tmp / 'make-ran'
         self.defaults_log = self.tmp / 'defaults.log'
         write_tool(self.bin, 'make', f'touch "{self.made}"; exit 1')
+        self.fake_home()  # registers its removal: any `start` that gets to seeding writes there
 
     def run_script(self, *args, **extra):
         env = self.env(HOME=str(self.home), SPOTIGLASS_MOCK_PORT='43979', **extra)
@@ -215,9 +217,25 @@ class ScreenshotMode(Scratch):
         self.assertIn(f'import com.isaaclins.spotiglass {state}/real-defaults.plist', calls)
         self.assertFalse(state.exists())
 
+    def fake_home(self):
+        """Where `start` seeds the app's home: /tmp, one folder per checkout (#1229)."""
+        run = Path(f'/tmp/wax-screenshot-mode-{os.getuid()}') / hashlib.sha1(str(self.checkout).encode()).hexdigest()[:12]
+        # Outside self.tmp, so removed here.
+        self.addCleanup(shutil.rmtree, run, ignore_errors=True)
+        return run / 'home'
+
     def seeded_settings(self):
-        return json.loads((self.checkout / 'build/screenshot-mode/home/Library/Application Support/Spotiglass'
+        return json.loads((self.fake_home() / 'Library/Application Support/Spotiglass'
                            / 'settings.json').read_text())
+
+    def test_the_fake_home_is_on_the_startup_disk_not_in_the_checkout(self):
+        # #1229: with the checkout on a USB drive, macOS held the app's first file call in the fake
+        # home behind "would like to access files on a removable volume", and the launch froze.
+        self.stage_a_build()
+        self.run_script('start')
+        home = self.fake_home()
+        self.assertTrue((home / 'Library/Application Support/Spotiglass/settings.json').exists())
+        self.assertFalse((self.checkout / 'build/screenshot-mode/home').exists())
 
     def test_a_look_is_seeded_as_readable_json(self):
         # The first --look wrote `look:` without quotes, so the app found the file unreadable and
