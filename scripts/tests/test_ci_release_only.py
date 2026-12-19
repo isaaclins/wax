@@ -1,0 +1,322 @@
+"""A release push skips the latency job, nothing else does (issue #1264).
+
+Merging #1222 (e3221b1ca) ran "Time every interaction" for 24 minutes. The
+release commit pushed right after it (991dd65, 0.8.269) changed only the
+version and build numbers in project.pbxproj, CHANGELOG.md, the release notes
+and the appcast, and ran the same job on the same code for another 25 minutes.
+
+These tests replay both pushes in a scratch repository with the same files
+and the same project.pbxproj lines, then check that a code or project change
+mixed into a release, a release title on a code change, and every case the
+check can't be sure about still get the full run. The last class checks the
+workflow keeps the latency job wired to the check, and only to it.
+"""
+
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import ci_release_only  # noqa: E402
+
+SCRIPT = ROOT / "scripts" / "ci_release_only.py"
+CI = ROOT / ".github" / "workflows" / "ci.yml"
+
+PROJECT = "Spotiglass.xcodeproj/project.pbxproj"
+# The shape of the build settings the release script edits: three targets'
+# build numbers, and the app's marketing version in Debug and Release.
+PROJECT_TEXT = """// !$*UTF8*$!
+{
+\tobjects = {
+\t\tF0000001 /* Debug */ = {
+\t\t\tbuildSettings = {
+\t\t\t\tCODE_SIGN_STYLE = Automatic;
+\t\t\t\tCURRENT_PROJECT_VERSION = @BUILD@;
+\t\t\t\tDEVELOPMENT_TEAM = BHAF4L4726;
+\t\t\t\tMARKETING_VERSION = @VERSION@;
+\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = com.isaaclins.spotiglass;
+\t\t\t};
+\t\t};
+\t\tF0000002 /* Release */ = {
+\t\t\tbuildSettings = {
+\t\t\t\tCURRENT_PROJECT_VERSION = @BUILD@;
+\t\t\t\tMARKETING_VERSION = @VERSION@;
+\t\t\t\tSWIFT_VERSION = 6.0;
+\t\t\t};
+\t\t};
+\t\tF0000003 /* Helper */ = {
+\t\t\tbuildSettings = {
+\t\t\t\tCURRENT_PROJECT_VERSION = @BUILD@;
+\t\t\t};
+\t\t};
+\t};
+}
+"""
+
+
+def project(version="0.8.268", build=279, extra=""):
+    text = PROJECT_TEXT.replace("@BUILD@", str(build)).replace("@VERSION@", version)
+    return text.replace("\t\t\t\tSWIFT_VERSION = 6.0;\n", "\t\t\t\tSWIFT_VERSION = 6.0;\n" + extra)
+
+
+class Repo:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.email", "ci@example.com")
+        self.git("config", "user.name", "CI")
+        self.git("config", "commit.gpgsign", "false")
+
+    def git(self, *args):
+        return subprocess.run(
+            ["git", *args], cwd=self.path, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    def write(self, path, text):
+        full = self.path / path
+        full.parent.mkdir(parents=True, exist_ok=True)
+        full.write_text(text)
+
+    def commit(self, message, files=None, remove=()):
+        for path, text in (files or {}).items():
+            self.write(path, text)
+        for path in remove:
+            self.git("rm", "-q", path)
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+
+def release_files(version="0.8.269", build=280, changelog="- Helper fix (#1222)\n"):
+    return {
+        PROJECT: project(version, build),
+        "CHANGELOG.md": f"# Changelog\n\n## {version}\n{changelog}\n## 0.8.268\n- Earlier\n",
+        "docs/appcast.xml": f"<rss><item><title>{version}</title><build>{build}</build></item></rss>\n",
+        f"docs/release-notes/v{version}.md": f"## Fixed and changed\n{changelog}",
+    }
+
+
+class ReleasePushes(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Repo(self.tmp.name)
+        self.start = self.repo.commit(
+            "release: 0.8.268",
+            {
+                PROJECT: project(),
+                "CHANGELOG.md": "# Changelog\n\n## 0.8.268\n- Earlier\n",
+                "docs/appcast.xml": "<rss><item><title>0.8.268</title><build>279</build></item></rss>\n",
+                "docs/release-notes/v0.8.268.md": "## Fixed and changed\n- Earlier\n",
+                "Spotiglass/Playback/EqualizerPrivilegedHelperIdentity.swift": "let identity = 1\n",
+                "SpotiglassEQPrivilegedHelper/main.swift": "print(1)\n",
+            },
+        )
+        # e3221b1ca: the merge of #1222, code and tests only.
+        self.merge = self.repo.commit(
+            "Merge pull request #1222 from isaaclins/fix/eq-helper-finds-its-app",
+            {
+                "Spotiglass/Playback/EqualizerPrivilegedHelperIdentity.swift": "let identity = 2\n",
+                "SpotiglassEQPrivilegedHelper/main.swift": "print(2)\n",
+                "SpotiglassTests/LegacyEqualizerDriverTests.swift": "// test\n",
+            },
+        )
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def classify(self, before, after):
+        cwd = os.getcwd()
+        os.chdir(self.repo.path)
+        try:
+            return ci_release_only.classify(before, after)
+        finally:
+            os.chdir(cwd)
+
+    def run_script(self, before, after):
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), before, after],
+            cwd=self.repo.path,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
+
+    def test_release_commit_991dd65_skips_the_latency_job(self):
+        release = self.repo.commit("release: 0.8.269", release_files())
+        self.assertEqual(self.run_script(self.merge, release), "release_only=true")
+
+    def test_merge_e3221b1_still_runs_everything(self):
+        self.assertEqual(self.run_script(self.start, self.merge), "release_only=false")
+
+    def test_merge_and_release_in_one_push_runs_everything(self):
+        release = self.repo.commit("release: 0.8.269", release_files())
+        self.assertEqual(self.run_script(self.start, release), "release_only=false")
+
+    def test_release_with_a_swift_change_mixed_in_runs_everything(self):
+        files = release_files()
+        files["Spotiglass/Views/PlayerBar.swift"] = "struct PlayerBar {}\n"
+        release = self.repo.commit("release: 0.8.269", files)
+        release_only, reason = self.classify(self.merge, release)
+        self.assertFalse(release_only)
+        self.assertIn("Spotiglass/Views/PlayerBar.swift", reason)
+
+    def test_release_title_on_a_code_change_runs_everything(self):
+        code = self.repo.commit(
+            "release: 0.8.269",
+            {"Spotiglass/Playback/EqualizerPrivilegedHelperIdentity.swift": "let identity = 3\n"},
+        )
+        self.assertEqual(self.run_script(self.merge, code), "release_only=false")
+
+    def test_project_setting_mixed_into_a_release_runs_everything(self):
+        files = release_files()
+        files[PROJECT] = project("0.8.269", 280, extra="\t\t\t\tSWIFT_STRICT_CONCURRENCY = complete;\n")
+        release = self.repo.commit("release: 0.8.269", files)
+        release_only, reason = self.classify(self.merge, release)
+        self.assertFalse(release_only)
+        self.assertIn(PROJECT, reason)
+
+    def test_dropping_a_version_setting_runs_everything(self):
+        files = release_files()
+        # The helper target's build number goes away; the other lines still look like a release.
+        files[PROJECT] = project("0.8.269", 280).replace(
+            "\t\t\t\tCURRENT_PROJECT_VERSION = 280;\n\t\t\t};\n\t\t};\n\t};", "\t\t\t};\n\t\t};\n\t};"
+        )
+        self.assertNotEqual(files[PROJECT], project("0.8.269", 280))
+        release = self.repo.commit("release: 0.8.269", files)
+        self.assertEqual(self.run_script(self.merge, release), "release_only=false")
+
+    def test_a_script_or_workflow_change_runs_everything(self):
+        for path in ("scripts/latency-test.sh", ".github/workflows/ci.yml", "Makefile", "docs/latency.md"):
+            with self.subTest(path=path):
+                files = release_files()
+                files[path] = f"changed {path}\n"
+                release = self.repo.commit("release: 0.8.269", files)
+                self.assertEqual(self.run_script(self.merge, release), "release_only=false")
+                self.repo.git("reset", "-q", "--hard", self.merge)
+
+    def test_a_file_moved_out_of_the_release_notes_runs_everything(self):
+        (self.repo.path / "Spotiglass/Resources").mkdir(parents=True)
+        self.repo.git("mv", "docs/release-notes/v0.8.268.md", "Spotiglass/Resources/notes.md")
+        moved = self.repo.commit("release: 0.8.269")
+        self.assertEqual(self.run_script(self.merge, moved), "release_only=false")
+
+    def test_deleting_the_appcast_runs_everything(self):
+        gone = self.repo.commit("release: 0.8.269", remove=["docs/appcast.xml"])
+        self.assertEqual(self.run_script(self.merge, gone), "release_only=false")
+
+    def test_a_push_that_changes_nothing_runs_everything(self):
+        empty = self.repo.commit("release: 0.8.269")
+        self.assertEqual(self.run_script(self.merge, empty), "release_only=false")
+
+    def test_cases_it_cannot_be_sure_about_run_everything(self):
+        release = self.repo.commit("release: 0.8.269", release_files())
+        cases = {
+            "new branch": ("0" * 40, release),
+            "no before": ("", release),
+            "unknown commit": ("1234567890abcdef1234567890abcdef12345678", release),
+            "force push": (release, self.merge),
+        }
+        for name, (before, after) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.run_script(before, after), "release_only=false")
+
+    def test_outside_a_repository_it_runs_everything(self):
+        with tempfile.TemporaryDirectory() as empty:
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), self.merge, self.start],
+                cwd=empty,
+                capture_output=True,
+                text=True,
+            )
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.strip(), "release_only=false")
+
+    def test_wrong_arguments_run_everything(self):
+        self.assertEqual(self.run_script(self.merge, "").splitlines()[-1], "release_only=false")
+
+
+class RealHistory(unittest.TestCase):
+    """The real pair, when this checkout has it (the static audits' shallow one doesn't)."""
+
+    RELEASE = "991dd656947c18f280f00d04d281cc2c9823d1ba"
+
+    def setUp(self):
+        for sha in (self.RELEASE, f"{self.RELEASE}^"):
+            present = subprocess.run(
+                ["git", "cat-file", "-e", f"{sha}^{{commit}}"], cwd=ROOT, capture_output=True
+            )
+            if present.returncode != 0:
+                self.skipTest("this checkout doesn't have the history of 0.8.269")
+
+    def classify(self, before, after):
+        cwd = os.getcwd()
+        os.chdir(ROOT)
+        try:
+            return ci_release_only.classify(before, after)
+        finally:
+            os.chdir(cwd)
+
+    def test_the_real_release_push_is_release_only(self):
+        self.assertEqual(self.classify(f"{self.RELEASE}^", self.RELEASE)[0], True)
+
+    def test_the_real_merge_push_is_not(self):
+        self.assertEqual(self.classify(f"{self.RELEASE}^^", f"{self.RELEASE}^")[0], False)
+
+
+def job_block(text, job):
+    match = re.search(rf"^  {re.escape(job)}:\n(.*?)(?=^  [\w-]+:\n|\Z)", text, re.S | re.M)
+    if not match:
+        raise AssertionError(f"ci.yml has no `{job}` job")
+    return match.group(1)
+
+
+class Workflow(unittest.TestCase):
+    def setUp(self):
+        self.text = CI.read_text()
+
+    def test_the_check_runs_on_pushes_only_and_reads_the_push_range(self):
+        block = job_block(self.text, "release-check")
+        self.assertIn("if: github.event_name == 'push'", block)
+        self.assertIn("fetch-depth: 0", block)
+        self.assertIn("${{ github.event.before }}", block)
+        self.assertIn("scripts/ci_release_only.py", block)
+        self.assertIn('>> "$GITHUB_OUTPUT"', block)
+
+    def test_the_latency_job_skips_only_on_a_proved_release(self):
+        block = job_block(self.text, "latency")
+        self.assertIn("needs: release-check", block)
+        condition = re.search(r"if: >-\n((?:\s{6}.*\n)+)", block)
+        self.assertIsNotNone(condition, "the latency job lost its condition")
+        condition = " ".join(condition.group(1).split())
+        # A skipped or failed check must not skip latency: without !cancelled()
+        # the job would be skipped with it on pull requests and manual runs.
+        self.assertTrue(condition.startswith("!cancelled()"), condition)
+        self.assertIn("needs.release-check.outputs.release_only != 'true'", condition)
+        self.assertIn(
+            "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository",
+            condition,
+        )
+        self.assertIn("./scripts/latency-test.sh --ci", block)
+        self.assertIn("make test-speed SPEED_ACTION=build-for-testing", block)
+
+    def test_no_other_job_depends_on_the_check(self):
+        for job in ("static-checks", "format", "test"):
+            with self.subTest(job=job):
+                block = job_block(self.text, job)
+                self.assertNotIn("release-check", block)
+                self.assertNotIn("release_only", block)
+
+    def test_no_job_reads_the_commit_title(self):
+        self.assertNotIn("head_commit.message", self.text)
+        self.assertNotIn("[skip", self.text)
+
+
+if __name__ == "__main__":
+    unittest.main()

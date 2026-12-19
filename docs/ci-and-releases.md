@@ -19,7 +19,8 @@ The workflow **CI** lives at [.github/workflows/ci.yml](../.github/workflows/ci.
 | `static-checks` job | `ubuntu-latest`: microphone / process-tap audit, then the four-part localization audit |
 | `format` job | `ubuntu-latest` in the `swift:6.4.3-noble` image (pinned by digest): `make lint`, so a pull request that adds a format violation fails |
 | `test` job | `macos-26`, Xcode 26.6: resolve packages, full unit test suite with coverage, per-file coverage gate |
-| `latency` job | `macos-26`, Xcode 26.6: times every interaction in a Release build and fails when one gets clearly slower than its time on that runner or stops showing ([latency.md](latency.md)), then builds the Release test bundle `make test-speed` runs, which can fail to link while the Debug one is fine (#782) |
+| `latency` job | `macos-26`, Xcode 26.6: times every interaction in a Release build and fails when one gets clearly slower than its time on that runner or stops showing ([latency.md](latency.md)), then builds the Release test bundle `make test-speed` runs, which can fail to link while the Debug one is fine (#782). Skipped on a push to `main` that only records a release (see `release-check`) |
+| `release-check` job | `ubuntu-latest`, pushes to `main` only: `scripts/ci_release_only.py` compares the push with the commit before it. When the push changes nothing but `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in project.pbxproj, `CHANGELOG.md`, `docs/appcast.xml` and a `docs/release-notes/vX.Y.Z.md`, the `latency` job is skipped: the merge the release ships already ran it on the same code (#1264). The commit title is never read, and a new branch, a force push or any other file means the full run |
 | On failure | The `.xcresult` bundle is uploaded as an artifact for 14 days; the latency job always uploads its report |
 | Concurrency | Superseded runs are cancelled per branch, except on `main` |
 
