@@ -316,12 +316,6 @@ final class SpotiglassSettingsStore: ObservableObject {
             disk: disk.equalizer.userPresets,
             field: "equalizer.userPresets"
         )
-        merged.equalizer.forwardingTargetUID = choose(
-            local.equalizer.forwardingTargetUID,
-            baseline: baseline.equalizer.forwardingTargetUID,
-            disk: disk.equalizer.forwardingTargetUID,
-            field: "equalizer.forwardingTargetUID"
-        )
 
         return SettingsMergeResult(settings: merged, conflicts: conflicts)
     }

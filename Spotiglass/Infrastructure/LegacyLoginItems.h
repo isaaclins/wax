@@ -13,3 +13,6 @@ void *_Nullable WaxCaptureLegacyLoginItems(const char *sourcePath);
 void WaxFinishLegacyLoginItems(void *_Nullable snapshot, const char *_Nullable destinationPath);
 
 NS_ASSUME_NONNULL_END
+
+// The equalizer's real-time half is C (#1223): Swift starts it, the audio thread runs it.
+#include "../Playback/EQTapRenderer.h"

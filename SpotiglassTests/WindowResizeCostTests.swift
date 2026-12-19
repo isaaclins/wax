@@ -29,9 +29,14 @@ final class WindowResizeCostTests: XCTestCase {
 
     /// Hosts the real browser the way the app shows it: the library loaded once, both playlists
     /// in the sidebar and, for `.bigPlaylist`, a 500-song page with its rows drawn.
+    ///
+    /// `animated: false` lands every update at once, as ``ViewTestHost/host(_:size:measuresLayout:takesClicks:)``
+    /// does for layout tests, for a test that opens and closes something faster than its
+    /// animation runs (#1225).
     private func hostBrowser(
         on page: Page,
-        lyrics: LyricsOverlayController? = nil
+        lyrics: LyricsOverlayController? = nil,
+        animated: Bool = true
     ) async throws -> NSWindow {
         let tracks = (0..<500).map { PlaylistBrowsingTestFixtures.track(id: "t\($0)") }
         let api = MockBrowsingAPI(
@@ -99,7 +104,10 @@ final class WindowResizeCostTests: XCTestCase {
         .environmentObject(hostedLyrics ?? LyricsOverlayController())
         .environmentObject(try ViewTestHost.makeSettingsStore())
         ViewBodyTally.counts = [:]
-        let controller = ViewTestHost.host(view, size: CGSize(width: 1_400, height: 900))
+        let controller = ViewTestHost.host(
+            animated ? AnyView(view) : AnyView(view.transaction(ViewTestHost.withoutAnimation)),
+            size: CGSize(width: 1_400, height: 900)
+        )
         let window = try XCTUnwrap(controller.view.window)
         // Each step waits for what it needs to see, not for a time: on a busy Mac the sidebar
         // rows came after a fixed 0.5 s (#533).
@@ -567,14 +575,14 @@ final class WindowResizeCostTests: XCTestCase {
     /// column and the page's width change. Now the queue panel comes and goes and nothing else
     /// re-renders.
     func testOpeningAndClosingTheQueueReRendersOnlyTheQueueOnABigPlaylist() async throws {
-        _ = try await hostBrowser(on: .bigPlaylist)
+        _ = try await hostBrowser(on: .bigPlaylist, animated: false)
         await assertTogglingTheQueueReRendersOnlyTheQueue(
             extraViews: ["PlaylistDetailContent"]
         )
     }
 
     func testOpeningAndClosingTheQueueReRendersOnlyTheQueueOnHome() async throws {
-        _ = try await hostBrowser(on: .home)
+        _ = try await hostBrowser(on: .home, animated: false)
         await assertTogglingTheQueueReRendersOnlyTheQueue(
             extraViews: ["HomeView"]
         )
@@ -640,8 +648,10 @@ final class WindowResizeCostTests: XCTestCase {
                 let shown = await AppKitTestSupport.settle(until: { panelBodies() > before })
                 XCTAssertTrue(shown, "the queue panel never came on screen", file: file, line: line)
             }
-            // Every update the toggle started lands before the next press (the test host turns
-            // animations off, so the panel is fully in or out by then).
+            // Every update the toggle started lands before the next press. The browser is hosted
+            // without animations, so the panel is fully in or out by then: with the queue's
+            // slide still running, a press that opened it again kept the closing panel and never
+            // drew a new one, whenever the run loop hadn't finished the slide (#1225).
             await AppKitTestSupport.settle()
         }
         // The first time the page takes the narrower width, its list measures its rows at that

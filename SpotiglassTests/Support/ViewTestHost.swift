@@ -237,8 +237,9 @@ enum ViewTestHost {
     }
 
     /// Every update in the tree, `withAnimation` and `.animation(_:value:)` ones included, lands
-    /// at once: `disablesAnimations` keeps `.animation` modifiers below from adding theirs.
-    private static func withoutAnimation(_ transaction: inout Transaction) {
+    /// at once: `disablesAnimations` keeps `.animation` modifiers below from adding theirs. For a
+    /// hosted view that must keep the window's own sizing, apply it with `.transaction(_:)`.
+    static func withoutAnimation(_ transaction: inout Transaction) {
         transaction.animation = nil
         transaction.disablesAnimations = true
     }

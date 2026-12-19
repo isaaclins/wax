@@ -452,98 +452,6 @@
     "code": "try? await Task.sleep(for: limit)"
   },
   {
-    "file": "Spotiglass/Playback/AudioEqualizerEngine.swift",
-    "rule": "catch-drops-error",
-    "code": "} catch { … putPersistedSwitchBack(in: settingsStore)"
-  },
-  {
-    "file": "Spotiglass/Playback/AudioEqualizerEngine.swift",
-    "rule": "catch-drops-error",
-    "code": "} catch { … turnOffAfterRouteFailure(error)",
-    "count": 2
-  },
-  {
-    "file": "Spotiglass/Playback/EQCoefficientPublisher.swift",
-    "rule": "catch-drops-error",
-    "code": "} catch {"
-  },
-  {
-    "file": "Spotiglass/Playback/EQCoefficientPublisher.swift",
-    "rule": "catch-drops-error",
-    "code": "} catch { … return nil"
-  },
-  {
-    "file": "Spotiglass/Playback/EQCoefficientPublisher.swift",
-    "rule": "try-reason",
-    "code": "try? fileHandle?.close()"
-  },
-  {
-    "file": "Spotiglass/Playback/EQCoefficientPublisher.swift",
-    "rule": "try-reason",
-    "code": "try? openOrCreate()"
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerHALPluginController.swift",
-    "rule": "blocking-wait",
-    "code": "Thread.sleep(forTimeInterval: min(0.025, max(0, deadline.timeIntervalSinceNow)))"
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerHALPluginController.swift",
-    "rule": "blocking-wait",
-    "code": "Thread.sleep(forTimeInterval: min(0.05, max(0, deadline.timeIntervalSinceNow)))"
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerHALPluginController.swift",
-    "rule": "localized-text",
-    "code": "diagnostic: error.localizedDescription"
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerHALPluginController.swift",
-    "rule": "try-reason",
-    "code": "(try? currentDefaultOutputDeviceID()) == virtualDeviceID",
-    "count": 2
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerHALPluginController.swift",
-    "rule": "try-reason",
-    "code": "guard let contents = try? String(contentsOf: url, encoding: .utf8) else { return nil }"
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerHALPluginController.swift",
-    "rule": "try-reason",
-    "code": "guard let data = try? Data(contentsOf: infoURL),"
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerHALPluginController.swift",
-    "rule": "try-reason",
-    "code": "let contents = try? String(contentsOf: url, encoding: .utf8)"
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerHALPluginController.swift",
-    "rule": "try-reason",
-    "code": "let propertyList = try? PropertyListSerialization.propertyList("
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerHALPluginController.swift",
-    "rule": "try-reason",
-    "code": "return (try? currentDefaultOutputDeviceID()) == virtualDeviceID"
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerHALPluginController.swift",
-    "rule": "try-reason",
-    "code": "try? (uid + \"\\n\").write(to: url, atomically: true, encoding: .utf8)"
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerHALPluginController.swift",
-    "rule": "try-reason",
-    "code": "try? fileManager.removeItem(at: routerStatusURL)"
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerPrivilegedHelperClient.swift",
-    "rule": "blocking-wait",
-    "code": "Thread.sleep(forTimeInterval: 0.1)"
-  },
-  {
     "file": "Spotiglass/Playback/EqualizerPrivilegedHelperClient.swift",
     "rule": "blocking-wait",
     "code": "let waitResult = completion.wait(timeout: .now() + 30)"
@@ -552,16 +460,6 @@
     "file": "Spotiglass/Playback/EqualizerPrivilegedHelperClient.swift",
     "rule": "localized-text",
     "code": "replyBox.store(.failure(ReplyTransportError(message: error.localizedDescription)))"
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerPrivilegedHelperClient.swift",
-    "rule": "try-reason",
-    "code": "defer { try? fileManager.removeItem(at: temporaryURL) }"
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerPrivilegedHelperClient.swift",
-    "rule": "try-reason",
-    "code": "let marker = try? String("
   },
   {
     "file": "Spotiglass/Playback/MusicKitApplicationPlayer.swift",

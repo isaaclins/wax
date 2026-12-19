@@ -4,7 +4,7 @@
 #        make release         — unsigned Release bundle (matches CI layout)
 #        make test            — unit tests on macOS
 
-.PHONY: all build run release test test-speed test-make-targets coverage coverage-check format lint scan clean sign-out list help audit-eq-permission audit-error-handling audit-ledgers build-driver embed-driver sign-driver install-driver
+.PHONY: all build run release test test-speed test-make-targets coverage coverage-check format lint scan clean sign-out list help audit-eq-permission audit-error-handling audit-ledgers build-driver
 
 PROJECT       := Spotiglass.xcodeproj
 SCHEME        := Spotiglass
@@ -46,19 +46,21 @@ endif
 # in subject.OU, which is what the equalizer helper's requirement pins; the
 # self-signed identity is matched by common name instead.
 #
-# The equalizer is the exception to "any stable identity will do". Its helper is
-# a LaunchDaemon, and macOS records a launch constraint for one that demands the
-# Developer ID validation category. An Apple Development build is a different
-# category, so launchd kills the helper on sight:
+# The equalizer works in any local build: since #1223 it is a process tap and
+# needs no helper. The app still embeds the old equalizer helper, only to remove
+# the driver an older version installed, once. That removal is the exception to
+# "any stable identity will do". The helper is a LaunchDaemon, and macOS records
+# a launch constraint for one that demands the Developer ID validation category.
+# An Apple Development build is a different category, so launchd kills the
+# helper on sight:
 #
 #   xpcproxy exited due to OS_REASON_CODESIGNING | Launch Constraint Violation
 #   (Constraint not matched) ... [vc: 3]
 #
 # and an unnotarized Developer ID build never gets that far, because register()
-# returns EPERM. So a local build runs the app fine, but the equalizer only
-# works in a signed *and* notarized build from scripts/sparkle-release.sh.
-# SMAppService.h states the rule: apps containing LaunchDaemons must be
-# notarized.
+# returns EPERM. So only a signed *and* notarized build from
+# scripts/sparkle-release.sh can remove the old driver. SMAppService.h states
+# the rule: apps containing LaunchDaemons must be notarized.
 LOCAL_SIGN_IDENTITY ?= $(shell security find-identity -v -p codesigning 2>/dev/null | awk '/Developer ID Application/ { print $$2; exit }')
 ifeq ($(strip $(LOCAL_SIGN_IDENTITY)),)
 LOCAL_SIGN_IDENTITY := $(shell security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development/ { print $$2; exit }')
@@ -124,7 +126,8 @@ audit-ledgers:
 	python3 scripts/check_ledgers.py
 
 # Builds SpotiglassEQDriver.driver as a universal Mach-O bundle (no Xcode
-# target needed). Output: build/SpotiglassEQDriver.driver
+# target needed). Output: build/SpotiglassEQDriver.driver. No release ships it
+# since #1223; the build stays for the driver tests.
 #
 # Pass SPOTIGLASS_EQ_DEBUG=1 to compile in verbose driver diagnostic logging
 # (per-cycle DoIO / StartIO / OutputCallback events to /tmp). Off by default.
@@ -134,69 +137,6 @@ build-driver:
 	DRIVER_CODESIGN_IDENTITY="$(LOCAL_SIGN_IDENTITY)" \
 	DRIVER_CODESIGN_KEYCHAIN="$(HOME)/Library/Keychains/login.keychain-db" \
 	SPOTIGLASS_EQ_DEBUG=$(SPOTIGLASS_EQ_DEBUG) ./SpotiglassEQDriver/build-driver.sh
-
-# Builds the .driver and copies it into the Debug Wax.app at
-# Contents/Library/Audio/Plug-Ins/HAL/. After this, the app's
-# EqualizerHALPluginController can find the embedded driver and ask its
-# registered privileged helper to install it into the system HAL directory.
-#
-# IMPORTANT: cp -pR preserves the source file's mtime so the kernel's
-# code-signing check (cs_mtime vs file mtime) keeps passing after the copy.
-# Plain `cp -R` would bump the mtime and the kernel would refuse to map the
-# binary with "rejecting invalid page ... cs_mtime != mtime".
-#
-# The recipe is one shell; `set -e` stops it at a failed copy or signing, so it
-# never prints "embedded" and make never reports success after one.
-embed-driver: build build-driver
-	@set -e; \
-	dst="$(DEBUG_APP)/Contents/Library/Audio/Plug-Ins/HAL"; \
-	mkdir -p "$$dst"; \
-	rm -rf "$$dst/SpotiglassEQDriver.driver"; \
-	cp -pR build/SpotiglassEQDriver.driver "$$dst/"; \
-	if [ -n "$(LOCAL_SIGN_IDENTITY)" ] && [ "$(UNSIGNED)" != "1" ]; then \
-		codesign --force --sign "$(LOCAL_SIGN_IDENTITY)" --keychain "$(HOME)/Library/Keychains/login.keychain-db" \
-			--entitlements Spotiglass/Spotiglass.entitlements --timestamp=none "$(DEBUG_APP)"; \
-	fi; \
-	echo "embedded → $$dst/SpotiglassEQDriver.driver"; \
-	echo; \
-	echo "After first launch, enable Equalizer in Settings:"; \
-	echo "  macOS will authorize the helper and restart coreaudiod"
-
-# Re-signs build/SpotiglassEQDriver.driver with the user's Apple Development
-# identity when a different identity is needed. Standalone driver builds are
-# ad-hoc unless DRIVER_CODESIGN_IDENTITY is supplied; coreaudiod rejects those
-# on macOS 26. Override CODESIGN_IDENTITY to use a different
-# identity. If signing fails with errSecInternalComponent, run
-# `bash scripts/setup-eq-driver-signing.sh` first to trust Apple Root CA.
-CODESIGN_IDENTITY ?= $(shell security find-identity -v -p codesigning | awk '/Developer ID Application|Apple Development/ { print $$2; exit }')
-sign-driver:
-	@if [ -z "$(CODESIGN_IDENTITY)" ]; then \
-		echo "No Apple Development identity in keychain. Open Xcode → Settings → Accounts and sign in." >&2; exit 1; \
-	fi
-	codesign --force --sign "$(CODESIGN_IDENTITY)" build/SpotiglassEQDriver.driver
-	@info=$$(codesign -dv build/SpotiglassEQDriver.driver 2>&1) || { \
-		echo "$$info" >&2; echo "Could not read the driver's signature." >&2; exit 1; }; \
-	signature=$$(printf '%s\n' "$$info" | sed -n 's/^TeamIdentifier=//p'); \
-	if [ -z "$$signature" ] || [ "$$signature" = "not set" ]; then \
-		echo "Signature fell back to ad-hoc. Run scripts/setup-eq-driver-signing.sh to trust Apple Root CA, then retry." >&2; \
-		exit 1; \
-	fi
-	@echo "OK: build/SpotiglassEQDriver.driver re-signed."
-
-# Installs the freshly built+signed driver to /Library/Audio/Plug-Ins/HAL/
-# (system scope — the only path coreaudiod scans on macOS 26) and reloads
-# coreaudiod. Requires sudo.
-install-driver: build-driver sign-driver
-	sudo rm -rf /Library/Audio/Plug-Ins/HAL/SpotiglassEQDriver.driver
-	sudo cp -pR build/SpotiglassEQDriver.driver /Library/Audio/Plug-Ins/HAL/
-	sudo killall coreaudiod || true
-	@sleep 3
-	@echo
-	@if system_profiler SPAudioDataType 2>/dev/null | grep -q "Wax EQ"; then \
-		echo "OK: coreaudiod loaded the driver. Wax EQ should appear in System Settings → Sound → Output."; \
-	else \
-		echo "WARNING: coreaudiod did not pick up the driver. Check system logs for the failure reason."; \
-	fi
 
 test: audit-eq-permission audit-error-handling audit-ledgers test-make-targets
 	# Per-test timeouts match CI. A wedged test once burned 40 minutes here
@@ -304,8 +244,5 @@ help:
 	@echo "  make list          — list schemes"
 	@echo "  make clean         — remove $(DERIVED_DATA) (keeps the stored Spotify login)"
 	@echo "  make sign-out      — delete the stored Spotify login (Keychain service $(KEYCHAIN_SERVICE))"
-	@echo "  make build-driver  — build SpotiglassEQDriver.driver (universal Mach-O)"
-	@echo "  make embed-driver  — build + embed .driver inside the Debug app"
-	@echo "  make sign-driver   — re-sign build/SpotiglassEQDriver.driver with Apple Dev cert"
-	@echo "  make install-driver — build, sign, sudo-install to /Library/Audio/Plug-Ins/HAL/, reload coreaudiod"
+	@echo "  make build-driver  — build SpotiglassEQDriver.driver (only for its tests; no release ships it)"
 	@echo "Vars: UNSIGNED=1 (CODE_SIGNING_ALLOWED=NO); XCODE_EXTRA for extra settings"

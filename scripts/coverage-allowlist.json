@@ -6,7 +6,6 @@
     "Spotiglass/Browsing/PlaylistBrowserViewModel+ArtistSelection.swift",
     "Spotiglass/CommandPalette/HotkeyRecorderField.swift",
     "Spotiglass/Infrastructure/InteractionLatencyProbe.swift",
-    "Spotiglass/Playback/EqualizerHALPluginController.swift",
     "Spotiglass/Playback/EqualizerPrivilegedHelperClient.swift",
     "Spotiglass/Playback/EqualizerPrivilegedHelperIdentity.swift",
     "Spotiglass/Playback/MusicKitApplicationPlayer.swift",

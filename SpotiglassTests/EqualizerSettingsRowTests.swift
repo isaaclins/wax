@@ -13,48 +13,6 @@ final class EqualizerSettingsRowTests: XCTestCase {
         super.tearDown()
     }
 
-    /// A saved device that is not connected matches no picker tag, and SwiftUI
-    /// then draws the popup with no label at all (#166).
-    func testUnavailableSavedForwardingTargetIsReportedOnlyWhenMissing() {
-        XCTAssertEqual(
-            EqualizerSettingsView.unavailableSavedForwardingUID(
-                savedUID: "AirPodsMaxUID",
-                deviceUIDs: ["BuiltInSpeakerUID", "DisplayAudioUID"]
-            ),
-            "AirPodsMaxUID"
-        )
-
-        XCTAssertNil(
-            EqualizerSettingsView.unavailableSavedForwardingUID(
-                savedUID: "BuiltInSpeakerUID",
-                deviceUIDs: ["BuiltInSpeakerUID", "DisplayAudioUID"]
-            )
-        )
-
-        // System default is the absence of a saved device, not a missing one.
-        XCTAssertNil(
-            EqualizerSettingsView.unavailableSavedForwardingUID(
-                savedUID: nil,
-                deviceUIDs: ["BuiltInSpeakerUID"]
-            )
-        )
-        XCTAssertNil(
-            EqualizerSettingsView.unavailableSavedForwardingUID(
-                savedUID: "",
-                deviceUIDs: ["BuiltInSpeakerUID"]
-            )
-        )
-
-        // With nothing connected, the saved device is still the saved device.
-        XCTAssertEqual(
-            EqualizerSettingsView.unavailableSavedForwardingUID(
-                savedUID: "AirPodsMaxUID",
-                deviceUIDs: []
-            ),
-            "AirPodsMaxUID"
-        )
-    }
-
     /// All ten faders used to announce the identical "Band gain", so the set
     /// could not be told apart by ear (#115).
     func testEveryBandIsSpokenWithItsOwnFrequencyAndUnit() {
@@ -156,10 +114,7 @@ final class EqualizerSettingsRowTests: XCTestCase {
         ViewTestHost.host(disabledView, size: CGSize(width: 980, height: 641))
         let disabledForm = try disabledView.inspect().find(ViewType.Form.self)
 
-        // Output routing is intentionally independent of the editor switch.
         let disabledPresetSection = try disabledForm.section(1)
-        let disabledOutputPicker = try disabledPresetSection.find(ViewType.Picker.self)
-        XCTAssertFalse(disabledOutputPicker.isDisabled())
         let disabledPresetRow = try disabledPresetSection.find(ViewType.LabeledContent.self)
         XCTAssertTrue(disabledPresetRow.isDisabled())
         XCTAssertTrue(try disabledPresetRow.find(ViewType.Picker.self).isDisabled())
