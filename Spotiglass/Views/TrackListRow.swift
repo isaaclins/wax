@@ -18,6 +18,9 @@ enum TrackRowMetrics {
     static let hoverTintOpacity: Double = 0.05
     /// A selected row in a stack (search results, Home), where no table paints the selection.
     static let selectedTintOpacity: Double = 0.16
+    /// Accent over a selected row of a list that doesn't have the keyboard, where macOS paints the
+    /// selection the same grey as the playing row (#1214).
+    static let unfocusedSelectionTintOpacity: Double = 0.30
 }
 
 enum TrackRowVisualState: Equatable {
@@ -674,14 +677,12 @@ struct TrackRowSelectionLook: View {
             }
         case .background:
             if listSelection != nil {
-                // A row of a song table: the table paints the selection, so a selected row gets no
-                // second tint over it. The playing row and the row under the pointer get theirs
-                // over the frame the table selects, so the three are one shape (#211, #1204).
-                if !isSelected, isCurrent || isHovering {
-                    TableRowHighlight(
-                        tint: isCurrent ? TrackRowMetrics.currentTintOpacity : TrackRowMetrics.hoverTintOpacity,
-                        contentInset: SpotiglassDesign.Layout.contentMargin)
-                }
+                // A row of a song table: the table paints the selection, and the playing row and
+                // the row under the pointer get their tint over the frame it selects, so the three
+                // are one shape (#211, #1204).
+                TableRowHighlight(
+                    isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering,
+                    contentInset: SpotiglassDesign.Layout.contentMargin)
             } else if drawsRowHighlights || visualState == .current {
                 ZStack {
                     if isCurrent {
@@ -703,22 +704,52 @@ struct TrackRowSelectionLook: View {
     }
 }
 
-/// A tint Wax draws behind a row of an `.inset` `List` (the playing song, the row under the pointer)
-/// over the frame macOS draws a selected row in: in from the list's edges by
-/// ``SpotiglassDesign/Layout/insetListSelectionMargin``, the row's whole height, the selection's
-/// corners. Before, each drew its own: the selection was 14 pt wider on each side than the playing
-/// row in a song list, and 8 pt taller in the queue (#1204).
+/// What Wax draws behind a row of an `.inset` `List`, over the frame macOS draws a selected row in:
+/// in from the list's edges by ``SpotiglassDesign/Layout/insetListSelectionMargin``, the row's whole
+/// height, the selection's corners. Before, each drew its own: the selection was 14 pt wider on each
+/// side than the playing row in a song list, and 8 pt taller in the queue (#1204).
+///
+/// - The playing row gets a neutral tint, the row under the pointer a fainter one.
+/// - A selected row is the list's: blue while the list has the keyboard, nothing added. Once the
+///   list loses it, macOS paints the selection grey, the same grey as the playing row's tint and,
+///   since #1204, the same shape, so the two looked alike. A selected row then gets a tint of the
+///   accent over the list's grey, which keeps it blue-ish next to the grey playing row (#1214).
 struct TableRowHighlight: View {
-    let tint: Double
+    let isSelected: Bool
+    let isCurrent: Bool
+    let isHovering: Bool
     /// How far the view this is drawn behind starts from the list's edge: 0 for a row's background.
     let contentInset: CGFloat
 
+    /// `.increased` inside a selected row the list draws blue (it has the keyboard, in the key
+    /// window); `.standard` once it draws the selection grey.
+    @Environment(\.backgroundProminence) private var prominence
+
+    /// The fill for a row in these states, `nil` for none.
+    static func fill(
+        isSelected: Bool, isCurrent: Bool, isHovering: Bool, prominence: BackgroundProminence
+    ) -> Color? {
+        if isSelected {
+            // The real accent, not `.spotiglassAccent`: that one turns grey with its window, and grey
+            // is what this tells apart from (#1214).
+            return prominence == .increased
+                ? nil : Color.accentColor.opacity(TrackRowMetrics.unfocusedSelectionTintOpacity)
+        }
+        if isCurrent { return Color.primary.opacity(TrackRowMetrics.currentTintOpacity) }
+        if isHovering { return Color.primary.opacity(TrackRowMetrics.hoverTintOpacity) }
+        return nil
+    }
+
     var body: some View {
-        RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
-            .fill(Color.primary.opacity(tint))
-            .padding(.horizontal, SpotiglassDesign.Layout.insetListSelectionMargin - contentInset)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        if let fill = Self.fill(
+            isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering, prominence: prominence)
+        {
+            RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
+                .fill(fill)
+                .padding(.horizontal, SpotiglassDesign.Layout.insetListSelectionMargin - contentInset)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 }
 
