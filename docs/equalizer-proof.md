@@ -35,10 +35,16 @@ process tap outside the equalizer, or a missing `NSAudioCaptureUsageDescription`
   comes up live without a question, and its IO callback runs on the tap while Apple Music plays.
   Taking the permission away while live also waits for Wax to quit; filtering continues until then.
 - With the old helper still registered (but no driver), launch unregistered it by itself.
+- The update with the driver installed, in a notarized build of this change put in place of
+  0.8.262 at the same path: with `SpotiglassEQDriver.driver` (0.8.262's own copy) in
+  `/Library/Audio/Plug-Ins/HAL` and the Mac's output on "Wax EQ", launch moved the output back to
+  the built-in speakers by itself. The old helper wasn't approved on this Mac, so Wax left the
+  driver, as it should, and logged `helperNotApproved`.
 
 ## Still needs a real Mac
 
 - A headset (AirPods) as the output, to confirm macOS keeps it out of call-quality mode.
-- The update from a release with the driver, on a Mac that has it installed. It needs a notarized
-  build: the helper is a LaunchDaemon, and macOS runs one only from a notarized app ("Apps that
-  contain LaunchDaemons must be notarized", `SMAppService.h`).
+- The helper deleting the driver on that update. It needs the old helper approved, and macOS's
+  "allow background activity for all users" admin prompt drops typed characters from automation,
+  so it couldn't be approved on this Mac. The deletion itself is the helper's `removeDriver` call,
+  which is unchanged; what this change adds around it is covered by `LegacyEqualizerDriverTests`.
