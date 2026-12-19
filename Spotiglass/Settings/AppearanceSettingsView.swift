@@ -335,8 +335,11 @@ struct AllFontsList: View {
     let onPick: (String) -> Void
     @State private var query = ""
 
-    private var families: [String] {
-        let all = InstalledFontFamilies.all
+    private var families: [String] { Self.families(matching: query, in: InstalledFontFamilies.all) }
+
+    /// The families whose name contains what was typed in the search field, any case; all of
+    /// them while it is empty.
+    static func families(matching query: String, in all: [String]) -> [String] {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return all }
         return all.filter { $0.localizedCaseInsensitiveContains(trimmed) }

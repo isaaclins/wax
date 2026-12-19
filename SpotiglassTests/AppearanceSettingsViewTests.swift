@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import ViewInspector
 import XCTest
@@ -53,5 +54,87 @@ final class AppearanceSettingsViewTests: XCTestCase {
             LyricsTextSize.nearest(activeFontSize: shrunk.lyricsTextMetrics.activeFontSize),
             .medium
         )
+    }
+
+    // MARK: - Font (#1206)
+
+    /// Clicking a segment of the Font switch saves that font; while an installed font is in use
+    /// no segment is selected and the All Fonts button names the font instead.
+    func testFontSwitchSavesItsPickAndAnInstalledFontNamesItselfOnTheButton() throws {
+        let store = try ViewTestHost.makeSettingsStore()
+        let view = AppearanceSettingsView(settingsStore: store)
+        let controller = ViewTestHost.host(view, size: CGSize(width: 640, height: 900))
+        let names = AppFontChoice.presets.map(\.displayName)
+        let fontSwitch = { Self.segmentedControl(in: controller.view, labelled: names) }
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { fontSwitch() != nil }), "the Font switch never showed")
+        let control = try XCTUnwrap(fontSwitch())
+        XCTAssertEqual(control.selectedSegment, AppFontChoice.presets.firstIndex(of: .system))
+
+        let serif = try XCTUnwrap(AppFontChoice.presets.firstIndex(of: .serif))
+        control.selectedSegment = serif
+        XCTAssertTrue(control.sendAction(control.action, to: control.target))
+        XCTAssertEqual(store.settings.appearance.font, .serif)
+
+        store.update { $0.appearance.font = .installed(family: "Helvetica Neue") }
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { control.selectedSegment == -1 }),
+            "a segment stayed selected while an installed font is in use")
+        XCTAssertNoThrow(try view.inspect().find(text: "Helvetica Neue"), "the button names the installed font")
+        XCTAssertThrowsError(try view.inspect().find(text: SpotiglassL10n.string("settings.appearance.font.all")))
+    }
+
+    /// A picked font that was removed from the Mac is named under the switch, and the button
+    /// goes back to All Fonts.
+    func testARemovedFontIsNamedUnderTheSwitch() throws {
+        let store = try ViewTestHost.makeSettingsStore()
+        store.update { $0.appearance.font = .installed(family: "Wax Removed Font 1206") }
+        let view = AppearanceSettingsView(settingsStore: store)
+        ViewTestHost.host(view, size: CGSize(width: 640, height: 900))
+        let note = String(
+            format: SpotiglassL10n.string("settings.appearance.font.missing"), "Wax Removed Font 1206")
+        XCTAssertNoThrow(try view.inspect().find(text: note))
+        XCTAssertNoThrow(try view.inspect().find(text: SpotiglassL10n.string("settings.appearance.font.all")))
+    }
+
+    /// All Fonts lists every family, ticks only the one in use, and a click picks that family.
+    func testAllFontsListsTheFamiliesTicksThePickAndAClickPicks() throws {
+        var picked: [String] = []
+        let view = AllFontsList(selectedFamily: "Helvetica") { picked.append($0) }
+        ViewTestHost.host(view, size: CGSize(width: 280, height: 360))
+
+        XCTAssertEqual(try view.inspect().findAll(ViewType.Image.self).count, 1, "only the font in use has a tick")
+        try view.inspect().find(button: "Georgia").tap()
+        XCTAssertEqual(picked, ["Georgia"])
+    }
+
+    /// Typing in the search field keeps the families whose name contains it, in any case.
+    func testAllFontsSearchMatchesAnyPartOfTheName() {
+        let all = ["Arial", "Helvetica", "Helvetica Neue", "Times New Roman"]
+        XCTAssertEqual(AllFontsList.families(matching: "", in: all), all)
+        XCTAssertEqual(AllFontsList.families(matching: "  ", in: all), all)
+        XCTAssertEqual(AllFontsList.families(matching: " helv ", in: all), ["Helvetica", "Helvetica Neue"])
+        XCTAssertEqual(AllFontsList.families(matching: "NEUE", in: all), ["Helvetica Neue"])
+        XCTAssertEqual(AllFontsList.families(matching: "ne", in: all), ["Helvetica Neue", "Times New Roman"])
+        XCTAssertEqual(AllFontsList.families(matching: "Futura", in: all), [])
+    }
+
+    /// Each name is written in its own font, except a symbol font, whose letters are pictures.
+    func testAllFontsWritesNamesInTheirOwnFontButNotSymbolFonts() {
+        let size = NSFont.systemFontSize + 1
+        XCTAssertEqual(AllFontsList.previewFont("Georgia"), .custom("Georgia", size: size))
+        XCTAssertEqual(AllFontsList.previewFont("Zapf Dingbats"), .system(size: size))
+        XCTAssertEqual(AllFontsList.previewFont("Wax Removed Font 1206"), .system(size: size))
+    }
+
+    private static func segmentedControl(in view: NSView, labelled labels: [String]) -> NSSegmentedControl? {
+        if let control = view as? NSSegmentedControl, control.segmentCount == labels.count,
+            (0..<control.segmentCount).map({ control.label(forSegment: $0) ?? "" }) == labels
+        {
+            return control
+        }
+        for subview in view.subviews {
+            if let control = segmentedControl(in: subview, labelled: labels) { return control }
+        }
+        return nil
     }
 }
