@@ -168,17 +168,20 @@ final class AppLookTests: XCTestCase {
                     let window = LookOKLCH.nsColor(lightness: shade.lightness, color: look.main, cap: shade.cap)
                     let text: NSColor = dark ? .white : .black
                     let place = "hue \(hueStep * 10)°, reach \(reach), \(name.rawValue)"
-                    XCTAssertGreaterThanOrEqual(text.contrastRatio(with: window), 12, "text on the window, \(place)")
+                    XCTAssertGreaterThanOrEqual(
+                        try text.contrastRatio(with: window), 12, "text on the window, \(place)")
 
                     let accent = LookPaint.accent(look, dark: dark, increasedContrast: increased)
-                    XCTAssertGreaterThanOrEqual(accent.contrastRatio(with: window), 3, "accent on the window, \(place)")
+                    XCTAssertGreaterThanOrEqual(
+                        try accent.contrastRatio(with: window), 3, "accent on the window, \(place)")
 
                     let appearance = NSAppearance(named: name)!
                     var label = NSColor.white
                     appearance.performAsCurrentDrawingAppearance {
                         label = SpotiglassDesign.contrastingLabel(on: accent, threshold: 0.179)
                     }
-                    XCTAssertGreaterThanOrEqual(label.contrastRatio(with: accent), 4.5, "label on the accent, \(place)")
+                    XCTAssertGreaterThanOrEqual(
+                        try label.contrastRatio(with: accent), 4.5, "label on the accent, \(place)")
                 }
             }
         }
@@ -203,8 +206,9 @@ final class AppLookTests: XCTestCase {
                     let bottom = LookPaint.accent(look, dark: dark, increasedContrast: false)
                     let top = LookPaint.accentTop(look, dark: dark)
                     XCTAssertGreaterThanOrEqual(
-                        label.contrastRatio(with: bottom), 3, "glyph on the tile's bottom, \(place)")
-                    XCTAssertGreaterThanOrEqual(label.contrastRatio(with: top), 3, "glyph on the tile's top, \(place)")
+                        try label.contrastRatio(with: bottom), 3, "glyph on the tile's bottom, \(place)")
+                    XCTAssertGreaterThanOrEqual(
+                        try label.contrastRatio(with: top), 3, "glyph on the tile's top, \(place)")
                 }
             }
         }

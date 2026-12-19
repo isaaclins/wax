@@ -108,8 +108,9 @@ private struct SpotiglassGlassButtonBody: View {
     }
 
     private var glass: Glass {
-        let base: Glass = Glass.regular.tint(
-            SpotiglassGlassButtonStyle.tint(isSelected: isSelected, appearsActive: appearsActive, look: customLook))
+        let base: Glass =
+            SpotiglassGlassButtonStyle.tint(isSelected: isSelected, appearsActive: appearsActive, look: customLook)
+            .map { Glass.regular.tint($0) } ?? .regular
         return isEnabled ? base.interactive() : base
     }
 }
