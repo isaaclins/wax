@@ -128,9 +128,9 @@ final class LiveEqualizerAudioHardware: EqualizerAudioHardware {
                 switch selector {
                 case kAudioHardwarePropertyServiceRestarted:
                     // AudioHardware.h asks to add every listener again after a restart, but these
-                    // three on the system object survive it (checked on macOS 27), and adding them again
-                    // makes every later notice arrive twice. The output's rate listener is on a
-                    // device ID that went with the old service, so that one moves.
+                    // three on the system object survive it (checked on macOS 26.6 and 27.0), and
+                    // adding them again makes every later notice arrive twice. The output's rate
+                    // listener is on a device ID that went with the old service, so that one moves.
                     self?.watchOutputRate(changed, quietly: true)
                     serviceRestarted()
                 case kAudioHardwarePropertyDefaultOutputDevice:
