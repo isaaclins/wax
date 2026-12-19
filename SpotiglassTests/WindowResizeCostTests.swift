@@ -592,9 +592,11 @@ final class WindowResizeCostTests: XCTestCase {
     /// (#1226): a close that hasn't landed when the queue opens again folds into no change, the
     /// panel never leaves and never draws again, and the open looked like the panel "never came on
     /// screen". That is what a busy Mac did after a fixed number of run-loop turns. Waiting until
-    /// SwiftUI took the panel off screen makes the next open draw it every time.
+    /// SwiftUI took the panel off screen makes the next open draw it every time. Hosted without
+    /// animations like the tests above, so the last open can't land on a panel still sliding out
+    /// (#1225).
     func testAQueueOpenedAgainBeforeItsCloseLandedNeverDrawsAgain() async throws {
-        _ = try await hostBrowser(on: .home)
+        _ = try await hostBrowser(on: .home, animated: false)
         let flag = StoredFlag.queuePanelVisible
         flag.isOn = false
         ViewBodyTally.onScreen = [:]
