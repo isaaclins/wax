@@ -2145,11 +2145,24 @@ extension QueuePanelTests {
     }
 
     /// Selected, the playing song shows the list's blue alone: its own grey tint stepped aside.
+    /// Once the list draws the selection grey, the row tints it with the accent instead, so it
+    /// still doesn't read as the playing row (#1214).
     func testTheSelectedPlayingSongHasNoGreyOverTheSelection() {
-        XCTAssertNil(QueueRowView.highlight(isSelected: true, isCurrent: true, isHovering: false))
-        XCTAssertNil(QueueRowView.highlight(isSelected: true, isCurrent: true, isHovering: true))
-        XCTAssertNotNil(QueueRowView.highlight(isSelected: false, isCurrent: true, isHovering: false))
-        XCTAssertNil(QueueRowView.highlight(isSelected: false, isCurrent: false, isHovering: false))
+        func fill(selected: Bool, current: Bool, hovering: Bool, _ prominence: BackgroundProminence) -> Color? {
+            let highlight = QueueRowView.highlight(isSelected: selected, isCurrent: current, isHovering: hovering)
+            return TableRowHighlight.fill(
+                isSelected: highlight.isSelected, isCurrent: highlight.isCurrent,
+                isHovering: highlight.isHovering, prominence: prominence)
+        }
+        XCTAssertNil(fill(selected: true, current: true, hovering: false, .increased))
+        XCTAssertNil(fill(selected: true, current: true, hovering: true, .increased))
+        XCTAssertEqual(
+            fill(selected: true, current: true, hovering: false, .standard),
+            Color.accentColor.opacity(TrackRowMetrics.unfocusedSelectionTintOpacity))
+        XCTAssertEqual(
+            fill(selected: false, current: true, hovering: false, .increased),
+            Color.primary.opacity(TrackRowMetrics.currentTintOpacity))
+        XCTAssertNil(fill(selected: false, current: false, hovering: false, .increased))
     }
 
     /// Where clicks posted to the app don't select rows (`TEST_RUNNER_WAX_POSTED_CLICKS_DONT_SELECT=1`,

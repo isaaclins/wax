@@ -53,7 +53,9 @@ scripts/screenshots.sh shot equalizer Settings   # capture the window whose titl
 scripts/screenshots.sh stop                      # quit, stop the mock, remove all state
 ```
 
-Options for `start`: `--light` for the light appearance, `--now-playing "<title>"` to play
+Options for `start`: `--light` for the light appearance, `--look '<json>'` to start with a look of
+your own saved (as in the settings file, e.g. `'{"colors":[{"hue":0.05,"reach":0.8}],"transparency":0.6,"grain":0.45}'`;
+`scripts/latency-test.sh` passes it on), `--now-playing "<title>"` to play
 another track from the library (useful for the lyrics view: View → Show Lyrics, ⌥⌘L), and
 `--with-apple-music` to let the service switcher add the real Apple Music next to the Spotify
 stand-in, in place of the Apple Music stand-in. That run uses your own Apple Music library through MusicKit and the system permission

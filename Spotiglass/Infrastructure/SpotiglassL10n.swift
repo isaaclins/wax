@@ -36,9 +36,10 @@ struct L10nText: View {
 }
 
 extension View {
-    /// Puts the app language into a window's content. A switch only changes text: the
-    /// content keeps its identity, so its page, scroll position, selection and open panels
-    /// stay as they were (#548). Never key the content on the language with `.id`.
+    /// Puts the app language, and the look made with Edit Look… (#1205), into a window's
+    /// content. A switch only changes text: the content keeps its identity, so its page, scroll
+    /// position, selection and open panels stay as they were (#548). Never key the content on
+    /// the language with `.id`.
     func spotiglassLanguage(_ settingsStore: SpotiglassSettingsStore) -> some View {
         modifier(SpotiglassLanguageEnvironment(settingsStore: settingsStore))
     }
@@ -52,6 +53,8 @@ private struct SpotiglassLanguageEnvironment: ViewModifier {
         content
             .environment(\.locale, settingsStore.appLocale)
             .environment(\.spotiglassLocale, settingsStore.appLocale)
+            // The look made with Edit Look… goes wherever the language goes: every window (#1205).
+            .modifier(WaxLookEnvironment(settingsStore: settingsStore))
     }
 }
 

@@ -53,6 +53,7 @@ struct PlaybackVolumeControl: View, Equatable {
                 .controlSize(.small)
                 .frame(width: PlaybackTransportLayoutPolicy.volumeSliderWidths.maximum)
                 .padding()
+                .lookPopoverBackground()
         }
         .help(SpotiglassL10n.string("playback.controls.volume"))
         .accessibilityLabel(SpotiglassL10n.string("playback.controls.volume"))

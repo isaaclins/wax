@@ -461,7 +461,8 @@ struct QueueRowView: View {
     let item: QueueItem
     let isCurrent: Bool
     let isPlaying: Bool
-    /// Whether the list has the row selected: the list paints that, so the row adds no tint of its own.
+    /// Whether the list has the row selected: the list paints that, and the row adds a tint only once
+    /// the list paints it grey (#1214).
     var isSelected = false
     let onSelect: () -> Void
     let openArtist: (ArtistTapTarget) -> Void
@@ -531,14 +532,12 @@ struct QueueRowView: View {
         .accessibilityValue(item.durationLabel)
     }
 
-    /// The row's background in the list. The list paints a selected row. The playing row and the
-    /// row under the pointer get theirs as the row's own background, which covers the whole row as
-    /// the selection does: drawn out from the row's content instead, the list clipped its corners
-    /// square (#1204). Set by the view that is the list's row.
-    static func highlight(isSelected: Bool, isCurrent: Bool, isHovering: Bool) -> TableRowHighlight? {
-        guard !isSelected, isCurrent || isHovering else { return nil }
-        return TableRowHighlight(
-            tint: isCurrent ? TrackRowMetrics.currentTintOpacity : TrackRowMetrics.hoverTintOpacity, contentInset: 0)
+    /// The row's background in the list (``TableRowHighlight``). The playing row and the row under the
+    /// pointer get theirs as the row's own background, which covers the whole row as the selection
+    /// does: drawn out from the row's content instead, the list clipped its corners square (#1204).
+    /// Set by the view that is the list's row.
+    static func highlight(isSelected: Bool, isCurrent: Bool, isHovering: Bool) -> TableRowHighlight {
+        TableRowHighlight(isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering, contentInset: 0)
     }
 
     @ViewBuilder
