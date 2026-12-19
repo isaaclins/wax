@@ -257,7 +257,6 @@ final class LookFocusRingTests: XCTestCase {
             }
             .environment(\.waxCustomLook, model.look)
             .environment(\.appearsActive, model.appearsActive)
-            .environment(\.colorScheme, .dark)
         }
 
         static let width: CGFloat = 400
