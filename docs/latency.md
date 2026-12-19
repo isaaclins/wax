@@ -80,7 +80,9 @@ stalls for a frame; a try that never showed within 3 s counts as the slowest. Th
 quiet Mac: with builds or tests running next to it, times rise.
 
 Another app on the same desktop (a test run's window) can take the keyboard in the middle of a run.
-Before each try the app takes its window back; a try it had no key window for, before or when it
+Before each try the app takes its window back. macOS turns an app's own `activate()` down while
+another app is in front, so the app asks for activation from the app in front
+(`activate(from:)`), and if that doesn't take, has LaunchServices open it (#1240). A try it had no key window for, before or when it
 timed out, is done again, since its input went to the other app. When that happens as often as
 there are tries (at least three times), the check fails as `SETUP` ("the app had no key window"), never as `SLOW` (#1195).
 
