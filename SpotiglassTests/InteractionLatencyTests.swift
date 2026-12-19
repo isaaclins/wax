@@ -195,6 +195,72 @@ final class InteractionLatencyTests: XCTestCase {
         XCTAssertTrue(redone.isWithinBudget)
     }
 
+    // MARK: - Getting the keyboard back (#1240)
+
+    /// The desktop as macOS 26 treats activation, as tried on a Mac: in front of an ordinary app,
+    /// `activate(ignoringOtherApps:)`, `activate(from:)` and LaunchServices all bring the app back;
+    /// in front of a system alert (UserNotificationCenter) only LaunchServices does.
+    @MainActor
+    private final class Desktop {
+        static let alert = "UserNotificationCenter"
+        var front = "Wax"
+        var askedLaunchServices = 0
+
+        /// `oldProbe`: what the probe did before #1240, `activate(ignoringOtherApps:)` alone.
+        func reclaim(oldProbe: Bool = false) -> InteractionLatencyProbe.KeyboardReclaim {
+            InteractionLatencyProbe.KeyboardReclaim(
+                isActive: { self.front == "Wax" },
+                // The old probe's activate(ignoringOtherApps:) and the new activate(from:) alike.
+                activateFromFront: { if self.front != Self.alert { self.front = "Wax" } },
+                activateThroughLaunchServices: {
+                    guard !oldProbe else { return }
+                    self.askedLaunchServices += 1
+                    self.front = "Wax"
+                },
+                wait: { _, condition in condition() }
+            )
+        }
+    }
+
+    /// Runs 45 checks; before the 9th `thief` comes to the front and stays there, as in the run on
+    /// #1217 where every try after it said "app active false". Returns how many checks measured
+    /// and how many couldn't start.
+    @MainActor
+    private func runChecks(on desktop: Desktop, thief: String, oldProbe: Bool = false) async -> (
+        measured: Int, setup: Int
+    ) {
+        var measured = 0
+        var setup = 0
+        for check in 0..<45 {
+            if check == 8 { desktop.front = thief }
+            await desktop.reclaim(oldProbe: oldProbe).run()
+            if desktop.front == "Wax" { measured += 1 } else { setup += 1 }
+        }
+        return (measured, setup)
+    }
+
+    @MainActor
+    func testChecksAfterASystemAlertTookTheKeyboardStillMeasure() async {
+        // What #1240's run did: the old probe never got the keyboard back from the alert, and
+        // the 37 checks after it failed as setup failures.
+        let before = await runChecks(on: Desktop(), thief: Desktop.alert, oldProbe: true)
+        XCTAssertEqual(before.setup, 37)
+
+        let desktop = Desktop()
+        let after = await runChecks(on: desktop, thief: Desktop.alert)
+        XCTAssertEqual(after.measured, 45)
+        XCTAssertEqual(after.setup, 0)
+        XCTAssertEqual(desktop.askedLaunchServices, 1, "only once, when the alert took the keyboard")
+    }
+
+    @MainActor
+    func testAnOrdinaryAppPassesTheKeyboardBackWithoutLaunchServices() async {
+        let desktop = Desktop()
+        let after = await runChecks(on: desktop, thief: "Xcode test host")
+        XCTAssertEqual(after.measured, 45)
+        XCTAssertEqual(desktop.askedLaunchServices, 0, "activate(from:) is enough, no reopen event")
+    }
+
     /// ⌥⌘S, ⌥⌘R, ⌘→ and ⌘[ live only in the menu bar, and SwiftUI's menu bar items ignore a key
     /// made with `NSEvent.keyEvent`: in screenshot mode none of them ever did anything (#677). The
     /// probe's keys are made as the keyboard's are, from a Core Graphics event, on the key that

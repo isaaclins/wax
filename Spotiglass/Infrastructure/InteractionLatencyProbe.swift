@@ -1369,11 +1369,9 @@ final class InteractionLatencyProbe {
 
         if await waitUntil(timeout: 90, { $0.isReady }) {
             // Keys reach the window and the menu bar only while the app is active. Launched from a
-            // script it may start behind another app, and a polite activate() can be turned down.
-            NSApp.activate(ignoringOtherApps: true)
+            // script it may start behind another app, and a polite activate() is turned down (#1240).
             ensureWindowSize()
-            window?.makeKeyAndOrderFront(nil)
-            await waitUntil(timeout: 5) { _ in NSApp.isActive }
+            await takeKeyboardBack()
             // The launch script places the window and the library finishes loading its artwork.
             try? await Task.sleep(for: .seconds(6))  // try?: only cancelled when the app quits
             let only = Set(
@@ -1573,19 +1571,68 @@ final class InteractionLatencyProbe {
     private func resetBetweenSteps(keepPalette: Bool) async {
         for other in NSApp.windows where Self.isSettingsWindow(other) && other.isVisible { other.close() }
         // Another app (a test run's window on a shared Mac) can take the keyboard between tries;
-        // keys would go nowhere then. macOS turns a polite activate() down while another app is in
-        // front, and every try then ran with no key window (#1195).
-        if !NSApp.isActive || NSApp.keyWindow == nil {
-            NSApp.activate(ignoringOtherApps: true)
-            window?.makeKeyAndOrderFront(nil)
-            await waitUntil(timeout: 1) { _ in NSApp.isActive && NSApp.keyWindow != nil }
-        }
+        // keys would go nowhere then (#1195, #1240).
+        await takeKeyboardBack()
         if NSApp.keyWindow !== window, !(keepPalette && palette.isPresented) {
             window?.makeKeyAndOrderFront(nil)
         }
         if !keepPalette, palette.isPresented {
             press(.escape)
             await waitUntil { !$0.palette.isPresented }
+        }
+    }
+
+    /// Makes the app active with its main window key, when another app took the keyboard (#1240).
+    private func takeKeyboardBack() async {
+        guard !NSApp.isActive || NSApp.keyWindow == nil else { return }
+        let window = window
+        let reclaim = KeyboardReclaim(
+            isActive: { NSApp.isActive && NSApp.keyWindow != nil },
+            activateFromFront: {
+                window?.makeKeyAndOrderFront(nil)
+                guard let front = NSWorkspace.shared.frontmostApplication, front != .current else {
+                    NSApp.activate()
+                    return
+                }
+                NSRunningApplication.current.activate(from: front, options: [])
+            },
+            activateThroughLaunchServices: {
+                let configuration = NSWorkspace.OpenConfiguration()
+                configuration.activates = true
+                NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration)
+                window?.makeKeyAndOrderFront(nil)
+            },
+            wait: { [self] seconds, condition in await waitUntil(timeout: seconds) { _ in condition() } }
+        )
+        await reclaim.run()
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// How the probe gets the keyboard back after another app took it (#1240). The probe used to
+    /// ask with `activate(ignoringOtherApps:)`, which macOS 26 turns down while a system alert
+    /// (UserNotificationCenter: a "would like to access" prompt, an "is damaged" warning) is in
+    /// front, so the app stayed inactive for as long as the alert stayed and 37 checks failed as
+    /// setup failures. Tried on a Mac: activation passed on from the app in front
+    /// (`activate(from:)`) works when that is an ordinary app, and LaunchServices opening the
+    /// running app with `activates` works in front of both. The second is the fallback for the
+    /// first, which spares the app a reopen event in the common case.
+    struct KeyboardReclaim {
+        /// The app is active and one of its windows is key.
+        var isActive: @MainActor () -> Bool
+        var activateFromFront: @MainActor () -> Void
+        var activateThroughLaunchServices: @MainActor () -> Void
+        /// Waits, untimed, until the condition holds or `seconds` passed; whether it held.
+        var wait: @MainActor (_ seconds: Double, _ condition: @escaping @MainActor () -> Bool) async -> Bool
+
+        /// Whether the app has the keyboard afterwards.
+        @MainActor
+        @discardableResult
+        func run() async -> Bool {
+            if isActive() { return true }
+            activateFromFront()
+            if await wait(1, isActive) { return true }
+            activateThroughLaunchServices()
+            return await wait(3, isActive)
         }
     }
 

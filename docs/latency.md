@@ -80,9 +80,12 @@ stalls for a frame; a try that never showed within 3 s counts as the slowest. Th
 quiet Mac: with builds or tests running next to it, times rise.
 
 Another app on the same desktop (a test run's window) can take the keyboard in the middle of a run.
-Before each try the app takes its window back; a try it had no key window for, before or when it
-timed out, is done again, since its input went to the other app. When that happens as often as
-there are tries (at least three times), the check fails as `SETUP` ("the app had no key window"), never as `SLOW` (#1195).
+Before each try the app takes its window back: it asks the app in front to pass activation on
+(`activate(from:)`), and if that doesn't take, has LaunchServices open it. In front of a system
+alert (a "would like to access" prompt), macOS turns down everything but LaunchServices (#1240).
+A try it had no key window for, before or when it timed out, is done again, since its input went
+to the other app. When that happens as often as there are tries (at least three times), the check
+fails as `SETUP` ("the app had no key window"), never as `SLOW` (#1195).
 
 Interactions that are over 50 ms on a Mac today (a `.frames` one: over one display refresh) are listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json), with the issue that fixes
