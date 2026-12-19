@@ -363,9 +363,13 @@ private struct PendingHotkeyConflict: Equatable {
 
 /// The search field over the shortcut list. AppKit's own, so it looks, clears
 /// and handles Esc like every other search field on the Mac.
-private struct CommandSearchField: NSViewRepresentable {
+/// The command search on Settings' Keyboard page. AppKit draws it and ignores SwiftUI's
+/// font, so its text and prompt get the picked font set on the field itself; with System it
+/// keeps the font it always had (#1206).
+struct CommandSearchField: NSViewRepresentable {
     @Binding var text: String
     let prompt: String
+    @Environment(\.waxTypeface) private var typeface
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text)
@@ -381,6 +385,7 @@ private struct CommandSearchField: NSViewRepresentable {
         field.sendsSearchStringImmediately = true
         field.placeholderString = prompt
         field.setAccessibilityLabel(prompt)
+        context.coordinator.systemFont = field.font
         return field
     }
 
@@ -391,11 +396,18 @@ private struct CommandSearchField: NSViewRepresentable {
         }
         field.placeholderString = prompt
         field.setAccessibilityLabel(prompt)
+        let systemFont = context.coordinator.systemFont
+        let font =
+            typeface == .standard
+            ? systemFont : typeface.nsFont(size: systemFont?.pointSize ?? NSFont.systemFontSize)
+        if field.font != font { field.font = font }
     }
 
     @MainActor
     final class Coordinator: NSObject, NSSearchFieldDelegate {
         var text: Binding<String>
+        /// The font AppKit gave the field, used again whenever the pick is System.
+        var systemFont: NSFont?
 
         init(text: Binding<String>) {
             self.text = text

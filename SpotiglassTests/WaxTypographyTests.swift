@@ -215,6 +215,34 @@ final class WaxTypographyTests: XCTestCase {
         XCTAssertEqual(control.font, original.font)
     }
 
+    /// The Keyboard page's command search is an AppKit field, which ignores SwiftUI's font: its
+    /// text and prompt take the pick on the field itself, and System gives back AppKit's font.
+    func testKeyboardCommandSearchFollowsThePick() throws {
+        let store = try ViewTestHost.makeSettingsStore()
+        var text = ""
+        let search = Self.host(
+            CommandSearchField(text: Binding(get: { text }, set: { text = $0 }), prompt: "Search commands")
+                .frame(width: 240), store)
+        let field = try XCTUnwrap(Self.firstSearchField(in: search.view))
+        let original = try XCTUnwrap(field.font)
+        XCTAssertEqual(original, NSSearchField().font, "with System it is AppKit's own field")
+
+        Self.pick(.mono, in: store, search)
+        XCTAssertTrue(field.font?.isFixedPitch ?? false, "the field's text and prompt are in the monospaced face")
+        XCTAssertEqual(field.font?.pointSize, original.pointSize)
+
+        Self.pick(.system, in: store, search)
+        XCTAssertEqual(field.font, original)
+    }
+
+    private static func firstSearchField(in view: NSView) -> NSSearchField? {
+        if let field = view as? NSSearchField { return field }
+        for subview in view.subviews {
+            if let field = firstSearchField(in: subview) { return field }
+        }
+        return nil
+    }
+
     // MARK: - Hosting
 
     /// Records the typeface a hosted view last drew from: the signal that a switch has reached
