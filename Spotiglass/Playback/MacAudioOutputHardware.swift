@@ -407,8 +407,9 @@ final class AudioOutputTrace: @unchecked Sendable {
 /// Core Audio's block listeners don't come off when added from Swift: `AudioObjectRemovePropertyListenerBlock` returns
 /// `noErr` and the block keeps being called (measured on macOS 26, also when the very same stored block is passed to
 /// both calls; #1253), so every listener the app "removed" lived on. The function listener API matches by function and
-/// client data, and its removal works. On top, `remove()` takes the listener out of ``Registry`` first: a notification
-/// Core Audio had already sent never reaches `onChange` after it.
+/// client data, and its removal works. On top, `remove()` takes the listener out of ``Registry`` first and waits for a
+/// call of `onChange` that is running on another thread: a notification Core Audio had already sent never reaches
+/// `onChange` after it.
 final class CoreAudioPropertyListener {
     /// What `AudioObjectAddPropertyListener` returned: anything but `noErr` means `onChange` is never called.
     let status: OSStatus
@@ -433,11 +434,13 @@ final class CoreAudioPropertyListener {
 
     deinit { remove() }
 
-    /// Stops the listener. No call reaches `onChange` once this returns, also one Core Audio had already sent.
-    /// Later calls do nothing and return `noErr`.
+    /// Stops the listener. No call reaches `onChange` once this returns, also one Core Audio had already sent, from
+    /// whatever thread it is called: a call already running on another thread is waited for. Called from inside
+    /// `onChange` itself, it returns at once. Later calls do nothing and return `noErr`.
     @discardableResult
     func remove() -> OSStatus {
-        guard Registry.shared.remove(key) else { return noErr }
+        guard let entry = Registry.shared.remove(key) else { return noErr }
+        entry.cancel()
         var address = address
         return AudioObjectRemovePropertyListener(object, &address, Self.proc, Self.clientData(key))
     }
@@ -455,10 +458,7 @@ final class CoreAudioPropertyListener {
     /// What a Core Audio notification for `key` does: calls `onChange` on its queue, unless it was removed by then.
     static func deliver(_ key: UInt) {
         guard let entry = Registry.shared.entry(key) else { return }
-        entry.queue.async {
-            guard Registry.shared.entry(key) != nil else { return }
-            entry.onChange()
-        }
+        entry.queue.async { entry.run() }
     }
 
     /// Delivers a notification as Core Audio would. For tests.
@@ -469,9 +469,32 @@ final class CoreAudioPropertyListener {
 
     /// The listeners that are on, by key. Core Audio calls ``proc`` on its own thread.
     final class Registry: @unchecked Sendable {
-        struct Entry {
+        /// One listener's closure. Its check for a removal and its call of `onChange` happen under one lock that
+        /// `cancel()` takes too, so a removal on another thread can't slip in between them (#1253).
+        final class Entry: @unchecked Sendable {
             let queue: DispatchQueue
-            let onChange: () -> Void
+            private let onChange: () -> Void
+            /// Recursive: `onChange` may remove its own listener.
+            private let lock = NSRecursiveLock()
+            private var cancelled = false
+
+            init(queue: DispatchQueue, onChange: @escaping () -> Void) {
+                self.queue = queue
+                self.onChange = onChange
+            }
+
+            /// Calls `onChange`, unless the listener was removed.
+            func run() {
+                lock.withLock {
+                    guard !cancelled else { return }
+                    onChange()
+                }
+            }
+
+            /// No `run()` calls `onChange` once this returns; one that is calling it is waited for.
+            func cancel() {
+                lock.withLock { cancelled = true }
+            }
         }
 
         static let shared = Registry()
@@ -487,10 +510,10 @@ final class CoreAudioPropertyListener {
             }
         }
 
-        /// Whether `key` was on.
+        /// The entry `key` had, if it was on.
         @discardableResult
-        func remove(_ key: UInt) -> Bool {
-            lock.withLock { entries.removeValue(forKey: key) != nil }
+        func remove(_ key: UInt) -> Entry? {
+            lock.withLock { entries.removeValue(forKey: key) }
         }
 
         func entry(_ key: UInt) -> Entry? {

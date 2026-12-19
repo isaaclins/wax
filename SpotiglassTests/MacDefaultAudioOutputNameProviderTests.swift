@@ -78,6 +78,14 @@ final class MacDefaultAudioOutputNameProviderTests: XCTestCase {
             for expectation in ready { expectation.fulfill() }
         }
 
+        /// What happened, in order, from any thread.
+        final class Log: @unchecked Sendable {
+            private let lock = NSLock()
+            private var list: [String] = []
+            var entries: [String] { lock.withLock { list } }
+            func append(_ entry: String) { lock.withLock { list.append(entry) } }
+        }
+
         func reaching(_ target: Int, in test: XCTestCase) -> XCTestExpectation {
             let reached = test.expectation(description: "\(target) calls")
             let now = lock.withLock {
@@ -168,6 +176,67 @@ final class MacDefaultAudioOutputNameProviderTests: XCTestCase {
 
         XCTAssertEqual(calls.value, 0)
         XCTAssertEqual(listener.remove(), noErr, "removing twice does nothing")
+    }
+
+    /// A removal on another thread while a notification is calling the closure waits for that call to end, so no
+    /// part of a call runs after `remove()` returned.
+    func testARemovalOnAnotherThreadWaitsForTheCallThatIsRunning() {
+        let queue = DispatchQueue(label: "wax-default-output-test")
+        let order = Calls.Log()
+        let started = DispatchSemaphore(value: 0)
+        let gate = DispatchSemaphore(value: 0)
+        let listener = CoreAudioPropertyListener(object: system, selector: mute, queue: queue) {
+            order.append("call started")
+            started.signal()
+            gate.wait()
+            order.append("call ended")
+        }
+        XCTAssertEqual(listener.status, noErr)
+
+        listener.simulateNotification()
+        started.wait()
+        let removed = expectation(description: "remove() returned")
+        DispatchQueue.global().async {
+            XCTAssertEqual(listener.remove(), noErr)
+            order.append("removed")
+            removed.fulfill()
+        }
+        // While the call runs, remove() must not return. Without the wait it would return at once.
+        let tooEarly = expectation(description: "remove() returned while the call was still running")
+        tooEarly.isInverted = true
+        DispatchQueue.global().async {
+            while !order.entries.contains("call ended") {
+                if order.entries.contains("removed") { return tooEarly.fulfill() }
+                usleep(1000)
+            }
+        }
+        wait(for: [tooEarly], timeout: 0.2)
+        gate.signal()
+        wait(for: [removed], timeout: mustHappenTimeout)
+
+        listener.simulateNotification()
+        queue.sync {}
+        XCTAssertEqual(order.entries, ["call started", "call ended", "removed"])
+    }
+
+    /// The closure may remove its own listener: the removal returns at once instead of waiting for itself.
+    func testTheClosureCanRemoveItsOwnListener() {
+        let queue = DispatchQueue(label: "wax-default-output-test")
+        let calls = Calls()
+        var listener: CoreAudioPropertyListener?
+        listener = CoreAudioPropertyListener(object: system, selector: mute, queue: queue) {
+            calls.record()
+            XCTAssertEqual(listener?.remove(), noErr)
+        }
+        XCTAssertEqual(listener?.status, noErr)
+
+        listener?.simulateNotification()
+        queue.sync {}
+        listener?.simulateNotification()
+        queue.sync {}
+
+        XCTAssertEqual(calls.value, 1)
+        listener = nil
     }
 
     /// A listener that goes away with its owner stops too: the app's listeners live in objects that come and go.
