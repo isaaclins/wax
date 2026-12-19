@@ -1,13 +1,12 @@
 # CI and releases
 
 > **As of v0.2.0, real releases are cut locally** via `./scripts/sparkle-release.sh`,
-> not from CI. The script embeds `SpotiglassEQDriver.driver`, signs the nested
+> not from CI. The script signs the nested
 > privileged helper and every shipped bundle with the maintainer's Developer ID
 > Application identity, submits the app
 > and disk image for notarization, and staples Apple's tickets. CI has neither the
-> signing identity nor the notary profile, and `coreaudiod` on macOS 26 rejects
-> ad-hoc-signed HAL plugins. A CI-published Sparkle update would therefore ship a
-> broken EQ and fail Gatekeeper. The workflow only produces a preview artifact.
+> signing identity nor the notary profile, so a CI-published Sparkle update would
+> fail Gatekeeper. The workflow only produces a preview artifact.
 
 ## Continuous integration
 
@@ -110,7 +109,7 @@ The app checks the feed by itself every 4 hours (`SUScheduledCheckInterval` = 14
    ```sh
    ./scripts/sparkle-release.sh 0.5.0 7 build/release-notes.txt
    ```
-6. The script builds and embeds the EQ driver, signs the privileged helper and
+6. The script signs the privileged helper and
    other nested code from the inside out, notarizes and staples the app, creates
    and notarizes the disk image,
    signs the Sparkle archive with EdDSA, regenerates `docs/appcast.xml`, and bumps

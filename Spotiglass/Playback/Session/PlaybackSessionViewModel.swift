@@ -347,9 +347,6 @@ final class PlaybackSessionViewModel: ObservableObject {
     /// The music service's player. Everything the session sends or reads goes through it.
     let provider: any MusicPlaybackProvider
     let macAudioOutput: MacDefaultAudioOutputProviding
-    /// Shared EQ route state used to keep system-output selections inside the
-    /// equalizer instead of bypassing its virtual device.
-    let equalizerEngine: AudioEqualizerEngine?
     /// Backing store for the persisted playback volume. Production uses
     /// `.standard`; tests inject an ephemeral suite so a test run cannot
     /// overwrite the real user's stored volume.
@@ -834,7 +831,6 @@ final class PlaybackSessionViewModel: ObservableObject {
     init(
         provider: any MusicPlaybackProvider,
         macAudioOutput: MacDefaultAudioOutputProviding = MacDefaultAudioOutputNameProvider(),
-        equalizerEngine: AudioEqualizerEngine? = nil,
         defaults: UserDefaults = .standard,
         clock: any PlaybackClock = ContinuousClock(),
         pendingShuffleTimeout: Duration = .seconds(2),
@@ -866,7 +862,6 @@ final class PlaybackSessionViewModel: ObservableObject {
     ) {
         self.provider = provider
         self.macAudioOutput = macAudioOutput
-        self.equalizerEngine = equalizerEngine
         self.defaults = defaults
         self.clock = clock
         self.pendingShuffleTimeout = pendingShuffleTimeout

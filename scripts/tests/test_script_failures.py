@@ -104,9 +104,6 @@ class ReleaseTempFolders(Scratch):
         project.mkdir()
         (project / 'project.pbxproj').write_text(
             '\t\t\t\tCURRENT_PROJECT_VERSION = 5;\n\t\t\t\tMARKETING_VERSION = 1.0.0;\n')
-        driver = self.checkout / 'SpotiglassEQDriver'
-        driver.mkdir()
-        (driver / 'build-driver.sh').write_text('mkdir -p ../build/SpotiglassEQDriver.driver/Contents\n')
         tools = self.checkout / 'build/dmg-tools/bin'
         tools.mkdir(parents=True)
         write_tool(tools, 'python', 'exit 0')

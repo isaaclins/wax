@@ -272,41 +272,17 @@ final class AudioOutputTraceTests: XCTestCase {
         XCTAssertEqual(AudioOutputTrace.publicName("Isaac\u{2019}s HomePod", transport: "airplay"), "airplay device")
         XCTAssertEqual(
             AudioOutputTrace.publicName("MacBook Pro Speakers", transport: "built-in"), "MacBook Pro Speakers")
-        XCTAssertEqual(AudioOutputTrace.describe(uid: "00-11-22-33-44-55:output"), "a device that is gone")
     }
 
-    func testARealDevicesUIDIsDescribedByItsIDNotItsUID() throws {
-        guard let id = MacAudioOutputHardware.defaultOutputDeviceID() else { throw XCTSkip("no output device") }
-        var uid: Unmanaged<CFString>?
-        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyDeviceUID,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &uid) == noErr,
-            let uidString = uid?.takeRetainedValue() as String?
-        else { throw XCTSkip("no UID") }
-        let line = AudioOutputTrace.describe(uid: uidString)
-        XCTAssertTrue(line.contains(", \(id)) "), line)
-        XCTAssertFalse(line.contains(uidString), line)
-    }
-
-    func testTheEqualizerRouteIsDescribedWithoutItsMessage() {
-        let target = { (uid: String) in
-            uid == "AA-BB-CC-DD-EE-FF:output" ? "bluetooth device (bluetooth, 91) 48000 Hz" : "?"
-        }
-        XCTAssertEqual(EqualizerRouteState.disabled.logDescription(target: target), "off")
-        XCTAssertEqual(
-            EqualizerRouteState.starting(targetUID: nil).logDescription(target: target), "starting(target none)")
-        let live = EqualizerRouteState.live(targetUID: "AA-BB-CC-DD-EE-FF:output", error: nil).logDescription(
-            target: target)
-        XCTAssertEqual(live, "live(target bluetooth device (bluetooth, 91) 48000 Hz)")
-        XCTAssertFalse(live.contains("AA-BB"))
-        XCTAssertEqual(
-            EqualizerRouteState.failed(error: nil, isEngaged: true).logDescription(target: target),
-            "failed(still engaged)")
-        XCTAssertEqual(
-            EqualizerRouteState.failed(error: nil, isEngaged: false).logDescription(target: target), "failed(released)")
+    func testTheEqualizerStateIsDescribedWithoutItsMessage() {
+        let shown = ErrorReporting.report(
+            nil, while: "testing the equalizer log", in: .playback,
+            showing: ErrorMessage(message: "Wax plays without it."))
+        XCTAssertEqual(EqualizerState.off.logDescription, "off")
+        XCTAssertEqual(EqualizerState.needsPermission.logDescription, "waiting to ask")
+        XCTAssertEqual(EqualizerState.asking.logDescription, "asking")
+        XCTAssertEqual(EqualizerState.denied.logDescription, "not allowed")
+        XCTAssertEqual(EqualizerState.live.logDescription, "live")
+        XCTAssertEqual(EqualizerState.failed(shown).logDescription, "failed")
     }
 }

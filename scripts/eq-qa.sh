@@ -3,9 +3,9 @@
 #
 # Usage: scripts/eq-qa.sh
 #
-# Walks the tester through the success-criterion-5 checklist:
-#   authorization + install → enable → device-visible → route → toggle each preset →
-#   save+reload "MyTest" → delete → disable → default-restored
+# Walks the tester through the equalizer checklist (#1223):
+#   the one question → Don't Allow → allowed in System Settings → only Wax's sound →
+#   toggle each preset → save+reload "MyTest" → delete → disable → update from the driver
 #
 # At each step the script prints a "do X, then press y or n" prompt and
 # appends the result + timestamp + a screenshot-prompt to build/qa/manual-qa.log.
@@ -14,8 +14,6 @@ set -eu
 
 LOG_DIR="build/qa"
 LOG_FILE="$LOG_DIR/manual-qa-$(date +%Y%m%d-%H%M%S).log"
-HAL_DIR="/Library/Audio/Plug-Ins/HAL"
-DRIVER_NAME="SpotiglassEQDriver.driver"
 
 mkdir -p "$LOG_DIR"
 
@@ -45,37 +43,35 @@ prompt() {
 failures=0
 
 log "BEGIN  Wax EQ manual QA"
-log "HAL dir: $HAL_DIR"
-log "Looking for: $DRIVER_NAME"
 
-# 1. authorization + install
-prompt "authorization + install" \
-  "Launch Spotiglass. Open Settings → Equalizer and toggle 'Enable Equalizer'. \
-macOS should show its standard authorization prompt once. After approval, the \
-helper should copy SpotiglassEQDriver.driver into /Library/Audio/Plug-Ins/HAL/. \
-Check: \`ls /Library/Audio/Plug-Ins/HAL\` shows the driver, and the pane never \
-shows Terminal instructions or a repair button." \
-  "Settings → Equalizer pane with toggle ON and the macOS authorization dialog"
+# 1. the one question
+prompt "question" \
+  "Run: tccutil reset AudioCapture com.isaaclins.spotiglass, then launch Wax. \
+Nothing is asked at launch. Open Settings → Equalizer and turn on 'Enable Equalizer'. \
+macOS asks once whether Wax may record this computer's audio, with Wax's sentence \
+under it. Nothing asks for the microphone, an admin password or Login Items." \
+  "The macOS question over Settings → Equalizer"
 
-# 2. coreaudiod activation
-prompt "coreaudiod restart" \
-  "The helper should restart coreaudiod after the copy. Do not run a command or \
-log out and back in. The virtual device should appear after the app waits for \
-CoreAudio to re-enumerate it." \
+# 2. Don't Allow
+prompt "dont-allow" \
+  "Answer 'Don't Allow'. The pane says Wax isn't allowed and offers 'Open System \
+Settings'. The button opens Privacy & Security → Screen & System Audio Recording, \
+with Wax under 'System Audio Recording Only'." \
+  "The pane after Don't Allow"
+
+# 3. allowed later
+prompt "allowed-in-settings" \
+  "Turn Wax on in that list and go back to Wax. Without touching the switch, the \
+pane shows 'Live' within a few seconds." \
   ""
 
-# 3. enable + device-visible
-prompt "device-visible" \
-  "Run: system_profiler SPAudioDataType | grep -A2 'Wax EQ' \
-The device should appear. Also visible in System Settings → Sound → Output." \
-  "System Settings → Sound → Output listing Wax EQ"
-
-# 4. default-output is Wax EQ
-prompt "default-route" \
-  "In System Settings → Sound → Output, confirm the default output device is \
-now 'Wax EQ'. Spotify Web Playback SDK audio should already be routed \
-to it." \
-  "Sound → Output highlight on Wax EQ"
+# 4. only Wax's sound, output unchanged
+prompt "only-wax" \
+  "Play a song in Wax and something in another app (Music, a video in a browser). \
+Pick 'Bass Boost': only Wax's music changes. System Settings → Sound → Output \
+still shows the device you had; no 'Wax EQ' is listed and no other app's sound \
+dropped." \
+  ""
 
 # 5. preset toggle (each of the 7 built-ins)
 for preset in "Flat" "Bass Boost" "Vocal" "Treble Boost" "Acoustic" "Electronic" "Loudness"; do
@@ -106,25 +102,19 @@ prompt "delete-preset" \
 from the picker and from settings.json." \
   ""
 
-# 9. disable (route restored)
-prompt "disable-route" \
-  "Toggle 'Enable Equalizer' OFF. The default output device should switch \
-back to whatever it was before you enabled the EQ. Run \
-\`system_profiler SPAudioDataType | grep -i default\` to confirm." \
+# 9. disable
+prompt "disable" \
+  "Turn 'Enable Equalizer' off while a song plays. The song keeps playing, now \
+without the curve, on the same output." \
   ""
 
-# 10. silent upgrade + repair
-prompt "silent upgrade + repair" \
-  "Use a signed build with an older installed driver, then enable Equalizer \
-with a newer bundled driver. Also repeat with a damaged installed bundle. The \
-helper should replace it without another authorization prompt, Terminal \
-instructions, or a repair button." \
-  ""
-
-# 11. default restored after disable
-prompt "default-restored" \
-  "In System Settings → Sound → Output, confirm the default output device \
-is back to the original (whatever you used before step 1)." \
+# 10. update from the driver
+prompt "update-from-driver" \
+  "On a Mac where an older Wax installed the driver (Wax EQ in Sound → Output, \
+Wax in Login Items), update to this build and launch it. Without any question, \
+'Wax EQ' disappears from Sound → Output, the sound plays on the device it played \
+on before, Wax leaves Login Items, and /Library/Audio/Plug-Ins/HAL has no \
+SpotiglassEQDriver.driver. Sound drops once for a moment while macOS reloads." \
   ""
 
 echo

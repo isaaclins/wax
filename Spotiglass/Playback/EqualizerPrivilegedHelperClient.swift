@@ -1,31 +1,29 @@
 import Foundation
 import ServiceManagement
 
-protocol EqualizerDriverInstalling {
-    func installDriver(sourceURL: URL, destinationURL: URL) throws
+/// What removing the old equalizer driver needs from its root helper (#1223).
+protocol LegacyEqualizerHelper {
+    /// The helper is registered with launchd (approved or not).
+    var isRegistered: Bool { get }
+    /// The user approved it in Login Items, so it runs without asking anything.
+    var isApproved: Bool { get }
     /// Deletes the installed driver and makes Core Audio drop its device (#606).
-    func removeDriver(destinationURL: URL) throws
+    func removeDriver() throws
+    func unregister() throws
 }
 
 @objc protocol EqualizerPrivilegedHelperProtocol {
-    func installDriver(
-        from sourcePath: String,
-        to destinationPath: String,
-        withReply reply: @escaping (NSDictionary) -> Void
-    )
-
     func removeDriver(
         at destinationPath: String,
         withReply reply: @escaping (NSDictionary) -> Void
     )
 }
 
-/// Registers and talks to the root LaunchDaemon that owns the system HAL path.
-/// The app only sends paths inside its own signed bundle; the helper validates
-/// those paths again before it performs any privileged filesystem operation.
-final class EqualizerPrivilegedHelperClient: @unchecked Sendable, EqualizerDriverInstalling {
+/// Talks to the root LaunchDaemon that releases before #1223 registered to install the equalizer
+/// driver. The app keeps it only to remove that driver once, then unregisters it. It never
+/// registers it: that would ask the user for Login Items again.
+final class EqualizerPrivilegedHelperClient: @unchecked Sendable, LegacyEqualizerHelper {
     private let bundle: Bundle
-    private let fileManager: FileManager
     private let injectedService: SMAppService?
 
     /// A fresh `SMAppService` per use: an instance kept since launch went on
@@ -38,43 +36,43 @@ final class EqualizerPrivilegedHelperClient: @unchecked Sendable, EqualizerDrive
 
     init(
         bundle: Bundle = .main,
-        fileManager: FileManager = .default,
         service: SMAppService? = nil
     ) {
         self.bundle = bundle
-        self.fileManager = fileManager
         self.injectedService = service
     }
 
-    func installDriver(sourceURL: URL, destinationURL: URL) throws {
-        let source = sourceURL.standardizedFileURL
-        let destination = destinationURL.standardizedFileURL
-        guard isBundledDriverURL(source), destination == installedDriverURL else {
-            throw EqualizerDriverInstallError.invalidRequest
-        }
-
-        try performWithHelper { proxy, reply in
-            proxy.installDriver(from: source.path, to: destination.path, withReply: reply)
+    var isRegistered: Bool {
+        switch service.status {
+        case .enabled, .requiresApproval: true
+        default: false
         }
     }
 
-    func removeDriver(destinationURL: URL) throws {
-        let destination = destinationURL.standardizedFileURL
-        guard destination == installedDriverURL else {
-            throw EqualizerDriverInstallError.invalidRequest
-        }
+    var isApproved: Bool { service.status == .enabled }
+
+    func removeDriver() throws {
+        let destination = EqualizerPrivilegedHelperIdentity.systemHALDirectory
+            .appendingPathComponent(EqualizerPrivilegedHelperIdentity.driverBundleName, isDirectory: true)
         try performWithHelper { proxy, reply in
             proxy.removeDriver(at: destination.path, withReply: reply)
         }
     }
 
-    /// Registers the helper if needed, sends one request and, when a helper from another
-    /// build could not answer it, registers this build's helper and sends it once more.
+    func unregister() throws {
+        do {
+            try service.unregister()
+        } catch {
+            throw EqualizerDriverInstallError.unregistrationFailed(status: (error as NSError).code)
+        }
+    }
+
+    /// Sends one request to the approved helper and, when a helper from another build could not
+    /// answer it, registers this build's helper and sends it once more.
     private func performWithHelper(
         _ send: (EqualizerPrivilegedHelperProtocol, @escaping (NSDictionary) -> Void) -> Void
     ) throws {
-        try ensureRegistered()
-        try awaitEnabledService()
+        guard isApproved else { throw EqualizerDriverInstallError.approvalRequired }
         do {
             try sendRequest(send)
         } catch let error as EqualizerDriverInstallError {
@@ -87,114 +85,30 @@ final class EqualizerPrivilegedHelperClient: @unchecked Sendable, EqualizerDrive
                 Self.shouldReRegister(
                     after: error,
                     helperIsThisBuild: helperVersionMarkerMatches(),
-                    isEnabled: service.status == .enabled
+                    isEnabled: isApproved
                 )
             else { throw error }
-            try reRegister()
+            try unregister()
+            do {
+                try service.register()
+            } catch {
+                throw EqualizerDriverInstallError.registrationFailed(status: (error as NSError).code)
+            }
             try awaitEnabledService()
             try sendRequest(send)
         }
-        writeHelperVersionMarker()
     }
 
-    private var installedDriverURL: URL {
-        EqualizerPrivilegedHelperIdentity.systemHALDirectory
-            .appendingPathComponent(EqualizerPrivilegedHelperIdentity.driverBundleName, isDirectory: true)
-    }
-
-    private func isBundledDriverURL(_ sourceURL: URL) -> Bool {
-        let bundleURL = bundle.bundleURL.standardizedFileURL
-        let candidates = [
-            bundleURL
-                .appendingPathComponent(EqualizerPrivilegedHelperIdentity.driverRelativePath, isDirectory: true)
-                .appendingPathComponent(EqualizerPrivilegedHelperIdentity.driverBundleName, isDirectory: true),
-            bundleURL
-                .appendingPathComponent(EqualizerPrivilegedHelperIdentity.resourceDriverRelativePath, isDirectory: true)
-                .appendingPathComponent(EqualizerPrivilegedHelperIdentity.driverBundleName, isDirectory: true),
-        ]
-        return candidates.contains(sourceURL)
-    }
-
-    private func ensureRegistered() throws {
-        switch service.status {
-        // An approved registration is left alone. Re-registering an enabled
-        // daemon means unregister plus register, and the register half needs
-        // the user's approval again, so doing it speculatively (on a version
-        // marker that is only written after a successful install) left the
-        // first enable stuck in a loop it could never leave. A stale helper is
-        // detected from the failed request instead, where it is real.
-        case .enabled:
-            return
-        // A daemon that has never been registered reports `.notFound`, not
-        // `.notRegistered`, so treating it as fatal meant the very first enable
-        // could never install anything. Registration itself reports the real
-        // reason if the plist genuinely cannot be used.
-        case .notRegistered, .requiresApproval, .notFound:
-            try register()
-        @unknown default:
-            throw EqualizerDriverInstallError.registrationFailed(status: service.status.rawValue)
-        }
-    }
-
-    /// `register()` returns before launchd has the daemon up, and a service
-    /// still waiting on the user's approval never comes up at all. Connecting
-    /// in either state fails in a way indistinguishable from a broken helper,
-    /// which previously drove a pointless re-registration.
+    /// `register()` returns before launchd has the daemon up.
     private func awaitEnabledService(timeout: TimeInterval = 5) throws {
         let deadline = Date().addingTimeInterval(timeout)
         while service.status != .enabled, Date() < deadline {
-            // Waiting cannot resolve this one. A service parked on the user's
-            // approval stays there until somebody acts in Login Items, so
-            // sitting out the timeout only delays the same answer.
-            if service.status == .requiresApproval {
-                throw EqualizerDriverInstallError.approvalRequired
-            }
+            if service.status == .requiresApproval { throw EqualizerDriverInstallError.approvalRequired }
             Thread.sleep(forTimeInterval: 0.1)
         }
-        switch service.status {
-        case .enabled:
-            return
-        case .requiresApproval:
-            throw EqualizerDriverInstallError.approvalRequired
-        default:
+        guard service.status == .enabled else {
             throw EqualizerDriverInstallError.registrationFailed(status: service.status.rawValue)
         }
-    }
-
-    private func register() throws {
-        do {
-            try service.register()
-        } catch {
-            // launchd answers EPERM for a background item the user has never
-            // allowed, or has switched off again in Login Items. The app
-            // cannot lift that itself, and reporting it as a generic install
-            // failure hid it completely: install diagnostics deliberately stay
-            // out of the settings pane, so the switch flipped back with
-            // nothing on screen to act on.
-            let status = (error as NSError).code
-            if status == Int(EPERM) || service.status == .requiresApproval {
-                throw EqualizerDriverInstallError.approvalRequired
-            }
-            throw EqualizerDriverInstallError.registrationFailed(status: status)
-        }
-    }
-
-    /// Opens the Login Items pane, the only place a background item can be
-    /// allowed. Exposed so the settings pane can offer the action next to the
-    /// message rather than describing a menu path in prose.
-    static func openBackgroundItemSettings() {
-        SMAppService.openSystemSettingsLoginItems()
-    }
-
-    private func reRegister() throws {
-        do {
-            try service.unregister()
-        } catch {
-            throw EqualizerDriverInstallError.unregistrationFailed(
-                status: (error as NSError).code
-            )
-        }
-        try register()
     }
 
     /// Whether a failed request is worth a fresh helper: only when the running helper is
@@ -216,8 +130,7 @@ final class EqualizerPrivilegedHelperClient: @unchecked Sendable, EqualizerDrive
         case .approvalRequired,
             .registrationFailed,
             .unregistrationFailed,
-            .helperOperationFailed,
-            .invalidRequest:
+            .helperOperationFailed:
             return false
         }
     }
@@ -332,57 +245,19 @@ final class EqualizerPrivilegedHelperClient: @unchecked Sendable, EqualizerDrive
         return marker.trimmingCharacters(in: .whitespacesAndNewlines) == expectedVersion
     }
 
-    private func writeHelperVersionMarker() {
-        guard let helperVersion else { return }
-        let markerURL = EqualizerPrivilegedHelperIdentity.helperVersionURL
-        do {
-            try fileManager.createDirectory(
-                at: markerURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            try (helperVersion + "\n").write(
-                to: markerURL,
-                atomically: true,
-                encoding: .utf8
-            )
-        } catch {
-            // The marker only avoids a redundant re-registration after the
-            // next launch. A failed write must not undo a completed install.
-            SpotiglassLog.error(
-                .playback,
-                "Could not record the equalizer helper version: \(SpotiglassLog.describe(error))"
-            )
-        }
-    }
-
     private var helperVersion: String? {
         bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String
     }
 }
 
-struct EqualizerFileDriverInstaller: EqualizerDriverInstalling {
-    let fileManager: FileManager
-
-    func installDriver(sourceURL: URL, destinationURL: URL) throws {
-        let parent = destinationURL.deletingLastPathComponent()
-        try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
-
-        let temporaryURL = parent.appendingPathComponent(
-            ".\(destinationURL.lastPathComponent).install-\(UUID().uuidString)",
-            isDirectory: true
-        )
-        defer { try? fileManager.removeItem(at: temporaryURL) }
-
-        try fileManager.copyItem(at: sourceURL, to: temporaryURL)
-        if fileManager.fileExists(atPath: destinationURL.path) {
-            try fileManager.removeItem(at: destinationURL)
-        }
-        try fileManager.moveItem(at: temporaryURL, to: destinationURL)
-    }
-
-    func removeDriver(destinationURL: URL) throws {
-        if fileManager.fileExists(atPath: destinationURL.path) {
-            try fileManager.removeItem(at: destinationURL)
-        }
-    }
+enum EqualizerDriverInstallError: Error, Equatable {
+    /// macOS is holding the helper until the user allows Wax to run in
+    /// the background. No amount of retrying changes it.
+    case approvalRequired
+    case registrationFailed(status: Int)
+    case unregistrationFailed(status: Int)
+    case helperUnavailable(message: String)
+    case helperRejected(status: Int, message: String)
+    case helperOperationFailed(status: Int, message: String)
+    case invalidReply
 }

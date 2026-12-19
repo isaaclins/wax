@@ -166,8 +166,8 @@ final class SettingsShellViewsTests: XCTestCase {
             engine: AudioEqualizerEngine()
         )
         let form = try view.inspect().find(ViewType.Form.self)
-        // The last section's footer, under "Remove Equalizer Driver…", carries the trailing inset.
-        let trailingSection = try form.section(5)
+        // The last section's footer, under "Reset to Flat", carries the trailing inset.
+        let trailingSection = try form.section(4)
         let trailingSpacer = try trailingSection.footer().find(ViewType.Color.self)
         let trailingInset = try trailingSpacer.fixedHeight()
 

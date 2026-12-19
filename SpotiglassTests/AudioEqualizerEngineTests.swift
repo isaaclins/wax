@@ -1,0 +1,511 @@
+import AppKit
+import CoreAudio
+import SwiftUI
+import ViewInspector
+import WaxEQTapRendererC
+import XCTest
+
+@testable import Spotiglass
+
+/// The equalizer's flow (#1223) the way it ran on a real Mac: Wax's Apple Music player and Spotify
+/// web view are separate processes macOS holds Wax responsible for, macOS asks once, and the
+/// answer can change later in System Settings. Core Audio and macOS's answer are fakes here; the
+/// real ones are checked in `LiveEqualizerAudioHardwareTests` and on a Mac (see the PR).
+@MainActor
+final class AudioEqualizerEngineTests: XCTestCase {
+    private let waxPID: pid_t = 100
+    private var permission: FakeCapturePermission!
+    private var hardware: FakeEqualizerHardware!
+    private var store: SpotiglassSettingsStore!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        permission = FakeCapturePermission()
+        hardware = FakeEqualizerHardware()
+        // Wax itself, Apple Music's RemotePlayerService for Wax, and Music.app playing on its own.
+        hardware.processList = [
+            .init(object: 10, pid: waxPID), .init(object: 11, pid: 200), .init(object: 12, pid: 300),
+        ]
+        hardware.responsible = [200: waxPID, 300: 300]
+        store = try ViewTestHost.makeSettingsStore()
+    }
+
+    override func tearDown() {
+        ViewTestHost.tearDownAll()
+        super.tearDown()
+    }
+
+    private func makeEngine() -> AudioEqualizerEngine {
+        AudioEqualizerEngine(
+            permission: permission, hardware: hardware, ownPID: waxPID, permissionRecheckInterval: 3600)
+    }
+
+    private func setSwitch(_ on: Bool) throws {
+        try store.mutate { $0.equalizer.enabled = on }
+    }
+
+    private func settle(_ engine: AudioEqualizerEngine) async {
+        // Route work, then what its result starts (a process change, a restart).
+        await engine.settled()
+        await engine.settled()
+    }
+
+    // MARK: - Launch
+
+    func testLaunchWithTheSwitchOnAndAllowedFiltersOnlyWaxsPlayersOnTheCurrentOutput() async throws {
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+
+        XCTAssertEqual(engine.state, .live)
+        XCTAssertEqual(hardware.tappedProcesses, [11], "Wax's player only: not Wax itself, not Music.app")
+        XCTAssertEqual(hardware.aggregateOutputs, ["Speakers"])
+        XCTAssertTrue(hardware.lastTapWasMuted)
+        XCTAssertEqual(permission.requests, 0)
+    }
+
+    func testLaunchWithTheSwitchOnNeverAsks() async throws {
+        // After the update from the driver the switch is still on and macOS hasn't asked.
+        try setSwitch(true)
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+
+        XCTAssertEqual(engine.state, .needsPermission)
+        XCTAssertEqual(permission.requests, 0)
+        XCTAssertTrue(hardware.tappedProcesses.isEmpty)
+
+        // The pane's button asks.
+        engine.askForPermission()
+        XCTAssertEqual(engine.state, .asking)
+        XCTAssertEqual(permission.requests, 1)
+    }
+
+    func testLaunchWithTheSwitchOnAfterDontAllowWaitsForSystemSettings() async throws {
+        try setSwitch(true)
+        permission.current = .denied
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        XCTAssertEqual(engine.state, .denied)
+        XCTAssertEqual(permission.requests, 0)
+    }
+
+    // MARK: - Flipping the switch
+
+    func testTheFirstFlipAsksOnceAndAllowStartsWithoutASecondFlip() async throws {
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        XCTAssertEqual(engine.state, .off)
+
+        try setSwitch(true)
+        XCTAssertEqual(engine.state, .asking)
+        XCTAssertEqual(permission.requests, 1)
+
+        permission.answer(true)
+        await Task.yield()
+        await settle(engine)
+        XCTAssertEqual(engine.state, .live)
+        XCTAssertEqual(hardware.tappedProcesses, [11])
+        XCTAssertEqual(permission.requests, 1)
+    }
+
+    func testDontAllowOffersSystemSettingsAndAllowingThereStartsByItself() async throws {
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        try setSwitch(true)
+        permission.answer(false)
+        await Task.yield()
+        await settle(engine)
+        XCTAssertEqual(engine.state, .denied)
+        XCTAssertTrue(hardware.tappedProcesses.isEmpty)
+
+        engine.openSystemSettings()
+        XCTAssertEqual(permission.settingsOpened, 1)
+
+        // Allowed in System Settings; back in Wax.
+        permission.current = .allowed
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        await settle(engine)
+        XCTAssertEqual(engine.state, .live)
+        XCTAssertEqual(hardware.tappedProcesses, [11])
+    }
+
+    func testTakingThePermissionAwayStopsTheTapSoWaxIsNotLeftSilent() async throws {
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+        XCTAssertTrue(hardware.isRendering)
+
+        permission.current = .denied
+        engine.recheckPermission()
+        await settle(engine)
+        XCTAssertEqual(engine.state, .denied)
+        XCTAssertFalse(hardware.isRendering)
+        XCTAssertEqual(hardware.liveTaps, 0)
+
+        permission.current = .notAsked
+        engine.recheckPermission()
+        XCTAssertEqual(engine.state, .denied, "nothing to do until it is allowed")
+    }
+
+    func testAnAnswerThatArrivesAfterTheSwitchWentOffIsIgnored() async throws {
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        try setSwitch(true)
+        try setSwitch(false)
+        XCTAssertEqual(engine.state, .off)
+        permission.answer(true)
+        await Task.yield()
+        await settle(engine)
+        XCTAssertEqual(engine.state, .off)
+        XCTAssertTrue(hardware.tappedProcesses.isEmpty)
+    }
+
+    func testSwitchingOffPutsTheUnfilteredSoundBack() async throws {
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+
+        try setSwitch(false)
+        await settle(engine)
+        XCTAssertEqual(engine.state, .off)
+        XCTAssertFalse(hardware.isRendering)
+        XCTAssertEqual(hardware.liveTaps, 0)
+        XCTAssertEqual(hardware.liveAggregates, 0)
+        XCTAssertFalse(hardware.isObserving)
+    }
+
+    // MARK: - Following Wax's sound
+
+    func testWaxsPlayersStartingLaterAndAnOutputChangeAreFollowed() async throws {
+        // Nothing played yet: Apple Music's player isn't running.
+        hardware.processList = [.init(object: 10, pid: waxPID)]
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+        XCTAssertEqual(engine.state, .live)
+        XCTAssertTrue(hardware.tappedProcesses.isEmpty, "nothing to tap until Wax plays")
+
+        // The first song starts RemotePlayerService.
+        hardware.processList.append(.init(object: 11, pid: 200))
+        hardware.changed?()
+        await settle(engine)
+        XCTAssertEqual(hardware.tappedProcesses, [11])
+
+        // Spotify's web view starts playing too: the tap changes without starting over.
+        hardware.processList.append(.init(object: 13, pid: 400))
+        hardware.responsible[400] = waxPID
+        hardware.changed?()
+        await settle(engine)
+        XCTAssertEqual(hardware.tappedProcesses, [11, 13])
+        XCTAssertEqual(hardware.tapsCreated, 1)
+
+        // Headphones picked in Control Center: the equalizer moves with the Mac's output.
+        hardware.defaultOutput = "Headphones"
+        hardware.changed?()
+        await settle(engine)
+        XCTAssertEqual(hardware.aggregateOutputs, ["Speakers", "Headphones"])
+        XCTAssertEqual(hardware.liveAggregates, 1)
+        XCTAssertEqual(hardware.liveTaps, 1)
+
+        // The same process list again changes nothing.
+        hardware.changed?()
+        await settle(engine)
+        XCTAssertEqual(hardware.tapsCreated, 2)
+
+        engine.stopForQuit()
+        XCTAssertFalse(hardware.isRendering)
+        XCTAssertEqual(hardware.liveTaps, 0)
+    }
+
+    func testATapThatCanNotChangeStartsOver() async throws {
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+
+        hardware.updateFails = true
+        hardware.processList.append(.init(object: 13, pid: 400))
+        hardware.responsible[400] = waxPID
+        hardware.changed?()
+        await settle(engine)
+        XCTAssertEqual(engine.state, .live)
+        XCTAssertEqual(hardware.tapsCreated, 2)
+        XCTAssertEqual(hardware.tappedProcesses, [11, 13])
+        XCTAssertEqual(hardware.liveTaps, 1)
+    }
+
+    func testWithoutAnOutputDeviceThereIsNothingToPlayOn() async throws {
+        hardware.defaultOutput = nil
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+        XCTAssertEqual(engine.state, .live)
+        XCTAssertFalse(hardware.isRendering)
+    }
+
+    // MARK: - Failures
+
+    func testAFailedStartSaysSoCleansUpAndFlippingAgainRetries() async throws {
+        hardware.aggregateFails = true
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+
+        guard case .failed(let shown) = engine.state else { return XCTFail("expected failed, got \(engine.state)") }
+        XCTAssertEqual(shown.message, SpotiglassL10n.string("eq.error.tapFailed"))
+        XCTAssertEqual(hardware.liveTaps, 0, "the tap made before the failure is removed, so nothing stays muted")
+        XCTAssertFalse(hardware.isObserving)
+
+        hardware.aggregateFails = false
+        try setSwitch(false)
+        try setSwitch(true)
+        await settle(engine)
+        XCTAssertEqual(engine.state, .live)
+        XCTAssertTrue(hardware.isRendering)
+    }
+
+    func testTheErrorLineNamesNoStepOrStatus() {
+        let error = EqualizerTapError(step: "create the tap", status: -50)
+        XCTAssertEqual(error.errorDescription, SpotiglassL10n.string("eq.error.tapFailed"))
+        XCTAssertFalse(error.errorDescription!.contains("-50"))
+    }
+
+    // MARK: - Curve
+
+    func testSlidersChangeTheCurveWithoutTouchingTheRoute() async throws {
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+        let created = hardware.tapsCreated
+
+        engine.setPreamp(dB: -40)
+        engine.setBandGain(0, dB: 6)
+        engine.setBandGain(99, dB: 6)
+        try store.mutate { $0.equalizer.bands[3] = 4 }
+        await settle(engine)
+        XCTAssertEqual(hardware.tapsCreated, created)
+        XCTAssertEqual(engine.state, .live)
+    }
+
+    // MARK: - The pane
+
+    func testThePaneSaysWhereTheEqualizerStands() async throws {
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        try setSwitch(true)
+        try expectPane(engine, shows: "settings.eq.asking")
+
+        permission.answer(false)
+        await Task.yield()
+        await settle(engine)
+        try expectPane(engine, shows: "settings.eq.denied", button: "settings.eq.openPrivacySettings")
+        try paneButton(engine, "settings.eq.openPrivacySettings").tap()
+        XCTAssertEqual(permission.settingsOpened, 1)
+
+        permission.current = .allowed
+        engine.recheckPermission()
+        await settle(engine)
+        try expectPane(engine, shows: "settings.eq.live")
+    }
+
+    func testThePaneAsksOnlyWhenItsButtonIsPressedAfterAnUpdate() async throws {
+        try setSwitch(true)
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        try expectPane(engine, shows: "settings.eq.needsPermission", button: "settings.eq.needsPermission.continue")
+        XCTAssertEqual(permission.requests, 0)
+        try paneButton(engine, "settings.eq.needsPermission.continue").tap()
+        XCTAssertEqual(permission.requests, 1)
+    }
+
+    func testThePaneShowsAFailureAsOneLine() async throws {
+        hardware.tapFails = true
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+        try expectPane(engine, shows: "eq.error.tapFailed")
+    }
+
+    private func pane(_ engine: AudioEqualizerEngine) -> EqualizerSettingsView {
+        let view = EqualizerSettingsView(settingsStore: store, engine: engine)
+        ViewTestHost.host(view, size: CGSize(width: 980, height: 641))
+        return view
+    }
+
+    private func expectPane(_ engine: AudioEqualizerEngine, shows key: String, button: String? = nil) throws {
+        let view = pane(engine)
+        XCTAssertNoThrow(try view.inspect().find(text: SpotiglassL10n.string(key)), key)
+        if let button { XCTAssertNoThrow(try view.inspect().find(button: SpotiglassL10n.string(button)), button) }
+    }
+
+    private func paneButton(_ engine: AudioEqualizerEngine, _ key: String) throws -> InspectableView<ViewType.Button> {
+        try pane(engine).inspect().find(button: SpotiglassL10n.string(key))
+    }
+}
+
+/// macOS's answer, set by the test; the question stays up until the test answers it.
+final class FakeCapturePermission: EqualizerAudioCapturePermitting, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _current = EqualizerAudioCaptureAccess.notAsked
+    private var pending: (@Sendable (Bool) -> Void)?
+    private(set) var requests = 0
+    private(set) var settingsOpened = 0
+
+    var current: EqualizerAudioCaptureAccess {
+        get { lock.withLock { _current } }
+        set { lock.withLock { _current = newValue } }
+    }
+
+    func access() -> EqualizerAudioCaptureAccess { current }
+
+    func request(_ answered: @escaping @Sendable (Bool) -> Void) {
+        lock.withLock {
+            requests += 1
+            pending = answered
+        }
+    }
+
+    func answer(_ granted: Bool) {
+        current = granted ? .allowed : .denied
+        let answered = lock.withLock { pending }
+        answered?(granted)
+    }
+
+    func openSystemSettings() { settingsOpened += 1 }
+}
+
+/// Core Audio for the route: records taps, aggregate devices and rendering. Called from the
+/// engine's route queue and from the main actor, so everything sits behind a lock.
+final class FakeEqualizerHardware: EqualizerAudioHardware, @unchecked Sendable {
+    private let lock = NSLock()
+    private var state = State()
+
+    private struct State {
+        var processes: [WaxAudioProcesses.Process] = []
+        var responsible: [pid_t: pid_t] = [:]
+        var defaultOutput: String? = "Speakers"
+        var nextID: AudioObjectID = 1000
+        var taps: [AudioObjectID: [AudioObjectID]] = [:]
+        var tapsCreated = 0
+        var lastTapProcesses: [AudioObjectID] = []
+        var lastTapWasMuted = false
+        var aggregates: Set<AudioObjectID> = []
+        var aggregateOutputs: [String] = []
+        var rendering: Set<AudioObjectID> = []
+        var tapFails = false
+        var aggregateFails = false
+        var updateFails = false
+        var changed: (() -> Void)?
+    }
+
+    private func with<T>(_ body: (inout State) throws -> T) rethrows -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return try body(&state)
+    }
+
+    var processList: [WaxAudioProcesses.Process] {
+        get { with { $0.processes } }
+        set { with { $0.processes = newValue } }
+    }
+    var responsible: [pid_t: pid_t] {
+        get { with { $0.responsible } }
+        set { with { $0.responsible = newValue } }
+    }
+    var defaultOutput: String? {
+        get { with { $0.defaultOutput } }
+        set { with { $0.defaultOutput = newValue } }
+    }
+    var tapFails: Bool {
+        get { with { $0.tapFails } }
+        set { with { $0.tapFails = newValue } }
+    }
+    var aggregateFails: Bool {
+        get { with { $0.aggregateFails } }
+        set { with { $0.aggregateFails = newValue } }
+    }
+    var updateFails: Bool {
+        get { with { $0.updateFails } }
+        set { with { $0.updateFails = newValue } }
+    }
+    var changed: (() -> Void)? { with { $0.changed } }
+    var isObserving: Bool { changed != nil }
+    var tappedProcesses: [AudioObjectID] { with { $0.taps.isEmpty ? [] : $0.lastTapProcesses } }
+    var tapsCreated: Int { with { $0.tapsCreated } }
+    var lastTapWasMuted: Bool { with { $0.lastTapWasMuted } }
+    var liveTaps: Int { with { $0.taps.count } }
+    var liveAggregates: Int { with { $0.aggregates.count } }
+    var aggregateOutputs: [String] { with { $0.aggregateOutputs } }
+    var isRendering: Bool { with { !$0.rendering.isEmpty } }
+
+    func processes() -> [WaxAudioProcesses.Process] { processList }
+    func responsiblePID(for pid: pid_t) -> pid_t { with { $0.responsible[pid] ?? pid } }
+    func defaultOutputDeviceUID() -> String? { defaultOutput }
+
+    func createTap(_ description: CATapDescription) throws -> AudioObjectID {
+        try with { state in
+            if state.tapFails { throw EqualizerTapError(step: "create the tap", status: -1) }
+            state.nextID += 1
+            let processes = description.processes
+            state.taps[state.nextID] = processes
+            state.tapsCreated += 1
+            state.lastTapProcesses = processes
+            state.lastTapWasMuted = description.muteBehavior == .muted
+            return state.nextID
+        }
+    }
+
+    func updateTap(_ tap: AudioObjectID, to description: CATapDescription) throws {
+        try with { state in
+            if state.updateFails { throw EqualizerTapError(step: "change the tapped processes", status: -2) }
+            let processes = description.processes
+            state.taps[tap] = processes
+            state.lastTapProcesses = processes
+        }
+    }
+
+    func destroyTap(_ tap: AudioObjectID) { with { _ = $0.taps.removeValue(forKey: tap) } }
+
+    func createAggregateDevice(_ description: [String: Any]) throws -> AudioObjectID {
+        try with { state in
+            if state.aggregateFails { throw EqualizerTapError(step: "create its output device", status: -3) }
+            state.nextID += 1
+            state.aggregates.insert(state.nextID)
+            state.aggregateOutputs.append(description[kAudioAggregateDeviceMainSubDeviceKey] as? String ?? "?")
+            return state.nextID
+        }
+    }
+
+    func destroyAggregateDevice(_ device: AudioObjectID) { with { _ = $0.aggregates.remove(device) } }
+    func nominalSampleRate(of device: AudioObjectID) -> Double? { 44_100 }
+
+    func startRendering(on device: AudioObjectID, renderer: OpaquePointer) throws -> AudioDeviceIOProcID {
+        with { _ = $0.rendering.insert(device) }
+        return EQTapRenderer_IOProc
+    }
+
+    func stopRendering(on device: AudioObjectID, proc: AudioDeviceIOProcID) {
+        with { _ = $0.rendering.remove(device) }
+    }
+
+    func observeChanges(_ changed: @escaping () -> Void) { with { $0.changed = changed } }
+    func stopObservingChanges() { with { $0.changed = nil } }
+}

@@ -1,84 +1,41 @@
 # Wax EQ — proof bundle
 
-What's automatically verified by XCTest, and what still requires a manual
-walkthrough (`scripts/eq-qa.sh`) once a signed driver and privileged helper
-load on a real Mac.
+What the unit tests prove about the equalizer (#1223), what was checked on a real Mac, and what
+still needs one.
 
 ## Automatically verified (XCTest)
 
-Run `make test`. Output is mirrored in the Xcode result bundle and the test
-log. Relevant suites:
+Run `make test`. Relevant suites:
 
-| Suite | Cases | What it proves |
-|---|---:|---|
-| `EqualizerCoefficientTests` | 7 | RBJ biquad math: zero-dB → bit-exact identity; peaking-EQ symmetry + 6 dB peak; low-shelf DC gain; high-shelf Nyquist gain; flat preset → identity coefficients; Bass Boost lifts only bands 0–3; every built-in preset emits finite, well-formed coefficients. |
-| `EqualizerABRMSTests` | 3 | **Crit 5, A/B half** — Flat preset is bit-exact to bypass, Bass Boost lifts 32 Hz relative to 8 kHz, and no preset clips a −1 dBFS input above ±1.06. |
-| `EQCoefficientPublisherTests` | 3 | Shared-memory IPC: writer round-trip, sequence always even at rest, monotonically increasing across writes. |
-| `EqualizerHALPluginTests` | 5+ | Isolated driver install/uninstall behavior, stale-bundle replacement, router readiness, output restoration, and all built-in coefficient frames without touching real CoreAudio output. |
-| `EqualizerDriverInstallPolicyTests` | 7 | Driver release/build ordering, malformed-version handling, missing/stale/repair decisions, downgrade handling, and the rule that helper-install failures keep diagnostics out of user-facing error text. |
-| `EqualizerPresetsTests` | 7 | Built-in roster intact, JSON round-trip stable, normalization clamps, `find()` walks both built-ins and user presets, and `apply()` writes preamp, bands, and activePresetName atomically. |
-
-Plus:
-
-| Script | What it proves |
+| Suite | What it proves |
 |---|---|
-| `scripts/eq-mic-permission-audit.sh` | Zero hits for microphone, process-tap, and input-scope APIs in the EQ code. |
-| `SpotiglassEQDriver/build-driver.sh` | The C/C++ plugin compiles cleanly against the macOS SDK and produces a Mach-O universal bundle. |
-| `make embed-driver` | The built `.driver` lands at `Wax.app/Contents/Library/Audio/Plug-Ins/HAL/SpotiglassEQDriver.driver`. |
+| `EqualizerCoefficientTests` | RBJ biquad math: zero dB is bit-exact identity, peaking symmetry, shelf gains, Flat gives identity coefficients, every built-in preset gives finite coefficients. |
+| `EqualizerABRMSTests` | Through the shipped renderer, 512 frames per IO cycle: Flat is bit-exact to bypass, Bass Boost lifts 32 Hz relative to 8 kHz, no preset clips a −1 dBFS input above ±1.06. |
+| `EQTapRendererTests` | The IO callback on Core Audio's layouts: the tap behind the output device's own inputs, interleaved or split stereo, mono tap, mono and multichannel outputs, cycles longer than one filter step, a new curve taking effect on the next cycle, silence without tap data. |
+| `AudioEqualizerEngineTests` | The flow: never asking at launch, one question on the first flip, "Allow" starting without a second flip, "Don't Allow" pointing at System Settings and starting by itself once allowed there, stopping when the permission is taken away, following Wax's players and the Mac's output, cleaning up a failed start, and the pane's line for each state. |
+| `LiveEqualizerAudioHardwareTests` | The real Core Audio calls short of a tap (which would make macOS ask): process list, the private aggregate device rendering on the current output, failures carrying the step, TCC's answers. |
+| `LegacyEqualizerDriverTests` | The one-time removal after an update: the sound leaves "Wax EQ" first (or nothing is deleted), an unapproved helper is never asked, the helper is unregistered, leftovers go. |
+| `EqualizerPresetsTests` | Built-in roster, JSON round-trip, clamping, lookup, atomic apply. |
 
-## Manually verified by user
+`scripts/eq-mic-permission-audit.sh` fails on microphone or input APIs outside reviewed lines, a
+process tap outside the equalizer, or a missing `NSAudioCaptureUsageDescription`.
 
-These require a real audio environment and a signed, notarized build:
+## Checked on a real Mac (Mac mini M4, macOS 27.0.1, 2026-12-19)
 
-1. **Authorization + install** — toggling Enable Equalizer produces macOS's
-   standard authorization prompt for the registered LaunchDaemon, then writes
-   the driver to `/Library/Audio/Plug-Ins/HAL/`.
-2. **CoreAudio restart** — the helper restarts `coreaudiod` and the virtual
-   device is re-enumerated without a shell command or log-out.
-3. **Device-visible** — System Settings → Sound → Output lists Wax EQ.
-4. **Default-route** — the default output switches to Wax EQ.
-5. **Preset: Flat … Loudness** — the DSP math is covered by XCTest; listening
-   confirms the expected tonal changes.
-6. **Save, reload, and delete preset** — the saved curve survives relaunch and
-   can be removed from the picker and settings file.
-7. **Disable-route** — the previous default output is restored.
-8. **Upgrade + repair** — a stale or damaged installed bundle is replaced by
-   the helper without another authorization prompt and without a user-facing
-   error or repair action.
+- Apple Music in Wax plays in `RemotePlayerService`, Spotify in WebKit's GPU process; macOS lists
+  Wax as responsible for both. A tap on them hears Wax's music; with Wax paused it hears nothing
+  while Music.app, another WebKit app and `afplay` keep playing.
+- The question macOS shows on the first flip, with Wax's sentence; the pane while asking, after
+  "Allow" (live, no second flip) and after "Don't Allow"; the button opening the right page.
+- At Flat, Wax plays the tapped sound sample for sample; at −12 dB preamp it plays 0.25× of it.
+  The output stayed "Mac mini Speakers", no device was added, another app kept its level.
+  Turning the switch off put Apple Music straight back on the speakers.
 
-The helper registration and authorization prompt cannot be proven by the
-unsigned CI build. They need a signed build running on a real Mac.
+## Still needs a real Mac
 
-## The equalizer needs a notarized build, not merely a signed one
-
-The privileged helper is a LaunchDaemon, and macOS enforces a launch constraint
-for one. Two identities that look reasonable both fail before any Wax
-code runs:
-
-- **Apple Development.** `register()` succeeds and launchd submits the job, then
-  refuses to execute it: `xpcproxy exited due to OS_REASON_CODESIGNING | Launch
-  Constraint Violation ... [vc: 3]`, followed by `removing service since it
-  exited with consistent failure`. The recorded constraint wants the Developer
-  ID validation category; a development certificate is a different one.
-- **Developer ID without notarization.** `register()` itself fails with `EPERM`,
-  so nothing is ever submitted.
-
-`SMAppService.h` states the underlying rule: "Apps that contain LaunchDaemons
-must be notarized." There is therefore no local-development path for the
-equalizer. Verify it against a build from `scripts/sparkle-release.sh` that has
-been notarized and stapled; `make build` is only good for the rest of the app.
-
-One consequence worth remembering while testing: swapping the installed app for
-a differently signed build of the same bundle identifier leaves a stale record
-in the Background Task Management database, and the next launch of the correctly
-signed build can still be refused. `sfltool resetbtm` plus a reboot clears it.
-
-## Honest gap inventory
-
-- **Developer ID signing:** CI builds are intentionally unsigned. The release
-  script signs the app, helper, and driver before notarization. Verify that
-  the signed artifact contains the helper under
-  `Contents/Library/PrivilegedHelperTools` and the plist under
-  `Contents/Library/LaunchDaemons`.
-- **CoreAudio behavior:** a valid signature does not prove that `coreaudiod`
-  accepts the driver. Verify device enumeration and audible forwarding by hand.
+- Turning Wax on in System Settings after "Don't Allow" (macOS wants the login password typed at
+  the keyboard there); the flow is covered by `AudioEqualizerEngineTests`.
+- A headset (AirPods) as the output, to confirm macOS keeps it out of call-quality mode.
+- The update from a release with the driver, on a Mac that has it installed. It needs a notarized
+  build: the helper is a LaunchDaemon, and macOS runs one only from a notarized app ("Apps that
+  contain LaunchDaemons must be notarized", `SMAppService.h`).

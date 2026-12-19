@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# scripts/eq-mic-permission-audit.sh — guards Spotiglass against ever
-# re-introducing the microphone / audio-recording path that the legacy
-# process-tap EQ (deleted from main) required.
+# scripts/eq-mic-permission-audit.sh — guards Wax's promise about recording:
+# Wax never asks for the microphone, and the only sound it captures is its own
+# (#1223). The equalizer takes Wax's music from a Core Audio process tap on the
+# processes macOS holds Wax responsible for; macOS asks once for "System Audio
+# Recording Only" (NSAudioCaptureUsageDescription), never for the microphone.
 #
 # Fails the build on any reference to:
 #   - NSMicrophoneUsage              (Info.plist key for mic permission)
 #   - AVCaptureDevice                (any input capture)
 #   - AVAudioEngine.inputNode        (the input scope of AVAudioEngine)
-#   - AudioHardwareCreateProcessTap  (CoreAudio process tap)
-#   - CATapDescription               (process-tap description type)
 #   - kAudioObjectPropertyScopeInput / input-scope CoreAudio
+# and checks that the process tap stays in the equalizer's own files and that
+# Info.plist explains the one question Wax asks.
 #
 # Greps Spotiglass/ (app sources), SpotiglassTests/ (test target) and
 # SpotiglassEQDriver/ (the HAL plugin, #607). Skips the audit script itself and
@@ -38,8 +40,6 @@ BANNED_PATTERNS=(
   'AVCaptureDevice'
   'AVAudioEngine.*inputNode'
   '\.inputNode'
-  'AudioHardwareCreateProcessTap'
-  'CATapDescription'
   'kAudioObjectPropertyScopeInput'
 )
 
@@ -54,6 +54,19 @@ ALLOWED_LINES=(
   # the device has no input channels. Reading the scope only to refuse it.
   'SpotiglassEQDriver/SpotiglassEQPlugin.cpp|*outDataSize = (address->mScope == kAudioObjectPropertyScopeInput)'
   'SpotiglassEQDriver/SpotiglassEQPlugin.cpp|if (address->mScope == kAudioObjectPropertyScopeInput) {'
+  # The equalizer's aggregate device lists the output device's own inputs (a headset
+  # microphone) ahead of the tap; these lines count them and switch them off.
+  'Spotiglass/Playback/EQTapRenderer.c|kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput, kAudioObjectPropertyElementMain};'
+  'Spotiglass/Playback/EQTapRenderer.c|kAudioDevicePropertyIOProcStreamUsage, kAudioObjectPropertyScopeInput, kAudioObjectPropertyElementMain};'
+  'SpotiglassTests/EQTapRendererTests.swift|mSelector: kAudioDevicePropertyStreams, mScope: kAudioObjectPropertyScopeInput,'
+)
+
+# Files allowed to make a process tap: the equalizer's (#1223).
+TAP_FILES=(
+  'Spotiglass/Playback/EqualizerTapRoute.swift'
+  'Spotiglass/Playback/LiveEqualizerAudioHardware.swift'
+  'SpotiglassTests/AudioEqualizerEngineTests.swift'
+  'SpotiglassTests/LiveEqualizerAudioHardwareTests.swift'
 )
 
 trim() { local s="$1"; s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]]}"}"; printf '%s' "$s"; }
@@ -97,12 +110,30 @@ for pattern in "${BANNED_PATTERNS[@]}"; do
   fi
 done
 
+for pattern in 'AudioHardwareCreateProcessTap' 'CATapDescription'; do
+  while IFS= read -r line; do
+    [[ -z "$line" ]] && continue
+    file=${line%%:*}
+    keep=1
+    for allowed in "${TAP_FILES[@]}"; do [[ "$file" == "$allowed" ]] && keep=0; done
+    if (( keep )); then
+      echo "FAIL: process tap outside the equalizer: $line"
+      violations=$((violations + 1))
+    fi
+  done <<< "$(SEARCH "$pattern" 2>/dev/null || true)"
+done
+
+if [[ -f Spotiglass/App/SparkleInfo.plist ]] && ! grep -q "<key>NSAudioCaptureUsageDescription</key>" Spotiglass/App/SparkleInfo.plist; then
+  echo "FAIL: Spotiglass/App/SparkleInfo.plist must explain the equalizer's one question (NSAudioCaptureUsageDescription)"
+  violations=$((violations + 1))
+fi
+
 if (( violations > 0 )); then
   echo
-  echo "Spotiglass must never request microphone permission. The HAL plugin"
-  echo "path uses only OUTPUT-scope CoreAudio; if you genuinely need input,"
+  echo "Wax must never ask for the microphone, and only the equalizer may tap"
+  echo "sound, its own only (docs/equalizer.md). If you genuinely need more,"
   echo "discuss the design before adding any of the above APIs."
   exit 1
 fi
 
-echo "OK: 0 banned mic / audio-recording APIs in ${SEARCH_DIRS[*]}"
+echo "OK: no microphone APIs, the process tap only in the equalizer, in ${SEARCH_DIRS[*]}"

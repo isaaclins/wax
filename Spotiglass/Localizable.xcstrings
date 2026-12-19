@@ -4388,282 +4388,6 @@
         }
       }
     },
-    "eq.error.coreAudioStatus": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das Ausgabegerät konnte nicht gewechselt werden. Versuchen Sie es erneut und starten Sie Wax neu, falls es weiterhin fehlschlägt."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The output device could not be switched. Try again, and restart Wax if it keeps failing."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo cambiar el dispositivo de salida. Inténtalo de nuevo y reinicia Wax si sigue fallando."
-          }
-        }
-      }
-    },
-    "eq.error.driverInstallApprovalRequired": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "macOS wartet auf die Erlaubnis, Wax im Hintergrund auszuführen. Erteilen Sie sie und schalten Sie den Equalizer erneut ein."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "macOS is waiting for permission to let Wax run in the background. Allow it, then switch the equalizer on again."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "macOS espera permiso para ejecutar Wax en segundo plano. Concédelo y vuelve a activar el ecualizador."
-          }
-        }
-      }
-    },
-    "eq.error.driverInstallationFailed": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Equalizer konnte nicht installiert werden und ist deshalb aus. Versuchen Sie es erneut und starten Sie Wax neu, falls es weiterhin fehlschlägt."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The equalizer could not be installed, so it is off. Try again, and restart Wax if it keeps failing."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo instalar el ecualizador, así que está desactivado. Inténtalo de nuevo y reinicia Wax si sigue fallando."
-          }
-        }
-      }
-    },
-    "eq.error.driverNotLoadedYet": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "macOS hat den Equalizer nicht geladen, deshalb ist er aus. Versuchen Sie es gleich noch einmal und starten Sie Ihren Mac neu, falls es weiterhin fehlschlägt."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "macOS did not load the equalizer, so it is off. Try again in a moment, and restart your Mac if it keeps failing."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "macOS no cargó el ecualizador, así que está desactivado. Inténtalo de nuevo en un momento y reinicia el Mac si sigue fallando."
-          }
-        }
-      }
-    },
-    "eq.error.embeddedDriverMissing": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In dieser Wax-Installation fehlt der Equalizer. Installieren Sie Wax neu, um ihn zu verwenden."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This copy of Wax is missing its equalizer. Reinstall Wax to use it."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A esta copia de Wax le falta el ecualizador. Vuelve a instalar Wax para usarlo."
-          }
-        }
-      }
-    },
-    "eq.error.outputDeviceUIDUnavailable": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das aktuelle Ausgabegerät konnte nicht identifiziert werden. Versuchen Sie es erneut."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The current output device could not be identified. Try again."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo identificar el dispositivo de salida actual. Inténtalo de nuevo."
-          }
-        }
-      }
-    },
-    "eq.error.previousOutputBackupMissing": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Es ist kein gespeichertes Ausgabegerät zum Wiederherstellen vorhanden."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No saved output device is available to restore."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No hay ningún dispositivo de salida guardado para restaurar."
-          }
-        }
-      }
-    },
-    "eq.error.previousOutputDeviceUnavailable": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das vorherige Ausgabegerät ist nicht verbunden. Verbinden Sie es erneut und deaktivieren Sie den Equalizer noch einmal."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The previous output device is not connected. Reconnect it and disable the equalizer again."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El dispositivo de salida anterior no está conectado. Vuelve a conectarlo y desactiva el ecualizador de nuevo."
-          }
-        }
-      }
-    },
-    "eq.error.previousOutputRestoreFailed": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das vorherige Ausgabegerät konnte nicht wiederhergestellt werden. Versuchen Sie es erneut."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The previous output device could not be restored. Try again."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo restaurar el dispositivo de salida anterior. Inténtalo de nuevo."
-          }
-        }
-      }
-    },
-    "eq.error.routerReadinessTimedOut": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Equalizer-Audio-Router wurde nicht rechtzeitig bereit. Versuchen Sie es erneut."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The equalizer audio router did not become ready. Try again."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El enrutador de audio del ecualizador no estuvo listo. Inténtalo de nuevo."
-          }
-        }
-      }
-    },
-    "eq.error.routerStopped": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Equalizer hat aufgehört, Ton zu verarbeiten. Der Ton läuft wieder über Ihr vorheriges Gerät."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The equalizer stopped processing sound, so your sound is back on your previous device."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El ecualizador dejó de procesar el sonido, así que el sonido vuelve a tu dispositivo anterior."
-          }
-        }
-      }
-    },
-    "eq.error.routerTargetOpenFailed": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das Ausgabegerät des Equalizers konnte nicht geöffnet werden. Wählen Sie ein anderes Gerät und versuchen Sie es erneut."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The equalizer could not open its output device. Choose another device and try again."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El ecualizador no pudo abrir su dispositivo de salida. Elige otro dispositivo e inténtalo de nuevo."
-          }
-        }
-      }
-    },
     "error.browsing.accessDenied.message": {
       "extractionState": "stale",
       "localizations": {
@@ -15096,29 +14820,6 @@
         }
       }
     },
-    "settings.eq.openLoginItems": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anmeldeobjekte öffnen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open Login Items"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abrir ítems de inicio"
-          }
-        }
-      }
-    },
     "settings.eq.preamp": {
       "extractionState": "stale",
       "localizations": {
@@ -15460,98 +15161,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Guardar preajuste de EQ"
-          }
-        }
-      }
-    },
-    "settings.eq.starting": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Equalizer wird gestartet…"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Starting equalizer…"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Iniciando ecualizador…"
-          }
-        }
-      }
-    },
-    "settings.eq.target.auto": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Systemstandard"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "System default"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Predeterminado del sistema"
-          }
-        }
-      }
-    },
-    "settings.eq.target.label": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ausgabegerät"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Output device"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dispositivo de salida"
-          }
-        }
-      }
-    },
-    "settings.eq.target.unavailable": {
-      "extractionState": "stale",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saved device (not connected)"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gespeichertes Gerät (nicht verbunden)"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dispositivo guardado (no conectado)"
           }
         }
       }
@@ -19789,213 +19398,6 @@
         }
       }
     },
-    "eq.error.driverRemovalFailed": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wax couldn’t remove the equalizer driver. Try again in a moment."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wax no ha podido eliminar el controlador del ecualizador. Vuelve a intentarlo en un momento."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wax konnte den Equalizer-Treiber nicht entfernen. Versuch es gleich noch einmal."
-          }
-        }
-      }
-    },
-    "eq.error.outputStuckOnEqualizerDevice": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wax couldn’t move your sound off Wax EQ, so the driver is still installed. Pick another output in Sound settings, then try again."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wax no ha podido sacar el sonido de Wax EQ, así que el controlador sigue instalado. Elige otra salida en los ajustes de Sonido y vuelve a intentarlo."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wax konnte den Ton nicht von Wax EQ wegschalten, deshalb ist der Treiber noch installiert. Wähle in den Ton-Einstellungen einen anderen Ausgang und versuch es dann noch einmal."
-          }
-        }
-      }
-    },
-    "settings.eq.removeDriver": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remove Equalizer Driver…"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eliminar el controlador del ecualizador…"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Equalizer-Treiber entfernen …"
-          }
-        }
-      }
-    },
-    "settings.eq.removeDriver.confirm.message": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sound on your Mac stops for a moment while macOS reloads its audio devices."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El sonido de tu Mac se detiene un momento mientras macOS vuelve a cargar sus dispositivos de audio."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Ton auf deinem Mac setzt kurz aus, während macOS seine Audiogeräte neu lädt."
-          }
-        }
-      }
-    },
-    "settings.eq.removeDriver.confirm.remove": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remove"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eliminar"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Entfernen"
-          }
-        }
-      }
-    },
-    "settings.eq.removeDriver.confirm.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remove the equalizer driver?"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "¿Eliminar el controlador del ecualizador?"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Equalizer-Treiber entfernen?"
-          }
-        }
-      }
-    },
-    "settings.eq.removeDriver.done": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Equalizer driver removed"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Controlador del ecualizador eliminado"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Equalizer-Treiber entfernt"
-          }
-        }
-      }
-    },
-    "settings.eq.removeDriver.footer": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Takes “Wax EQ” off your Mac’s sound outputs and puts the sound back on your speakers or headphones. Turning the equalizer on installs it again."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quita «Wax EQ» de las salidas de sonido de tu Mac y devuelve el sonido a tus altavoces o auriculares. Al activar el ecualizador se vuelve a instalar."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Entfernt „Wax EQ“ aus den Tonausgängen deines Mac und schickt den Ton zurück an deine Lautsprecher oder Kopfhörer. Wenn du den Equalizer wieder einschaltest, wird er neu installiert."
-          }
-        }
-      }
-    },
-    "settings.eq.removeDriver.removing": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Removing…"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eliminando…"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wird entfernt …"
-          }
-        }
-      }
-    },
     "settings.account.diagnostics.reportLabel": {
       "extractionState": "manual",
       "localizations": {
@@ -20950,6 +20352,144 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "settings.eq.asking": {
+      "comment": "Status under the equalizer switch while macOS asks whether Wax may filter its sound.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for your answer in macOS…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warte auf deine Antwort in macOS…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperando tu respuesta en macOS…"
+          }
+        }
+      }
+    },
+    "settings.eq.needsPermission": {
+      "comment": "Under the equalizer switch when it is on but macOS hasn't asked for permission yet (after an update).",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS asks once before the equalizer can change Wax's sound."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS fragt einmal, bevor der Equalizer den Ton von Wax verändern darf."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS pregunta una vez antes de que el ecualizador pueda cambiar el sonido de Wax."
+          }
+        }
+      }
+    },
+    "settings.eq.needsPermission.continue": {
+      "comment": "Button that shows macOS's permission question for the equalizer.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fortfahren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar"
+          }
+        }
+      }
+    },
+    "settings.eq.denied": {
+      "comment": "Under the equalizer switch after the user answered Don't Allow in macOS's question.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wax isn't allowed to filter its sound. Allow it in System Settings and the equalizer comes on."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wax darf seinen Ton nicht filtern. Erlaube es in den Systemeinstellungen, dann geht der Equalizer an."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wax no tiene permiso para filtrar su sonido. Permítelo en Ajustes del Sistema y el ecualizador se activará."
+          }
+        }
+      }
+    },
+    "settings.eq.openPrivacySettings": {
+      "comment": "Button that opens the privacy page in System Settings where the equalizer's permission is allowed.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open System Settings"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Systemeinstellungen öffnen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir Ajustes del Sistema"
+          }
+        }
+      }
+    },
+    "eq.error.tapFailed": {
+      "comment": "Shown under the equalizer switch when the equalizer couldn't start.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The equalizer couldn't start, so Wax plays without it. Turn it off and on to try again."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Equalizer konnte nicht starten, Wax spielt ohne ihn. Schalte ihn aus und wieder ein, um es erneut zu versuchen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El ecualizador no pudo iniciarse, así que Wax suena sin él. Apágalo y vuelve a encenderlo para intentarlo de nuevo."
           }
         }
       }
