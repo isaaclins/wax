@@ -46,6 +46,12 @@ def judge(report, baseline, mode):
         f"Wax {report['appVersion']} ({report['configuration']}), "
         f"one frame = {report['frameMilliseconds']:.1f} ms, included"
     ]
+    # How long the launch took (#1236): reported, not held to a budget.
+    launch = report.get("launch")
+    if launch:
+        shown = lambda v: "never" if v is None else f"{v:.1f} ms"
+        lines.append(f"launch: first window {shown(launch.get('firstWindowMilliseconds'))}, "
+                     f"library {shown(launch.get('libraryMilliseconds'))} after the process started")
     if report.get("setupFailure"):
         return lines + ["setup failed: " + report["setupFailure"]], ["setup"], []
     if not report["measurements"]:

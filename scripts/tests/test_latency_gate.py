@@ -249,3 +249,24 @@ class FadeFrameTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LaunchTests(unittest.TestCase):
+    """The launch's times are reported, never judged (#1236)."""
+
+    def test_the_launch_is_printed_and_judges_nothing(self):
+        r = report(m("playback.toggle.key", [31, 32, 30, 33, 31, 32, 30, 31]))
+        r["launch"] = {"firstWindowMilliseconds": 412.3, "libraryMilliseconds": 980.4}
+        lines, failed, _ = latency_gate.judge(r, BASELINE, "mac")
+        self.assertIn("launch: first window 412.3 ms, library 980.4 ms after the process started", lines)
+        self.assertEqual(failed, [])
+
+    def test_a_library_that_never_showed_says_so(self):
+        r = report(m("playback.toggle.key", [31, 32, 30, 33, 31, 32, 30, 31]))
+        r["launch"] = {"firstWindowMilliseconds": 412.3, "libraryMilliseconds": None}
+        lines, _, _ = latency_gate.judge(r, BASELINE, "mac")
+        self.assertIn("launch: first window 412.3 ms, library never after the process started", lines)
+
+    def test_a_report_from_before_1236_has_no_launch_line(self):
+        lines, _, _ = latency_gate.judge(report(m("playback.toggle.key", [31, 32, 30])), BASELINE, "mac")
+        self.assertFalse(any(line.startswith("launch:") for line in lines))

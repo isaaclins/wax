@@ -170,6 +170,45 @@ final class InteractionLatencyTests: XCTestCase {
         XCTAssertTrue(lines[2].contains("1 never showed: not shown after 3 s (palette closed)"))
     }
 
+    /// The launch is timed from the process starting (#1236): the first frame with the window on
+    /// screen, then the first that also has the library. Frames before the window is on screen, or a
+    /// library loaded while no window shows it, don't count; later frames never move a time.
+    func testLaunchTimesTakeTheFirstFrameThatShowsEach() throws {
+        var launch = InteractionLatency.Launch()
+        launch.frameCommitted(afterMilliseconds: 180, windowOnScreen: false, libraryShown: true)
+        XCTAssertNil(launch.firstWindowMilliseconds)
+        XCTAssertNil(launch.libraryMilliseconds)
+        launch.frameCommitted(afterMilliseconds: 420, windowOnScreen: true, libraryShown: false)
+        launch.frameCommitted(afterMilliseconds: 437, windowOnScreen: true, libraryShown: false)
+        XCTAssertEqual(launch.firstWindowMilliseconds, 420)
+        XCTAssertFalse(launch.isComplete)
+        launch.frameCommitted(afterMilliseconds: 960, windowOnScreen: true, libraryShown: true)
+        launch.frameCommitted(afterMilliseconds: 977, windowOnScreen: true, libraryShown: true)
+        XCTAssertEqual(launch.libraryMilliseconds, 960)
+        XCTAssertEqual(launch.firstWindowMilliseconds, 420)
+        XCTAssertTrue(launch.isComplete)
+
+        // This test process started before the test ran, and not hours ago.
+        let started = try XCTUnwrap(InteractionLatency.Launch.processStartDate())
+        XCTAssertLessThan(started, Date())
+        XCTAssertLessThan(Date().timeIntervalSince(started), 3600)
+
+        let report = InteractionLatency.Report(
+            appVersion: "0.8.268", configuration: "Release", frameMilliseconds: 16.7,
+            measurements: [Measurement(id: "a", title: "a", milliseconds: [20, 21, 22], timedOut: 0)],
+            setupFailure: nil, launch: launch
+        )
+        XCTAssertEqual(
+            report.summaryLines()[1], "launch: first window 420.0 ms, library 960.0 ms after the process started")
+        XCTAssertTrue(report.passes)
+        XCTAssertEqual(
+            try JSONDecoder().decode(InteractionLatency.Report.self, from: JSONEncoder().encode(report)), report)
+        // A report written before the launch was timed still reads.
+        let old = Data(
+            #"{"appVersion":"0.8.260","configuration":"Release","frameMilliseconds":16.7,"measurements":[]}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(InteractionLatency.Report.self, from: old).launch)
+    }
+
     /// The scrubber on #1185's full run: 8 of 8 tries with "key window none", because a test
     /// run's window on the same Mac had the keyboard. Reported as a setup failure with its own
     /// words, never as a slow interaction (#1195).

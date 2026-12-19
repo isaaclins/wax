@@ -13,6 +13,7 @@ and after in its description.
 ```sh
 scripts/latency-test.sh                                # every interaction, Release build
 scripts/latency-test.sh --only palette.open,list.scroll # just these
+scripts/latency-test.sh --look '{"colors":[{"hue":0.05,"reach":0.8}],"grain":0.45}' # with a look of my own saved
 ```
 
 The script builds the Release app and starts it in [screenshot mode](screenshots.md) on the sample
@@ -73,6 +74,15 @@ after it doesn't pay for it. In a full probe run there were 359 (median 9 ms, 1 
 about one per interaction that changes the menu bar, and none in a stretch where the app played
 with nothing touched. Add to Queue shows nothing until the player has the song,
 which is the player's time and not the key's, so its try ends when the command runs.
+
+Every run also times the launch: from the moment the process started (the kernel's start time, so
+everything before `main` counts) to the first frame that shows the main window, and to the first
+frame with the library's playlists in it, one display refresh added as for every time. The report
+has it as `launch` and the script prints it as its second line; it's reported, not held to a
+budget. The probe starts when the window's root view appears, before that window's first frame.
+Before it presses anything it waits until the window is key. When something else keeps the focus
+at launch (a system prompt on the desktop), the probe asks for it again each second instead of
+waiting out its 90 s for a window that never turns key.
 
 The time checked against 50 ms drops the single slowest try, since a busy machine now and then
 stalls for a frame; a try that never showed within 3 s counts as the slowest. The report lands in
@@ -605,6 +615,111 @@ were measured under 50 on a smaller window before #801 sized it. They're listed 
   SwiftUI updating the window's view graph at the new width. Wax's own view bodies in that pass
   take about 3 ms (the browser's 0.7 ms, the Home cards and rows under 1 ms), and the sidebar list
   reconfiguring its rows another 2.5 ms. So there's no single piece to cut; #873 tracks it.
+
+## Launch, and everyday use with a look of my own
+
+A look of my own (View › Edit Look…, #1205) must not make Wax open or run slower than the Wax look
+(#1236). Screenshot mode takes the look with `--look` (#1210), so the same probe ran both ways, with
+the look from #1236: two colors (hue 0.05 at reach 0.8, hue 0.9 at reach 0.6), transparency 0.6,
+grain 0.45. Release build of 0.8.268, Mac mini M4, 60 Hz, 2026-12-19, other agents' work on the same
+Mac (load 2-37 in the runs below; runs taken during a spike to 80-160 are left out).
+
+**Launch**, in ms after the process started. Nine launches each way on a quieter Mac, then ten pairs
+right after each other (one with the look, one without, in alternating order) while the Mac was
+busier, which made every launch slower:
+
+| | First window, Wax look | First window, my look | Library, Wax look | Library, my look |
+|---|---|---|---|---|
+| Quieter Mac, 9 each (median, range) | 878 (814-1063) | 922 (825-1017) | 1174 (1087-1504) | 1261 (1117-1377) |
+| Busier Mac, 10 pairs (median, range) | 1078 (973-1660) | 1154 (818-1718) | 1739 (1283-2374) | 1736 (1221-2320) |
+
+Within a pair the look was 342 ms faster to 128 ms slower to the first window and 609 ms faster to
+314 ms slower to the library; the median of the ten differences is 29 and 11 ms faster with the
+look. The differences between the medians are run-to-run noise: launching costs the same with a
+look. That fits what the look does at launch: some color math and the grain's 128-point tile.
+
+**Every interaction**, median and checked time in ms over three full runs each way (a range where
+they differ). No interaction is slower with the look beyond the noise between runs: for every one
+the ranges overlap. The interactions over 50 ms are over it both ways and listed in
+[`scripts/latency-baseline.json`](../scripts/latency-baseline.json) or the table above, except
+`queue.clickPlaying` and `queue.upToPlaying`, which were over 50 ms in every run here, with and
+without the look (#1261).
+
+| Interaction | Median, Wax look | Median, my look | Checked, Wax look | Checked, my look |
+|---|---|---|---|---|
+| `menu.firstShortcut` | 30-31 | 29-42 | 30-31 | 29-42 |
+| `playback.toggle.key` | 30-34 | 30-33 | 32-40 | 33-37 |
+| `playback.toggle.click` | 32-36 | 31-33 | 32-37 | 31-38 |
+| `playback.toggle.mediaKey` | 28-29 | 24-28 | 30 | 26-29 |
+| `playback.next` | 40-43 | 32-42 | 43-48 | 33-49 |
+| `playback.previous` | 32-38 | 31-34 | 33-41 | 32-42 |
+| `playback.seek` | 22-24 | 23-24 | 23-29 | 25-37 |
+| `playback.shuffle` | 30-33 | 30-34 | 30-35 | 34-40 |
+| `playback.repeat` | 26-33 | 27-29 | 31-37 | 32-37 |
+| `playback.like` | 26-27 | 23-26 | 27-33 | 24-27 |
+| `playback.like.key` | 23-25 | 22-24 | 25-27 | 24-25 |
+| `palette.open` | 31-33 | 26-31 | 32-43 | 31-44 |
+| `palette.type` | 41-43 | 39-45 | 44-50 | 43-50 |
+| `palette.close` | 25-32 | 24-33 | 31-38 | 32-41 |
+| `sidebar.toggle` | 44-57 | 43-53 | 45-61 | 54-57 |
+| `queue.toggle` | 52-56 | 42-52 | 55-65 | 51-59 |
+| `look.open` | 32-34 | 31-32 | 42-48 | 42-50 |
+| `look.color` | 53-59 | 50-58 | 56-68 | 51-66 |
+| `look.grain` | 56-63 | 54-59 | 58-68 | 56-64 |
+| `lyrics.toggle` | 41-42 | 40-45 | 45-47 | 42-52 |
+| `lyrics.toggle.frames` | 9-13 | 8-10 | 13-15 | 12-16 |
+| `page.search` | 30-33 | 28-33 | 34-35 | 29-36 |
+| `page.back` | 29-32 | 27-31 | 32-35 | 27-34 |
+| `page.currentSong` | 17 | 17 | 17 | 17 |
+| `album.libraryButton` | 37-38 | 33-35 | 39-41 | 37-39 |
+| `page.sidebarClick` | 46-51 | 41-47 | 54-60 | 47-50 |
+| `playback.toggle.longList` | 41-43 | 33-42 | 42-47 | 38-44 |
+| `list.scroll` | 32 | 26-32 | 33-36 | 27-33 |
+| `list.flick` | 37-41 | 35-41 | 40-44 | 37-44 |
+| `list.firstClick` | 37-44 | 37-40 | 41-48 | 39-47 |
+| `list.click` | 33-40 | 36-41 | 36-46 | 38-48 |
+| `list.shiftClick` | 40-48 | 40-48 | 41-50 | 42-54 |
+| `list.shiftDown` | 34-44 | 35-42 | 38-47 | 40-46 |
+| `list.down` | 40-44 | 38-48 | 45-53 | 39-51 |
+| `list.clickAfterRange` | 39 | 38-42 | 45-48 | 42-52 |
+| `list.selectAll` | 45-56 | 42-53 | 46-62 | 44-58 |
+| `list.sort` | 44-50 | 45-57 | 45-63 | 49-61 |
+| `menu.pinAfterClick` | 38-43 | 40-48 | 40-55 | 50-61 |
+| `menu.enqueueAfterClick` | 20-22 | 18-21 | 20-23 | 19-31 |
+| `settings.open` | 56-79 | 56-77 | 61-83 | 61-80 |
+| `menu.song` | 29-32 | 27-31 | 33-37 | 29-34 |
+| `menu.playlist` | 18-19 | 18-19 | 19-20 | 19-21 |
+| `menu.album` | 18-19 | 18-19 | 19-20 | 18-20 |
+| `player.scrub` | 42-48 | 39-49 | 50-54 | 48-55 |
+| `player.volume` | 39-44 | 39-46 | 47-54 | 42-55 |
+| `player.volumeKey` | 22-25 | 22-25 | 38-39 | 34-36 |
+| `page.artistFromSong` | 63-74 | 52-70 | 67-83 | 54-76 |
+| `queue.clickPlaying` | 48-60 | 42-55 | 56-67 | 54-60 |
+| `queue.upToPlaying` | 42-52 | 42-52 | 54-58 | 55-65 |
+| `queue.playNow` | 23-26 | 23-25 | 27-32 | 24-26 |
+| `switcher.open` | 21-24 | 21-23 | 23-29 | 21-24 |
+| `palette.pick` | 34-48 | 38-41 | 45-52 | 43-45 |
+| `palette.pin` | 27-34 | 30-33 | 33-38 | 35-37 |
+| `settings.colorScheme` | 119-126 | 116-131 | 126-133 | 121-141 |
+| `settings.language` | 108-116 | 99-119 | 115-120 | 102-128 |
+| `settings.shortcut` | 22-24 | 20-31 | 23-38 | 24-38 |
+| `popOut.toggle.click` | 40-48 | 42-49 | 49-52 | 43-62 |
+| `popOut.resize` | 25-28 | 25-30 | 27-29 | 27-32 |
+| `popOut.resize.frames` | 12-19 | 13-15 | 15-28 | 16-28 |
+| `popOut.widen` | 37-44 | 35-45 | 44-48 | 41-50 |
+| `popOut.widen.frames` | 16-22 | 12-23 | 20-24 | 18-25 |
+| `dock.toggle` | 27-33 | 28-33 | 28-35 | 32-35 |
+| `dock.next` | 38-47 | 39-46 | 39-49 | 40-48 |
+| `lyrics.holdLine` | 40-44 | 37-39 | 41-46 | 41-44 |
+| `lyrics.holdRelease` | 36-39 | 36-37 | 37-40 | 38-39 |
+| `popOut.holdLine` | 34-39 | 31-36 | 34-43 | 34-38 |
+| `popOut.holdRelease` | 34-38 | 33-35 | 35-39 | 35-39 |
+| `popOut.strip.holdLine` | 27-35 | 33 | 33-36 | 35-38 |
+| `popOut.strip.holdRelease` | 33-37 | 33-38 | 35-39 | 37-40 |
+| `list.moveSong` | 19-20 | 20 | 19-21 | 20-21 |
+| `list.removeSong` | 31-37 | 32-38 | 35-41 | 38-45 |
+| `service.switch` | 106-120 | 108-120 | 127-140 | 122-136 |
+| `queue.remove` | 37-44 | 36-47 | 40-45 | 40-50 |
 
 ## The sound (Apple Music)
 

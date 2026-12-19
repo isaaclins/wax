@@ -110,6 +110,34 @@ enum InteractionLatency {
         }
     }
 
+    /// How long the launch took on a run (#1236): from the process starting to the first frame that
+    /// showed the main window, and to the first frame with the library's playlists in it, one display
+    /// refresh included as for every time. Reported, not held to a budget.
+    struct Launch: Codable, Equatable {
+        var firstWindowMilliseconds: Double?
+        var libraryMilliseconds: Double?
+
+        var isComplete: Bool { firstWindowMilliseconds != nil && libraryMilliseconds != nil }
+
+        /// A frame was committed `milliseconds` after the process started. The library counts only
+        /// in a frame that shows the window too: a library loaded behind no window isn't on screen.
+        mutating func frameCommitted(afterMilliseconds milliseconds: Double, windowOnScreen: Bool, libraryShown: Bool) {
+            guard windowOnScreen else { return }
+            if firstWindowMilliseconds == nil { firstWindowMilliseconds = milliseconds }
+            if libraryMilliseconds == nil, libraryShown { libraryMilliseconds = milliseconds }
+        }
+
+        /// When this process started, from the kernel: earlier than anything the app itself can see.
+        static func processStartDate() -> Date? {
+            var info = kinfo_proc()
+            var size = MemoryLayout<kinfo_proc>.stride
+            var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+            guard sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
+            let started = info.kp_proc.p_un.__p_starttime
+            return Date(timeIntervalSince1970: Double(started.tv_sec) + Double(started.tv_usec) / 1_000_000)
+        }
+    }
+
     struct Report: Codable, Equatable {
         /// `CFBundleShortVersionString` of the build that was measured.
         let appVersion: String
@@ -122,6 +150,8 @@ enum InteractionLatency {
         /// Set when the probe couldn't start measuring at all (no window, the library never
         /// loaded), so a broken setup fails instead of passing with nothing measured.
         let setupFailure: String?
+        /// How long the launch took (#1236); missing in reports from before it was measured.
+        var launch: Launch?
 
         var passes: Bool {
             setupFailure == nil && !measurements.isEmpty && measurements.allSatisfy(\.isWithinBudget)
@@ -142,6 +172,12 @@ enum InteractionLatency {
                         : onlySetupProblems ? "a check couldn't run: the app had no key window" : "over budget")
             ]
             if let setupFailure { lines.append("setup failed: \(setupFailure)") }
+            if let launch {
+                let shown = { (value: Double?) in value.map { "\(Self.format($0)) ms" } ?? "never" }
+                lines.append(
+                    "launch: first window \(shown(launch.firstWindowMilliseconds)), "
+                        + "library \(shown(launch.libraryMilliseconds)) after the process started")
+            }
             for m in measurements {
                 let verdict = m.setupProblem != nil ? "SETUP" : m.isWithinBudget ? "ok  " : "SLOW"
                 let tries = m.milliseconds.map { Self.format($0) }.joined(separator: " ")
