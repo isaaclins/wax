@@ -98,7 +98,7 @@ struct AppearanceSettingsView: View {
     private func allFontsButtonLabel(installedFamily: String?) -> some View {
         if let installedFamily {
             Text(verbatim: installedFamily)
-                .font(.custom(installedFamily, size: NSFont.systemFontSize))
+                .font(AllFontsList.previewFont(installedFamily, size: NSFont.systemFontSize))
                 .lineLimit(1)
                 .accessibilityLabel(
                     String(format: SpotiglassL10n.string("settings.appearance.font.installed.a11y"), installedFamily))
@@ -378,14 +378,18 @@ struct AllFontsList: View {
     }
 
     /// The family's name in that family, or in the system font for a symbol font (Webdings,
-    /// Zapf Dingbats), whose letters are pictures and would leave the name unreadable.
-    static func previewFont(_ family: String) -> Font {
-        let size = NSFont.systemFontSize + 1
+    /// Zapf Dingbats), whose letters are pictures and would leave the name unreadable. A
+    /// decorative family whose letters reach far beyond its line (Zapfino) is drawn smaller, as
+    /// everywhere else in Wax, so its name stays inside its row (``WaxTypeface/inkScale(_:)``).
+    static func previewFont(_ family: String, size: CGFloat = previewSize) -> Font {
         let descriptor = NSFontDescriptor(fontAttributes: [.family: family])
         guard let font = NSFont(descriptor: descriptor, size: size),
             font.fontDescriptor.symbolicTraits.rawValue & NSFontDescriptor.SymbolicTraits.classMask.rawValue
                 != NSFontDescriptor.SymbolicTraits.classSymbolic.rawValue
         else { return .system(size: size) }
-        return .custom(family, size: size)
+        return .custom(family, size: size * WaxTypeface.inkScale(family))
     }
+
+    /// The size each name in the list is written at, before a decorative family is drawn smaller.
+    static let previewSize = NSFont.systemFontSize + 1
 }

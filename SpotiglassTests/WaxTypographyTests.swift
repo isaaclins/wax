@@ -181,6 +181,10 @@ final class WaxTypographyTests: XCTestCase {
             WaxSegmentedPicker("Size", options: LyricsTextSize.allCases, selection: binding, label: \.displayName)
                 .fixedSize(), store)
         let button = Self.host(Button(waxTitle: "Save preset now") {}.fixedSize(), store)
+        // The glass every button in Wax has since #1202 is drawn by SwiftUI, so a plain title
+        // takes the window's font without `waxTitle`.
+        let glass = Self.host(Button("Save preset now") {}.buttonStyle(.spotiglassGlass).fixedSize(), store)
+        let glassSystemWidth = glass.view.fittingSize.width
         let plainButton = NSHostingView(rootView: Button("Save preset now") {}.fixedSize())
         let swiftUIPicker = ViewTestHost.host(
             Picker("Size", selection: .constant(LyricsTextSize.medium)) {
@@ -196,9 +200,11 @@ final class WaxTypographyTests: XCTestCase {
         XCTAssertEqual(control.selectedSegment, LyricsTextSize.allCases.firstIndex(of: .medium))
         XCTAssertEqual(button.view.fittingSize.width, plainButton.fittingSize.width, accuracy: 0.5)
 
-        Self.pick(.mono, in: store, switchHost, button)
+        Self.pick(.mono, in: store, switchHost, button, glass)
         XCTAssertTrue(control.font?.isFixedPitch ?? false, "the switch's labels are in the monospaced face")
         XCTAssertGreaterThan(button.view.fittingSize.width, plainButton.fittingSize.width + 5)
+        XCTAssertGreaterThan(
+            glass.view.fittingSize.width, glassSystemWidth + 5, "a glass button's title follows the pick")
         XCTAssertEqual(WaxButtonTitle.pointSize(.regular), NSFont.systemFontSize)
         XCTAssertEqual(
             WaxButtonTitle.pointSize(.small), NSFont.smallSystemFontSize, "a small button keeps its small title")
@@ -283,7 +289,7 @@ final class WaxTypographyTests: XCTestCase {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Spotiglass")
         let allowed = [
-            "image.font(", ".font(Self.previewFont(", ".font(.custom(", "design: .monospaced))",
+            "image.font(", ".font(Self.previewFont(", ".font(AllFontsList.previewFont(", "design: .monospaced))",
             ".font(.caption.monospaced())",
         ]
         var offenders: [String] = []

@@ -120,10 +120,35 @@ final class AppearanceSettingsViewTests: XCTestCase {
 
     /// Each name is written in its own font, except a symbol font, whose letters are pictures.
     func testAllFontsWritesNamesInTheirOwnFontButNotSymbolFonts() {
-        let size = NSFont.systemFontSize + 1
+        let size = AllFontsList.previewSize
         XCTAssertEqual(AllFontsList.previewFont("Georgia"), .custom("Georgia", size: size))
         XCTAssertEqual(AllFontsList.previewFont("Zapf Dingbats"), .system(size: size))
         XCTAssertEqual(AllFontsList.previewFont("Wax Removed Font 1206"), .system(size: size))
+    }
+
+    /// A decorative family's name is drawn smaller in the list, as everywhere else, so no name
+    /// reaches past its row into the next one: Zapfino's ran 64 pt tall in a 24 pt row.
+    func testEveryFontsNameFitsItsRowInTheAllFontsList() throws {
+        let size = AllFontsList.previewSize
+        for family in InstalledFontFamilies.all {
+            let font = AllFontsList.previewFont(family)
+            let drawn: NSFont
+            if font == .system(size: size) {
+                drawn = .systemFont(ofSize: size)
+            } else {
+                let scaled = size * WaxTypeface.inkScale(family)
+                XCTAssertEqual(font, .custom(family, size: scaled), family)
+                drawn = try XCTUnwrap(
+                    NSFont(descriptor: NSFontDescriptor(fontAttributes: [.family: family]), size: scaled))
+            }
+            let ink = NSAttributedString(string: family, attributes: [.font: drawn])
+                .boundingRect(with: .zero, options: [.usesDeviceMetrics, .usesFontLeading]).height
+            XCTAssertLessThanOrEqual(
+                ink, SpotiglassDesign.Layout.fontListRowHeight, "\(family)'s name is \(ink) pt tall")
+        }
+        if InstalledFontFamilies.contains("Zapfino") {
+            XCTAssertNotEqual(AllFontsList.previewFont("Zapfino"), .custom("Zapfino", size: size))
+        }
     }
 
     private static func segmentedControl(in view: NSView, labelled labels: [String]) -> NSSegmentedControl? {
