@@ -107,7 +107,7 @@ struct DetailHeaderActions: View {
             } label: {
                 Label(SpotiglassL10n.string("playback.play"), systemImage: "play.fill")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.spotiglassGlass)
             .disabled(!isEnabled)
 
             Button {
@@ -115,10 +115,9 @@ struct DetailHeaderActions: View {
             } label: {
                 Label(SpotiglassL10n.string("menu.playback.shuffle"), systemImage: "shuffle")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.spotiglassGlass)
             .disabled(!isEnabled)
         }
-        .controlSize(.regular)
         .accessibilityElement(children: .contain)
     }
 
@@ -143,8 +142,7 @@ struct AlbumLibraryHeaderButton: View {
                 systemImage: isSaved ? "checkmark" : "plus"
             )
         }
-        .buttonStyle(.bordered)
-        .controlSize(.regular)
+        .buttonStyle(.spotiglassGlass)
         .disabled(state == .unavailable)
         .help(checkFailed ? SpotiglassL10n.string("browser.album.libraryCheckFailed") : actionTitle)
         .accessibilityLabel(actionTitle)

@@ -110,6 +110,19 @@ final class CommandPaletteManager: ObservableObject {
     var popOutLyrics: (() -> Void)?
     /// Shows or hides the browser's playlist sidebar (#436).
     var toggleSidebar: (() -> Void)?
+    /// Opens or closes Edit Look… in this window (#1205). Wired by the browser, where the panel
+    /// stands beside the sidebar.
+    var editLook: (() -> Void)? {
+        didSet {
+            let can = editLook != nil
+            if canEditLook != can { canEditLook = can }
+        }
+    }
+    /// Whether this window can show Edit Look… now (signed in, browser up): Settings' button
+    /// follows it.
+    @Published private(set) var canEditLook = false
+    /// Whether this window's Edit Look… is open.
+    let lookEditor = LookEditorPresentation()
     /// Opens the list the song in the player bar plays from, with its row selected (#1062).
     var goToCurrentSong: (() async -> Void)?
     /// Bulk-warms the on-disk track cache for every library playlist + Liked
@@ -464,6 +477,12 @@ final class CommandPaletteManager: ObservableObject {
                 viewModel.dismiss()
                 return true
             }
+            // Edit Look… stands over the page and the lyrics (#1205): Esc closes it before the
+            // lyrics, wherever focus is, unless a text field or prompt there claims it.
+            if lookEditor.isOpen, !Self.escapeBelongsToFocusedControl(event) {
+                lookEditor.close()
+                return true
+            }
             // The sidebar and the queue stay usable next to the lyrics (#438): Escape in a
             // text field there (a playlist rename) or in a prompt over the window cancels
             // that, not the lyrics.
@@ -588,6 +607,9 @@ final class CommandPaletteManager: ObservableObject {
             }
             if binding.command == CommandPaletteCommandID.popOutLyrics {
                 return popOutLyrics != nil
+            }
+            if binding.command == CommandPaletteCommandID.editLook {
+                return editLook != nil
             }
             if binding.command == CommandPaletteCommandID.goToCurrentSong {
                 return canGoToCurrentSong && goToCurrentSong != nil
@@ -737,6 +759,9 @@ final class CommandPaletteManager: ObservableObject {
         case CommandPaletteCommandID.popOutLyrics:
             viewModel.hide()
             popOutLyrics?()
+        case CommandPaletteCommandID.editLook:
+            viewModel.hide()
+            editLook?()
         case CommandPaletteCommandID.goToCurrentSong:
             guard canGoToCurrentSong else { return }
             viewModel.hide()
@@ -842,6 +867,8 @@ final class CommandPaletteManager: ObservableObject {
         toggleQueue = nil
         toggleLyrics = nil
         toggleSidebar = nil
+        editLook = nil
+        lookEditor.close()
         goToCurrentSong = nil
         prefetchAllPlaylists = nil
         dismissLyricsOverlayIfPresented = nil
@@ -857,6 +884,7 @@ final class CommandPaletteManager: ObservableObject {
             guard spec.commandID != CommandPaletteCommandID.togglePlayback || canTogglePlayback else { return nil }
             guard spec.commandID != CommandPaletteCommandID.toggleLyrics || isLyricsToggleAllowed else { return nil }
             guard spec.commandID != CommandPaletteCommandID.popOutLyrics || popOutLyrics != nil else { return nil }
+            guard spec.commandID != CommandPaletteCommandID.editLook || editLook != nil else { return nil }
             guard spec.commandID != CommandPaletteCommandID.refreshPlaylists || isLyricsPresented?() != true else {
                 return nil
             }
@@ -955,6 +983,8 @@ final class CommandPaletteManager: ObservableObject {
             ["lyrics", "immersive", "karaoke", "overlay"]
         case CommandPaletteCommandID.popOutLyrics:
             ["lyrics", "pop out", "window", "mini player", "miniplayer", "float", "on top", "pin"]
+        case CommandPaletteCommandID.editLook:
+            ["look", "theme", "color", "colour", "appearance", "transparency", "grain", "background", "style"]
         case CommandPaletteCommandID.toggleSidebar:
             ["sidebar", "library", "playlists", "show", "hide"]
         case CommandPaletteCommandID.goToCurrentSong:

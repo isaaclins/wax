@@ -198,37 +198,47 @@ struct EqualizerSettingsView: View {
 
     private var presetRow: some View {
         let equalizer = settingsStore.settings.equalizer
-        return LabeledContent(SpotiglassL10n.string("settings.eq.preset.label")) {
-            Picker(SpotiglassL10n.string("settings.eq.preset.label"), selection: presetBinding) {
-                Section(SpotiglassL10n.string("settings.eq.preset.builtin")) {
-                    ForEach(EqualizerPreset.builtIns) { preset in
+        // Label, picker and buttons centred on one line: loose in the row, the glass buttons sat
+        // on the picker's text baseline, lower than the rest (#1202).
+        return LabeledContent {
+            HStack(spacing: SpotiglassDesign.spacingS) { presetControls(equalizer) }
+        } label: {
+            Text(SpotiglassL10n.string("settings.eq.preset.label"))
+                .frame(minHeight: SpotiglassDesign.Layout.glassButtonHeight)
+        }
+    }
+
+    @ViewBuilder
+    private func presetControls(_ equalizer: EqualizerSettings) -> some View {
+        Picker(SpotiglassL10n.string("settings.eq.preset.label"), selection: presetBinding) {
+            Section(SpotiglassL10n.string("settings.eq.preset.builtin")) {
+                ForEach(EqualizerPreset.builtIns) { preset in
+                    Text(preset.name).tag(Optional(preset.name))
+                }
+            }
+            if !equalizer.userPresets.isEmpty {
+                Section(SpotiglassL10n.string("settings.eq.preset.saved")) {
+                    ForEach(equalizer.userPresets) { preset in
                         Text(preset.name).tag(Optional(preset.name))
                     }
                 }
-                if !equalizer.userPresets.isEmpty {
-                    Section(SpotiglassL10n.string("settings.eq.preset.saved")) {
-                        ForEach(equalizer.userPresets) { preset in
-                            Text(preset.name).tag(Optional(preset.name))
-                        }
-                    }
-                }
-                Text(SpotiglassL10n.string("settings.eq.preset.custom"))
-                    .tag(Optional<String>.none)
             }
-            .labelsHidden()
-            .frame(maxWidth: SpotiglassDesign.Layout.pickerMaxWidth)
-
-            Button(SpotiglassL10n.string("settings.eq.preset.save")) {
-                pendingSavePresetName = ""
-                saveSheetError = nil
-                isPresentingSaveSheet = true
-            }
-
-            Button(SpotiglassL10n.string("settings.eq.preset.delete"), role: .destructive) {
-                deleteActiveUserPreset()
-            }
-            .disabled(!isActivePresetUserDefined)
+            Text(SpotiglassL10n.string("settings.eq.preset.custom"))
+                .tag(Optional<String>.none)
         }
+        .labelsHidden()
+        .frame(maxWidth: SpotiglassDesign.Layout.pickerMaxWidth)
+
+        Button(SpotiglassL10n.string("settings.eq.preset.save")) {
+            pendingSavePresetName = ""
+            saveSheetError = nil
+            isPresentingSaveSheet = true
+        }
+
+        Button(SpotiglassL10n.string("settings.eq.preset.delete"), role: .destructive) {
+            deleteActiveUserPreset()
+        }
+        .disabled(!isActivePresetUserDefined)
     }
 
     private var preampRow: some View {

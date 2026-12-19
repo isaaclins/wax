@@ -247,6 +247,9 @@ enum PlaylistBrowserCommandPaletteConfiguration {
         manager.toggleQueue = {
             queueVisible.wrappedValue.toggle()
         }
+        manager.editLook = { [weak manager] in
+            manager?.lookEditor.toggle()
+        }
         // The browser's own sidebar state, not AppKit's toggleSidebar: that action only reaches
         // the split view while focus is inside it, so it did nothing from lyrics or the queue (#436).
         if let sidebarVisible {

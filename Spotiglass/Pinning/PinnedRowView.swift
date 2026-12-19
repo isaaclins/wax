@@ -184,7 +184,9 @@ struct PinnedItemDragPill: View {
             }
         }
         .frame(maxWidth: SpotiglassDesign.Layout.dragPreviewMaxWidth, alignment: .leading)
-        .spotiglassPillBackground(variant: .material(.regularMaterial))
+        .padding(.horizontal, SpotiglassDesign.spacingS)
+        .padding(.vertical, SpotiglassDesign.spacingXS)
+        .background(.regularMaterial, in: Capsule(style: .continuous))
     }
 
     @ViewBuilder

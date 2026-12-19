@@ -107,14 +107,14 @@ struct PlaylistBrowserSidebar: View {
                 } else if case .refreshing = viewModel.playlistState {
                     ProgressView(SpotiglassL10n.string("browser.refreshingPlaylists"))
                         .controlSize(.small)
-                        .padding(SpotiglassDesign.spacingS)
-                        .background(.background, in: Capsule())
+                        .padding(.horizontal, SpotiglassDesign.spacingM)
+                        .spotiglassGlassCapsule()
                         .padding(SpotiglassDesign.spacingM)
                 }
             }
             .background(SidebarRepeatClickWatcher { onSidebarRowClick(navigation.sidebarSelection) })
             .listStyle(.sidebar)
-            .tint(SpotiglassDesign.controlAccent)
+            .tint(SpotiglassTintStyle())
             // The window's glass, a touch lighter, in place of the system's sidebar material (#976).
             .scrollContentBackground(.hidden)
             .background { WaxWindowGlass(region: .sidebar).ignoresSafeArea() }

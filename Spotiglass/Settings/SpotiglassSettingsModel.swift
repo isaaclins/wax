@@ -278,6 +278,9 @@ struct AppearanceSettings: Codable, Equatable {
     var lyricsTextSize: LyricsTextSize
     /// Continuous multiplier applied on top of the ``lyricsTextSize`` preset (1.0 = preset as-is).
     var lyricsTextScale: Double
+    /// The look made with Edit Look… (#1205). Nil is the Wax look, and stays out of the file, so
+    /// someone who never opens the editor has the app exactly as before.
+    var look: AppLook?
 
     /// The preset and scale combined — what the immersive lyrics view renders with.
     var lyricsTextMetrics: LyricsTextMetrics {
@@ -288,12 +291,14 @@ struct AppearanceSettings: Codable, Equatable {
         language: AppLanguage = AppLanguage.resolvedDefault(),
         colorScheme: AppearanceColorScheme = .system,
         lyricsTextSize: LyricsTextSize = .medium,
-        lyricsTextScale: Double = 1.0
+        lyricsTextScale: Double = 1.0,
+        look: AppLook? = nil
     ) {
         self.language = language
         self.colorScheme = colorScheme
         self.lyricsTextSize = lyricsTextSize
         self.lyricsTextScale = Self.clampedLyricsTextScale(lyricsTextScale)
+        self.look = look?.clamped()
     }
 
     /// Backward-compatible and repairable decode for older `settings.json` files.
@@ -330,6 +335,7 @@ struct AppearanceSettings: Codable, Equatable {
                 at: container.codingPath + [CodingKeys.lyricsTextScale],
                 "\(rawScale) is out of range, set to \(lyricsTextScale)")
         }
+        look = container.decodeRepairingOptional(AppLook.self, forKey: .look, tracker: tracker)?.clamped()
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
@@ -337,6 +343,7 @@ struct AppearanceSettings: Codable, Equatable {
         case colorScheme
         case lyricsTextSize
         case lyricsTextScale
+        case look
     }
 }
 

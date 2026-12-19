@@ -15,7 +15,6 @@
     "Spotiglass/Services/MusicKitLibraryLookup.swift",
     "Spotiglass/Services/SpotifyDTOs+Home.swift",
     "Spotiglass/Settings/EqualizerSettingsView.swift",
-    "Spotiglass/Views/AppleMusicBrowserRoot.swift",
     "Spotiglass/Views/HomeView.swift",
     "Spotiglass/Views/PlaylistBrowser/CatalogSearchView.swift",
     "Spotiglass/Views/PlaylistBrowser/PlaylistBrowserDetailColumn.swift",

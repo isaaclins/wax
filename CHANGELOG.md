@@ -2,6 +2,70 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.266] - 2026-12-19
+
+### New
+
+- Wax had one built-in look, so there was no way to change its colors, how see-through its windows are, or its grain. The look could not be adjusted anywhere in the app. Edit Look opens a panel beside the sidebar where you pick up to three colors, set transparency and grain, and see the whole app change as you drag. ([#1205](https://github.com/isaaclins/wax/issues/1205), [#1244](https://github.com/isaaclins/wax/issues/1244), [#1210](https://github.com/isaaclins/wax/pull/1210))
+
+## [0.8.265] - 2026-12-19
+
+### Fixed
+
+- With the pop-out player open, window switchers such as AltTab listed it as a second Wax window called "Lyrics", next to the main window. It was a small floating player, not a window you would switch to. The pop-out player is marked as a floating panel, so window switchers list only the main Wax window. ([#1201](https://github.com/isaaclins/wax/issues/1201), [#1208](https://github.com/isaaclins/wax/pull/1208))
+
+### Behind the scenes
+
+- Two network guard tests sometimes hung for the full two-minute time limit while the shared URL cache opened a slow disk file. Each hang restarted the test process and made the queue tests that ran next fail. The test process keeps its URL cache in memory only, so these tests finish in milliseconds and no longer wait on the disk. ([#1235](https://github.com/isaaclins/wax/issues/1235), [#1241](https://github.com/isaaclins/wax/pull/1241))
+
+## [0.8.264] - 2026-12-19
+
+### Fixed
+
+- The song that is playing in the queue couldn't be selected. A click on it under Now playing did nothing, and the up arrow from the first song under Up next didn't move the selection. The playing song can be selected with a click, and the up and down arrow keys move between it and Up next. ([#1215](https://github.com/isaaclins/wax/issues/1215), [#1218](https://github.com/isaaclins/wax/pull/1218))
+- When the playing song was selected, a grey tint sat over the blue selection. A selected playing song shows only the blue selection. ([#1215](https://github.com/isaaclins/wax/issues/1215), [#1218](https://github.com/isaaclins/wax/pull/1218))
+- Clicking a song in the queue took about 380 milliseconds before it showed as selected, because every click waited to see whether it was the first of a double-click. A click selects the song right away, and a double-click still plays it. ([#1215](https://github.com/isaaclins/wax/issues/1215), [#1218](https://github.com/isaaclins/wax/pull/1218))
+
+## [0.8.263] - 2026-12-19
+
+### Fixed
+
+- Settings showed the same fixed name for every Wax user, in a grey box with a generic person icon. The account row shows the name of the account that is signed in, or just Account if nobody is signed in. ([#1203](https://github.com/isaaclins/wax/issues/1203), [#1209](https://github.com/isaaclins/wax/pull/1209))
+
+### Improved
+
+- The output button in the player bar sat in a grey circle inside a rounded box, unlike the other buttons there. It is now just its icon, like its neighbours, and still shows the current output. ([#1203](https://github.com/isaaclins/wax/issues/1203), [#1209](https://github.com/isaaclins/wax/pull/1209))
+
+## [0.8.262] - 2026-12-19
+
+### Fixed
+
+- In song lists, the grey highlight of the playing song was narrower than the blue selection, so the two rows stuck out past each other on both sides. The playing song's highlight, the selected row and the row under the pointer now share the same width, height and corners. ([#1204](https://github.com/isaaclins/wax/issues/1204), [#1213](https://github.com/isaaclins/wax/pull/1213))
+- In the queue, the playing row's grey highlight was narrower and shorter than the blue selection, so it did not line up with it. Playing, selected and hovered queue rows are now the same size and shape. ([#1204](https://github.com/isaaclins/wax/issues/1204), [#1213](https://github.com/isaaclins/wax/pull/1213))
+
+### Improved
+
+- Song lists did not highlight the row under the pointer at all. The row under the pointer gets a highlight in every song list, in the same shape as the selection. ([#1204](https://github.com/isaaclins/wax/issues/1204), [#1213](https://github.com/isaaclins/wax/pull/1213))
+
+### Behind the scenes
+
+- Nothing checked that the playing and selected highlights in song lists and the queue stayed the same shape. New tests compare the edges, height and corners of those highlights in light and dark mode. ([#1204](https://github.com/isaaclins/wax/issues/1204), [#1213](https://github.com/isaaclins/wax/pull/1213))
+
+## [0.8.261] - 2026-12-19
+
+### Improved
+
+- The buttons and filter pills lower on each page looked different from the top bar's buttons: lower, flatter and drawn their own way. On Search, the All, Tracks, Albums, Artists and Playlists filters looked out of place under the top bar. Every button and pill in the app uses the same glass capsule as the top bar, and a selected pill is shown by a blue tint. ([#1202](https://github.com/isaaclins/wax/issues/1202), [#1212](https://github.com/isaaclins/wax/pull/1212))
+
+### Behind the scenes
+
+- A long-list scroll test checked the screen right after scrolling without waiting for the interface to settle, so the check could run before the interface had caught up. The test waits for the interface to settle after each scroll, the same way its other helpers do. ([#823](https://github.com/isaaclins/wax/issues/823), [#967](https://github.com/isaaclins/wax/pull/967))
+- When another app took the front during a latency check run, Wax's checks kept failing with no key window and were reported as slow interactions. The checks bring Wax back to the front properly, and a run that lost its keyboard is reported as a setup failure instead of a slow one. ([#1195](https://github.com/isaaclins/wax/issues/1195), [#1198](https://github.com/isaaclins/wax/pull/1198))
+- Apple Music's player lines in the full log said Spotify, such as Starting Spotify playback SDK connect for Apple Music. Those lines name the player they belong to, Apple Music or Spotify. ([#1191](https://github.com/isaaclins/wax/issues/1191), [#1200](https://github.com/isaaclins/wax/pull/1200))
+- The interaction log filled up with macOS's own menu bar and small helper window entries. Only Wax's own windows are logged, while menus and panels still appear. ([#1191](https://github.com/isaaclins/wax/issues/1191), [#1200](https://github.com/isaaclins/wax/pull/1200))
+- Clicks in Settings were logged without a name, such as an empty group or scroll area. Clicks on Settings rows and buttons are logged with their names, such as Check for Updates. ([#1191](https://github.com/isaaclins/wax/issues/1191), [#1200](https://github.com/isaaclins/wax/pull/1200))
+- The service list was saved and logged on every launch even when nothing had changed. The service list is saved and logged only when it changes. ([#1191](https://github.com/isaaclins/wax/issues/1191), [#1200](https://github.com/isaaclins/wax/pull/1200))
+
 ## [0.8.260] - 2026-12-15
 
 ### Fixed

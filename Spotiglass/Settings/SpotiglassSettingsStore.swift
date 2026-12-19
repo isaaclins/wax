@@ -266,6 +266,12 @@ final class SpotiglassSettingsStore: ObservableObject {
             disk: disk.appearance.lyricsTextScale,
             field: "appearance.lyricsTextScale"
         )
+        merged.appearance.look = choose(
+            local.appearance.look,
+            baseline: baseline.appearance.look,
+            disk: disk.appearance.look,
+            field: "appearance.look"
+        )
 
         merged.commandPalette.backdropBlur = choose(
             local.commandPalette.backdropBlur,
