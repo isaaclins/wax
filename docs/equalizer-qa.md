@@ -7,7 +7,7 @@ Run `scripts/eq-qa.sh` to walk the checklist. Each PASS/FAIL/SKIP is appended to
 |---|---|---|
 | 1 | question | After `tccutil reset AudioCapture com.isaaclins.spotiglass`, nothing is asked at launch. Turning on Enable Equalizer shows macOS's one question with Wax's sentence. No microphone, admin password or Login Items. |
 | 2 | dont-allow | "Don't Allow" leaves one line and "Open System Settings", which opens Screen & System Audio Recording with Wax listed. |
-| 3 | allowed-in-settings | Turning Wax on there makes the pane show "Live" within a few seconds, without touching the switch. |
+| 3 | allowed-in-settings | Turning Wax on there makes macOS offer "Quit & Reopen". After it, Wax opens with "Live" under the switch, without a question and without touching the switch. |
 | 4 | only-wax | With Wax and another app playing, a preset changes only Wax's music. Sound → Output still shows your device; no "Wax EQ". |
 | 5 | preset:Flat … preset:Loudness | Each built-in changes the tonality the expected way. |
 | 6 | save-preset | "Save preset…" named "MyTest" lands under Saved and in `~/.config/spotiglass/settings.json`. |

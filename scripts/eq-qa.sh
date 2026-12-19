@@ -61,8 +61,8 @@ with Wax under 'System Audio Recording Only'." \
 
 # 3. allowed later
 prompt "allowed-in-settings" \
-  "Turn Wax on in that list and go back to Wax. Without touching the switch, the \
-pane shows 'Live' within a few seconds." \
+  "Turn Wax on in that list. macOS offers 'Quit & Reopen': choose it. Wax opens \
+again with 'Live' under the switch, without a question and without touching it." \
   ""
 
 # 4. only Wax's sound, output unchanged

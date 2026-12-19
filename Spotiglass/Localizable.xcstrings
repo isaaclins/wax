@@ -20431,19 +20431,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wax isn't allowed to filter its sound. Allow it in System Settings and the equalizer comes on."
+            "value": "Wax isn't allowed to filter its sound. Allow it in System Settings and reopen Wax when macOS asks. The equalizer then comes on by itself."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wax darf seinen Ton nicht filtern. Erlaube es in den Systemeinstellungen, dann geht der Equalizer an."
+            "value": "Wax darf seinen Ton nicht filtern. Erlaube es in den Systemeinstellungen und öffne Wax neu, wenn macOS fragt. Dann geht der Equalizer von selbst an."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wax no tiene permiso para filtrar su sonido. Permítelo en Ajustes del Sistema y el ecualizador se activará."
+            "value": "Wax no tiene permiso para filtrar su sonido. Permítelo en Ajustes del Sistema y vuelve a abrir Wax cuando macOS lo pida. El ecualizador se activará solo."
           }
         }
       }

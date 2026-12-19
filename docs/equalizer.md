@@ -14,17 +14,21 @@ the Mac's output device never changes (#1223).
    flipped, never at launch.
 3. **Allow**: the equalizer is on right away, without flipping the switch again.
    **Don't Allow**: the pane says Wax isn't allowed and offers **Open System Settings**, which
-   opens Privacy & Security → Screen & System Audio Recording. Once Wax is turned on there, the
-   equalizer comes on by itself (Wax looks again when it comes to the front and every two
-   seconds while it waits).
+   opens Privacy & Security → Screen & System Audio Recording. macOS applies a change there
+   only after Wax quits, so turning Wax on makes it offer **Quit & Reopen**. When Wax opens
+   again with the switch still on, the equalizer comes on by itself, without a question. (Wax
+   also looks again when it comes to the front and every two seconds while it waits, in case a
+   macOS applies the change right away; macOS 27 doesn't.)
 4. Pick a built-in preset (Flat, Bass Boost, Vocal, Treble Boost, Acoustic, Electronic,
    Loudness) or drag the 10 sliders (32 Hz to 16 kHz) and the preamp. Changes apply on the next
    audio cycle. User presets save to `~/.config/spotiglass/settings.json`.
 
 Turning it off puts the unfiltered sound straight back. Quitting Wax does the same.
 
-If the permission is taken away in System Settings while the equalizer runs, Wax stops filtering
-at once, so its music never goes silent, and the pane shows the "not allowed" line again.
+Taking the permission away in System Settings also applies only after Wax quits (macOS offers
+**Quit & Reopen**), so the equalizer keeps filtering until then. If a macOS ever takes it away
+while Wax runs, Wax stops filtering within two seconds, so its music never goes silent, and the
+pane shows the "not allowed" line again.
 
 ## How it works
 

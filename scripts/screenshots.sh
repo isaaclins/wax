@@ -174,7 +174,7 @@ start() {
     rm -rf "$FAKE_HOME"
     mkdir -p "$FAKE_HOME/Library/Application Support/Spotiglass"
     # Empty keybind metadata makes the app seed its default shortcuts (⌘K and friends).
-    # The EQ shows the Electronic preset; screenshot mode never starts the audio driver.
+    # The EQ shows the Electronic preset; screenshot mode never touches the Mac's sound.
     cat >"$FAKE_HOME/Library/Application Support/Spotiglass/settings.json" <<JSON
 {
   "version": 2, "keybinds": [], "seededKeybindCommands": [],
