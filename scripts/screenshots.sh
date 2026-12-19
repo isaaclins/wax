@@ -23,7 +23,13 @@ PORT="${SPOTIGLASS_MOCK_PORT:-43900}"
 # keeps settings, caches and logs out of ~/Library.
 BUNDLE_ID="com.isaaclins.spotiglass.screenshots"
 APP="$WORK/Wax.app"
-FAKE_HOME="$WORK/home"
+# On the startup disk, one per checkout: with the checkout on an external drive, macOS holds the
+# app's first write there until someone answers "would like to access files on a removable
+# volume", and asks again for every new build. The app then sat at launch with no window and the
+# latency test waited 5 minutes for nothing (#1230).
+SYSTEM_WORK="${TMPDIR:-/tmp}"
+SYSTEM_WORK="${SYSTEM_WORK%/}/wax-screenshot-mode-$(printf '%s' "$ROOT" | shasum | cut -c1-12)"
+FAKE_HOME="$SYSTEM_WORK/home"
 WINDOW_FRAME="${WINDOW_FRAME:-120, 80, 1320, 860}"   # x, y, width, height in points
 
 usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
@@ -417,7 +423,7 @@ stop() {
         fi
         release_state_if_unused
     fi
-    rm -rf "$FAKE_HOME" "$APP" "$WORK/windows.swift" "$WORK/key.swift" "$WORK/key" \
+    rm -rf "$SYSTEM_WORK" "$APP" "$WORK/windows.swift" "$WORK/key.swift" "$WORK/key" \
         "$WORK/appearance.swift" "$WORK/appearance" "$WORK/resize_timing" "$WORK/drag_check"
     [ "$restore_failed" = 0 ] || exit 1
     echo "stopped; screenshots stay in $SHOTS_DIR"

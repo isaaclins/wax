@@ -17,8 +17,14 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 OUT="$PWD/build/latency"
-REPORT="$OUT/report.json"
 mkdir -p "$OUT"
+rm -f "$OUT/report.json"
+# The app writes its report and progress on the startup disk: with the checkout on an external
+# drive, macOS holds an app's write there until someone allows access to a removable volume (#1230).
+RUN_DIR="${TMPDIR:-/tmp}"
+RUN_DIR="${RUN_DIR%/}/wax-latency-$(printf '%s' "$PWD" | shasum | cut -c1-12)"
+REPORT="$RUN_DIR/report.json"
+mkdir -p "$RUN_DIR"
 rm -f "$REPORT" "$REPORT.progress"
 
 start_args=()
@@ -31,7 +37,10 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-cleanup() { scripts/screenshots.sh stop >/dev/null 2>&1 || true; }
+cleanup() {
+    scripts/screenshots.sh stop >/dev/null 2>&1 || true
+    rm -rf "$RUN_DIR"
+}
 trap cleanup EXIT
 
 # A playlist long enough that scrolling it is real work (#655).
@@ -40,5 +49,6 @@ WAX_LATENCY_PROBE="$REPORT" scripts/screenshots.sh start --release --long-playli
 pid="$(pgrep -f "$PWD/build/screenshot-mode/Wax.app/Contents/MacOS/Wax" | head -1 || true)"
 echo "==> measuring (the app quits by itself when it's done)"
 scripts/latency-wait.sh "$REPORT" "$pid"
+cp "$REPORT" "$OUT/report.json"
 
-python3 scripts/latency_gate.py "$REPORT" scripts/latency-baseline.json "$mode"
+python3 scripts/latency_gate.py "$OUT/report.json" scripts/latency-baseline.json "$mode"

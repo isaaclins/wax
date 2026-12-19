@@ -128,6 +128,36 @@ final class InteractionLatencyTests: XCTestCase {
         XCTAssertTrue(InteractionLatencyProbe.listHoldsWholePlaylist(rows: 401, songs: nil))
     }
 
+    /// #1230: a merge test ended in "never became ready (window: false, ...)" with the playlists
+    /// loaded and a song playing. The window was on screen but had never become key, because the
+    /// app launched behind another one. That launch is ready: the probe brings the app forward.
+    func testALaunchBehindAnotherAppIsReadyOnceTheWindowIsShown() {
+        let behindAnotherApp = InteractionLatency.LaunchState(
+            windowShown: true, windowIsKey: false, appIsActive: false, appInFront: "Finder",
+            library: nil, player: nil)
+        XCTAssertTrue(behindAnotherApp.isReady)
+        XCTAssertEqual(behindAnotherApp.progressLine, "the launch (ready)")
+    }
+
+    func testALaunchThatNeverGotReadyNamesWhatItWaitedFor() {
+        let stuck = InteractionLatency.LaunchState(
+            windowShown: false, windowIsKey: false, appIsActive: false, appInFront: "Xcode",
+            library: "loading", player: nil)
+        XCTAssertFalse(stuck.isReady)
+        XCTAssertEqual(stuck.waitingFor, ["window", "library"])
+        XCTAssertEqual(stuck.progressLine, "the launch (waiting for: window, library)")
+        XCTAssertEqual(
+            stuck.failure,
+            "the launch never got ready, waiting for the window (none shown), the library (loading) "
+                + "(window key: no, app active: no, in front: Xcode)")
+        let noPlayer = InteractionLatency.LaunchState(
+            windowShown: true, windowIsKey: true, appIsActive: true, appInFront: nil,
+            library: nil, player: "connecting")
+        XCTAssertEqual(
+            noPlayer.failure,
+            "the launch never got ready, waiting for the player (connecting) (window key: yes, app active: yes)")
+    }
+
     func testMedianOfAnEvenCount() {
         XCTAssertEqual(Measurement(id: "a", title: "a", milliseconds: [10, 40, 20, 30], timedOut: 0).median, 25)
     }

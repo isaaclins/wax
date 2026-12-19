@@ -23,8 +23,8 @@ class LatencyWaitTests(unittest.TestCase):
         self.app.wait()
         self.dir.cleanup()
 
-    def wait(self, limit):
-        env = dict(os.environ, LATENCY_STEP_LIMIT=str(limit))
+    def wait(self, limit, launch_limit=120):
+        env = dict(os.environ, LATENCY_STEP_LIMIT=str(limit), LATENCY_LAUNCH_LIMIT=str(launch_limit))
         return subprocess.run(
             [str(SCRIPT), str(self.report), str(self.app.pid)], env=env, capture_output=True, text=True, timeout=60
         )
@@ -64,6 +64,27 @@ class LatencyWaitTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("quit during palette.pin", result.stderr)
         self.assertLess(time.monotonic() - started, 5)
+
+    def test_an_app_stuck_before_its_window_fails_at_the_launch_limit_and_says_where(self):
+        # #1230: a macOS prompt held the app's first file write at launch. Nothing was written to
+        # the progress file and the run sat silent for the whole 300 s step limit. Here the app
+        # (sleep) writes nothing: the launch limit ends it and names the main thread's calls.
+        started = time.monotonic()
+        result = self.wait(limit=30, launch_limit=2)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("showed no window in 2 s", result.stderr)
+        self.assertIn("its main thread is in:", result.stderr)
+        self.assertRegex(result.stderr, r"(?m)^    \S")
+        self.assertLess(time.monotonic() - started, 20)
+
+    def test_a_launch_that_waits_on_a_condition_is_named_with_it(self):
+        # The probe writes what it waits for while it launches (#1230); a launch past the step
+        # limit names it instead of a bare "the launch".
+        thread = self.run_steps(["the launch (waiting for: window)"], 6, then_report=False)
+        result = self.wait(limit=2, launch_limit=1)
+        thread.join()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("the launch (waiting for: window) took over 2 s", result.stderr)
 
 
 if __name__ == "__main__":
