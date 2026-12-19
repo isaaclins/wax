@@ -81,8 +81,9 @@ struct LookEditorLayer: View {
 /// The panel's own sizes, on the 4 pt grid.
 enum LookMetrics {
     static let fieldHeight: CGFloat = 228
-    /// The field in a short window: the buttons over its top, one row of handles and ± under it.
-    static let fieldMinHeight: CGFloat = 88
+    /// The field in a short window: the buttons over its top, one row of handles and ± under it,
+    /// none over another.
+    static let fieldMinHeight: CGFloat = LookColorField.topRow + LookColorField.mainDot + LookColorField.buttonRow
     static let button: CGFloat = SpotiglassDesign.Layout.compactGlassButtonHeight
     static let presetRowHeight: CGFloat = 28
     static let thumbWidth: CGFloat = 10

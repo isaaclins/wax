@@ -401,6 +401,10 @@ final class AppLookTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(
             tall.height, short.height + LookMetrics.fieldHeight - LookMetrics.fieldMinHeight - 8,
             "the field keeps its full height where there is room")
+        // At its smallest the field still holds the buttons over its top, a row of handles and
+        // − + under it, without one covering another.
+        XCTAssertGreaterThanOrEqual(
+            LookMetrics.fieldMinHeight, LookColorField.topRow + LookColorField.mainDot + LookColorField.buttonRow)
     }
 
     /// Settings' Edit Look… is dimmed while no main window can show the panel: signed out (the
