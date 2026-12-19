@@ -3,7 +3,7 @@
 `settings-equalizer-tab-visible.png` was captured by running:
 
 ```
-make embed-driver       # builds the host app + the .driver, embeds it
+make build              # builds the app
 open build/DerivedData/Build/Products/Debug/Wax.app
 # (then ⌘, to open Settings; the screenshot was taken at this point)
 ```
@@ -16,4 +16,4 @@ What it shows:
 
 This is the visible proof for criterion 2's "Settings → Equalizer shows…" — the Equalizer tab is wired into the resurrected `SpotiglassSettingsView` and the host app builds + opens it successfully.
 
-The full per-pane / per-preset screenshot set (lit-up sliders, Bass Boost vs Flat side-by-side, user preset saved as "MyTest", System Settings → Sound → Output listing "Wax EQ") is what `scripts/eq-qa.sh` asks the user to capture once they have a Developer ID-signed `.driver` actually loaded in `coreaudiod`. The driver is built and embedded; the load step is gated by signing.
+The full per-pane / per-preset screenshot set (macOS's one question, the pane after Allow and after Don't Allow, Bass Boost vs Flat, user preset saved as "MyTest") is what `scripts/eq-qa.sh` asks the tester to capture on a signed build.

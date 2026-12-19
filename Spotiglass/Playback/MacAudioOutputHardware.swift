@@ -69,6 +69,21 @@ enum MacAudioOutputHardware {
         return name.takeRetainedValue() as String
     }
 
+    /// The device's persistent UID, the same across launches and restarts.
+    static func deviceUID(_ deviceID: AudioDeviceID) -> String? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDeviceUID,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var uid: Unmanaged<CFString>?
+        var dataSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &dataSize, &uid) == noErr, let uid else {
+            return nil
+        }
+        return uid.takeRetainedValue() as String
+    }
+
     static func enumerateOutputDevices() -> [MacAudioOutputDevice] {
         let ids = allAudioDeviceIDs().filter { outputChannelCount(deviceID: $0) > 0 }
         var rows: [MacAudioOutputDevice] = []
@@ -368,27 +383,6 @@ final class AudioOutputTrace: @unchecked Sendable {
         case "built-in", "usb", "hdmi", "displayport", "virtual", "thunderbolt": name
         default: "\(transport) device"
         }
-    }
-
-    /// The device behind a Core Audio UID, described like the others. A Bluetooth UID is the
-    /// device's hardware address, so it never goes into the log itself.
-    nonisolated static func describe(uid: String) -> String {
-        var cfUID = uid as CFString
-        var id = AudioDeviceID(kAudioObjectUnknown)
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        var address = Self.address(kAudioHardwarePropertyTranslateUIDToDevice)
-        let status = withUnsafePointer(to: &cfUID) { uidPointer in
-            AudioObjectGetPropertyData(
-                AudioObjectID(kAudioObjectSystemObject),
-                &address,
-                UInt32(MemoryLayout<CFString>.size),
-                uidPointer,
-                &size,
-                &id
-            )
-        }
-        guard status == noErr, id != AudioDeviceID(kAudioObjectUnknown) else { return "a device that is gone" }
-        return describe(id, name: MacAudioOutputHardware.copyDeviceDisplayName(deviceID: id) ?? "?")
     }
 
     nonisolated private static func transport(_ id: AudioDeviceID) -> String {

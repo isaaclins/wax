@@ -8,7 +8,10 @@ enum EqualizerPrivilegedHelperIdentity {
     static let plistName = "com.isaaclins.spotiglass.eqprivilegedhelper.plist"
     static let helperBundleIdentifier = "com.isaaclins.spotiglass.eqprivilegedhelper"
     static let driverBundleName = "SpotiglassEQDriver.driver"
+    // Consumed by the helper target, which Periphery analyzes separately.
+    // periphery:ignore
     static let driverRelativePath = "Contents/Library/Audio/Plug-Ins/HAL"
+    // periphery:ignore
     static let resourceDriverRelativePath = "Contents/Resources"
     static let systemHALDirectory = URL(fileURLWithPath: "/Library/Audio/Plug-Ins/HAL", isDirectory: true)
     static let signingTeamIdentifier = "BHAF4L4726"

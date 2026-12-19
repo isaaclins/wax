@@ -1,5 +1,5 @@
 import Accelerate
-import SpotiglassEQDriverC
+import WaxEQTapRendererC
 import XCTest
 
 @testable import Spotiglass
@@ -11,7 +11,7 @@ import XCTest
 ///   1. synthesising a representative input signal (pink noise + a few
 ///      tones at the band centers),
 ///   2. publishing the frame the way the app does and running the signal through the
-///      driver's own C reader and biquad cascade (`SpotiglassEQDriver/`),
+///      equalizer's real-time renderer (`EQTapRenderer`), one IO cycle at a time,
 ///   3. comparing the RMS of EQ-off output to the RMS of Flat output.
 ///
 /// Because Flat produces bit-exact identity biquads (see
@@ -150,24 +150,20 @@ final class EqualizerABRMSTests: XCTestCase {
         return output
     }
 
-    /// Runs `input` through what the driver ships: the app publishes `frame` with its
-    /// `EQCoefficientPublisher`, and the driver's C reader and `EQDSP_Apply` filter the buffer
-    /// the way the HAL plugin's IO callback does.
+    /// Runs `input` through what the app ships: the frame is published to a fresh renderer, and
+    /// the renderer filters the tap's interleaved stereo input into a stereo output, 512 frames
+    /// per IO cycle like Core Audio calls it.
     private func renderThroughCoefficientCascade(
         input: [Float],
         frame: EQCoefficientFrame
     ) -> [Float] {
-        let path = FileManager.default.temporaryDirectory
-            .appendingPathComponent("spotiglass-eq-test-\(UUID().uuidString)").path
-        defer { try? FileManager.default.removeItem(atPath: path) }
-        EQCoefficientPublisher(shmPath: path).write(frame)
-
-        var output = input
-        let status = output.withUnsafeMutableBufferPointer { buffer in
-            EQDriverTest_RenderPublishedFrame(path, buffer.baseAddress, buffer.count / 2)
+        let renderer = EQTapRenderer_Create()
+        defer { EQTapRenderer_Destroy(renderer) }
+        frame.bands.withUnsafeBufferPointer { bands in
+            EQTapRenderer_Publish(
+                renderer, bands.baseAddress!, frame.preampLinear, frame.sampleRateHz, frame.enabledMask)
         }
-        XCTAssertEqual(status, 0, "the driver could not read the frame the app published")
-        return output
+        return EQTapRendererTests.render(renderer, input: input, cycleFrames: 512)
     }
 
     private func rms(of samples: [Float]) -> Double {

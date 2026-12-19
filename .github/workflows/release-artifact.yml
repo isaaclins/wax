@@ -9,12 +9,10 @@ name: Release artifact
 # Real releases are cut locally from a maintainer's Mac via:
 #   ./scripts/sparkle-release.sh <marketing_version> <build_number> docs/release-notes/v<version>.md
 #
-# The local script embeds the SpotiglassEQDriver into the .app and re-signs
-# it with the maintainer's Apple Development identity (coreaudiod on macOS 26
-# rejects ad-hoc-signed HAL plugins). CI doesn't have access to that signing
-# identity, so the Sparkle archive + GitHub Release + appcast publish steps
-# were removed — running them here would publish a working app shell with a
-# broken EQ to all existing 0.x users.
+# The local script signs the app with the maintainer's Developer ID and has it
+# notarized. CI doesn't have access to that signing identity, so the Sparkle
+# archive + GitHub Release + appcast publish steps were removed — running them
+# here would publish an unsigned app to all existing 0.x users.
 
 on:
   workflow_dispatch:
@@ -142,7 +140,7 @@ jobs:
           file "$ARTIFACT_DIR/Wax.app/Contents/MacOS/Wax"
           codesign -dv "$ARTIFACT_DIR/Wax.app" 2>&1 || true
           echo ""
-          echo "NOTE: this preview build does NOT contain SpotiglassEQDriver.driver."
+          echo "NOTE: this preview build is not signed or notarized."
           echo "Cut a real release locally via ./scripts/sparkle-release.sh."
 
       - name: Upload Wax.app artifact bundle

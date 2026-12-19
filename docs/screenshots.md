@@ -2,7 +2,7 @@
 
 The screenshots in the README and on the landing page are captures of the real app. They are
 taken in **screenshot mode**: the app runs against a local stand-in for Spotify that serves a
-sample library, so no Spotify account, Premium subscription, Keychain item or audio driver is
+sample library, so no Spotify account, Premium subscription, Keychain item or Mac sound is
 involved.
 
 ## What screenshot mode is
@@ -22,7 +22,7 @@ Launching the app with `SPOTIGLASS_MOCK_BASE=http://127.0.0.1:<port>` switches i
   queue (Remove and Undo work) but plays nothing. It needs no Apple Music account: its library,
   access and player never reach MusicKit, and its queue has no Autoplay (which would ask Apple's
   catalog). So the switcher lists both services and ⌃1 / ⌃2 switch between them on any Mac.
-- Sparkle does not check for updates, and the equalizer never starts the audio driver, so a seeded
+- Sparkle does not check for updates, and the equalizer never touches the Mac's sound, so a seeded
   EQ curve stays editable on screen.
 
 Without the variable none of this is active; normal builds and launches are unchanged.
