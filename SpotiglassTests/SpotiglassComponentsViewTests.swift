@@ -176,7 +176,7 @@ final class UniformButtonLookTests: XCTestCase {
 
     /// A hand-drawn capsule behind a control or notice is a pill of its own. The ones left
     /// are not buttons or pills: text badges inside a row, the search field, the drag
-    /// preview and the timing readout over a held lyric line.
+    /// preview, the timing readout over a held lyric line and the value over a held Edit Look slider.
     func testNoViewPaintsAPillOfItsOwn() throws {
         let notPills: [(file: String, snippet: String)] = [
             ("", ".background(.secondary.opacity(0.15), in: Capsule())"),  // "Explicit" badges
@@ -184,6 +184,7 @@ final class UniformButtonLookTests: XCTestCase {
             ("PinnedRowView.swift", ".background(.regularMaterial, in: Capsule(style: .continuous))"),  // drag preview
             ("CatalogSearchView.swift", ".background(.quaternary.opacity(0.5), in: Capsule())"),  // search field
             ("ImmersiveLyricsScrollViews.swift", ".background(.black.opacity(0.55), in: Capsule())"),  // timing readout
+            ("LookEditorView.swift", ".background(.primary, in: Capsule())"),  // Edit Look slider's value readout
         ]
         var found: [String] = []
         for (file, line, text) in try Self.sourceLines() where text.contains("in: Capsule") {

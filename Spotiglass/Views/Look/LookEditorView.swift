@@ -37,6 +37,9 @@ extension EnvironmentValues {
 /// the whole app shows around it while it changes.
 struct LookEditorLayer: View {
     @ObservedObject var presentation: LookEditorPresentation
+    /// The player bar's height: the layer covers the column down to the window's bottom, and the
+    /// panel stays above the bar.
+    var playerBarInset: CGFloat = 0
     @EnvironmentObject private var settingsStore: SpotiglassSettingsStore
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -46,8 +49,13 @@ struct LookEditorLayer: View {
             Color.clear.allowsHitTesting(false)
             if presentation.isOpen {
                 LookEditorPanel(settingsStore: settingsStore, close: { presentation.close() })
+                    // In a short window the field gives up height, so the sliders under it stay in
+                    // view above the player bar instead of running under it.
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.leading, SpotiglassDesign.spacingS)
-                    .padding(.top, SpotiglassDesign.spacingS)
+                    .padding(.vertical, SpotiglassDesign.spacingS)
+                    .padding(.bottom, playerBarInset)
                     .transition(
                         reduceMotion
                             ? .opacity
@@ -61,6 +69,8 @@ struct LookEditorLayer: View {
 /// The panel's own sizes, on the 4 pt grid.
 enum LookMetrics {
     static let fieldHeight: CGFloat = 228
+    /// The field in a short window: the buttons over its top, one row of handles and ± under it.
+    static let fieldMinHeight: CGFloat = 96
     static let button: CGFloat = 24
     static let wideButton: CGFloat = 28
     static let presetRowHeight: CGFloat = 28
@@ -80,6 +90,12 @@ enum LookEditorMotion {
     static let grab = Animation.snappy(duration: 0.14)
     /// The row of ready-made looks sliding a page along.
     static let page = Animation.spring(response: 0.32, dampingFraction: 1)
+
+    /// `animation`, or none with Reduce Motion on: the change then just happens, nothing slides,
+    /// springs or grows.
+    static func respecting(_ reduceMotion: Bool, _ animation: Animation) -> Animation? {
+        reduceMotion ? nil : animation
+    }
 }
 
 // MARK: - The panel
@@ -98,6 +114,7 @@ struct LookEditorPanel: View {
 
     /// The color the − button takes away: the one last touched, or the last.
     @State private var chosen: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var stored: AppLook? { settingsStore.settings.appearance.look }
     /// What the controls show: the look under the hand, your look, or the Wax look's peach to
@@ -114,7 +131,8 @@ struct LookEditorPanel: View {
                 add: addColor,
                 remove: removeColor
             )
-            .frame(height: LookMetrics.fieldHeight)
+            .frame(minHeight: LookMetrics.fieldMinHeight, maxHeight: LookMetrics.fieldHeight)
+            .layoutPriority(-1)
             .overlay(alignment: .top) {
                 LookModeSwitch(settingsStore: settingsStore).padding(.top, SpotiglassDesign.spacingXXS)
             }
@@ -164,7 +182,9 @@ struct LookEditorPanel: View {
         var next = look
         change(&next)
         if animated {
-            withAnimation(LookEditorMotion.settle) { drag.commit(next, in: settingsStore) }
+            withAnimation(LookEditorMotion.respecting(reduceMotion, LookEditorMotion.settle)) {
+                drag.commit(next, in: settingsStore)
+            }
         } else {
             drag.commit(next, in: settingsStore)
         }
@@ -184,7 +204,9 @@ struct LookEditorPanel: View {
 
     func reset() {
         chosen = nil
-        withAnimation(LookEditorMotion.settle) { drag.commit(nil, in: settingsStore) }
+        withAnimation(LookEditorMotion.respecting(reduceMotion, LookEditorMotion.settle)) {
+            drag.commit(nil, in: settingsStore)
+        }
     }
 
     /// A color more: it comes out a third of the way round the wheel from the main one (the
@@ -243,6 +265,8 @@ private struct LookPanelBackground: View {
 /// Over the top of the field: the app's own Appearance setting, the same one Settings shows.
 private struct LookModeSwitch: View {
     @ObservedObject var settingsStore: SpotiglassSettingsStore
+    @Environment(\.appearsActive) private var appearsActive
+    @Environment(\.waxCustomLook) private var customLook
 
     var body: some View {
         HStack(spacing: SpotiglassDesign.spacingHalf) {
@@ -254,15 +278,19 @@ private struct LookModeSwitch: View {
                     Image(systemName: Self.symbol(scheme))
                         .font(.system(size: 12, weight: .semibold))
                         .frame(width: LookMetrics.button, height: LookMetrics.button)
+                        // The chosen one the way a chosen pill is: the accent, with the label that
+                        // reads on it.
                         .background {
-                            if isOn {
-                                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.primary.opacity(0.14))
-                            }
+                            if isOn { Circle().fill(.spotiglassAccent) }
                         }
-                        .contentShape(Rectangle())
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(isOn ? .primary : .secondary)
+                .foregroundStyle(
+                    isOn
+                        ? AnyShapeStyle(SpotiglassDesign.onAccent(appearsActive: appearsActive, look: customLook))
+                        : AnyShapeStyle(.secondary)
+                )
                 .help(scheme.displayName)
                 .accessibilityLabel(scheme.displayName)
                 .accessibilityAddTraits(isOn ? .isSelected : [])
@@ -318,10 +346,11 @@ private struct LookCornerButtons: View {
 }
 
 extension View {
-    /// The small blurred plate the buttons over the field stand on, so they read over any color.
+    /// The glass the buttons over the field stand on, the top bar's (#1202), so they read over any
+    /// color and look like every other button in Wax.
     fileprivate func lookPlate() -> some View {
         padding(2)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.thinMaterial))
+            .glassEffect(.regular, in: Capsule(style: .continuous))
     }
 }
 
@@ -339,6 +368,7 @@ struct LookColorField: View {
     let remove: () -> Void
 
     @State private var grabbed: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The handle the keyboard moves: Tab goes from one handle to the next, the main one first.
     @FocusState private var focused: Int?
 
@@ -442,8 +472,8 @@ struct LookColorField: View {
             }
             .frame(width: size, height: size)
             .shadow(color: .black.opacity(0.22), radius: 2, y: 1)
-            .scaleEffect(grabbed == index ? 1.12 : 1)
-            .animation(LookEditorMotion.grab, value: grabbed == index)
+            .scaleEffect(grabbed == index && !reduceMotion ? 1.12 : 1)
+            .animation(LookEditorMotion.respecting(reduceMotion, LookEditorMotion.grab), value: grabbed == index)
             .allowsHitTesting(false)
             .focusable()
             .focused($focused, equals: index)
@@ -591,6 +621,7 @@ private struct LookPresetRow: View {
     let pick: (LookPresets.Preset) -> Void
 
     @State private var page = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let dot: CGFloat = 20
     static let arrow: CGFloat = 22
@@ -624,7 +655,7 @@ private struct LookPresetRow: View {
         let target = page + way
         let possible = target >= 0 && target < LookPresets.pageCount
         return Button {
-            withAnimation(LookEditorMotion.page) { page = target }
+            withAnimation(LookEditorMotion.respecting(reduceMotion, LookEditorMotion.page)) { page = target }
         } label: {
             Image(systemName: way < 0 ? "chevron.left" : "chevron.right")
                 .font(.system(size: 11, weight: .semibold))
@@ -653,18 +684,10 @@ private struct LookPresetRow: View {
                 .frame(width: Self.dot, height: Self.dot)
                 .contentShape(Circle())
         }
-        .buttonStyle(LookPressStyle())
+        // A swatch, pressed like a card: a small dip, none with Reduce Motion on.
+        .buttonStyle(PressableCardButtonStyle(pressScale: reduceMotion ? 1 : 0.9))
         .help(preset.name)
         .accessibilityLabel(preset.name)
-    }
-}
-
-/// A small dip while pressed.
-private struct LookPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.9 : 1)
-            .animation(LookEditorMotion.grab, value: configuration.isPressed)
     }
 }
 
@@ -688,6 +711,7 @@ struct LookSlider: View {
     @State private var isHeld = false
     @State private var isHovered = false
     @FocusState private var isFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let thumb = CGSize(width: LookMetrics.thumbWidth, height: LookMetrics.thumbHeight)
     static let height: CGFloat = 32
@@ -714,9 +738,12 @@ struct LookSlider: View {
                                 .padding(-LookMetrics.focusRingOutset)
                         }
                     }
-                    .frame(width: Self.thumb.width, height: Self.thumb.height + (lifted ? LookMetrics.thumbLift : 0))
+                    .frame(
+                        width: Self.thumb.width,
+                        height: Self.thumb.height + (lifted && !reduceMotion ? LookMetrics.thumbLift : 0)
+                    )
                     .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
-                    .animation(LookEditorMotion.grab, value: lifted)
+                    .animation(LookEditorMotion.respecting(reduceMotion, LookEditorMotion.grab), value: lifted)
                     .position(x: x, y: geo.size.height / 2)
                 if isHeld || isHovered {
                     Text(verbatim: label)
