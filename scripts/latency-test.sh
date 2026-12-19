@@ -46,17 +46,9 @@ trap cleanup EXIT
 # A playlist long enough that scrolling it is real work (#655).
 WAX_LATENCY_PROBE="$REPORT" scripts/screenshots.sh start --release --long-playlist 1000 ${start_args[@]+"${start_args[@]}"}
 
-# On a busy Mac `open` can return before the process is there (#1229); without its pid the wait
-# below couldn't tell an app that quit from one that is slow to launch.
-pid=""
-for _ in $(seq 1 "${LATENCY_STEP_LIMIT:-300}"); do
-    pid="$(pgrep -f "$PWD/build/screenshot-mode/Wax.app/Contents/MacOS/Wax" | head -1 || true)"
-    [ -n "$pid" ] && break
-    sleep 1
-done
-[ -n "$pid" ] || { echo "latency: the launch (waiting for the app to start) took over ${LATENCY_STEP_LIMIT:-300} s, stopping" >&2; exit 1; }
 echo "==> measuring (the app quits by itself when it's done)"
-scripts/latency-wait.sh "$REPORT" "$pid"
+# The wait looks the app's process up itself: on a busy Mac it may not be there yet (#1229).
+scripts/latency-wait.sh "$REPORT" "" "$PWD/build/screenshot-mode/Wax.app/Contents/MacOS/Wax"
 
 cp "$REPORT" "$OUT/report.json"
 python3 scripts/latency_gate.py "$OUT/report.json" scripts/latency-baseline.json "$mode"

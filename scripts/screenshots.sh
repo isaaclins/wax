@@ -425,6 +425,7 @@ stop() {
     rm -rf "$FAKE_HOME" "$APP" "$WORK/windows.swift" "$WORK/key.swift" "$WORK/key" \
         "$WORK/appearance.swift" "$WORK/appearance" "$WORK/resize_timing" "$WORK/drag_check"
     rmdir "$RUN_DIR" "$(dirname "$RUN_DIR")" 2>/dev/null || true
+    rm -rf "$WORK/home"   # where the fake home was until #1229
     [ "$restore_failed" = 0 ] || exit 1
     echo "stopped; screenshots stay in $SHOTS_DIR"
 }
