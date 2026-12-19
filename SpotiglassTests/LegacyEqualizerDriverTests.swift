@@ -158,3 +158,57 @@ private final class FakeLegacyOutputs: LegacyEqualizerOutputs {
         defaultDevice = device
     }
 }
+
+/// On one Mac the helper's own line in the system log read "this helper is not inside an app
+/// bundle (/Contents/Library/PrivilegedHelperTools/SpotiglassEQPrivilegedHelper)". launchd had
+/// started it with the plist's app-relative path as its first argument and "/" as its folder,
+/// and the helper took its place on disk from there, so it refused the app's request to remove
+/// the old driver.
+final class EqualizerPrivilegedHelperLocationTests: XCTestCase {
+    func testAHelperStartedTheWayLaunchdStartsItStillFindsItsOwnFile() throws {
+        let launchdArgument = "Contents/Library/PrivilegedHelperTools/SpotiglassEQPrivilegedHelper"
+        let pid = try spawn("/bin/sleep", arguments: [launchdArgument, "60"], workingDirectory: "/")
+        defer {
+            kill(pid, SIGKILL)
+            waitpid(pid, nil, 0)
+        }
+
+        // What the helper used to believe, and why it refused its own app.
+        let fromArgument = URL(fileURLWithPath: launchdArgument, relativeTo: URL(fileURLWithPath: "/"))
+        XCTAssertEqual(
+            fromArgument.path, "/Contents/Library/PrivilegedHelperTools/SpotiglassEQPrivilegedHelper")
+        XCTAssertNil(EqualizerPrivilegedHelperLocation.appBundleURL(containingHelperAt: fromArgument))
+
+        let executable = try XCTUnwrap(EqualizerPrivilegedHelperLocation.executableURL(ofProcess: pid))
+        XCTAssertEqual(executable.resolvingSymlinksInPath().path, "/bin/sleep")
+    }
+
+    func testAHelperInsideTheAppBelongsToThatApp() {
+        let helper = URL(
+            fileURLWithPath: "/Applications/Wax.app/Contents/Library/PrivilegedHelperTools/SpotiglassEQPrivilegedHelper"
+        )
+        XCTAssertEqual(
+            EqualizerPrivilegedHelperLocation.appBundleURL(containingHelperAt: helper)?.path,
+            "/Applications/Wax.app")
+        XCTAssertNil(
+            EqualizerPrivilegedHelperLocation.appBundleURL(
+                containingHelperAt: URL(fileURLWithPath: "/usr/local/bin/SpotiglassEQPrivilegedHelper")))
+        XCTAssertNil(EqualizerPrivilegedHelperLocation.executableURL(ofProcess: -1))
+    }
+
+    private func spawn(_ path: String, arguments: [String], workingDirectory: String) throws -> pid_t {
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawn_file_actions_addchdir(&actions, workingDirectory)
+
+        var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) }
+        argv.append(nil)
+        defer { for argument in argv { free(argument) } }
+
+        var pid: pid_t = 0
+        let status = posix_spawn(&pid, path, &actions, nil, argv, nil)
+        guard status == 0 else { throw POSIXError(POSIXErrorCode(rawValue: status) ?? .EIO) }
+        return pid
+    }
+}
