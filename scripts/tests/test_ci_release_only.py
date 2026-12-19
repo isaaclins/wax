@@ -192,6 +192,30 @@ class ReleasePushes(unittest.TestCase):
         release = self.repo.commit("release: 0.8.269", files)
         self.assertEqual(self.run_script(self.merge, release), "release_only=false")
 
+    def test_a_version_setting_moved_to_another_target_runs_everything(self):
+        # Same keys and counts as a real bump, but the app Debug config's
+        # MARKETING_VERSION now sits in the helper target.
+        files = release_files()
+        text = project("0.8.269", 280)
+        text = text.replace("\t\t\t\tMARKETING_VERSION = 0.8.269;\n", "", 1)
+        text = text.replace(
+            "\t\t\t\tCURRENT_PROJECT_VERSION = 280;\n\t\t\t};\n\t\t};\n\t};",
+            "\t\t\t\tCURRENT_PROJECT_VERSION = 280;\n\t\t\t\tMARKETING_VERSION = 0.8.269;\n\t\t\t};\n\t\t};\n\t};",
+        )
+        self.assertEqual(text.count("MARKETING_VERSION"), project().count("MARKETING_VERSION"))
+        files[PROJECT] = text
+        release = self.repo.commit("release: 0.8.269", files)
+        self.assertEqual(self.run_script(self.merge, release), "release_only=false")
+
+    def test_a_malformed_version_runs_everything(self):
+        for version, build in (("0..270", 280), ("0.8.269-beta", 280), ("0.8.269", "280a"), ("", 280)):
+            with self.subTest(version=version, build=build):
+                files = release_files()
+                files[PROJECT] = project(version, build)
+                release = self.repo.commit("release: 0.8.269", files)
+                self.assertEqual(self.run_script(self.merge, release), "release_only=false")
+                self.repo.git("reset", "-q", "--hard", self.merge)
+
     def test_a_script_or_workflow_change_runs_everything(self):
         for path in ("scripts/latency-test.sh", ".github/workflows/ci.yml", "Makefile", "docs/latency.md"):
             with self.subTest(path=path):
@@ -268,6 +292,29 @@ class RealHistory(unittest.TestCase):
 
     def test_the_real_merge_push_is_not(self):
         self.assertEqual(self.classify(f"{self.RELEASE}^^", f"{self.RELEASE}^")[0], False)
+
+    def test_the_real_project_with_a_moved_version_setting_is_not_version_only(self):
+        # From 0.8.269, bump every value to 0.8.270 (281), then move the app
+        # Debug config's MARKETING_VERSION into the helper's Debug config.
+        before = subprocess.run(
+            ["git", "show", f"{self.RELEASE}:{PROJECT}"], cwd=ROOT, check=True, capture_output=True, text=True
+        ).stdout
+        bumped = before.replace("MARKETING_VERSION = 0.8.269;", "MARKETING_VERSION = 0.8.270;")
+        bumped = bumped.replace("CURRENT_PROJECT_VERSION = 280;", "CURRENT_PROJECT_VERSION = 281;")
+        self.assertTrue(ci_release_only.project_change_is_version_only(before, bumped))
+        lines = bumped.split("\n")
+        marketing = next(i for i, line in enumerate(lines) if line.strip().startswith("MARKETING_VERSION ="))
+        helper = next(i for i, line in enumerate(lines) if line.strip().startswith("CURRENT_PROJECT_VERSION ="))
+        self.assertLess(helper, marketing)
+        moved_line = lines.pop(marketing)
+        lines.insert(helper + 1, moved_line)
+        moved = "\n".join(lines)
+        self.assertFalse(ci_release_only.project_change_is_version_only(before, moved))
+        self.assertFalse(
+            ci_release_only.project_change_is_version_only(
+                before, bumped.replace("MARKETING_VERSION = 0.8.270;", "MARKETING_VERSION = 0..270;", 1)
+            )
+        )
 
 
 def job_block(text, job):

@@ -9,8 +9,10 @@ appcast. That push used to repeat the 25 minute latency job on the same code.
 Usage: ci_release_only.py <before-sha> <after-sha>
 
 Prints `release_only=true` only when every file the push changes is one of
-those, and every changed line of project.pbxproj is a MARKETING_VERSION or
-CURRENT_PROJECT_VERSION value that was replaced, not added or dropped. The
+those, and project.pbxproj reads the same before and after once each
+well-formed MARKETING_VERSION (X.Y.Z) and CURRENT_PROJECT_VERSION (a number)
+value is blanked in place: a version setting that moves to another target,
+appears, disappears or gets a malformed value is a project change. The
 commit message is never looked at, so a release title can't hide a change.
 Anything else, and anything this can't tell for sure (a new branch, a force
 push, a commit it can't read, a git error), prints `release_only=false`, so
@@ -25,7 +27,11 @@ PROJECT = "Spotiglass.xcodeproj/project.pbxproj"
 # Changed by the release script and read by nothing that is built or tested.
 RELEASE_FILES = {"CHANGELOG.md", "docs/appcast.xml"}
 RELEASE_NOTES = re.compile(r"^docs/release-notes/v\d+\.\d+\.\d+\.md$")
-VERSION_LINE = re.compile(r"^[+-]\t*(MARKETING_VERSION|CURRENT_PROJECT_VERSION) = [0-9][0-9.]*;$")
+# Only well-formed values are blanked, in place, so a key that moves, appears,
+# disappears or gets a malformed value still differs.
+VERSION_VALUE = re.compile(
+    r"^(\t*MARKETING_VERSION = )\d+\.\d+\.\d+;$|^(\t*CURRENT_PROJECT_VERSION = )\d+;$", re.M
+)
 NO_COMMIT = re.compile(r"^0+$")
 
 
@@ -40,18 +46,13 @@ def changed_files(before, after):
     return [(parts[i], parts[i + 1]) for i in range(0, len(parts) - 1, 2)]
 
 
-def project_change_is_version_only(diff_text):
-    """Each changed line sets a version, and each key is replaced, never added or dropped."""
-    removed, added = {}, {}
-    for line in diff_text.splitlines():
-        if line.startswith(("+++", "---")) or not line.startswith(("+", "-")):
-            continue
-        match = VERSION_LINE.match(line)
-        if not match:
-            return False
-        side = added if line.startswith("+") else removed
-        side[match.group(1)] = side.get(match.group(1), 0) + 1
-    return bool(added) and added == removed
+def without_versions(text):
+    return VERSION_VALUE.sub(lambda m: (m.group(1) or m.group(2)) + "#;", text)
+
+
+def project_change_is_version_only(before_text, after_text):
+    """The files differ, and are the same once each well-formed version value is blanked."""
+    return before_text != after_text and without_versions(before_text) == without_versions(after_text)
 
 
 def classify(before, after):
@@ -78,10 +79,11 @@ def classify(before, after):
             continue
         if path == PROJECT and status == "M":
             try:
-                project_diff = git("diff", "-U0", before, after, "--", PROJECT)
+                old_project = git("show", f"{before}:{PROJECT}")
+                new_project = git("show", f"{after}:{PROJECT}")
             except subprocess.CalledProcessError as error:
-                return False, f"git diff failed: {error.stderr.strip()}"
-            if project_change_is_version_only(project_diff):
+                return False, f"git show failed: {error.stderr.strip()}"
+            if project_change_is_version_only(old_project, new_project):
                 continue
             return False, f"{PROJECT} changes more than the version and build numbers"
         return False, f"{path} ({status}) is not a release file"
