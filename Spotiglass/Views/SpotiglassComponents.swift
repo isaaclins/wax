@@ -38,6 +38,17 @@ struct SpotiglassGlassButtonStyle: ButtonStyle {
     /// A glyph alone: the top bar's circle instead of a capsule around a title.
     var isIconOnly = false
 
+    /// The selected pill's title color, the one that reads on the accent tint (which turns white
+    /// in a background window); nil for the primary color every other pill uses.
+    static func titleColor(isSelected: Bool, appearsActive: Bool) -> Color? {
+        isSelected ? SpotiglassDesign.onAccent(appearsActive: appearsActive) : nil
+    }
+
+    /// The selected pill's glass tint, the accent; nil for the plain glass of every other pill.
+    static func tint(isSelected: Bool, appearsActive: Bool) -> Color? {
+        isSelected ? SpotiglassDesign.accent(appearsActive: appearsActive) : nil
+    }
+
     func makeBody(configuration: Configuration) -> some View {
         SpotiglassGlassButtonBody(configuration: configuration, isSelected: isSelected, isIconOnly: isIconOnly)
     }
@@ -79,18 +90,15 @@ private struct SpotiglassGlassButtonBody: View {
     private var label: some View {
         configuration.label
             .foregroundStyle(
-                isSelected
-                    ? AnyShapeStyle(SpotiglassDesign.onAccent(appearsActive: appearsActive))
-                    : AnyShapeStyle(.primary)
+                SpotiglassGlassButtonStyle.titleColor(isSelected: isSelected, appearsActive: appearsActive)
+                    .map(AnyShapeStyle.init) ?? AnyShapeStyle(.primary)
             )
             .opacity(isEnabled ? 1 : SpotiglassDesign.Layout.glassButtonDisabledOpacity)
     }
 
     private var glass: Glass {
-        let base: Glass =
-            isSelected
-            ? .regular.tint(SpotiglassDesign.accent(appearsActive: appearsActive))
-            : .regular
+        let base: Glass = Glass.regular.tint(
+            SpotiglassGlassButtonStyle.tint(isSelected: isSelected, appearsActive: appearsActive))
         return isEnabled ? base.interactive() : base
     }
 }

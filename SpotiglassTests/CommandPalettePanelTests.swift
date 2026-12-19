@@ -584,7 +584,7 @@ final class CommandPalettePanelTests: XCTestCase {
     /// The selected chip drew a fixed white label on the accent, and the accent turns white while
     /// the window is not the active one: a white blob with no label.
     ///
-    /// Read from the chip's style and the colors it paints with, not a bitmap: the chip's glass is
+    /// Read from the chip's style and the colors that style paints with, not a bitmap: the chip's glass is
     /// drawn by the window server, so whether a rendered image shows its tint at all depends on the
     /// machine (GitHub's runner drew a single flat color with no label in it).
     func testTheSelectedFilterKeepsItsLabelInAnInactiveWindow() throws {
@@ -605,8 +605,10 @@ final class CommandPalettePanelTests: XCTestCase {
                 var fill: NSColor?
                 var label: NSColor?
                 appearance.performAsCurrentDrawingAppearance {
-                    fill = NSColor(SpotiglassDesign.accent(appearsActive: active)).usingColorSpace(.sRGB)
-                    label = NSColor(SpotiglassDesign.onAccent(appearsActive: active)).usingColorSpace(.sRGB)
+                    fill = SpotiglassGlassButtonStyle.tint(isSelected: true, appearsActive: active)
+                        .flatMap { NSColor($0).usingColorSpace(.sRGB) }
+                    label = SpotiglassGlassButtonStyle.titleColor(isSelected: true, appearsActive: active)
+                        .flatMap { NSColor($0).usingColorSpace(.sRGB) }
                 }
                 let ratio = try Self.contrastRatio(XCTUnwrap(label), XCTUnwrap(fill))
                 XCTAssertGreaterThanOrEqual(
