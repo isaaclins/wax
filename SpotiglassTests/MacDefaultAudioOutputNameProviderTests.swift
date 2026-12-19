@@ -178,45 +178,46 @@ final class MacDefaultAudioOutputNameProviderTests: XCTestCase {
         XCTAssertEqual(listener.remove(), noErr, "removing twice does nothing")
     }
 
-    /// A removal on another thread while a notification is calling the closure waits for that call to end, so no
-    /// part of a call runs after `remove()` returned.
-    func testARemovalOnAnotherThreadWaitsForTheCallThatIsRunning() {
+    /// Removals on other threads while a notification is calling the closure wait for that call to end, so no part of
+    /// a call runs after a `remove()` returned. Two at once: the second one, which finds the listener already taken
+    /// out, waits too.
+    func testRemovalsOnOtherThreadsWaitForTheCallThatIsRunning() {
         let queue = DispatchQueue(label: "wax-default-output-test")
         let order = Calls.Log()
         let started = DispatchSemaphore(value: 0)
-        let gate = DispatchSemaphore(value: 0)
+        let removalsWaiting = DispatchSemaphore(value: 0)
         let listener = CoreAudioPropertyListener(object: system, selector: mute, queue: queue) {
             order.append("call started")
             started.signal()
-            gate.wait()
+            // Ends only once both removals are waiting for it; a removal that doesn't wait never gets here.
+            for _ in 0..<2 {
+                if removalsWaiting.wait(timeout: .now() + mustHappenTimeout) == .timedOut {
+                    order.append("a removal didn't wait")
+                }
+            }
             order.append("call ended")
         }
         XCTAssertEqual(listener.status, noErr)
+        listener.waitsForRunningCall = { removalsWaiting.signal() }
 
         listener.simulateNotification()
         started.wait()
-        let removed = expectation(description: "remove() returned")
-        DispatchQueue.global().async {
-            XCTAssertEqual(listener.remove(), noErr)
-            order.append("removed")
-            removed.fulfill()
-        }
-        // While the call runs, remove() must not return. Without the wait it would return at once.
-        let tooEarly = expectation(description: "remove() returned while the call was still running")
-        tooEarly.isInverted = true
-        DispatchQueue.global().async {
-            while !order.entries.contains("call ended") {
-                if order.entries.contains("removed") { return tooEarly.fulfill() }
-                usleep(1000)
+        let removed = expectation(description: "both removals returned")
+        removed.expectedFulfillmentCount = 2
+        for name in ["first", "second"] {
+            DispatchQueue.global().async {
+                XCTAssertEqual(listener.remove(), noErr)
+                order.append("\(name) removed")
+                removed.fulfill()
             }
         }
-        wait(for: [tooEarly], timeout: 0.2)
-        gate.signal()
         wait(for: [removed], timeout: mustHappenTimeout)
 
         listener.simulateNotification()
         queue.sync {}
-        XCTAssertEqual(order.entries, ["call started", "call ended", "removed"])
+        let entries = order.entries
+        XCTAssertEqual(Array(entries.prefix(2)), ["call started", "call ended"], "\(entries)")
+        XCTAssertEqual(Set(entries.dropFirst(2)), ["first removed", "second removed"], "\(entries)")
     }
 
     /// The closure may remove its own listener: the removal returns at once instead of waiting for itself.

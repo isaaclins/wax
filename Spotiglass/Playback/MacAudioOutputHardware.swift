@@ -416,7 +416,10 @@ final class CoreAudioPropertyListener {
     private let object: AudioObjectID
     private let address: AudioObjectPropertyAddress
     private let key: UInt
+    private let entry: Registry.Entry
 
+    /// `onChange` runs on `queue`. It must never wait for a thread that removes this listener: the removal waits for
+    /// `onChange` to end.
     init(
         object: AudioObjectID,
         selector: AudioObjectPropertySelector,
@@ -426,7 +429,8 @@ final class CoreAudioPropertyListener {
         self.object = object
         address = AudioObjectPropertyAddress(
             mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        key = Registry.shared.add(Registry.Entry(queue: queue, onChange: onChange))
+        entry = Registry.Entry(queue: queue, onChange: onChange)
+        key = Registry.shared.add(entry)
         var address = address
         status = AudioObjectAddPropertyListener(object, &address, Self.proc, Self.clientData(key))
         if status != noErr { Registry.shared.remove(key) }
@@ -435,12 +439,12 @@ final class CoreAudioPropertyListener {
     deinit { remove() }
 
     /// Stops the listener. No call reaches `onChange` once this returns, also one Core Audio had already sent, from
-    /// whatever thread it is called: a call already running on another thread is waited for. Called from inside
-    /// `onChange` itself, it returns at once. Later calls do nothing and return `noErr`.
+    /// whatever thread it is called and however many threads remove it at once: each removal waits for a call already
+    /// running on another thread. Called from inside `onChange` itself, it returns at once. Later calls return `noErr`.
     @discardableResult
     func remove() -> OSStatus {
-        guard let entry = Registry.shared.remove(key) else { return noErr }
         entry.cancel()
+        guard Registry.shared.remove(key) != nil else { return noErr }
         var address = address
         return AudioObjectRemovePropertyListener(object, &address, Self.proc, Self.clientData(key))
     }
@@ -467,6 +471,14 @@ final class CoreAudioPropertyListener {
         Self.deliver(key)
     }
 
+    /// Called by a removal that has to wait for a call of `onChange` running on another thread, just before it waits.
+    /// For tests: set it before the listener can be called or removed.
+    // periphery:ignore
+    var waitsForRunningCall: (() -> Void)? {
+        get { entry.waitsForRunningCall }
+        set { entry.waitsForRunningCall = newValue }
+    }
+
     /// The listeners that are on, by key. Core Audio calls ``proc`` on its own thread.
     final class Registry: @unchecked Sendable {
         /// One listener's closure. Its check for a removal and its call of `onChange` happen under one lock that
@@ -477,6 +489,8 @@ final class CoreAudioPropertyListener {
             /// Recursive: `onChange` may remove its own listener.
             private let lock = NSRecursiveLock()
             private var cancelled = false
+            /// See ``CoreAudioPropertyListener/waitsForRunningCall``.
+            var waitsForRunningCall: (() -> Void)?
 
             init(queue: DispatchQueue, onChange: @escaping () -> Void) {
                 self.queue = queue
@@ -493,7 +507,12 @@ final class CoreAudioPropertyListener {
 
             /// No `run()` calls `onChange` once this returns; one that is calling it is waited for.
             func cancel() {
-                lock.withLock { cancelled = true }
+                if !lock.try() {
+                    waitsForRunningCall?()
+                    lock.lock()
+                }
+                cancelled = true
+                lock.unlock()
             }
         }
 
