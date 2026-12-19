@@ -44,6 +44,11 @@ final class SpotifyNetworkGuardTests: XCTestCase {
     /// busy disk that took longer than the test limit. The test process keeps its cache in memory.
     func testTheTestProcessKeepsNoURLCacheOnDisk() {
         XCTAssertEqual(URLCache.shared.diskCapacity, 0)
+        // The stall came from the cache the shared session reads, which the app could have
+        // created before the test bundle loaded.
+        XCTAssertEqual(
+            URLSession.shared.configuration.urlCache?.diskCapacity, 0,
+            "URLSession.shared still opens a cache on disk")
     }
 
     /// #747: the view tests' lyrics prefetch went to the real LRCLIB and a test loop ran into its
