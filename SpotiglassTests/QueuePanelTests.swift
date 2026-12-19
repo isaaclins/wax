@@ -2146,9 +2146,10 @@ extension QueuePanelTests {
 
     /// Selected, the playing song shows the list's blue alone: its own grey tint stepped aside.
     func testTheSelectedPlayingSongHasNoGreyOverTheSelection() {
-        XCTAssertEqual(QueueRowView.background(isCurrent: true, isSelected: true), Color.clear)
-        XCTAssertNotEqual(QueueRowView.background(isCurrent: true, isSelected: false), Color.clear)
-        XCTAssertEqual(QueueRowView.background(isCurrent: false, isSelected: false), Color.clear)
+        XCTAssertNil(QueueRowView.highlight(isSelected: true, isCurrent: true, isHovering: false))
+        XCTAssertNil(QueueRowView.highlight(isSelected: true, isCurrent: true, isHovering: true))
+        XCTAssertNotNil(QueueRowView.highlight(isSelected: false, isCurrent: true, isHovering: false))
+        XCTAssertNil(QueueRowView.highlight(isSelected: false, isCurrent: false, isHovering: false))
     }
 
     /// Where clicks posted to the app don't select rows (`TEST_RUNNER_WAX_POSTED_CLICKS_DONT_SELECT=1`,

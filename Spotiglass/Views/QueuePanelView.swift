@@ -124,6 +124,7 @@ struct QueuePanelView: View {
                             : AnyShapeStyle(.primary)
                     )
             }
+            .buttonStyle(.spotiglassGlassIcon)
             .disabled(!playbackViewModel.isTransportMutationReady)
             .accessibilityLabel(
                 playbackViewModel.shuffleEnabled
@@ -135,6 +136,7 @@ struct QueuePanelView: View {
             )
             .help(PlaybackTransportTooltips.shuffleTooltip(isEnabled: playbackViewModel.shuffleEnabled))
         }
+        .buttonStyle(.spotiglassGlass)
     }
 
     private var subtitleText: String {
@@ -343,6 +345,7 @@ struct QueuePanelView: View {
                         item: item,
                         isCurrent: false,
                         isPlaying: false,
+                        isSelected: selectedItemIDs.contains(item.id),
                         onSelect: {
                             Task { await queueViewModel.playItem(item) }
                         },
@@ -403,6 +406,7 @@ struct QueueAutoplayButton: View {
                             : AnyShapeStyle(.primary)
                     )
             }
+            .buttonStyle(.spotiglassGlassIcon)
             .accessibilityLabel(SpotiglassL10n.string("queue.autoplay.label"))
             .accessibilityValue(SpotiglassL10n.string(autoplay.isEnabled ? "queue.autoplay.on" : "queue.autoplay.off"))
             .help(SpotiglassL10n.string(Self.helpKey(isEnabled: autoplay.isEnabled, service: autoplay.service)))
@@ -457,14 +461,15 @@ struct QueueRowView: View {
     let item: QueueItem
     let isCurrent: Bool
     let isPlaying: Bool
-    /// The list's selection paints the selected row; the playing row's own tint steps aside
-    /// so no grey lies over the blue (#1215).
-    var isSelected: Bool = false
+    /// Whether the list has the row selected: the list paints that, so the row adds no tint of its own.
+    var isSelected = false
     let onSelect: () -> Void
     let openArtist: (ArtistTapTarget) -> Void
     /// Remove from Queue for an upcoming row; `nil` for the playing one.
     var removeMenuItem: (() -> AnyView)? = nil
     let trackOpsMenuItems: (() -> AnyView)?
+
+    @State private var isHovering = false
 
     var body: some View {
         HStack(spacing: SpotiglassDesign.spacingS) {
@@ -494,8 +499,9 @@ struct QueueRowView: View {
         }
         .padding(.vertical, TrackRowMetrics.verticalPadding)
         .padding(.horizontal, TrackRowMetrics.horizontalPadding)
-        .background(rowBackground, in: RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous))
+        .listRowBackground(Self.highlight(isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering))
         .contentShape(Rectangle())
+        .onHover { isHovering = $0 }
         // Single click selects, the way a Mac list row does; playing is the
         // double click (the list watches for it), Return on the selection, or the VoiceOver action below.
         .modifier(
@@ -523,6 +529,16 @@ struct QueueRowView: View {
             String(format: SpotiglassL10n.string("queue.item.accessibility"), item.name, item.subtitleInAppLanguage)
         )
         .accessibilityValue(item.durationLabel)
+    }
+
+    /// The row's background in the list. The list paints a selected row. The playing row and the
+    /// row under the pointer get theirs as the row's own background, which covers the whole row as
+    /// the selection does: drawn out from the row's content instead, the list clipped its corners
+    /// square (#1204). Set by the view that is the list's row.
+    static func highlight(isSelected: Bool, isCurrent: Bool, isHovering: Bool) -> TableRowHighlight? {
+        guard !isSelected, isCurrent || isHovering else { return nil }
+        return TableRowHighlight(
+            tint: isCurrent ? TrackRowMetrics.currentTintOpacity : TrackRowMetrics.hoverTintOpacity, contentInset: 0)
     }
 
     @ViewBuilder
@@ -557,17 +573,6 @@ struct QueueRowView: View {
             }
             .lineLimit(1)
         }
-    }
-
-    /// Only the currently playing row paints a background, and only while it isn't selected.
-    /// Every row takes its highlight from the list's own selection, which also means it
-    /// de-emphasizes when the panel is not the focused control.
-    private var rowBackground: Color {
-        Self.background(isCurrent: isCurrent, isSelected: isSelected)
-    }
-
-    static func background(isCurrent: Bool, isSelected: Bool) -> Color {
-        isCurrent && !isSelected ? Color.primary.opacity(TrackRowMetrics.currentTintOpacity) : Color.clear
     }
 }
 
@@ -703,15 +708,14 @@ struct QueueRemovalNotice: View {
                 .lineLimit(1)
             Spacer(minLength: SpotiglassDesign.spacingS)
             Button(SpotiglassL10n.string("queue.undo"), action: undo)
-                .buttonStyle(.borderless)
+                .buttonStyle(.spotiglassTextLink)
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(.spotiglassAccent)
                 .help(SpotiglassL10n.string("queue.undo.help"))
         }
         .padding(.horizontal, SpotiglassDesign.spacingM)
-        .padding(.vertical, SpotiglassDesign.spacingS)
-        .background(.regularMaterial, in: Capsule())
-        .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+        .padding(.vertical, SpotiglassDesign.spacingXS)
+        .spotiglassGlassCapsule()
         .accessibilityElement(children: .contain)
         .task(id: removal.id) {
             try? await Task.sleep(for: Self.visibleDuration)
