@@ -834,6 +834,19 @@ final class InteractionLatencyProbe {
                     }
                 }
             ),
+            // The playing song selects like every other row of the queue (#1215).
+            Step(
+                id: "queue.clickPlaying",
+                title: "Click the playing song in the queue (it shows selected)",
+                prepare: { await $0.prepareQueueSelection() },
+                start: { probe in probe.clickQueueRow(Self.queuePlayingRow) }
+            ),
+            Step(
+                id: "queue.upToPlaying",
+                title: "↑ from the first song of Up next in the queue (the playing song shows selected)",
+                prepare: { await $0.prepareQueueSelection() },
+                start: { probe in probe.pressInQueue(.upArrow, selecting: Self.queuePlayingRow) }
+            ),
             Step(
                 id: "queue.playNow",
                 title: "Play Now on a song in the queue",
@@ -1482,7 +1495,7 @@ final class InteractionLatencyProbe {
         // Shift-clicks and the arrow keys after them are the list's own there too (#840).
         let selectedByTheTable =
             clicksReachTheList == false
-            && ["list.firstClick", "list.click", "list.clickAfterRange"].contains(step.id)
+            && ["list.firstClick", "list.click", "list.clickAfterRange", "queue.clickPlaying"].contains(step.id)
         let first = InteractionLatency.Measurement(
             id: step.id,
             title: step.title
@@ -2069,6 +2082,67 @@ final class InteractionLatencyProbe {
         return { [unowned self] in self.menuOpenedSinceInput }
     }
 
+    /// The queue's rows: "Now playing", the playing song, "Up next", then its songs.
+    private static let queuePlayingRow = 1
+    private static let queueFirstUpNextRow = 3
+
+    /// Untimed: the queue open with a song playing, the first song of Up next selected and the
+    /// queue's list holding the keyboard (#1215).
+    private func prepareQueueSelection() async -> Bool {
+        guard await showPage(.home) else { return false }
+        _ = await waitUntil { !$0.playback.isStartingPlay }
+        if !StoredFlag.queuePanelVisible.isOn { press(.q, [.command, .option]) }
+        guard
+            await waitUntil(
+                timeout: 5,
+                {
+                    $0.nowPlayingURI != nil && ($0.queueList()?.numberOfRows ?? 0) > Self.queueFirstUpNextRow
+                }),
+            let list = queueList()
+        else { return false }
+        let first = IndexSet(integer: Self.queueFirstUpNextRow)
+        list.selectRowIndexes(first, byExtendingSelection: false)
+        window?.makeFirstResponder(list)
+        // Once the selection has reached the queue's own state: a click before that is undone by it.
+        try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
+        // The first time the queue opens, SwiftUI can still move the keyboard after this: asked again.
+        return await waitUntil { probe in
+            if list.selectedRowIndexes != first { list.selectRowIndexes(first, byExtendingSelection: false) }
+            if probe.window?.firstResponder !== list { probe.window?.makeFirstResponder(list) }
+            return list.selectedRowIndexes == first && probe.window?.firstResponder === list
+        }
+    }
+
+    /// Clicks `row` of the queue clear of its artist links (the title's line, right of the title);
+    /// shown once the list shows that row selected alone.
+    private func clickQueueRow(_ row: Int) -> (() -> Bool)? {
+        guard let list = queueList(), row < list.numberOfRows else { return nil }
+        let rect = list.rect(ofRow: row)
+        let point = list.convert(NSPoint(x: rect.minX + rect.width * 0.75, y: rect.minY + rect.height * 0.3), to: nil)
+        let selected = IndexSet(integer: row)
+        if clicksReachTheList == false {
+            // As for a song in the long list: where posted clicks don't select, the click goes
+            // through the list's own handling and the table makes the selection after it.
+            click(at: point, handedOutAtOnce: true)
+            list.selectRowIndexes(selected, byExtendingSelection: false)
+        } else {
+            click(at: point)
+        }
+        return {
+            list.selectedRowIndexes == selected && list.rowView(atRow: row, makeIfNecessary: false)?.isSelected == true
+        }
+    }
+
+    /// Presses `key` with the queue's list holding the keyboard; shown once it shows `row` selected alone.
+    private func pressInQueue(_ key: Key, selecting row: Int) -> (() -> Bool)? {
+        guard let list = queueList(), window?.firstResponder === list else { return nil }
+        let selected = IndexSet(integer: row)
+        press(key)
+        return {
+            list.selectedRowIndexes == selected && list.rowView(atRow: row, makeIfNecessary: false)?.isSelected == true
+        }
+    }
+
     /// The menu of the first song under Up Next (the list's headings are rows too) and where Play
     /// Now is in it: the menu a right-click on the song opens.
     private func queuePlayNow() -> (menu: NSMenu, item: Int)? {
@@ -2204,7 +2278,7 @@ final class InteractionLatencyProbe {
             let settings = settingsWindow
         else { return false }
         if !isShown(self) {
-            // Settings' sidebar rows, which leave out Account (#800).
+            // Settings' sidebar rows, in the list's order (#800, #1203).
             guard
                 let sidebar = views(
                     in: settings.contentView,

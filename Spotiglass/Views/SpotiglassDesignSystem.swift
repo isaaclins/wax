@@ -227,6 +227,13 @@ enum SpotiglassDesign {
         /// Square hit area of an icon button (player bar, palette, queue).
         static let iconButtonSize: CGFloat = 28
         static let iconButtonFrame = CGSize(width: iconButtonSize, height: iconButtonSize)
+        /// Height of every glass button and pill: the window's top bar buttons are this tall,
+        /// and everything else matches them (#1202). An icon-only one is a circle this wide.
+        static let glassButtonHeight: CGFloat = 36
+        /// Inset from a glass button's edge to its title, as the top bar's Refresh has.
+        static let glassButtonPadding: CGFloat = spacingM
+        /// How much a disabled glass button's title fades; the glass itself stays.
+        static let glassButtonDisabledOpacity: Double = 0.4
         /// Square frame of a small glyph next to a label (palette rows, toolbar).
         static let iconSize: CGFloat = 16
         /// Smallest width of the elapsed and remaining times beside the scrubber.
@@ -416,15 +423,6 @@ enum SpotiglassDesign {
             return .white.opacity(0.14)
         default:
             return .black.opacity(0.10)
-        }
-    }
-
-    static func chromeCapsuleBorderColor(colorScheme: ColorScheme) -> Color {
-        switch colorScheme {
-        case .dark:
-            return .white.opacity(0.12)
-        default:
-            return .black.opacity(0.08)
         }
     }
 

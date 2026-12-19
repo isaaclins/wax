@@ -217,15 +217,12 @@ final class DetailSurfaceRegressionTests: XCTestCase {
             var selection: Set<String> = ["q3"]
             let view = List(selection: Binding(get: { selection }, set: { selection = $0 })) {
                 Section("Now playing") {
-                    // In a ZStack, as the queue has it for its change to "Nothing playing".
-                    ZStack {
-                        QueueRowView(
-                            item: items[0], isCurrent: true, isPlaying: true, isSelected: selection.contains("q1"),
-                            onSelect: {}, openArtist: { _ in }, trackOpsMenuItems: nil
-                        )
-                        .tag(items[0].id)
-                    }
-                    .listRowBackground(QueueRowView.highlight(isSelected: false, isCurrent: true, isHovering: false))
+                    // Right in the section, as the queue has it: the row is the list's own (#1215).
+                    QueueRowView(
+                        item: items[0], isCurrent: true, isPlaying: true, isSelected: selection.contains("q1"),
+                        onSelect: {}, openArtist: { _ in }, trackOpsMenuItems: nil
+                    )
+                    .tag(items[0].id)
                 }
                 Section("Up next") {
                     ForEach(items.dropFirst()) { item in

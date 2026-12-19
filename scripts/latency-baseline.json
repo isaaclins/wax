@@ -140,6 +140,8 @@
     "player.volume": 66,
     "player.volumeKey": 41,
     "page.artistFromSong": 153,
+    "queue.clickPlaying": null,
+    "queue.upToPlaying": null,
     "queue.playNow": 81,
     "switcher.open": 48,
     "palette.pick": 168,

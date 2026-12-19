@@ -1244,6 +1244,42 @@ extension SpotifyAuthStepTests {
         await hosts.spotify.playbackViewModel.disconnect()
     }
 
+    /// Settings' account row names the signed-in account (#1203). A reconnect to another account
+    /// stays signed in from start to end (signed in, reconnecting, signed in), so a row that only
+    /// watched the service and the sign-in kept the first account's name. It names the new one.
+    @MainActor
+    func testReconnectToAnotherAccountRenamesSettingsAccountRow() async throws {
+        let store = InMemoryRefreshTokenStore()
+        try store.saveRefreshToken("first-account-token")
+        let http = ScriptedTokenHTTPClient()
+        http.enqueue(.json(Self.grantJSON("second-account", refreshToken: "second-account-token")))
+        let viewModel = makeReconnectingViewModel(
+            store: store, http: http, cleaner: SignOutCacheCleanerSpy(),
+            spotifyAccountID: { token in
+                guard token == "second-account" else { throw SpotifyAPIError.unauthorized }
+                return "second-user"
+            }
+        )
+        viewModel.knownSpotifyAccountID = { "first-user" }
+        let services = MusicServiceStore(
+            storage: InMemoryMusicServiceSelectionStorage(services: [.spotify], active: .spotify)
+        )
+        let model = SettingsAccountModel(auth: viewModel, services: services, appleMusic: nil) {
+            [weak viewModel] _ in
+            // The profile the current token gives: the second account's once the switch is done.
+            (viewModel?.spotifyAccountSwitches ?? 0) == 0 ? "First Person" : "Second Person"
+        }
+        model.start()
+        await waitUntil("the first name loaded", changes: model.objectWillChange) { model.name == "First Person" }
+
+        await viewModel.signIn()
+
+        XCTAssertEqual(viewModel.spotifyAccountSwitches, 1)
+        await waitUntil("the new account's name", changes: model.objectWillChange) {
+            model.name == "Second Person"
+        }
+    }
+
     /// The account the app knows is out of date, but the old token still works and belongs to the
     /// new token's account: that is the same account, as before the known ID was used (#861).
     @MainActor
