@@ -82,8 +82,10 @@ final class InteractionLatencyProbe {
     /// which neither the probe nor its frame observer run, so the menu ends its try itself.
     private var menuOpenedAt: CFTimeInterval?
 
-    /// The launch's times so far (#1236).
+    /// The launch's times so far (#1236), and the observer that takes them until both are in or
+    /// the probe starts pressing keys.
     private var launch = InteractionLatency.Launch()
+    private var launchObserver: CFRunLoopObserver?
 
     private init(
         reportURL: URL,
@@ -1386,6 +1388,7 @@ final class InteractionLatencyProbe {
             }
             return probe.isReady
         }
+        stopWatchingLaunch()
         if ready {
             // Keys reach the window and the menu bar only while the app is active. Launched from a
             // script it may start behind another app, and a polite activate() can be turned down.
@@ -1685,8 +1688,6 @@ final class InteractionLatencyProbe {
         CFRunLoopAddObserver(CFRunLoopGetMain(), waking, .commonModes)
     }
 
-    /// Core Animation commits the frame in an observer at order 2000000 before the run loop
-    /// sleeps; this one runs right after it.
     /// Times the launch (#1236): from the process starting to the first frame committed with the main
     /// window on screen, and to the first with the library's playlists loaded, one refresh added as for
     /// every interaction. The probe starts when the window's root view appears, before its first frame.
@@ -1698,7 +1699,7 @@ final class InteractionLatencyProbe {
             CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue,
             true,
             2_000_001
-        ) { [weak self] observer, _ in
+        ) { [weak self] _, _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let window = self.window ?? NSApp.windows.first { $0.canBecomeMain }
@@ -1713,13 +1714,23 @@ final class InteractionLatencyProbe {
                     windowOnScreen: window.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false,
                     libraryShown: libraryShown
                 )
-                // The run loop holds the observer until it's invalidated.
-                if self.launch.isComplete { CFRunLoopObserverInvalidate(observer) }
+                if self.launch.isComplete { self.stopWatchingLaunch() }
             }
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        launchObserver = observer
     }
 
+    /// Ends the launch's observer: once both times are in, or before the first try, so a window
+    /// that was covered at launch adds no work to the tries.
+    private func stopWatchingLaunch() {
+        guard let launchObserver else { return }
+        CFRunLoopObserverInvalidate(launchObserver)
+        self.launchObserver = nil
+    }
+
+    /// Core Animation commits the frame in an observer at order 2000000 before the run loop
+    /// sleeps; this one runs right after it.
     private func installCommitObserver() {
         let observer = CFRunLoopObserverCreateWithHandler(
             kCFAllocatorDefault,
