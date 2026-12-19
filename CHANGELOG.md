@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.263] - 2026-12-19
+
+### Fixed
+
+- Settings showed the same fixed name for every Wax user, in a grey box with a generic person icon. The account row shows the name of the account that is signed in, or just Account if nobody is signed in. ([#1203](https://github.com/isaaclins/wax/issues/1203), [#1209](https://github.com/isaaclins/wax/pull/1209))
+
+### Improved
+
+- The output button in the player bar sat in a grey circle inside a rounded box, unlike the other buttons there. It is now just its icon, like its neighbours, and still shows the current output. ([#1203](https://github.com/isaaclins/wax/issues/1203), [#1209](https://github.com/isaaclins/wax/pull/1209))
+
 ## [0.8.262] - 2026-12-19
 
 ### Fixed
