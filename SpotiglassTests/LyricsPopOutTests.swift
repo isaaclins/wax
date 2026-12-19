@@ -448,6 +448,51 @@ final class LyricsPopOutTests: XCTestCase {
         XCTAssertFalse(window.collectionBehavior.contains(.fullScreenAuxiliary))
     }
 
+    /// The subrole Accessibility gives another app for `window`, asked through the app's
+    /// `AXUIElement` the way a window switcher (AltTab) asks. SwiftUI's own window answers this
+    /// from its own record, not from `NSWindow.accessibilitySubrole()`, so only this path shows
+    /// what the switcher sees.
+    private func subroleAsOtherAppsSeeIt(_ window: NSWindow) throws -> String? {
+        AppKitTestSupport.axAttribute(try AppKitTestSupport.hostedWindowElement(window), kAXSubroleAttribute) as? String
+    }
+
+    /// AltTab lists a window whose subrole is a standard window or a dialog. The pop-out, pinned at
+    /// floating level, was listed all the same (#1201), so the level doesn't keep it out.
+    private func windowSwitcherLists(subrole: String?) -> Bool {
+        [kAXStandardWindowSubrole as String, kAXDialogSubrole as String].contains(subrole ?? "")
+    }
+
+    /// #1201: with the pop-out open, the window switcher showed it as a second Wax window called
+    /// "Lyrics". Asked as the switcher asks, it is no window to switch to at any size, pinned or
+    /// not, and stays out of the Window menu, while a main window is still listed.
+    func testThePopOutStaysOutOfTheWindowSwitcherAtEverySizePinnedOrNot() throws {
+        let (_, keymap) = makeManager()
+        defer { ViewTestHost.tearDownAll() }
+        let main = makeWindow()
+        defer { AppKitTestSupport.closeWindowSafely(main) }
+
+        for size in LyricsPopOutSize.allCases {
+            let (playback, _, _, lyrics) = playingWithLyrics()
+            let window = try hostPopOut(
+                LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
+                size: size.glassSize
+            )
+            // Accessibility lists only windows that are on screen, as the real pop-out is.
+            window.orderFront(nil)
+            for isPinned in [true, false] {
+                LyricsPopOutWindow.apply(isPinned: isPinned, to: window)
+                let subrole = try subroleAsOtherAppsSeeIt(window)
+                XCTAssertFalse(
+                    windowSwitcherLists(subrole: subrole),
+                    "listed at \(size), pinned: \(isPinned) as \(subrole ?? "no subrole")")
+                XCTAssertTrue(
+                    windowSwitcherLists(subrole: try subroleAsOtherAppsSeeIt(main)), "the main window must stay listed")
+                XCTAssertTrue(window.isExcludedFromWindowsMenu, "\(size), pinned: \(isPinned)")
+            }
+            ViewTestHost.tearDownAll()
+        }
+    }
+
     /// The tests run inside the app, and AppKit saves window frames in the app's real preferences:
     /// a test window must never save one, or the real pop-out would open at a test window's frame.
     func testTestWindowsNeverSaveAFrame() {
