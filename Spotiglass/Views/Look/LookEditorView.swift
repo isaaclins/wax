@@ -517,16 +517,17 @@ struct LookColorField: View {
         HStack(spacing: SpotiglassDesign.spacingHalf) {
             Button(action: remove) {
                 Label(SpotiglassL10n.string("look.color.remove"), systemImage: "minus")
+                    .font(.system(size: 12, weight: .semibold))
             }
             .disabled(colors.count <= 1)
             .help(SpotiglassL10n.string("look.color.remove"))
             Button(action: add) {
                 Label(SpotiglassL10n.string("look.color.add"), systemImage: "plus")
+                    .font(.system(size: 12, weight: .semibold))
             }
             .disabled(colors.count >= AppLook.maxColors)
             .help(SpotiglassL10n.string("look.color.add"))
         }
-        .font(.system(size: 12, weight: .semibold))
         .buttonStyle(.spotiglassGlassCompactIcon())
         .padding(.bottom, SpotiglassDesign.spacingXXS)
     }

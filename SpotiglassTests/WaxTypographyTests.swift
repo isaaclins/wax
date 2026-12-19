@@ -311,7 +311,7 @@ final class WaxTypographyTests: XCTestCase {
     // MARK: - No place keeps its own font
 
     /// Every text goes through `.waxFont`. `.font(...)` is left only on SF Symbol images (a
-    /// symbol has no family), the font list that shows each font in itself, and the keymap file
+    /// symbol has no family) and icon-only `Label(_:systemImage:)`s, the font list that shows each font in itself, and the keymap file
     /// editor, which shows the file's own text in a code face.
     func testNoTextKeepsItsOwnFont() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -329,7 +329,8 @@ final class WaxTypographyTests: XCTestCase {
                 let code = line.trimmingCharacters(in: .whitespaces)
                 if code.hasPrefix("//") || code.hasPrefix("///") || code.hasPrefix(".font: ") { continue }
                 if allowed.contains(where: line.contains) { continue }
-                if Self.chainHead(lines, at: index).contains("Image(") { continue }
+                let head = Self.chainHead(lines, at: index)
+                if head.contains("Image(") || head.contains("systemImage:") { continue }
                 offenders.append("\(url.lastPathComponent):\(index + 1): \(code)")
             }
         }
