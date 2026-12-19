@@ -200,7 +200,7 @@ final class EqualizerPrivilegedHelperLocationTests: XCTestCase {
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
-        posix_spawn_file_actions_addchdir_np(&actions, workingDirectory)
+        posix_spawn_file_actions_addchdir(&actions, workingDirectory)
 
         var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) }
         argv.append(nil)
