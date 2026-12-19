@@ -311,30 +311,66 @@ final class WaxTypographyTests: XCTestCase {
     // MARK: - No place keeps its own font
 
     /// Every text goes through `.waxFont`. `.font(...)` is left only on SF Symbol images (a
-    /// symbol has no family) and icon-only `Label(_:systemImage:)`s, the font list that shows each font in itself, and the keymap file
-    /// editor, which shows the file's own text in a code face.
+    /// symbol has no family), `Label(_:systemImage:)`s marked `.labelStyle(.iconOnly)`, the font
+    /// list that shows each font in itself, and the keymap file editor, which shows the file's own
+    /// text in a code face.
     func testNoTextKeepsItsOwnFont() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Spotiglass")
-        let allowed = [
-            "image.font(", ".font(Self.previewFont(", ".font(AllFontsList.previewFont(", "design: .monospaced))",
-            ".font(.caption.monospaced())",
-        ]
         var offenders: [String] = []
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)!
         for case let url as URL in files
         where url.pathExtension == "swift" && url.lastPathComponent != "WaxTypography.swift" {
             let lines = try String(contentsOf: url, encoding: .utf8).components(separatedBy: "\n")
-            for (index, line) in lines.enumerated() where line.contains(".font(") {
-                let code = line.trimmingCharacters(in: .whitespaces)
-                if code.hasPrefix("//") || code.hasPrefix("///") || code.hasPrefix(".font: ") { continue }
-                if allowed.contains(where: line.contains) { continue }
-                let head = Self.chainHead(lines, at: index)
-                if head.contains("Image(") || head.contains("systemImage:") { continue }
-                offenders.append("\(url.lastPathComponent):\(index + 1): \(code)")
-            }
+            offenders += Self.ownFontLines(lines).map { "\(url.lastPathComponent):\($0)" }
         }
         XCTAssertEqual(offenders, [], "text with its own font won't follow Settings › Appearance › Font")
+    }
+
+    /// A Label that shows its title still has to take the picked font; only an icon-only one may
+    /// keep its symbol's own size.
+    func testOnlyAnIconOnlyLabelMayKeepItsOwnFont() {
+        let titled = """
+            Label("Shuffle", systemImage: "shuffle")
+                .font(.headline)
+            """
+        let iconOnly = """
+            Label("Shuffle", systemImage: "shuffle")
+                .font(.headline)
+                .labelStyle(.iconOnly)
+            """
+        XCTAssertEqual(Self.ownFontLines(titled.components(separatedBy: "\n")), ["2: .font(.headline)"])
+        XCTAssertEqual(Self.ownFontLines(iconOnly.components(separatedBy: "\n")), [])
+    }
+
+    /// "<line>: <code>" for each `.font(...)` in `lines` that sets a text's font itself.
+    private static func ownFontLines(_ lines: [String]) -> [String] {
+        let allowed = [
+            "image.font(", ".font(Self.previewFont(", ".font(AllFontsList.previewFont(", "design: .monospaced))",
+            ".font(.caption.monospaced())",
+        ]
+        var found: [String] = []
+        for (index, line) in lines.enumerated() where line.contains(".font(") {
+            let code = line.trimmingCharacters(in: .whitespaces)
+            if code.hasPrefix("//") || code.hasPrefix("///") || code.hasPrefix(".font: ") { continue }
+            if allowed.contains(where: line.contains) { continue }
+            let head = chainHead(lines, at: index)
+            if head.contains("Image(") { continue }
+            if head.contains("systemImage:"), chain(lines, at: index).contains(".labelStyle(.iconOnly)") { continue }
+            found.append("\(index + 1): \(code)")
+        }
+        return found
+    }
+
+    /// The modifier lines around `index` that belong to the same chain: the `.`-lines right above
+    /// and below it.
+    private static func chain(_ lines: [String], at index: Int) -> String {
+        let isModifier = { (i: Int) in lines[i].trimmingCharacters(in: .whitespaces).hasPrefix(".") }
+        var start = index
+        while start > 0, isModifier(start - 1) { start -= 1 }
+        var end = index
+        while end + 1 < lines.count, isModifier(end + 1) { end += 1 }
+        return lines[start...end].joined(separator: "\n")
     }
 
     /// The line that starts the modifier chain `index` is part of. Closures above it are skipped
