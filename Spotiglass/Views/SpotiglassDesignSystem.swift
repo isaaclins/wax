@@ -70,6 +70,15 @@ enum SpotiglassDesign {
         )
     }
 
+    /// The contrast a label on an accent fill must reach: WCAG's floor for user interface
+    /// components. The point is that the title on a selected pill always reads, not that it
+    /// beats body-text contrast.
+    static let minimumLabelContrast: CGFloat = 3
+
+    /// The brightest fill a white label still reaches ``minimumLabelContrast`` on:
+    /// (1 + 0.05) / 3 - 0.05 = 0.3. Black on anything brighter reaches at least 7:1.
+    static let whiteLabelLuminanceLimit: CGFloat = (1 + 0.05) / minimumLabelContrast - 0.05
+
     /// Foreground for label content drawn on top of an ``accent(appearsActive:)`` fill.
     ///
     /// A fixed white label is wrong here. ``subduedForInactiveWindow(_:saturationScale:)``
@@ -101,12 +110,15 @@ enum SpotiglassDesign {
 
     /// A light or dark label, whichever stays legible on `background`.
     ///
-    /// Deliberately not the raw WCAG crossover at 0.179. macOS paints white on
-    /// `controlAccentColor`, and the default blue sits at luminance 0.21, so the strict
-    /// crossover would flip every accent control to black text and stop looking like a Mac.
-    /// The job here is only to stop the label disappearing, which happens when the drained
-    /// inactive accent turns near white, so the flip waits until the fill is genuinely light.
-    static func contrastingLabel(on background: NSColor, threshold: CGFloat = 0.5) -> NSColor {
+    /// White as long as white reaches ``minimumLabelContrast`` on the fill, black past that.
+    /// Deliberately not the raw WCAG crossover at 0.179: macOS paints white on
+    /// `controlAccentColor`, and the default blue sits at luminance 0.2, so the strict crossover
+    /// would flip every accent control to black text and stop looking like a Mac. The flip used to
+    /// wait until 0.5, which left orange (0.36), green (0.38) and the greyed accent of a
+    /// background window with a white title at about 2:1 (#1243).
+    static func contrastingLabel(
+        on background: NSColor, threshold: CGFloat = whiteLabelLuminanceLimit
+    ) -> NSColor {
         guard let rgb = background.usingColorSpace(.sRGB) else { return .white }
         func linear(_ component: CGFloat) -> CGFloat {
             component <= 0.03928 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)

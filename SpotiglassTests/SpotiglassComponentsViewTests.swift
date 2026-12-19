@@ -186,6 +186,58 @@ final class SpotiglassComponentsViewTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(ratio, 3.0, "label on \(fill) only reaches \(ratio):1")
         }
     }
+
+    /// The selected pill's fill is `controlAccentColor`, and in a background window that color
+    /// with its saturation taken out. With orange or green the white title sat at about 2:1
+    /// (#1243). These are the colors macOS 26 resolves `controlAccentColor` to for each accent
+    /// in System Settings, light and dark (read with `-AppleAccentColor <n>`, graphite with
+    /// `-AppleAquaColorVariant 6`), so the test checks what the pill really draws on.
+    func testSelectedPillTitleReadsOnEveryMacAccent() throws {
+        func luminance(_ color: NSColor) throws -> CGFloat {
+            let rgb = try XCTUnwrap(color.usingColorSpace(.sRGB))
+            func linear(_ component: CGFloat) -> CGFloat {
+                component <= 0.03928 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(rgb.redComponent)
+                + 0.7152 * linear(rgb.greenComponent)
+                + 0.0722 * linear(rgb.blueComponent)
+        }
+        func contrast(_ first: NSColor, _ second: NSColor) throws -> CGFloat {
+            let one = try luminance(first)
+            let two = try luminance(second)
+            return (max(one, two) + 0.05) / (min(one, two) + 0.05)
+        }
+        func srgb(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> NSColor {
+            NSColor(srgbRed: red, green: green, blue: blue, alpha: 1)
+        }
+
+        let accents: [(name: String, light: NSColor, dark: NSColor)] = [
+            ("red", srgb(0.8784, 0.2196, 0.2431), srgb(1, 0.3216, 0.3412)),
+            ("orange", srgb(0.9686, 0.5098, 0.1059), srgb(0.9686, 0.5098, 0.1059)),
+            ("yellow", srgb(1, 0.7804, 0.1490), srgb(1, 0.7765, 0)),
+            ("green", srgb(0.3843, 0.7294, 0.2745), srgb(0.3843, 0.7294, 0.2745)),
+            ("blue", srgb(0, 0.4784, 1), srgb(0, 0.4784, 1)),
+            ("purple", srgb(0.5843, 0.2392, 0.5882), srgb(0.6471, 0.3137, 0.6549)),
+            ("pink", srgb(0.9686, 0.3098, 0.6196), srgb(0.9686, 0.3098, 0.6196)),
+            ("graphite", srgb(0.5961, 0.5961, 0.5961), srgb(0.5490, 0.5490, 0.5490)),
+        ]
+        for accent in accents {
+            for (mode, active) in [("light", accent.light), ("dark", accent.dark)] {
+                let background = SpotiglassDesign.subduedForInactiveWindow(active)
+                for (window, fill) in [("active", active), ("background", background)] {
+                    let label = SpotiglassDesign.contrastingLabel(on: fill)
+                    let ratio = try contrast(label, fill)
+                    XCTAssertGreaterThanOrEqual(
+                        ratio, SpotiglassDesign.minimumLabelContrast,
+                        "\(accent.name), \(mode), \(window) window: the title only reaches \(ratio):1")
+                }
+            }
+        }
+
+        // The default blue keeps the white title macOS itself puts on the accent.
+        XCTAssertEqual(SpotiglassDesign.contrastingLabel(on: accents[4].light), .white)
+        XCTAssertEqual(SpotiglassDesign.contrastingLabel(on: accents[4].dark), .white)
+    }
 }
 
 /// Every button and pill in Wax has the look of the window's top bar buttons (#1202).
