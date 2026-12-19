@@ -474,11 +474,13 @@ final class FullLogTests: XCTestCase {
 
         let besideTheText = await click(
             at: {
-                Self.frames(in: window, role: kAXRowRole).dropFirst().first.map { NSPoint(x: $0.maxX - 24, y: $0.midY) }
+                Self.frames(in: window, role: kAXRowRole).dropFirst(2).first.map {
+                    NSPoint(x: $0.maxX - 24, y: $0.midY)
+                }
             },
             until: { $0.contains("“\(rowText)”") })
         XCTAssertTrue(
-            besideTheText.contains("click in window “\(window.title)” row 2 of 3 on cell “\(rowText)”;"), besideTheText)
+            besideTheText.contains("click in window “\(window.title)” row 3 of 4 on cell “\(rowText)”;"), besideTheText)
 
         let onTheText = await click(
             at: {
@@ -487,7 +489,7 @@ final class FullLogTests: XCTestCase {
                 }
             },
             until: { $0.contains("“\(rowText)”") })
-        XCTAssertTrue(onTheText.contains(" row 2 of 3 on statictext “\(rowText)”;"), onTheText)
+        XCTAssertTrue(onTheText.contains(" row 3 of 4 on statictext “\(rowText)”;"), onTheText)
 
         // "-12 dB" beside the preamp slider: the hit test answers with the scroll area for it.
         let lowest = try XCTUnwrap(Self.descriptions(in: window, role: kAXButtonRole).first { $0.hasSuffix("12 dB") })
@@ -499,17 +501,20 @@ final class FullLogTests: XCTestCase {
             },
             until: { $0.contains("button") })
         XCTAssertTrue(onTheButton.contains(" on button “\(lowest)”"), onTheButton)
-        // Click #15 of that log: Check for Updates, in the Account pane behind the profile chip.
-        let chip = try XCTUnwrap(
-            Self.frames(in: window, role: kAXUnknownRole).first, "The profile chip isn't in the accessibility tree")
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let press = try XCTUnwrap(
-                NSEvent.mouseEvent(
-                    with: type, location: window.convertPoint(fromScreen: NSPoint(x: chip.midX, y: chip.midY)),
-                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-            window.sendEvent(press)
-        }
+        // The account row heads the list, named by its text like the others (#1203). Click #15 of
+        // that log, Check for Updates, is in the Account pane it opens.
+        let accountText = SpotiglassL10n.string("settings.account.section", locale: store.appLocale)
+        let onTheAccount = await click(
+            at: {
+                Self.frames(in: window, role: kAXRowRole).first.map { NSPoint(x: $0.maxX - 24, y: $0.midY) }
+            },
+            until: { $0.contains(" row 1 of 4 ") })
+        XCTAssertTrue(onTheAccount.contains(" row 1 of 4 on cell “\(accountText)”;"), onTheAccount)
+        // Selected the way VoiceOver selects a row: a click doesn't select in a window that isn't key.
+        let accountRow = try XCTUnwrap(
+            Self.elements(in: window, role: kAXRowRole).first, "The account row isn't in the accessibility tree")
+        XCTAssertEqual(
+            AXUIElementSetAttributeValue(accountRow, kAXSelectedAttribute as CFString, kCFBooleanTrue), .success)
         let check = SpotiglassL10n.string("app.menu.checkForUpdates")
         let onCheckForUpdates = await click(
             at: {
@@ -521,7 +526,7 @@ final class FullLogTests: XCTestCase {
             until: { $0.contains("button") })
         XCTAssertTrue(onCheckForUpdates.contains(" on button “\(check)”"), onCheckForUpdates)
 
-        for line in [besideTheText, onTheText, onTheButton, onCheckForUpdates] {
+        for line in [besideTheText, onTheText, onTheButton, onTheAccount, onCheckForUpdates] {
             XCTAssertFalse(line.contains(" on  “”"), line)
             XCTAssertFalse(line.contains("scrollarea “”"), line)
         }

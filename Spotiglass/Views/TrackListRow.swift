@@ -113,12 +113,10 @@ struct TrackListRow: View {
     /// the current-track waveform. A row of a ``TrackListView`` reads it from the list instead
     /// (``TrackListRowSelection``), so a selection change doesn't build it again (#837).
     var isSelected: Bool = false
-    /// Whether the row paints its own now-playing and hover tint. Inside a
-    /// `List` the table owns the selected-row background, and drawing a second
-    /// fill on top of it muddies selection. The playlist table passes `false`:
-    /// an unselected current row may still get the neutral current tint, while
-    /// a selected current row is identified by the waveform and selection rail.
-    /// Surfaces that still stack rows in a plain stack keep it on.
+    /// Whether the row paints its own selection, now-playing and hover tint, for rows in a plain
+    /// stack. A row of a ``TrackListView`` ignores it: the table paints the selection, and the row
+    /// paints the playing and hover tint over the same frame (#1204), never over a selected row,
+    /// which the waveform and the selection rail mark as playing. Tables pass `false`.
     var drawsRowHighlights: Bool = true
     /// Whether the row takes keyboard focus itself. Inside the playlist table the
     /// `List` owns focus and arrow-key traversal, so it passes `false`. The
@@ -675,10 +673,16 @@ struct TrackRowSelectionLook: View {
                     .accessibilityHidden(true)
             }
         case .background:
-            // Do not tint a selected row a second time inside the native table. The
-            // neutral tint remains on an unselected current row so playback is
-            // visible even when the selected row is a different track (#211).
-            if drawsRowHighlights || visualState == .current {
+            if listSelection != nil {
+                // A row of a song table: the table paints the selection, so a selected row gets no
+                // second tint over it. The playing row and the row under the pointer get theirs
+                // over the frame the table selects, so the three are one shape (#211, #1204).
+                if !isSelected, isCurrent || isHovering {
+                    TableRowHighlight(
+                        tint: isCurrent ? TrackRowMetrics.currentTintOpacity : TrackRowMetrics.hoverTintOpacity,
+                        contentInset: SpotiglassDesign.Layout.contentMargin)
+                }
+            } else if drawsRowHighlights || visualState == .current {
                 ZStack {
                     if isCurrent {
                         RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
@@ -696,6 +700,25 @@ struct TrackRowSelectionLook: View {
                 }
             }
         }
+    }
+}
+
+/// A tint Wax draws behind a row of an `.inset` `List` (the playing song, the row under the pointer)
+/// over the frame macOS draws a selected row in: in from the list's edges by
+/// ``SpotiglassDesign/Layout/insetListSelectionMargin``, the row's whole height, the selection's
+/// corners. Before, each drew its own: the selection was 14 pt wider on each side than the playing
+/// row in a song list, and 8 pt taller in the queue (#1204).
+struct TableRowHighlight: View {
+    let tint: Double
+    /// How far the view this is drawn behind starts from the list's edge: 0 for a row's background.
+    let contentInset: CGFloat
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
+            .fill(Color.primary.opacity(tint))
+            .padding(.horizontal, SpotiglassDesign.Layout.insetListSelectionMargin - contentInset)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

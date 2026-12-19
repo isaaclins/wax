@@ -341,11 +341,10 @@ final class InteractionLatencyTests: XCTestCase {
         XCTAssertNil(store.primaryShortcut(for: commandID))
     }
 
-    /// The probe opens a Settings page by its row in Settings' sidebar, which has no Account row
-    /// (#30). Counting Account put Keyboard one row too far down, past the last row, so
-    /// `settings.shortcut` never found its page (#800).
+    /// The probe opens a Settings page by its row in Settings' sidebar, so the row order it counts
+    /// must be the list's own. A wrong count put Keyboard one row too far down, past the last row,
+    /// so `settings.shortcut` never found its page (#800). Account heads the list (#1203).
     func testSettingsPagesAreClickedByTheirSidebarRow() {
-        XCTAssertEqual(SpotiglassSettingsView.sidebarRows, [.equalizer, .appearance, .keyboard])
-        XCTAssertFalse(SpotiglassSettingsView.sidebarRows.contains(.account))
+        XCTAssertEqual(SpotiglassSettingsView.sidebarRows, [.account, .equalizer, .appearance, .keyboard])
     }
 }
