@@ -614,23 +614,10 @@ final class CommandPalettePanelTests: XCTestCase {
                 // title turns dark only on a fill brighter than luminance 0.5, so any accent keeps
                 // at least about 1.9:1, and the bug (a white title on the white background-window
                 // tint) was 1:1.
-                let ratio = try Self.contrastRatio(XCTUnwrap(label), XCTUnwrap(fill))
+                let ratio = try XCTUnwrap(label).contrastRatio(with: XCTUnwrap(fill))
                 XCTAssertGreaterThanOrEqual(
                     ratio, 1.5, "label unreadable on the selected chip (\(name.rawValue), active \(active))")
             }
         }
-    }
-
-    /// WCAG contrast ratio between two sRGB colors.
-    private static func contrastRatio(_ first: NSColor, _ second: NSColor) -> CGFloat {
-        func luminance(_ color: NSColor) -> CGFloat {
-            func linear(_ component: CGFloat) -> CGFloat {
-                component <= 0.03928 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
-            }
-            return 0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent)
-                + 0.0722 * linear(color.blueComponent)
-        }
-        let (a, b) = (luminance(first), luminance(second))
-        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
     }
 }

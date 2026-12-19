@@ -401,6 +401,7 @@
 		TST00000000000000000000FF /* PlaylistBrowserDisplayErrorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000100FF /* PlaylistBrowserDisplayErrorTests.swift */; };
 		TST00000000000000000001 /* TestTemporaryDirectories.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000051 /* TestTemporaryDirectories.swift */; };
 		F5100000000000000000001 /* ManualPlaybackClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5100000000000000000002 /* ManualPlaybackClock.swift */; };
+		C0105A570000000000000001 /* ColorContrast.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0105A570000000000000002 /* ColorContrast.swift */; };
 		TST0000000000000000E001 /* EphemeralUserDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000E051 /* EphemeralUserDefaults.swift */; };
 		TST0000000000000000000101 /* LibrarySidebarOrderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000010101 /* LibrarySidebarOrderTests.swift */; };
 		TST0000000000000000000102 /* LyricsOverlayControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000010102 /* LyricsOverlayControllerTests.swift */; };
@@ -899,6 +900,7 @@
 		SRC0000000000000000080015 /* EqualizerHALPluginController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerHALPluginController.swift; sourceTree = "<group>"; };
 		TST00000000000000000051 /* TestTemporaryDirectories.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestTemporaryDirectories.swift; sourceTree = "<group>"; };
 		F5100000000000000000002 /* ManualPlaybackClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualPlaybackClock.swift; sourceTree = "<group>"; };
+		C0105A570000000000000002 /* ColorContrast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorContrast.swift; sourceTree = "<group>"; };
 		TST0000000000000000E051 /* EphemeralUserDefaults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EphemeralUserDefaults.swift; sourceTree = "<group>"; };
 		TST00000000000000000052 /* PlaylistBrowsingTestFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistBrowsingTestFixtures.swift; sourceTree = "<group>"; };
 		TST00000000000000000053 /* CommandPaletteTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteTestSupport.swift; sourceTree = "<group>"; };
@@ -1622,6 +1624,7 @@
 			children = (
 				TST00000000000000000051 /* TestTemporaryDirectories.swift */,
 				F5100000000000000000002 /* ManualPlaybackClock.swift */,
+				C0105A570000000000000002 /* ColorContrast.swift */,
 				TST0000000000000000E051 /* EphemeralUserDefaults.swift */,
 				TST00000000000000000052 /* PlaylistBrowsingTestFixtures.swift */,
 				TST00000000000000000053 /* CommandPaletteTestSupport.swift */,
@@ -2329,6 +2332,7 @@
 				TST00000000000000000001 /* TestTemporaryDirectories.swift in Sources */,
 				701B0034369539F84952BC3E /* TrackListRowsEditTests.swift in Sources */,
 				F5100000000000000000001 /* ManualPlaybackClock.swift in Sources */,
+				C0105A570000000000000001 /* ColorContrast.swift in Sources */,
 				TST0000000000000000E001 /* EphemeralUserDefaults.swift in Sources */,
 				TST00000000000000000002 /* PlaylistBrowsingTestFixtures.swift in Sources */,
 				TST00000000000000000003 /* CommandPaletteTestSupport.swift in Sources */,
