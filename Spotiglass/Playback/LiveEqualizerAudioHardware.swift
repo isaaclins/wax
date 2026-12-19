@@ -98,13 +98,25 @@ final class LiveEqualizerAudioHardware: EqualizerAudioHardware {
         log(AudioDeviceDestroyIOProcID(device, proc), "remove its sound")
     }
 
-    func observeChanges(_ changed: @escaping () -> Void) {
+    func observeChanges(_ changed: @escaping () -> Void, serviceRestarted: @escaping () -> Void) {
         stopObservingChanges()
-        for selector in [kAudioHardwarePropertyProcessObjectList, kAudioHardwarePropertyDefaultOutputDevice] {
+        for selector in [
+            kAudioHardwarePropertyProcessObjectList, kAudioHardwarePropertyDefaultOutputDevice,
+            kAudioHardwarePropertyServiceRestarted,
+        ] {
             var address = Self.address(selector)
             let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-                if selector == kAudioHardwarePropertyDefaultOutputDevice { self?.watchOutputRate(changed) }
-                changed()
+                switch selector {
+                case kAudioHardwarePropertyServiceRestarted:
+                    // The output's rate listener went with the old service.
+                    self?.watchOutputRate(changed, quietly: true)
+                    serviceRestarted()
+                case kAudioHardwarePropertyDefaultOutputDevice:
+                    self?.watchOutputRate(changed)
+                    changed()
+                default:
+                    changed()
+                }
             }
             if AudioObjectAddPropertyListenerBlock(system, &address, DispatchQueue.main, block) == noErr {
                 listeners.append((address, block))
@@ -126,8 +138,8 @@ final class LiveEqualizerAudioHardware: EqualizerAudioHardware {
 
     /// Watches the current default output's sample rate, so a rate changed in Audio MIDI Setup
     /// gets filters designed for it.
-    private func watchOutputRate(_ changed: @escaping () -> Void) {
-        stopWatchingOutputRate()
+    private func watchOutputRate(_ changed: @escaping () -> Void, quietly: Bool = false) {
+        stopWatchingOutputRate(quietly: quietly)
         var device = AudioObjectID(kAudioObjectUnknown)
         guard read(system, kAudioHardwarePropertyDefaultOutputDevice, into: &device), device != kAudioObjectUnknown
         else { return }
@@ -138,12 +150,13 @@ final class LiveEqualizerAudioHardware: EqualizerAudioHardware {
         }
     }
 
-    private func stopWatchingOutputRate() {
+    /// `quietly`: after the sound service restarted the old device may be gone, and failing to
+    /// stop watching it is expected.
+    private func stopWatchingOutputRate(quietly: Bool = false) {
         guard let (device, block) = rateListener else { return }
         var address = Self.address(kAudioDevicePropertyNominalSampleRate)
-        log(
-            AudioObjectRemovePropertyListenerBlock(device, &address, DispatchQueue.main, block),
-            "stop watching the output's sample rate")
+        let status = AudioObjectRemovePropertyListenerBlock(device, &address, DispatchQueue.main, block)
+        if !quietly { log(status, "stop watching the output's sample rate") }
         rateListener = nil
     }
 

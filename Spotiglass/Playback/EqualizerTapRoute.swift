@@ -48,8 +48,9 @@ protocol EqualizerAudioHardware: AnyObject {
     func startRendering(on device: AudioObjectID, renderer: OpaquePointer) throws -> AudioDeviceIOProcID
     func stopRendering(on device: AudioObjectID, proc: AudioDeviceIOProcID)
     /// Calls `changed` on the main queue whenever the process list, the default output or the
-    /// default output's sample rate changes.
-    func observeChanges(_ changed: @escaping () -> Void)
+    /// default output's sample rate changes, and `serviceRestarted` when the Mac's sound service
+    /// (`coreaudiod`) has restarted: every tap, device and process ID from before is gone then.
+    func observeChanges(_ changed: @escaping () -> Void, serviceRestarted: @escaping () -> Void)
     func stopObservingChanges()
 }
 
@@ -119,6 +120,12 @@ final class EqualizerTapRoute: @unchecked Sendable {
         if let device, let proc { hardware.stopRendering(on: device, proc: proc) }
         if let device { hardware.destroyAggregateDevice(device) }
         if let tap { hardware.destroyTap(tap) }
+        forget()
+    }
+
+    /// Drops the tap and device without touching Core Audio: after the sound service restarted
+    /// they no longer exist, and their old IDs may already name someone else's objects.
+    func forget() {
         proc = nil
         device = nil
         tap = nil

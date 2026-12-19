@@ -168,13 +168,26 @@ final class AudioEqualizerEngine: ObservableObject {
         state = .live
         hardware.observeChanges { [weak self] in
             MainActor.assumeIsolated { self?.followWaxSound() }
+        } serviceRestarted: { [weak self] in
+            MainActor.assumeIsolated { self?.soundServiceRestarted() }
         }
+        followWaxSound()
+    }
+
+    /// The Mac's sound service restarted (removing the old equalizer driver after an update does
+    /// that, #1237): the tap and Wax's output device went with it, and the players' sound plays
+    /// unfiltered. Nothing else may change afterwards, so the route is built again right here.
+    private func soundServiceRestarted() {
+        guard state == .live else { return }
+        SpotiglassLog.info(.playback, "The Mac's sound service restarted; the equalizer starts over")
+        onRouteQueue { route in route.forget() }
         followWaxSound()
     }
 
     /// Puts the tap on the processes that play for Wax now, on the output the Mac uses now, with
     /// filters for the rate it plays at. Runs when the equalizer starts, when one of Wax's players
-    /// starts or ends, and when the Mac's output or its sample rate changes.
+    /// starts or ends, when the Mac's output or its sample rate changes, and after the Mac's sound
+    /// service restarted.
     private func followWaxSound() {
         guard state == .live else { return }
         let hardware = hardware

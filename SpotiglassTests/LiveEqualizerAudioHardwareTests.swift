@@ -57,8 +57,8 @@ final class LiveEqualizerAudioHardwareTests: XCTestCase {
 
     func testWatchingStartsAndStops() {
         let hardware = LiveEqualizerAudioHardware()
-        hardware.observeChanges {}
-        hardware.observeChanges {}
+        hardware.observeChanges({}, serviceRestarted: {})
+        hardware.observeChanges({}, serviceRestarted: {})
         hardware.stopObservingChanges()
         hardware.stopObservingChanges()
     }
