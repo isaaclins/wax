@@ -583,51 +583,48 @@ final class CommandPalettePanelTests: XCTestCase {
 
     /// The selected chip drew a fixed white label on the accent, and the accent turns white while
     /// the window is not the active one: a white blob with no label.
+    ///
+    /// Read from the chip's style and the colors it paints with, not a bitmap: the chip's glass is
+    /// drawn by the window server, so whether a rendered image shows its tint at all depends on the
+    /// machine (GitHub's runner drew a single flat color with no label in it).
     func testTheSelectedFilterKeepsItsLabelInAnInactiveWindow() throws {
-        for scheme in [ColorScheme.dark, .light] {
+        let viewModel = CommandPaletteViewModel()
+        viewModel.show()
+        func style(of category: CommandPaletteSearchCategory) throws -> SpotiglassGlassButtonStyle? {
+            let chip = CommandPaletteCategoryPillView(category: category, viewModel: viewModel)
+            return try chip.inspect().find(ViewType.Button.self).buttonStyle() as? SpotiglassGlassButtonStyle
+        }
+        let selected = viewModel.searchCategoryFilter
+        let other = try XCTUnwrap(viewModel.availableSearchCategories.first { $0 != selected })
+        XCTAssertEqual(try style(of: selected)?.isSelected, true, "the selected chip is the tinted pill")
+        XCTAssertEqual(try style(of: other)?.isSelected, false, "only the selected chip is tinted")
+
+        for name in [NSAppearance.Name.darkAqua, .aqua] {
+            let appearance = try XCTUnwrap(NSAppearance(named: name))
             for active in [true, false] {
-                let viewModel = CommandPaletteViewModel()
-                viewModel.show()
-                let chip = CommandPaletteCategoryPillView(category: .all, viewModel: viewModel)
-                    .environment(\.appearsActive, active)
-                    .environment(\.colorScheme, scheme)
-                    .padding(SpotiglassDesign.spacingXS)
-                let renderer = ImageRenderer(content: chip)
-                renderer.scale = 2
-                let image = try XCTUnwrap(renderer.cgImage)
-                let contrast = try XCTUnwrap(Self.labelContrast(in: image))
-                XCTAssertGreaterThan(
-                    contrast, 0.35, "label unreadable on the selected chip (\(scheme), active \(active))")
+                var fill: NSColor?
+                var label: NSColor?
+                appearance.performAsCurrentDrawingAppearance {
+                    fill = NSColor(SpotiglassDesign.accent(appearsActive: active)).usingColorSpace(.sRGB)
+                    label = NSColor(SpotiglassDesign.onAccent(appearsActive: active)).usingColorSpace(.sRGB)
+                }
+                let ratio = try Self.contrastRatio(XCTUnwrap(label), XCTUnwrap(fill))
+                XCTAssertGreaterThanOrEqual(
+                    ratio, 3.0, "label unreadable on the selected chip (\(name.rawValue), active \(active))")
             }
         }
     }
 
-    /// The spread between the fill (the most common opaque luminance) and the pixels furthest from it.
-    private static func labelContrast(in image: CGImage) -> Double? {
-        let width = image.width
-        let height = image.height
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        guard
-            let context = CGContext(
-                data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            )
-        else { return nil }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        var buckets = [Int](repeating: 0, count: 21)
-        var lumas: [Double] = []
-        for index in stride(from: 0, to: pixels.count, by: 4) where pixels[index + 3] > 250 {
-            let luma =
-                (0.2126 * Double(pixels[index]) + 0.7152 * Double(pixels[index + 1]) + 0.0722
-                    * Double(pixels[index + 2])) / 255
-            lumas.append(luma)
-            buckets[Int((luma * 20).rounded())] += 1
+    /// WCAG contrast ratio between two sRGB colors.
+    private static func contrastRatio(_ first: NSColor, _ second: NSColor) -> CGFloat {
+        func luminance(_ color: NSColor) -> CGFloat {
+            func linear(_ component: CGFloat) -> CGFloat {
+                component <= 0.03928 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent)
+                + 0.0722 * linear(color.blueComponent)
         }
-        guard let fillBucket = buckets.indices.max(by: { buckets[$0] < buckets[$1] }) else { return nil }
-        let fill = Double(fillBucket) / 20
-        // Ignore the stray few per cent of anti-aliasing: the label must cover real pixels.
-        let far = lumas.map { abs($0 - fill) }.sorted(by: >)
-        guard !far.isEmpty else { return nil }
-        return far[min(far.count - 1, far.count / 50)]
+        let (a, b) = (luminance(first), luminance(second))
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
     }
 }
