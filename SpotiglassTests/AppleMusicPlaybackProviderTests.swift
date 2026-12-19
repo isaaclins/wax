@@ -2862,6 +2862,8 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
         XCTAssertTrue(Self.isPlaying(session))
         let armed = await clock.waitForSleepers()
         XCTAssertTrue(armed, "the session's next read is scheduled on its clock")
+        // The read loop holds the session while it sleeps, and the clock never wakes it.
+        defer { session.transportPollTask?.cancel() }
         let frozenAt = clock.now
         let readsBefore = player.reads
 
