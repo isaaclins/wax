@@ -291,6 +291,37 @@ final class AppLookTests: XCTestCase {
         }
     }
 
+    /// SwiftUI diffs colors by value, and two dynamic colors built from one look never compare
+    /// equal: built fresh in every body, each redraw of a tile, the scrubber or a selected row
+    /// read as a change. The same look gives the same colors.
+    func testTheSameLookGivesColorsThatCompareEqual() {
+        let ocean = AppLook(colors: [LookColor(hue: 0.68, reach: 0.65)])
+        let again = AppLook(colors: [LookColor(hue: 0.68, reach: 0.65)])
+        for active in [true, false] {
+            XCTAssertEqual(
+                SpotiglassDesign.accent(appearsActive: active, look: ocean),
+                SpotiglassDesign.accent(appearsActive: active, look: again))
+            XCTAssertEqual(
+                SpotiglassDesign.onAccent(appearsActive: active, look: ocean),
+                SpotiglassDesign.onAccent(appearsActive: active, look: again))
+        }
+        XCTAssertEqual(
+            WaxLook.TileColor.orange.gradient(look: ocean).top, WaxLook.TileColor.blue.gradient(look: again).top)
+        XCTAssertEqual(WaxLook.TileColor.glyph(look: ocean), WaxLook.TileColor.glyph(look: again))
+        XCTAssertTrue(LookPaint.dynamicAccent(ocean) === LookPaint.dynamicAccent(again))
+        XCTAssertNotEqual(
+            SpotiglassDesign.accent(appearsActive: true, look: ocean),
+            SpotiglassDesign.accent(appearsActive: true, look: AppLook(colors: [LookColor(hue: 0.1, reach: 0.65)])))
+    }
+
+    /// A drag passes through a new look every frame: the cache stays small.
+    func testTheColorCacheStaysSmallThroughADrag() {
+        for step in 0..<200 {
+            _ = LookAccentCache.shared.accents(AppLook(colors: [LookColor(hue: Double(step) / 200, reach: 0.5)]))
+        }
+        XCTAssertLessThanOrEqual(LookAccentCache.shared.count, LookAccentCache.limit)
+    }
+
     func testABackgroundWindowGreysTheLooksAccentLikeTheSystemOne() throws {
         let ocean = AppLook(colors: [LookColor(hue: 0.68, reach: 0.65)])
         let inactive = SpotiglassDesign.accentNSColor(appearsActive: false, look: ocean)
@@ -614,6 +645,22 @@ final class LookEditorRenderingTests: XCTestCase {
             XCTAssertLessThan(distance(atCenter, try drawn(expected, dark: dark)), 0.02, "dark: \(dark)")
             _ = try render(LookTintLayer(look: look, floating: true), CGSize(width: 40, height: 40), dark: dark)
         }
+    }
+
+    /// At 0 % transparency the pop-out's glass is solid like the main window: nothing of the
+    /// desktop shows through the look's tint.
+    func testThePopOutIsSolidAtNoTransparency() throws {
+        let look = AppLook(colors: [LookColor(hue: 0.6, reach: 0.8)], transparency: 0, grain: 0)
+        let size = CGSize(width: 40, height: 40)
+        let rep = try render(
+            LyricsPopOutGlass(isDark: true, reduceTransparency: false, height: size.height)
+                .environment(\.waxCustomLook, look),
+            size, dark: true)
+        let center = try pixel(rep, CGPoint(x: 20, y: 4))
+        XCTAssertEqual(center.alphaComponent, 1, accuracy: 0.01)
+        let shade = LookPaint.windowShade(dark: true, increasedContrast: false)
+        let expected = LookOKLCH.nsColor(lightness: shade.lightness, color: look.main, cap: shade.cap)
+        XCTAssertLessThan(distance(center, try drawn(expected, dark: true)), 0.03)
     }
 
     /// Wax's own popovers take the look behind their content; with the Wax look they stay as macOS

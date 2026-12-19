@@ -575,7 +575,7 @@ extension LyricsPopOutChrome where StripLine == EmptyView {
 
 /// The pop-out's glass: clear in light mode, tinted and darkest at the top in dark mode. With
 /// Reduce Transparency it is solid.
-private struct LyricsPopOutGlass: View {
+struct LyricsPopOutGlass: View {
     let isDark: Bool
     let reduceTransparency: Bool
     /// The glass's height: the tint spans it. The blur stays at the biggest size, so a resize
@@ -583,7 +583,8 @@ private struct LyricsPopOutGlass: View {
     let height: CGFloat
 
     /// A look of your own (#1205) tints the glass with its colors at the dark shade, so the light
-    /// text on it stays readable.
+    /// text on it stays readable. The tint's own opacity is the look's transparency, as on the
+    /// main window: solid at 0 %, the desktop glowing through toward full glass.
     @Environment(\.waxCustomLook) private var look
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -596,7 +597,6 @@ private struct LyricsPopOutGlass: View {
                             look, dark: true, increasedContrast: contrast == .increased,
                             reduceTransparency: reduceTransparency
                         )
-                        .opacity(reduceTransparency ? 1 : 0.7)
                         LookGrainLayer(amount: look.grain)
                     }
                     .frame(height: LyricsPopOutSize.lyrics.glassSize.height)

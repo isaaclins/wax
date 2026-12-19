@@ -310,7 +310,7 @@ struct SpotiglassSettingsView: View {
 
     private var detailHeader: some View {
         let active = section ?? .equalizer
-        let iconColor = look.map { Color(nsColor: LookPaint.dynamicAccent($0)) } ?? active.iconAccent
+        let iconColor = look.map { LookAccentCache.shared.accents($0).accentColor } ?? active.iconAccent
         return HStack(spacing: SpotiglassDesign.spacingS) {
             Image(systemName: active.systemImage)
                 .font(SpotiglassDesign.Typography.settingsHeaderIcon)
@@ -389,7 +389,7 @@ struct SettingsSidebarRow: View {
                 )
                 .spotiglassSurface(
                     corner: .s,
-                    fill: (look.map { Color(nsColor: LookPaint.dynamicAccent($0)) } ?? section.iconAccent).gradient,
+                    fill: (look.map { LookAccentCache.shared.accents($0).accentColor } ?? section.iconAccent).gradient,
                     stroke: .clear,
                     strokeWidth: 0
                 )

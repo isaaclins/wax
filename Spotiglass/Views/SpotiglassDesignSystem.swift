@@ -29,19 +29,13 @@ enum SpotiglassDesign {
     /// while the window is not key. Nil is the Wax look, the system accent.
     static func accent(appearsActive: Bool, look: AppLook?) -> Color {
         guard let look else { return accent(appearsActive: appearsActive) }
-        return Color(nsColor: accentNSColor(appearsActive: appearsActive, look: look))
+        let accents = LookAccentCache.shared.accents(look)
+        return appearsActive ? accents.accentColor : accents.inactiveAccentColor
     }
 
     static func accentNSColor(appearsActive: Bool, look: AppLook) -> NSColor {
-        let live = LookPaint.dynamicAccent(look)
-        guard !appearsActive else { return live }
-        return NSColor(name: nil) { appearance in
-            var resolved = live
-            appearance.performAsCurrentDrawingAppearance {
-                resolved = subduedForInactiveWindow(live)
-            }
-            return resolved
-        }
+        let accents = LookAccentCache.shared.accents(look)
+        return appearsActive ? accents.accent : accents.inactiveAccent
     }
 
     /// `controlAccent` with the color drained out but the brightness kept, so a subdued
@@ -90,17 +84,8 @@ enum SpotiglassDesign {
     /// stays readable both while the window is key and while it is not.
     static func onAccent(appearsActive: Bool, look: AppLook? = nil) -> Color {
         if let look {
-            let fill = accentNSColor(appearsActive: appearsActive, look: look)
-            return Color(
-                nsColor: NSColor(name: nil) { appearance in
-                    var label = NSColor.white
-                    appearance.performAsCurrentDrawingAppearance {
-                        // The plain WCAG crossover: a look's accent is light in dark mode, where
-                        // the Mac-like white label of the system accent would not read.
-                        label = contrastingLabel(on: fill, threshold: 0.179)
-                    }
-                    return label
-                })
+            let accents = LookAccentCache.shared.accents(look)
+            return appearsActive ? accents.onAccent : accents.onInactiveAccent
         }
         return Color(
             nsColor: NSColor(name: nil) { appearance in
@@ -705,14 +690,8 @@ enum WaxLook {
 
         func gradient(look: AppLook?) -> (top: Color, bottom: Color) {
             if let look {
-                return (
-                    Color(
-                        nsColor: NSColor(name: nil) { appearance in
-                            LookPaint.accentTop(
-                                look, dark: appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
-                        }),
-                    Color(nsColor: LookPaint.dynamicAccent(look))
-                )
+                let accents = LookAccentCache.shared.accents(look)
+                return (accents.tileTop, accents.accentColor)
             }
             return gradient
         }

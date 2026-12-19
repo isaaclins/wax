@@ -20,7 +20,7 @@ struct LookColor: Codable, Equatable, Hashable, Sendable {
 /// A look made with Edit Look…: up to three colors blended across the window, how much of the
 /// desktop glows through, and how much grain lies on top. The light or dark it is worn in is the
 /// app's own Appearance setting, so it is not part of the look.
-struct AppLook: Codable, Equatable, Sendable {
+struct AppLook: Codable, Hashable, Sendable {
     static let maxColors = 3
 
     /// The main color first: the accents take it.
@@ -190,7 +190,12 @@ enum LookPaint {
     }
 
     /// A dynamic accent, resolved for each window's light or dark and contrast as AppKit draws it.
+    /// The same instance for the same look, so SwiftUI sees no change when a view redraws.
     static func dynamicAccent(_ look: AppLook) -> NSColor {
+        LookAccentCache.shared.accents(look).accent
+    }
+
+    fileprivate static func makeDynamicAccent(_ look: AppLook) -> NSColor {
         NSColor(name: nil) { appearance in
             let match = appearance.bestMatch(from: [
                 .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
@@ -207,6 +212,86 @@ enum LookPaint {
         let shade = accentShade(dark: dark, increasedContrast: false)
         return LookOKLCH.nsColor(
             lightness: min(0.9, shade.lightness + (dark ? 0.12 : 0.08)), color: accentColor(look), cap: shade.cap)
+    }
+}
+
+// MARK: - One look's dynamic colors
+
+/// The dynamic colors one look paints with, built once per look. SwiftUI diffs a view's colors by
+/// value, and two dynamic `NSColor`s built from the same look are never equal, so building them in
+/// a view's body made every redraw of every tile, scrubber and selected row look like a change
+/// (#1205). The same look hands back the same instances.
+struct LookAccents {
+    /// The main color as an accent, per light or dark and contrast.
+    let accent: NSColor
+    /// The accent greyed for a window that is not key.
+    let inactiveAccent: NSColor
+    let accentColor: Color
+    let inactiveAccentColor: Color
+    /// A label on the accent fill, picked by the fill's own luminance.
+    let onAccent: Color
+    let onInactiveAccent: Color
+    /// The lighter top of an icon tile.
+    let tileTop: Color
+
+    init(_ look: AppLook) {
+        let live = LookPaint.makeDynamicAccent(look)
+        let inactive = NSColor(name: nil) { appearance in
+            var resolved = live
+            appearance.performAsCurrentDrawingAppearance {
+                resolved = SpotiglassDesign.subduedForInactiveWindow(live)
+            }
+            return resolved
+        }
+        func label(on fill: NSColor) -> Color {
+            Color(
+                nsColor: NSColor(name: nil) { appearance in
+                    var label = NSColor.white
+                    appearance.performAsCurrentDrawingAppearance {
+                        // The plain WCAG crossover: a look's accent is light in dark mode, where
+                        // the Mac-like white label of the system accent would not read.
+                        label = SpotiglassDesign.contrastingLabel(on: fill, threshold: 0.179)
+                    }
+                    return label
+                })
+        }
+        accent = live
+        inactiveAccent = inactive
+        accentColor = Color(nsColor: live)
+        inactiveAccentColor = Color(nsColor: inactive)
+        onAccent = label(on: live)
+        onInactiveAccent = label(on: inactive)
+        tileTop = Color(
+            nsColor: NSColor(name: nil) { appearance in
+                LookPaint.accentTop(look, dark: appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+            })
+    }
+}
+
+/// Keeps the colors of the looks in use. A drag passes through a new look every frame, so the
+/// cache starts over once it holds more than a few; the saved look is built again on its next read.
+final class LookAccentCache: @unchecked Sendable {
+    static let shared = LookAccentCache()
+    static let limit = 16
+
+    private let lock = NSLock()
+    private var entries: [AppLook: LookAccents] = [:]
+
+    func accents(_ look: AppLook) -> LookAccents {
+        lock.lock()
+        defer { lock.unlock() }
+        if let hit = entries[look] { return hit }
+        if entries.count >= Self.limit { entries.removeAll(keepingCapacity: true) }
+        let made = LookAccents(look)
+        entries[look] = made
+        return made
+    }
+
+    // periphery:ignore - only the test bundle reads it, and the scan doesn't build the tests.
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries.count
     }
 }
 
