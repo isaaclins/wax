@@ -1608,12 +1608,14 @@ final class InteractionLatencyProbe {
         window?.makeKeyAndOrderFront(nil)
     }
 
-    /// How the probe gets the keyboard back after another app took it (#1240). Since macOS 14 an app
-    /// can't take activation by itself: `activate()` and `activate(ignoringOtherApps:)` are turned
-    /// down while another app is in front, and the app stayed inactive for the rest of the run, so
-    /// 37 checks failed as setup failures. What macOS honours from inside the app, tried on macOS
-    /// 26: activation passed on from the app in front (`activate(from:)`), and LaunchServices
-    /// opening the running app with `activates`. The second is the fallback for the first.
+    /// How the probe gets the keyboard back after another app took it (#1240). The probe used to
+    /// ask with `activate(ignoringOtherApps:)`, which macOS 26 turns down while a system alert
+    /// (UserNotificationCenter: a "would like to access" prompt, an "is damaged" warning) is in
+    /// front, so the app stayed inactive for as long as the alert stayed and 37 checks failed as
+    /// setup failures. Tried on a Mac: activation passed on from the app in front
+    /// (`activate(from:)`) works when that is an ordinary app, and LaunchServices opening the
+    /// running app with `activates` works in front of both. The second is the fallback for the
+    /// first, which spares the app a reopen event in the common case.
     struct KeyboardReclaim {
         /// The app is active and one of its windows is key.
         var isActive: @MainActor () -> Bool

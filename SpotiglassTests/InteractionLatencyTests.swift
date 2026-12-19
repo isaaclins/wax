@@ -197,69 +197,68 @@ final class InteractionLatencyTests: XCTestCase {
 
     // MARK: - Getting the keyboard back (#1240)
 
-    /// The desktop as macOS 26 treats activation, as tried on a Mac: an app that asks to be active
-    /// by itself while another app is in front is turned down; activation passed on from the app in
-    /// front, or LaunchServices opening the app, is honoured. `frontRefusesToPassOn` stands for a
-    /// front app that activation can't be taken from, which leaves LaunchServices.
+    /// The desktop as macOS 26 treats activation, as tried on a Mac: in front of an ordinary app,
+    /// `activate(ignoringOtherApps:)`, `activate(from:)` and LaunchServices all bring the app back;
+    /// in front of a system alert (UserNotificationCenter) only LaunchServices does.
     @MainActor
     private final class Desktop {
+        static let alert = "UserNotificationCenter"
         var front = "Wax"
-        var frontRefusesToPassOn = false
         var askedLaunchServices = 0
 
-        func reclaim(politeOnly: Bool = false) -> InteractionLatencyProbe.KeyboardReclaim {
+        /// `oldProbe`: what the probe did before #1240, `activate(ignoringOtherApps:)` alone.
+        func reclaim(oldProbe: Bool = false) -> InteractionLatencyProbe.KeyboardReclaim {
             InteractionLatencyProbe.KeyboardReclaim(
                 isActive: { self.front == "Wax" },
-                activateFromFront: {
-                    // activate(from: front): the old probe's activate(ignoringOtherApps:) instead,
-                    // which macOS turns down while another app is in front.
-                    if !politeOnly, !self.frontRefusesToPassOn { self.front = "Wax" }
-                },
+                // The old probe's activate(ignoringOtherApps:) and the new activate(from:) alike.
+                activateFromFront: { if self.front != Self.alert { self.front = "Wax" } },
                 activateThroughLaunchServices: {
+                    guard !oldProbe else { return }
                     self.askedLaunchServices += 1
-                    if !politeOnly { self.front = "Wax" }
+                    self.front = "Wax"
                 },
                 wait: { _, condition in condition() }
             )
         }
     }
 
-    /// Runs 45 checks; before the 9th another app (another run's test window) takes the keyboard
-    /// and never gives it back, as in the run on #1217 where every try after it said "app active
-    /// false". Returns how many checks measured and how many couldn't start.
+    /// Runs 45 checks; before the 9th `thief` comes to the front and stays there, as in the run on
+    /// #1217 where every try after it said "app active false". Returns how many checks measured
+    /// and how many couldn't start.
     @MainActor
-    private func runChecks(on desktop: Desktop, politeOnly: Bool = false) async -> (measured: Int, setup: Int) {
+    private func runChecks(on desktop: Desktop, thief: String, oldProbe: Bool = false) async -> (
+        measured: Int, setup: Int
+    ) {
         var measured = 0
         var setup = 0
         for check in 0..<45 {
-            if check == 8 { desktop.front = "Xcode test host" }
-            await desktop.reclaim(politeOnly: politeOnly).run()
+            if check == 8 { desktop.front = thief }
+            await desktop.reclaim(oldProbe: oldProbe).run()
             if desktop.front == "Wax" { measured += 1 } else { setup += 1 }
         }
         return (measured, setup)
     }
 
     @MainActor
-    func testChecksAfterAnotherAppTookTheKeyboardStillMeasure() async {
-        // What #1240's run did: asking for activation by itself got the keyboard back for no check
-        // after the other app took it, 37 of them failed as setup failures.
-        let before = await runChecks(on: Desktop(), politeOnly: true)
+    func testChecksAfterASystemAlertTookTheKeyboardStillMeasure() async {
+        // What #1240's run did: the old probe never got the keyboard back from the alert, and
+        // the 37 checks after it failed as setup failures.
+        let before = await runChecks(on: Desktop(), thief: Desktop.alert, oldProbe: true)
         XCTAssertEqual(before.setup, 37)
 
         let desktop = Desktop()
-        let after = await runChecks(on: desktop)
+        let after = await runChecks(on: desktop, thief: Desktop.alert)
         XCTAssertEqual(after.measured, 45)
         XCTAssertEqual(after.setup, 0)
-        XCTAssertEqual(desktop.askedLaunchServices, 0, "activation passed on from the front app is enough")
+        XCTAssertEqual(desktop.askedLaunchServices, 1, "only once, when the alert took the keyboard")
     }
 
     @MainActor
-    func testLaunchServicesGivesTheKeyboardBackWhenTheFrontAppWontPassItOn() async {
+    func testAnOrdinaryAppPassesTheKeyboardBackWithoutLaunchServices() async {
         let desktop = Desktop()
-        desktop.frontRefusesToPassOn = true
-        let after = await runChecks(on: desktop)
+        let after = await runChecks(on: desktop, thief: "Xcode test host")
         XCTAssertEqual(after.measured, 45)
-        XCTAssertEqual(desktop.askedLaunchServices, 1, "only when the keyboard was lost, once")
+        XCTAssertEqual(desktop.askedLaunchServices, 0, "activate(from:) is enough, no reopen event")
     }
 
     /// ⌥⌘S, ⌥⌘R, ⌘→ and ⌘[ live only in the menu bar, and SwiftUI's menu bar items ignore a key
