@@ -3,7 +3,7 @@
 # No Spotify account, Premium, Keychain item or audio driver is used. See docs/screenshots.md.
 #
 #   scripts/screenshots.sh start [--light] [--now-playing "Title"] [--with-apple-music] [--release]
-#                                [--long-playlist N]                  build, start mock, launch app
+#                                [--long-playlist N] [--look JSON]    build, start mock, launch app
 #   scripts/screenshots.sh resize [rounds] [steps] [max-ms-per-step]  time resizes like a window manager
 #   scripts/screenshots.sh drags                                      real drags onto sidebar playlists and the Library, checked
 #   scripts/screenshots.sh shot <name> [window-title]                 capture a window to $SHOTS_DIR/<name>.png
@@ -101,7 +101,7 @@ SWIFT
 }
 
 start() {
-    local scheme="dark" now_playing="" apple_music=0 configuration="Debug" long_playlist=""
+    local scheme="dark" now_playing="" apple_music=0 configuration="Debug" long_playlist="" look=""
     while [ $# -gt 0 ]; do
         case "$1" in
             --light) scheme="light" ;;
@@ -109,6 +109,7 @@ start() {
             --with-apple-music) apple_music=1 ;;
             --release) configuration="Release" ;;
             --long-playlist) long_playlist="$2"; shift ;;
+            --look) look="$2"; shift ;;
             *) usage ;;
         esac
         shift
@@ -178,7 +179,7 @@ start() {
     cat >"$FAKE_HOME/Library/Application Support/Spotiglass/settings.json" <<JSON
 {
   "version": 2, "keybinds": [], "seededKeybindCommands": [],
-  "appearance": { "colorScheme": "$scheme", "language": "en" },
+  "appearance": { "colorScheme": "$scheme", "language": "en"${look:+, "look": $look} },
   "equalizer": { "enabled": true, "activePresetName": "Electronic", "preamp": -1,
                  "bands": [4, 3, 1, 0, -2, 2, 1, 1, 3, 4], "userPresets": [] }
 }
