@@ -324,7 +324,7 @@ final class AppLookTests: XCTestCase {
 
     func testABackgroundWindowGreysTheLooksAccentLikeTheSystemOne() throws {
         let ocean = AppLook(colors: [LookColor(hue: 0.68, reach: 0.65)])
-        let inactive = LookAccentCache.shared.accents(ocean).inactiveAccent
+        let inactive = NSColor(SpotiglassDesign.accent(appearsActive: false, look: ocean))
         var resolved = NSColor.clear
         NSAppearance(named: .aqua)!.performAsCurrentDrawingAppearance {
             resolved = inactive.usingColorSpace(.sRGB)!

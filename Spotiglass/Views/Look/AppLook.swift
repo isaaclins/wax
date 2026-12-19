@@ -224,9 +224,8 @@ enum LookPaint {
 struct LookAccents {
     /// The main color as an accent, per light or dark and contrast.
     let accent: NSColor
-    /// The accent greyed for a window that is not key.
-    let inactiveAccent: NSColor
     let accentColor: Color
+    /// The accent greyed for a window that is not key.
     let inactiveAccentColor: Color
     /// A label on the accent fill, picked by the fill's own luminance.
     let onAccent: Color
@@ -256,7 +255,6 @@ struct LookAccents {
                 })
         }
         accent = live
-        inactiveAccent = inactive
         accentColor = Color(nsColor: live)
         inactiveAccentColor = Color(nsColor: inactive)
         onAccent = label(on: live)
