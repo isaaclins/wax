@@ -67,6 +67,29 @@ final class SettingsShellViewsTests: XCTestCase {
         XCTAssertTrue(back, "System didn't give the search field its own font back")
     }
 
+    /// Settings opened with a font already picked shows its search field in that font.
+    func testSettingsSearchFieldIsInThePickedFontWhenSettingsOpens() async throws {
+        let store = try ViewTestHost.makeSettingsStore()
+        store.update { $0.appearance.font = .mono }
+        let manager = CommandPaletteManager()
+        let auth = AuthViewModel(
+            settings: SpotifyAuthSettings(defaults: makeEphemeralDefaults()),
+            refreshTokenStore: MemoryOnlyRefreshTokenStore()
+        )
+        let view = SpotiglassSettingsView(
+            keymapStore: manager.keymapStore,
+            settingsStore: store,
+            equalizerEngine: AudioEqualizerEngine()
+        )
+        .environmentObject(auth)
+        .waxTypography(store)
+        let window = try XCTUnwrap(ViewTestHost.host(view).view.window)
+        let inMono = await AppKitTestSupport.settle(until: {
+            Self.searchFields(in: window.contentView?.superview).first?.font?.isFixedPitch == true
+        })
+        XCTAssertTrue(inMono, "Settings opened under Mono showed its search field in the system font")
+    }
+
     private static func searchFields(in view: NSView?) -> [NSSearchField] {
         guard let view else { return [] }
         if let field = view as? NSSearchField { return [field] }

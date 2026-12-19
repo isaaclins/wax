@@ -23,6 +23,9 @@ struct SettingsWindowChrome: NSViewRepresentable {
 
     func updateNSView(_ nsView: UnifiedTitlebarProbeView, context: Context) {
         nsView.typeface = typeface
+        // Also when the pick didn't change: a field SwiftUI made since (Settings opened with a
+        // font already picked, the sidebar shown again) gets it too.
+        nsView.applyTypefaceToSearchFields()
     }
 }
 
