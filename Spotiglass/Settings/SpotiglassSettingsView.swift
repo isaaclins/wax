@@ -264,6 +264,9 @@ struct SpotiglassSettingsView: View {
                 // twice and reopen the inconsistent-offset problem from #22.
             }
         }
+        // Every button in a pane has the main window's glass look (#1202). Set here, on the
+        // panes and not the window, so the system's own sidebar button keeps its toolbar look.
+        .buttonStyle(.spotiglassGlass)
     }
 
     /// Above every pane, so a settings file that was copied aside or a save that failed is

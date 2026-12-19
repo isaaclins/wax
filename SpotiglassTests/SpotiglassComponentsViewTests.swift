@@ -11,33 +11,25 @@ final class SpotiglassComponentsViewTests: XCTestCase {
         super.tearDown()
     }
 
-    func testPillButtonRendersLabel() throws {
-        let view = Button("Action") {}
-            .buttonStyle(SpotiglassPillStyle(variant: .glass))
-        ViewTestHost.host(view)
-        XCTAssertNoThrow(try view.inspect().find(text: "Action"))
+    func testGlassButtonRendersLabelSelectedAndDisabled() throws {
+        let plain = Button("Action") {}
+            .buttonStyle(.spotiglassGlass)
+        ViewTestHost.host(plain)
+        XCTAssertNoThrow(try plain.inspect().find(text: "Action"))
+
+        let selected = Button("All") {}
+            .buttonStyle(.spotiglassGlass(selected: true))
+        ViewTestHost.host(selected)
+        XCTAssertNoThrow(try selected.inspect().find(text: "All"))
+
+        let disabled = Button("Delete") {}
+            .buttonStyle(.spotiglassGlass)
+            .disabled(true)
+        ViewTestHost.host(disabled)
+        XCTAssertNoThrow(try disabled.inspect().find(text: "Delete"))
     }
 
-    func testPillStyleVariantsAndPressed() throws {
-        for variant: SpotiglassPillStyle.Variant in [.glass, .material(.regularMaterial), .accent] {
-            let view = Button("Go") {}
-                .buttonStyle(SpotiglassPillStyle(variant: variant, horizontalPadding: 12, verticalPadding: 8))
-            ViewTestHost.host(view)
-            XCTAssertNoThrow(try view.inspect().find(text: "Go"))
-        }
-        let pressed = Button("Press") {}
-            .buttonStyle(SpotiglassPillStyle(variant: .accent))
-            .simultaneousGesture(TapGesture().onEnded {})
-        ViewTestHost.host(pressed)
-        XCTAssertNoThrow(try pressed.inspect())
-    }
-
-    func testPillBackgroundAndSurfaceModifiers() throws {
-        let pill = Text("Chip")
-            .spotiglassPillBackground(variant: .glass)
-        ViewTestHost.host(pill)
-        XCTAssertNoThrow(try pill.inspect().find(text: "Chip"))
-
+    func testSurfaceModifiers() throws {
         let surface = Text("Tile")
             .spotiglassSurface(corner: .s, fill: .blue.opacity(0.2), stroke: .primary, strokeWidth: 1)
         ViewTestHost.host(surface)
@@ -104,5 +96,378 @@ final class SpotiglassComponentsViewTests: XCTestCase {
             let ratio = (max(first, second) + 0.05) / (min(first, second) + 0.05)
             XCTAssertGreaterThanOrEqual(ratio, 3.0, "label on \(fill) only reaches \(ratio):1")
         }
+    }
+}
+
+/// Every button and pill in Wax has the look of the window's top bar buttons (#1202).
+///
+/// Search's filters used to be lower and flatter than the glass buttons right above them, the
+/// command palette's chips were a flat tint, the queue's and Settings' buttons the system's
+/// bordered look and the lyrics' pill a gradient of its own. These fail as soon as a place
+/// draws its own again.
+@MainActor
+final class UniformButtonLookTests: XCTestCase {
+    private func size(of view: some View) -> CGSize {
+        let host = NSHostingView(rootView: view.fixedSize())
+        host.layoutSubtreeIfNeeded()
+        return host.fittingSize
+    }
+
+    /// The top bar's glass buttons are 36 pt tall (measured on a macOS 26 window); Search's
+    /// filters were 31 pt. A pill and a selected pill are both that tall, and an icon-only
+    /// button is the top bar's circle.
+    func testPillsAreAsTallAsTheTopBarButtons() {
+        let topBarHeight: CGFloat = 36
+        XCTAssertEqual(SpotiglassDesign.Layout.glassButtonHeight, topBarHeight)
+
+        let tracks = size(of: Button("Tracks") {}.buttonStyle(.spotiglassGlass(selected: false)))
+        let all = size(of: Button("Tracks") {}.buttonStyle(.spotiglassGlass(selected: true)))
+        XCTAssertEqual(tracks.height, topBarHeight)
+        XCTAssertEqual(all, tracks, "the selected pill is the same pill, only tinted")
+
+        let shuffle = Button {
+        } label: {
+            Label("Shuffle", systemImage: "shuffle")
+        }
+        let icon = size(of: shuffle.buttonStyle(.spotiglassGlassIcon))
+        XCTAssertEqual(icon, CGSize(width: topBarHeight, height: topBarHeight), "the top bar's circle")
+
+        let disabled = size(of: Button("Delete") {}.buttonStyle(.spotiglassGlass).disabled(true))
+        XCTAssertEqual(disabled.height, topBarHeight)
+    }
+
+    // MARK: - No look of its own
+
+    /// The button styles the app may use. A new one is a look of its own: the glass style
+    /// covers buttons and pills, the others are rows, cards, names and lyric lines, which
+    /// show no chrome.
+    func testNoViewDefinesAButtonLookOfItsOwn() throws {
+        let allowed: Set<String> = [
+            "SpotiglassGlassButtonStyle", "PressableCardButtonStyle", "SpotiglassTextLinkStyle",
+            "TappableLyricButtonStyle",
+        ]
+        var found: [String] = []
+        for (file, line, text) in try Self.sourceLines() {
+            guard let range = text.range(of: #"struct (\w+): (Primitive)?ButtonStyle"#, options: .regularExpression)
+            else { continue }
+            let name = text[range].split(separator: " ")[1].dropLast()
+            if !allowed.contains(String(name)) { found.append("\(file):\(line): \(text)") }
+        }
+        XCTAssertTrue(found.isEmpty, "Use SpotiglassGlassButtonStyle instead:\n\(found.joined(separator: "\n"))")
+    }
+
+    /// The system's bordered looks are not the top bar's glass. `.borderless` is left only to
+    /// the top bar itself, whose glass the toolbar draws around it.
+    func testNoViewUsesTheSystemsBorderedButtons() throws {
+        var found: [String] = []
+        for (file, line, text) in try Self.sourceLines() {
+            if text.contains(".buttonStyle(.bordered") || text.contains(".buttonStyle(.borderedProminent")
+                || text.contains(".buttonStyle(.glass") || text.contains("CommandPaletteFilterChipStyle")
+            {
+                found.append("\(file):\(line): \(text)")
+            }
+            if text.contains(".buttonStyle(.borderless)"), !file.hasSuffix("PlaylistBrowserView+Toolbar.swift") {
+                found.append("\(file):\(line): \(text)")
+            }
+        }
+        XCTAssertTrue(
+            found.isEmpty, "Use .buttonStyle(.spotiglassGlass) instead:\n\(found.joined(separator: "\n"))")
+    }
+
+    /// A hand-drawn capsule behind a control or notice is a pill of its own. The ones left
+    /// are not buttons or pills: text badges inside a row, the search field, the drag
+    /// preview and the timing readout over a held lyric line.
+    func testNoViewPaintsAPillOfItsOwn() throws {
+        let notPills: [(file: String, snippet: String)] = [
+            ("", ".background(.secondary.opacity(0.15), in: Capsule())"),  // "Explicit" badges
+            ("PinnedRowView.swift", ".background(.quaternary, in: Capsule())"),  // "Unavailable" badge
+            ("PinnedRowView.swift", ".background(.regularMaterial, in: Capsule(style: .continuous))"),  // drag preview
+            ("CatalogSearchView.swift", ".background(.quaternary.opacity(0.5), in: Capsule())"),  // search field
+            ("ImmersiveLyricsScrollViews.swift", ".background(.black.opacity(0.55), in: Capsule())"),  // timing readout
+        ]
+        var found: [String] = []
+        for (file, line, text) in try Self.sourceLines() where text.contains("in: Capsule") {
+            guard !text.hasPrefix(".glassEffect(") else { continue }
+            let known = notPills.contains { text == $0.snippet && ($0.file.isEmpty || file.hasSuffix($0.file)) }
+            if !known { found.append("\(file):\(line): \(text)") }
+        }
+        XCTAssertTrue(
+            found.isEmpty,
+            "Use .spotiglassGlassCapsule() or a glass button instead:\n\(found.joined(separator: "\n"))")
+    }
+
+    /// A button with no style at all is macOS's push button, a look of its own: Search's "Load
+    /// more results" was one, right under the glass filters, and the scans above can't see a style
+    /// that isn't named. Every button needs a style, on itself or on a view around it in the same
+    /// file, unless it is a menu item, an alert's button, a toolbar item or an accessibility
+    /// action, which the system draws.
+    func testNoButtonFallsBackToTheSystemPushButton() throws {
+        var found: [String] = []
+        for (file, text) in try Self.sourceFiles() {
+            // Settings sets the glass on all of its panes at once (SpotiglassSettingsView).
+            if file.contains("/Settings/") || file.hasSuffix("CommandPaletteSettingsView.swift") { continue }
+            let code = Array(SwiftSourceScan.blankingCommentsAndStrings(text))
+            for start in SwiftSourceScan.buttonStarts(in: code)
+            where !SwiftSourceScan.buttonHasALook(at: start, in: code) {
+                let line = code[..<start].filter { $0 == "\n" }.count + 1
+                found.append("\(file):\(line)")
+            }
+        }
+        XCTAssertTrue(
+            found.isEmpty, "Give these a style, e.g. .buttonStyle(.spotiglassGlass):\n\(found.joined(separator: "\n"))")
+    }
+
+    /// The scan finds the button #1202 missed, and lets one through that is styled on itself, by a
+    /// view around it, or sits in a menu or an alert.
+    func testTheButtonScanFindsAnUnstyledButton() {
+        func unstyled(_ source: String) -> Int {
+            let code = Array(SwiftSourceScan.blankingCommentsAndStrings(source))
+            return SwiftSourceScan.buttonStarts(in: code).filter { !SwiftSourceScan.buttonHasALook(at: $0, in: code) }
+                .count
+        }
+        XCTAssertEqual(
+            unstyled(#"var a: some View { Button { load() } label: { Text("Load more") }.frame(maxWidth: 9) }"#), 1)
+        XCTAssertEqual(unstyled(#"var a: some View { Button("Go") {}.help("x").buttonStyle(.spotiglassGlass) }"#), 0)
+        XCTAssertEqual(unstyled("var a: some View { HStack { Button(\"Go\") {} }\n.buttonStyle(.spotiglassGlass) }"), 0)
+        XCTAssertEqual(unstyled(#"var a: some View { Text("").contextMenu { Button("Go") {} } }"#), 0)
+        XCTAssertEqual(
+            unstyled("var a: some View { Text(\"\").alert(\n\"T\", isPresented: $b\n) { Button(\"OK\") {} } }"), 0)
+        XCTAssertEqual(unstyled(#"var a: some View { Text("{").overlay { Button("Go") {} } } // Button("x") {}"#), 1)
+    }
+
+    /// `(file, text)` for every Swift source of the app.
+    private static func sourceFiles() throws -> [(String, String)] {
+        let repositoryURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let sourceURL = repositoryURL.appendingPathComponent("Spotiglass", isDirectory: true)
+        let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: sourceURL, includingPropertiesForKeys: nil))
+        var files: [(String, String)] = []
+        for case let url as URL in enumerator where url.pathExtension == "swift" {
+            let relative = url.path.replacingOccurrences(of: repositoryURL.path + "/", with: "")
+            files.append((relative, try String(contentsOf: url, encoding: .utf8)))
+        }
+        return files
+    }
+
+    /// `(file, line number, trimmed text)` for every line of the app's Swift sources.
+    private static func sourceLines() throws -> [(String, Int, String)] {
+        let repositoryURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let sourceURL = repositoryURL.appendingPathComponent("Spotiglass", isDirectory: true)
+        let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: sourceURL, includingPropertiesForKeys: nil))
+        var lines: [(String, Int, String)] = []
+        for case let url as URL in enumerator where url.pathExtension == "swift" {
+            let relative = url.path.replacingOccurrences(of: repositoryURL.path + "/", with: "")
+            let text = try String(contentsOf: url, encoding: .utf8)
+            for (index, line) in text.components(separatedBy: "\n").enumerated() {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                guard !trimmed.hasPrefix("//") else { continue }
+                lines.append((relative, index + 1, trimmed))
+            }
+        }
+        return lines
+    }
+}
+
+/// Just enough of a Swift reader to tell whether a `Button` gets a style (#1202): it skips comments
+/// and string literals, matches brackets, and reads the modifiers after an expression.
+enum SwiftSourceScan {
+    /// Where an enclosing `{` opens a place the system draws its buttons itself.
+    private static let systemDrawn = try! NSRegularExpression(
+        pattern:
+            #"(accessibilityActions|contextMenu|\bMenu\b|\.toolbar\b|ToolbarItem|CommandGroup|CommandMenu|\.commands\b|\.alert\b|confirmationDialog|[Mm]enu[A-Z]\w*|\w*[Mm]enu\s*[:(]|func \w*[Mm]enu\w*|var \w*[Mm]enu\w*)"#
+    )
+    /// Views that style the buttons handed to them (BannerLine makes them links).
+    private static let stylingContainers = try! NSRegularExpression(pattern: #"\bBannerLine\b"#)
+    /// Views whose button is put in the toolbar or the menu bar by another file, where the system
+    /// draws it.
+    private static let toolbarAndMenuBarViews: Set<String> = [
+        "CheckForUpdatesView", "NavigationToolbarChrome", "QueuePanelToolbarButton",
+        "PlaylistBrowserSidebarToggleButton",
+    ]
+
+    /// `text` with every comment and string literal turned into spaces (newlines kept), so their
+    /// brackets and words don't count.
+    static func blankingCommentsAndStrings(_ text: String) -> String {
+        let chars = Array(text)
+        var out: [Character] = []
+        out.reserveCapacity(chars.count)
+        var i = 0
+        func blank(to end: Int) {
+            for c in chars[i..<end] { out.append(c == "\n" ? "\n" : " ") }
+            i = end
+        }
+        func starts(_ s: String, at index: Int) -> Bool {
+            var k = index
+            for c in s {
+                guard k < chars.count, chars[k] == c else { return false }
+                k += 1
+            }
+            return true
+        }
+        while i < chars.count {
+            if starts("//", at: i) {
+                var j = i
+                while j < chars.count, chars[j] != "\n" { j += 1 }
+                blank(to: j)
+            } else if starts("/*", at: i) {
+                var j = i + 2
+                while j < chars.count, !starts("*/", at: j) { j += 1 }
+                blank(to: min(j + 2, chars.count))
+            } else if starts("\"\"\"", at: i) {
+                var j = i + 3
+                while j < chars.count, !starts("\"\"\"", at: j) { j += 1 }
+                blank(to: min(j + 3, chars.count))
+            } else if chars[i] == "#", i + 1 < chars.count, chars[i + 1] == "\"" {
+                var j = i + 2
+                while j < chars.count, !starts("\"#", at: j), chars[j] != "\n" { j += 1 }
+                blank(to: min(j + 2, chars.count))
+            } else if chars[i] == "\"" {
+                var j = i + 1
+                while j < chars.count, chars[j] != "\"", chars[j] != "\n" { j += chars[j] == "\\" ? 2 : 1 }
+                blank(to: min(j + 1, chars.count))
+            } else {
+                out.append(chars[i])
+                i += 1
+            }
+        }
+        return String(out)
+    }
+
+    /// Index of the `(` or `{` right after each `Button` (not `NSButton`, `.Button`, `ButtonStyle`).
+    static func buttonStarts(in code: [Character]) -> [Int] {
+        let word = Array("Button")
+        var starts: [Int] = []
+        var i = 0
+        while i + word.count < code.count {
+            defer { i += 1 }
+            guard code[i] == "B", code[i..<i + word.count].elementsEqual(word) else { continue }
+            if i > 0, code[i - 1].isLetter || code[i - 1].isNumber || code[i - 1] == "_" || code[i - 1] == "." {
+                continue
+            }
+            var j = i + word.count
+            while j < code.count, code[j] == " " { j += 1 }
+            if j < code.count, code[j] == "(" || code[j] == "{" { starts.append(j) }
+        }
+        return starts
+    }
+
+    static func buttonHasALook(at start: Int, in code: [Character]) -> Bool {
+        if modifiers(after: matching(start, in: code) + 1, in: code).contains("buttonStyle") { return true }
+        let text = String(code[..<start])
+        if let name = lastMatch(of: #"struct (\w+)"#, in: text), toolbarAndMenuBarViews.contains(name) { return true }
+        for open in enclosingBraces(before: start, in: code).reversed() {
+            let head = callHead(before: open, in: code)
+            if matches(systemDrawn, head) || matches(stylingContainers, head) { return true }
+            if modifiers(after: matching(open, in: code) + 1, in: code).contains("buttonStyle") { return true }
+        }
+        return false
+    }
+
+    /// The `{` still open at `index`, outermost first.
+    private static func enclosingBraces(before index: Int, in code: [Character]) -> [Int] {
+        var stack: [Int] = []
+        for i in 0..<index {
+            if code[i] == "{" {
+                stack.append(i)
+            } else if code[i] == "}", !stack.isEmpty {
+                stack.removeLast()
+            }
+        }
+        return stack
+    }
+
+    /// The line that opens the call a `{` belongs to: for `.alert(` over several lines, `) {` is
+    /// followed back to `.alert(`.
+    private static func callHead(before open: Int, in code: [Character]) -> String {
+        var k = open - 1
+        while k > 0, code[k] == " " || code[k] == "\n" || code[k] == "\t" { k -= 1 }
+        if k > 0, code[k] == ")" {
+            var depth = 0
+            while k > 0 {
+                if code[k] == ")" { depth += 1 }
+                if code[k] == "(" {
+                    depth -= 1
+                    if depth == 0 { break }
+                }
+                k -= 1
+            }
+        }
+        var lineStart = k
+        while lineStart > 0, code[lineStart - 1] != "\n" { lineStart -= 1 }
+        return String(code[lineStart..<open])
+    }
+
+    /// The bracket that closes the one at `open`.
+    private static func matching(_ open: Int, in code: [Character]) -> Int {
+        let close: Character = code[open] == "(" ? ")" : "}"
+        var depth = 0
+        for i in open..<code.count {
+            if code[i] == code[open] { depth += 1 }
+            if code[i] == close {
+                depth -= 1
+                if depth == 0 { return i }
+            }
+        }
+        return code.count - 1
+    }
+
+    /// Names of the modifiers chained after `index`, skipping trailing closures (`} label: {`).
+    private static func modifiers(after index: Int, in code: [Character]) -> [String] {
+        var names: [String] = []
+        var i = index
+        func skipSpace(newlines: Bool) {
+            while i < code.count, code[i] == " " || code[i] == "\t" || (newlines && code[i] == "\n") { i += 1 }
+        }
+        /// A trailing closure, with its label if it has one.
+        func skipClosure(newlines: Bool) -> Bool {
+            let saved = i
+            skipSpace(newlines: newlines)
+            var j = i
+            while j < code.count, code[j].isLetter || code[j].isNumber || code[j] == "_" { j += 1 }
+            if j > i {
+                var k = j
+                while k < code.count, code[k] == " " { k += 1 }
+                guard k < code.count, code[k] == ":" else {
+                    i = saved
+                    return false
+                }
+                k += 1
+                while k < code.count, code[k] == " " { k += 1 }
+                j = k
+            }
+            guard j < code.count, code[j] == "{" else {
+                i = saved
+                return false
+            }
+            i = matching(j, in: code) + 1
+            return true
+        }
+        while skipClosure(newlines: names.isEmpty) {}
+        while true {
+            skipSpace(newlines: true)
+            guard i < code.count, code[i] == "." else { return names }
+            i += 1
+            var name = ""
+            while i < code.count, code[i].isLetter || code[i].isNumber || code[i] == "_" {
+                name.append(code[i])
+                i += 1
+            }
+            guard !name.isEmpty else { return names }
+            names.append(name)
+            skipSpace(newlines: false)
+            if i < code.count, code[i] == "(" { i = matching(i, in: code) + 1 }
+            while skipClosure(newlines: false) {}
+        }
+    }
+
+    private static func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
+        regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+
+    private static func lastMatch(of pattern: String, in text: String) -> String? {
+        let regex = try! NSRegularExpression(pattern: pattern)
+        guard let match = regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).last,
+            let range = Range(match.range(at: 1), in: text)
+        else { return nil }
+        return String(text[range])
     }
 }

@@ -9,8 +9,6 @@ enum ImmersiveLyricsLayout {
 
     static let resumePillBottomInset: CGFloat = SpotiglassDesign.spacingM
     static let resumePillCornerRadius: CGFloat = 999
-    static let resumePillHorizontalPadding: CGFloat = SpotiglassDesign.spacingS
-    static let resumePillVerticalPadding: CGFloat = SpotiglassDesign.spacingXS
 
     static let scrollEdgeFadeGradient = LinearGradient(
         stops: [

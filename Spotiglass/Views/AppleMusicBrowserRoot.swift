@@ -163,20 +163,17 @@ struct AppleMusicBrowserRoot: View {
                         Button(SpotiglassL10n.string("appleMusic.signedOut.openMusic")) {
                             Self.openMusicApp()
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
+                        .buttonStyle(.spotiglassGlass)
                     } else if session.state == .denied {
                         Button(SpotiglassL10n.string("appleMusic.permission.openSettings")) {
                             NSWorkspace.shared.open(AppleMusicSession.privacySettingsURL)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
+                        .buttonStyle(.spotiglassGlass)
                     } else {
                         Button(SpotiglassL10n.string("appleMusic.permission.allow")) {
                             Task { await session.requestAccess() }
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
+                        .buttonStyle(.spotiglassGlass)
                     }
 
                     if let signInFooter {
