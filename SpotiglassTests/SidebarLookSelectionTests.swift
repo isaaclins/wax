@@ -140,7 +140,7 @@ final class SidebarLookSelectionTests: XCTestCase {
 
     func testTheFocusedFillIsTheLooksAccentTheUnfocusedASoftWashAndTheBackgroundWindowGray() {
         let light = NSAppearance(named: .aqua)!
-        let accent = SpotiglassDesign.accentNSColor(appearsActive: true, look: sunset)
+        let accent = LookAccentCache.shared.accents(sunset).accent
         let focused = SidebarLookSelectionPaint.resolved(
             SidebarLookSelectionPaint.fill(sunset, state: .focused), in: light)
         let unfocused = SidebarLookSelectionPaint.resolved(

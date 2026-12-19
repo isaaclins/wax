@@ -249,7 +249,8 @@ struct LookAccents {
                     appearance.performAsCurrentDrawingAppearance {
                         // The plain WCAG crossover: a look's accent is light in dark mode, where
                         // the Mac-like white label of the system accent would not read.
-                        label = SpotiglassDesign.contrastingLabel(on: fill, threshold: SpotiglassDesign.lookLabelThreshold)
+                        label = SpotiglassDesign.contrastingLabel(
+                            on: fill, threshold: SpotiglassDesign.lookLabelThreshold)
                     }
                     return label
                 })
