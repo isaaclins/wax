@@ -721,7 +721,8 @@ struct LookSlider: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let thumb = CGSize(width: LookMetrics.thumbWidth, height: LookMetrics.thumbHeight)
-    static let height: CGFloat = 32
+    /// The pill and its lift while held or under the pointer, so a short window keeps both sliders.
+    static let height: CGFloat = LookMetrics.thumbHeight + LookMetrics.thumbLift
 
     var body: some View {
         GeometryReader { geo in
