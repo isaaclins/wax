@@ -639,11 +639,16 @@ look. The differences between the medians are run-to-run noise: launching costs 
 look. That fits what the look does at launch: some color math and the grain's 128-point tile.
 
 **Every interaction**, median and checked time in ms over three full runs each way (a range where
-they differ). No interaction is slower with the look beyond the noise between runs: for every one
-the ranges overlap. The interactions over 50 ms are over it both ways and listed in
-[`scripts/latency-baseline.json`](../scripts/latency-baseline.json) or the table above, except
-`queue.clickPlaying` and `queue.upToPlaying`, which were over 50 ms in every run here, with and
-without the look (#1261).
+they differ). Nothing is slower with the look beyond the noise between runs: for every interaction
+the ranges with and without it overlap, or the look's are lower (`playback.toggle.mediaKey`,
+`player.volumeKey`). The closest call is `menu.pinAfterClick`, checked 40-55 with the Wax look and
+50-61 with mine, while its medians overlap (38-43 and 40-48). It went over 50 ms in
+some runs either way, and so did `popOut.toggle.click` (checked 49-52 and 43-62); `lyrics.toggle`
+went over in one run with the look (52), `look.open` in one with it (50.2) and `palette.type` in
+one without (50.4). The table above has all five within 50 ms (#1271). `queue.clickPlaying` and
+`queue.upToPlaying` were over 50 ms in every run, with and without the look (#1261). The others over
+50 ms are over it both ways and listed under `known` in
+[`scripts/latency-baseline.json`](../scripts/latency-baseline.json).
 
 | Interaction | Median, Wax look | Median, my look | Checked, Wax look | Checked, my look |
 |---|---|---|---|---|

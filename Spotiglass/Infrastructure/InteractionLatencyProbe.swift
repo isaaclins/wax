@@ -1388,7 +1388,6 @@ final class InteractionLatencyProbe {
             }
             return probe.isReady
         }
-        stopWatchingLaunch()
         if ready {
             // Keys reach the window and the menu bar only while the app is active. Launched from a
             // script it may start behind another app, and a polite activate() can be turned down.
@@ -1398,6 +1397,9 @@ final class InteractionLatencyProbe {
             await waitUntil(timeout: 5) { _ in NSApp.isActive }
             // The launch script places the window and the library finishes loading its artwork.
             try? await Task.sleep(for: .seconds(6))  // try?: only cancelled when the app quits
+            // Not at `ready`: that's the model's state, and the frame that first shows the library
+            // can still be to come. Six seconds later it has been committed.
+            stopWatchingLaunch()
             let only = Set(
                 (ProcessInfo.processInfo.environment[Self.onlyEnvironmentKey] ?? "")
                     .split(separator: ",").map { String($0) }
@@ -1721,8 +1723,8 @@ final class InteractionLatencyProbe {
         launchObserver = observer
     }
 
-    /// Ends the launch's observer: once both times are in, or before the first try, so a window
-    /// that was covered at launch adds no work to the tries.
+    /// Ends the launch's observer: once both times are in, or before the first try (after the
+    /// probe's settling time), so a window that was covered at launch adds no work to the tries.
     private func stopWatchingLaunch() {
         guard let launchObserver else { return }
         CFRunLoopObserverInvalidate(launchObserver)

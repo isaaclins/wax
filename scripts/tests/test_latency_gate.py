@@ -247,10 +247,6 @@ class FadeFrameTests(unittest.TestCase):
         after = [25.5, 7.6, 8.4, 8.0, 12.8, 7.4, 7.7, 7.0]
         self.assertEqual(self.judge("mac", self.frames(after), self.unlisted()), ([], []))
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class LaunchTests(unittest.TestCase):
     """The launch's times are reported, never judged (#1236)."""
 
@@ -270,3 +266,7 @@ class LaunchTests(unittest.TestCase):
     def test_a_report_from_before_1236_has_no_launch_line(self):
         lines, _, _ = latency_gate.judge(report(m("playback.toggle.key", [31, 32, 30])), BASELINE, "mac")
         self.assertFalse(any(line.startswith("launch:") for line in lines))
+
+
+if __name__ == "__main__":
+    unittest.main()
