@@ -24,8 +24,8 @@ final class SpotiglassTestsPrincipal: NSObject {
         // after. That file is shared with the app and with every other test run on the Mac, and on
         // a busy disk opening it took from a few seconds to over the 2-minute test limit. Tests keep
         // nothing between runs, so they get a cache in memory and never touch that file. This
-        // holds for every test that uses the shared session or a default configuration, not just
-        // the guard's.
+        // holds for the shared session and for every configuration made from here on, not just the
+        // guard's; SpotifyNetworkGuardTests checks the shared session's.
         URLCache.shared = URLCache(memoryCapacity: 4 * 1_024 * 1_024, diskCapacity: 0, directory: nil)
         SpotifyNetworkGuard.install()
         XCTestObservationCenter.shared.addTestObserver(TestLeftoversObserver.shared)
