@@ -121,7 +121,17 @@ final class LookFocusRingTests: XCTestCase {
     /// worked out here from the pieces rather than from the ring's own style.
     private func expectedRing(_ look: AppLook, appearsActive: Bool) -> NSColor {
         let system = NSColor.keyboardFocusIndicatorColor
-        let accent = SpotiglassDesign.accentNSColor(appearsActive: appearsActive, look: look)
+        let live = LookPaint.dynamicAccent(look)
+        let accent =
+            appearsActive
+            ? live
+            : NSColor(name: nil) { appearance in
+                var resolved = live
+                appearance.performAsCurrentDrawingAppearance {
+                    resolved = SpotiglassDesign.subduedForInactiveWindow(live)
+                }
+                return resolved
+            }
         return NSColor(name: nil) { appearance in
             var resolved = accent
             appearance.performAsCurrentDrawingAppearance {
@@ -218,6 +228,15 @@ final class LookFocusRingTests: XCTestCase {
                 let system = NSColor.keyboardFocusIndicatorColor.usingColorSpace(.sRGB)!
                 XCTAssertEqual(ring.alphaComponent, system.alphaComponent, accuracy: 0.01)
             }
+        }
+    }
+
+    func testTheSameLookHandsBackTheSameRingColor() {
+        // A ring color built anew on every redraw reads as a change to SwiftUI (#1205).
+        for active in [true, false] {
+            XCTAssertTrue(
+                SpotiglassDesign.focusRingNSColor(appearsActive: active, look: sunset)
+                    === SpotiglassDesign.focusRingNSColor(appearsActive: active, look: sunset))
         }
     }
 }

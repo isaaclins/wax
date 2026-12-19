@@ -232,6 +232,9 @@ struct LookAccents {
     let onInactiveAccent: Color
     /// The lighter top of an icon tile.
     let tileTop: Color
+    /// The keyboard focus ring: the accent, as see-through as the system's ring (#1220).
+    let focusRing: NSColor
+    let inactiveFocusRing: NSColor
 
     init(_ look: AppLook) {
         let live = LookPaint.makeDynamicAccent(look)
@@ -254,9 +257,22 @@ struct LookAccents {
                     return label
                 })
         }
+        func ring(_ accent: NSColor) -> NSColor {
+            NSColor(name: nil) { appearance in
+                var resolved = accent
+                appearance.performAsCurrentDrawingAppearance {
+                    let system = NSColor.keyboardFocusIndicatorColor
+                    let ringAlpha = system.usingColorSpace(.sRGB)?.alphaComponent ?? 0.5
+                    resolved = (accent.usingColorSpace(.sRGB) ?? accent).withAlphaComponent(ringAlpha)
+                }
+                return resolved
+            }
+        }
         accent = live
         accentColor = Color(nsColor: live)
         inactiveAccentColor = Color(nsColor: inactive)
+        focusRing = ring(live)
+        inactiveFocusRing = ring(inactive)
         onAccent = label(on: live)
         onInactiveAccent = label(on: inactive)
         tileTop = Color(
@@ -433,17 +449,9 @@ extension ShapeStyle where Self == SpotiglassFocusRingStyle {
 extension SpotiglassDesign {
     /// See ``SpotiglassFocusRingStyle``. Nil is the Wax look.
     static func focusRingNSColor(appearsActive: Bool, look: AppLook?) -> NSColor {
-        let system = NSColor.keyboardFocusIndicatorColor
-        guard let look else { return system }
-        let accent = accentNSColor(appearsActive: appearsActive, look: look)
-        return NSColor(name: nil) { appearance in
-            var resolved = accent
-            appearance.performAsCurrentDrawingAppearance {
-                let ringAlpha = system.usingColorSpace(.sRGB)?.alphaComponent ?? 0.5
-                resolved = (accent.usingColorSpace(.sRGB) ?? accent).withAlphaComponent(ringAlpha)
-            }
-            return resolved
-        }
+        guard let look else { return .keyboardFocusIndicatorColor }
+        let accents = LookAccentCache.shared.accents(look)
+        return appearsActive ? accents.focusRing : accents.inactiveFocusRing
     }
 }
 
