@@ -61,6 +61,9 @@ final class AudioEqualizerEngine: ObservableObject {
     private var permissionTimer: Timer?
     private var activationObserver: NSObjectProtocol?
     private var currentSettings = EqualizerSettings()
+    /// Counts the starts. Route work finishes late; a result from before the switch went off and
+    /// on again belongs to the old start and must not stop the new one.
+    private var activation = 0
     /// The rate the published filters are designed for.
     private(set) var sampleRate: UInt32 = 48_000
 
@@ -161,6 +164,7 @@ final class AudioEqualizerEngine: ObservableObject {
     // MARK: - Filtering
 
     private func startFiltering() {
+        activation += 1
         state = .live
         hardware.observeChanges { [weak self] in
             MainActor.assumeIsolated { self?.followWaxSound() }
@@ -175,6 +179,7 @@ final class AudioEqualizerEngine: ObservableObject {
         guard state == .live else { return }
         let hardware = hardware
         let ownPID = ownPID
+        let startedBy = activation
         onRouteQueue { route -> Double? in
             let processes = WaxAudioProcesses.objects(
                 in: hardware.processes(), ownPID: ownPID, responsiblePID: hardware.responsiblePID(for:))
@@ -195,7 +200,7 @@ final class AudioEqualizerEngine: ObservableObject {
             }
             return try route.start(processes: processes, outputDeviceUID: output)
         } done: { [weak self] result in
-            guard let self, state == .live else { return }
+            guard let self, state == .live, activation == startedBy else { return }
             switch result {
             case .success(let rate?):
                 let rate = UInt32(rate.rounded())

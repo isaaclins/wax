@@ -294,6 +294,29 @@ final class AudioEqualizerEngineTests: XCTestCase {
         XCTAssertTrue(hardware.isRendering)
     }
 
+    func testALateFailureOfAnEarlierStartDoesNotStopTheNewOne() async throws {
+        // The first start is still in Core Audio when the switch goes off and on again; it fails
+        // only after the second start was asked for, and the second one works.
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        let gate = DispatchSemaphore(value: 0)
+        hardware.aggregateGate = gate
+        hardware.aggregateFailuresLeft = 1
+
+        try setSwitch(true)
+        try setSwitch(false)
+        try setSwitch(true)
+        XCTAssertEqual(engine.state, .live)
+        gate.signal()
+        await settle(engine)
+
+        XCTAssertEqual(engine.state, .live, "the old start's failure must not stop the new one")
+        XCTAssertTrue(hardware.isRendering)
+        XCTAssertTrue(hardware.isObserving)
+        XCTAssertEqual(hardware.liveAggregates, 1)
+    }
+
     func testTheErrorLineNamesNoStepOrStatus() {
         let error = EqualizerTapError(step: "create the tap", status: -50)
         XCTAssertEqual(error.errorDescription, SpotiglassL10n.string("eq.error.tapFailed"))
@@ -428,6 +451,8 @@ final class FakeEqualizerHardware: EqualizerAudioHardware, @unchecked Sendable {
         var rendering: Set<AudioObjectID> = []
         var tapFails = false
         var aggregateFails = false
+        var aggregateFailuresLeft = 0
+        var aggregateGate: DispatchSemaphore?
         var updateFails = false
         var sampleRate: Double = 44_100
         var changed: (() -> Void)?
@@ -462,6 +487,16 @@ final class FakeEqualizerHardware: EqualizerAudioHardware, @unchecked Sendable {
     var aggregateFails: Bool {
         get { with { $0.aggregateFails } }
         set { with { $0.aggregateFails = newValue } }
+    }
+    /// The next `n` output devices fail, then they work again.
+    var aggregateFailuresLeft: Int {
+        get { with { $0.aggregateFailuresLeft } }
+        set { with { $0.aggregateFailuresLeft = newValue } }
+    }
+    /// Holds the route queue inside the next output-device creation until the test signals it.
+    var aggregateGate: DispatchSemaphore? {
+        get { with { $0.aggregateGate } }
+        set { with { $0.aggregateGate = newValue } }
     }
     var updateFails: Bool {
         get { with { $0.updateFails } }
@@ -506,8 +541,18 @@ final class FakeEqualizerHardware: EqualizerAudioHardware, @unchecked Sendable {
     func destroyTap(_ tap: AudioObjectID) { with { _ = $0.taps.removeValue(forKey: tap) } }
 
     func createAggregateDevice(_ description: [String: Any]) throws -> AudioObjectID {
-        try with { state in
+        if let gate = with({ state in
+            defer { state.aggregateGate = nil }
+            return state.aggregateGate
+        }) {
+            gate.wait()
+        }
+        return try with { state in
             if state.aggregateFails { throw EqualizerTapError(step: "create its output device", status: -3) }
+            if state.aggregateFailuresLeft > 0 {
+                state.aggregateFailuresLeft -= 1
+                throw EqualizerTapError(step: "create its output device", status: -3)
+            }
             state.nextID += 1
             state.aggregates.insert(state.nextID)
             state.aggregateOutputs.append(description[kAudioAggregateDeviceMainSubDeviceKey] as? String ?? "?")
