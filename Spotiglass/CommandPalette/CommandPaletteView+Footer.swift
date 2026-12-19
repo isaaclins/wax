@@ -107,7 +107,7 @@ struct CommandPaletteCategoryPillsRowView: View {
     }
 
     private var pills: some View {
-        HStack(spacing: SpotiglassDesign.spacingXS) {
+        HStack(spacing: SpotiglassDesign.spacingS) {
             ForEach(viewModel.availableSearchCategories, id: \.self) { category in
                 CommandPaletteCategoryPillView(category: category, viewModel: viewModel)
                     .id(category)
@@ -130,51 +130,8 @@ struct CommandPaletteCategoryPillView: View {
                 .lineLimit(1)
                 .fixedSize()
         }
-        .buttonStyle(CommandPaletteFilterChipStyle(isSelected: isSelected))
+        .buttonStyle(.spotiglassGlass(selected: isSelected))
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         .accessibilityLabel(category.segmentLabel)
-    }
-}
-
-/// A filter chip. The selected one is filled with the accent and labelled with
-/// ``SpotiglassDesign/onAccent(appearsActive:)``: a fixed white label vanished on the accent,
-/// which turns white while the window is not the active one (#469).
-struct CommandPaletteFilterChipStyle: ButtonStyle {
-    let isSelected: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        CommandPaletteFilterChipBody(configuration: configuration, isSelected: isSelected)
-    }
-}
-
-private struct CommandPaletteFilterChipBody: View {
-    let configuration: ButtonStyleConfiguration
-    let isSelected: Bool
-
-    @Environment(\.appearsActive) private var appearsActive
-    @State private var isHovering = false
-
-    var body: some View {
-        configuration.label
-            .waxFont(.callout.weight(.medium))
-            .foregroundStyle(labelStyle)
-            .padding(.horizontal, SpotiglassDesign.spacingM)
-            .padding(.vertical, SpotiglassDesign.spacingXS)
-            .background {
-                if isSelected {
-                    Capsule(style: .continuous).fill(.spotiglassAccent)
-                } else {
-                    Capsule(style: .continuous)
-                        .fill(Color.primary.opacity(isHovering || configuration.isPressed ? 0.12 : 0.06))
-                }
-            }
-            .contentShape(Capsule(style: .continuous))
-            .onHover { isHovering = $0 }
-    }
-
-    private var labelStyle: AnyShapeStyle {
-        isSelected
-            ? AnyShapeStyle(SpotiglassDesign.onAccent(appearsActive: appearsActive))
-            : AnyShapeStyle(.primary)
     }
 }

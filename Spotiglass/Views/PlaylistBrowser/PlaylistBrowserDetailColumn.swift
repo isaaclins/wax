@@ -193,8 +193,8 @@ struct PlaylistBrowserMainDetailColumn: View {
                     } else if case .refreshing = viewModel.detailState {
                         ProgressView(SpotiglassL10n.string("browser.refreshingDetail"))
                             .controlSize(.small)
-                            .padding(SpotiglassDesign.spacingS)
-                            .background(.background, in: Capsule())
+                            .padding(.horizontal, SpotiglassDesign.spacingM)
+                            .spotiglassGlassCapsule()
                             .padding(SpotiglassDesign.spacingM)
                     }
                 }

@@ -205,8 +205,7 @@ struct CommandPaletteSettingsView: View {
                             )
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+                    .buttonStyle(.spotiglassGlass)
                 }
                 .padding(.leading, SpotiglassDesign.Layout.iconButtonSize + SpotiglassDesign.spacingM)
                 .transition(

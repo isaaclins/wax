@@ -268,7 +268,7 @@ struct ArtistDetailContent: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.spotiglassGlass)
         .disabled(detail.isLoadingMoreLibrary)
     }
 
@@ -542,7 +542,7 @@ struct ArtistDetailContent: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.spotiglassGlass)
         .disabled(detail.isLoadingMoreAlbums)
     }
 }

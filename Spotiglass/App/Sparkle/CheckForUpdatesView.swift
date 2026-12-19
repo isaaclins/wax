@@ -114,7 +114,7 @@ struct UpdatesSettingsSection: View {
                 Button(waxTitle: SpotiglassL10n.string("app.menu.checkForUpdates")) {
                     viewModel.checkForUpdates()
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.spotiglassGlass)
                 .disabled(!viewModel.canCheckForUpdates)
             }
         } header: {

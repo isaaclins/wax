@@ -783,23 +783,17 @@ struct LyricsReturnToCurrentLinePill: View {
             if LyricsMotion.shouldAnimate(reduceMotion: reduceMotion) {
                 Label(SpotiglassL10n.string("lyrics.returnToLine"), systemImage: "scope")
                     .labelStyle(.titleAndIcon)
-                    .waxFont(.callout.weight(.semibold))
                     .symbolEffect(.pulse, options: .repeating, value: iconPulse)
                     .foregroundStyle(.white)
             } else {
                 Label(SpotiglassL10n.string("lyrics.returnToLine"), systemImage: "scope")
                     .labelStyle(.titleAndIcon)
-                    .waxFont(.callout.weight(.semibold))
                     .foregroundStyle(.white)
             }
         }
-        .buttonStyle(
-            SpotiglassPillStyle(
-                variant: .glass,
-                horizontalPadding: ImmersiveLyricsLayout.resumePillHorizontalPadding,
-                verticalPadding: ImmersiveLyricsLayout.resumePillVerticalPadding
-            )
-        )
+        .buttonStyle(.spotiglassGlass)
+        // Dark glass under the white title: the lyrics sit on darkened artwork in either appearance (#1202).
+        .environment(\.colorScheme, .dark)
         .onAppear {
             if LyricsMotion.shouldAnimate(reduceMotion: reduceMotion) {
                 iconPulse.toggle()

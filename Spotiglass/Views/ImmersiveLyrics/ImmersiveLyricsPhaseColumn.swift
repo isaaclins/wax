@@ -34,11 +34,18 @@ struct ImmersiveLyricsLyricsPhaseColumn: View {
                         .waxFont(.body)
                         .foregroundStyle(.white.opacity(0.9))
                     if let track = currentTrack {
-                        Button(waxTitle: SpotiglassL10n.string("lyrics.tryAgain")) {
+                        Button {
                             // Immediate: loading shows in the tap's own turn, before any wait or fetch.
                             Task.immediate { await lyricsModel.retry(track: track) }
+                        } label: {
+                            // White like the rest of the column, over the artwork in either appearance.
+                            Text(SpotiglassL10n.string("lyrics.tryAgain"))
+                                .foregroundStyle(.white)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.spotiglassGlass)
+                        // The lyrics sit on darkened artwork in either appearance, so the glass is the
+                        // dark one under the white title, as in the pop-out (#1202).
+                        .environment(\.colorScheme, .dark)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
