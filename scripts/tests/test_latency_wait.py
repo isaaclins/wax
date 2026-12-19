@@ -75,9 +75,13 @@ class LatencyWaitTests(unittest.TestCase):
         self.assertIn("latency: the launch (waiting for the library) took over 2 s", result.stderr)
 
     def test_an_app_that_never_got_to_write_anything_is_still_starting(self):
+        # #1229 for real: a macOS prompt held the process before the app's first line, so the app
+        # never wrote a stage. The line says it's still starting and where to look.
         result = self.wait(limit=2)
         self.assertEqual(result.returncode, 1)
-        self.assertIn("the launch (waiting for the app to start) took over 2 s", result.stderr)
+        self.assertIn(
+            "the launch (waiting for the app to start; is a macOS permission prompt open?) took over 2 s",
+            result.stderr)
 
     def test_an_app_that_quits_without_a_report_fails_at_once(self):
         self.progress.write_text("palette.pin")

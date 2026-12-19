@@ -23,7 +23,12 @@ PORT="${SPOTIGLASS_MOCK_PORT:-43900}"
 # keeps settings, caches and logs out of ~/Library.
 BUNDLE_ID="com.isaaclins.spotiglass.screenshots"
 APP="$WORK/Wax.app"
-FAKE_HOME="$WORK/home"
+# The fake home sits on the startup disk, not in the checkout: macOS holds every file call the app
+# makes on an external disk until someone answers "would like to access files on a removable
+# volume", and an ad-hoc signed build is a new app to it after every build. With the checkout on a
+# USB drive the launch froze before the app's first line, waiting on that prompt (#1229).
+RUN_DIR="/tmp/wax-screenshot-mode-$(id -u)/$(printf %s "$ROOT" | shasum | cut -c1-12)"
+FAKE_HOME="$RUN_DIR/home"
 WINDOW_FRAME="${WINDOW_FRAME:-120, 80, 1320, 860}"   # x, y, width, height in points
 
 usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
@@ -408,6 +413,7 @@ stop() {
     fi
     rm -rf "$FAKE_HOME" "$APP" "$WORK/windows.swift" "$WORK/key.swift" "$WORK/key" \
         "$WORK/appearance.swift" "$WORK/appearance" "$WORK/resize_timing" "$WORK/drag_check"
+    rmdir "$RUN_DIR" "$(dirname "$RUN_DIR")" 2>/dev/null || true
     [ "$restore_failed" = 0 ] || exit 1
     echo "stopped; screenshots stay in $SHOTS_DIR"
 }

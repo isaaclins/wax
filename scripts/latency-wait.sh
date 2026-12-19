@@ -18,7 +18,9 @@ pid="${2:-}"
 limit="${LATENCY_STEP_LIMIT:-300}"
 progress="$report.progress"
 
-launch="the launch (waiting for the app to start)"
+# Nothing written yet: the process hasn't reached the app's first line. A macOS permission prompt
+# held it there (#1229), so the line says to look for one.
+launch="the launch (waiting for the app to start; is a macOS permission prompt open?)"
 step="" since=0
 while [ ! -f "$report" ]; do
     current="$(cat "$progress" 2>/dev/null || true)"

@@ -46,8 +46,9 @@ changed (the player says paused, the palette is open, the list has moved). One d
 the input delays that frame, so it counts in full. This rests on SwiftUI updating the views from
 that state before the same commit, which is how it draws; the probe doesn't read pixels back.
 
-The script waits as long as the steps keep coming: the app writes the step it starts to
-`build/latency/report.json.progress`, and a step that runs over 5 minutes stops the run with its
+The script waits as long as the steps keep coming: the app writes the step it starts to a
+`report.json.progress` file under `/tmp/wax-latency-<uid>/` (on the startup disk, see #1229 in
+[screenshots.md](screenshots.md)), and a step that runs over 5 minutes stops the run with its
 name (`scripts/latency-wait.sh`). There's no limit for the whole run, so more steps never turn a
 slow run into "no report". Before the first step the app writes the launch stage it waits on in the
 same file: the main window, the library, the player, the window coming to the front (#1229). Each
