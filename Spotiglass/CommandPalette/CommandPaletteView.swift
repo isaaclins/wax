@@ -233,13 +233,11 @@ struct CommandPalettePanelView: View {
             CommandPaletteFooterView(viewModel: viewModel)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // A look of your own (#1205) tints the card like the player bar's glass, over the material.
         .background {
-            ZStack {
-                shape.fill(.regularMaterial)
-                // A look of your own (#1205) tints the card like the player bar's glass.
-                if let look { LookTintLayer(look: look, floating: true).clipShape(shape) }
-            }
+            if let look { LookTintLayer(look: look, floating: true).clipShape(shape) }
         }
+        .background(.regularMaterial, in: shape)
         .clipShape(shape)
         .overlay {
             shape.strokeBorder(.separator, lineWidth: 0.5)
