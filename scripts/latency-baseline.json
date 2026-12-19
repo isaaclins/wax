@@ -29,6 +29,14 @@
       "issue": 1077,
       "measuredMs": 54
     },
+    "look.color": {
+      "issue": 1244,
+      "measuredMs": 70
+    },
+    "look.grain": {
+      "issue": 1244,
+      "measuredMs": 66
+    },
     "page.artistFromSong": {
       "issue": 798,
       "measuredMs": 64
@@ -127,6 +135,9 @@
     "palette.close": 254,
     "sidebar.toggle": 145,
     "queue.toggle": 209,
+    "look.open": null,
+    "look.color": null,
+    "look.grain": null,
     "lyrics.toggle": 48,
     "lyrics.toggle.frames": null,
     "page.search": 78,

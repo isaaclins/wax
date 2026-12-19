@@ -103,6 +103,8 @@ struct SpotiglassSettingsView: View {
     /// navigation list hidden on every later launch.
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var isRecordingHotkey = false
+    /// A look of your own (#1205): Settings wears it like the main window.
+    @Environment(\.waxCustomLook) private var look
 
     private var searchQuery: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -141,6 +143,12 @@ struct SpotiglassSettingsView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .navigationSplitViewStyle(.balanced)
+        // With a look of your own, the panes and the sidebar drop their own backgrounds and the
+        // window's glass shows through, as in the main window. The Wax look keeps Settings as is.
+        .scrollContentBackground(look == nil ? .automatic : .hidden)
+        .background {
+            if look != nil { WaxWindowGlass().ignoresSafeArea() }
+        }
         .background(SettingsWindowChrome().frame(width: 0, height: 0))
         .background(SidebarSystemChordMonitor(isRecordingHotkey: isRecordingHotkey).frame(width: 0, height: 0))
         // Keep the content proposal stable while switching panes (#23): a fixed
@@ -302,21 +310,22 @@ struct SpotiglassSettingsView: View {
 
     private var detailHeader: some View {
         let active = section ?? .equalizer
+        let iconColor = look.map { LookAccentCache.shared.accents($0).accentColor } ?? active.iconAccent
         return HStack(spacing: SpotiglassDesign.spacingS) {
             Image(systemName: active.systemImage)
                 .font(SpotiglassDesign.Typography.settingsHeaderIcon)
-                .foregroundStyle(.white)
+                .foregroundStyle(WaxLook.TileColor.glyph(look: look))
                 .frame(
                     width: SpotiglassDesign.settingsHeaderIconSize,
                     height: SpotiglassDesign.settingsHeaderIconSize
                 )
                 .spotiglassSurface(
                     corner: .s,
-                    fill: active.iconAccent.gradient,
+                    fill: iconColor.gradient,
                     stroke: .clear,
                     strokeWidth: 0
                 )
-                .shadow(color: active.iconAccent.opacity(0.35), radius: SpotiglassDesign.spacingXS, x: 0, y: 2)
+                .shadow(color: iconColor.opacity(0.35), radius: SpotiglassDesign.spacingXS, x: 0, y: 2)
 
             L10nText(active.localizationKey, locale: settingsStore.appLocale)
                 .waxFont(.title2.weight(.semibold))
@@ -348,6 +357,8 @@ private struct SettingsPaneContainer<Content: View>: View {
 struct SettingsSidebarRow: View {
     let section: SpotiglassSettingsSection
     @ObservedObject var settingsStore: SpotiglassSettingsStore
+    /// A look of your own colors the icon tiles with its main color (#1205).
+    @Environment(\.waxCustomLook) private var look
 
     var body: some View {
         rowContent
@@ -358,14 +369,14 @@ struct SettingsSidebarRow: View {
         HStack(spacing: SpotiglassDesign.spacingS) {
             Image(systemName: section.systemImage)
                 .font(SpotiglassDesign.Typography.settingsSidebarIcon)
-                .foregroundStyle(.white)
+                .foregroundStyle(WaxLook.TileColor.glyph(look: look))
                 .frame(
                     width: SpotiglassDesign.settingsSidebarIconSize,
                     height: SpotiglassDesign.settingsSidebarIconSize
                 )
                 .spotiglassSurface(
                     corner: .s,
-                    fill: section.iconAccent.gradient,
+                    fill: (look.map { LookAccentCache.shared.accents($0).accentColor } ?? section.iconAccent).gradient,
                     stroke: .clear,
                     strokeWidth: 0
                 )

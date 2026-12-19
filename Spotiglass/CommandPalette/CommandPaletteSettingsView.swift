@@ -141,7 +141,7 @@ struct CommandPaletteSettingsView: View {
             DisclosureGroup(SpotiglassL10n.string("palette.settings.advanced")) {
                 advancedJSONSection
             }
-            .tint(SpotiglassDesign.controlAccent)
+            .tint(SpotiglassTintStyle())
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

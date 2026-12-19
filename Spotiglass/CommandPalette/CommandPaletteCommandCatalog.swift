@@ -141,6 +141,12 @@ enum CommandPaletteCommandCatalog {
             defaultKeystroke: "shift-alt-cmd-l"
         ),
         spec(
+            commandID: CommandPaletteCommandID.editLook,
+            iconSystemName: "paintpalette",
+            defaultWhen: .signedIn,
+            defaultKeystroke: nil
+        ),
+        spec(
             commandID: CommandPaletteCommandID.goToCurrentSong,
             iconSystemName: "scope",
             defaultWhen: .signedIn,

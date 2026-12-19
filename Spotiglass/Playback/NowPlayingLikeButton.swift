@@ -171,6 +171,7 @@ private struct NowPlayingLikeHeart: View {
         .popover(isPresented: showsFailure, arrowEdge: .top) {
             if let failure {
                 NowPlayingLikeFailureNote(failure: failure)
+                    .lookPopoverBackground()
                     .task(id: failure.id) {
                         // try?: the wait only ends early when the popover closes first.
                         try? await Task.sleep(for: .seconds(6))

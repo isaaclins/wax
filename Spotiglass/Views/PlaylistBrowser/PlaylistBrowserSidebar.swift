@@ -115,7 +115,7 @@ struct PlaylistBrowserSidebar: View {
             }
             .background(SidebarRepeatClickWatcher { onSidebarRowClick(navigation.sidebarSelection) })
             .listStyle(.sidebar)
-            .tint(SpotiglassDesign.controlAccent)
+            .tint(SpotiglassTintStyle())
             // The window's glass, a touch lighter, in place of the system's sidebar material (#976).
             .scrollContentBackground(.hidden)
             .background { WaxWindowGlass(region: .sidebar).ignoresSafeArea() }

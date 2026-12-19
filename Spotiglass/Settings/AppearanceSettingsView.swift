@@ -6,6 +6,7 @@ struct AppearanceSettingsView: View {
     @State private var isShowingAllFonts = false
     /// Bumped when fonts are installed or removed, so the missing-font note follows at once.
     @State private var fontSetGeneration = 0
+    @Environment(\.openLookEditor) private var openLookEditor
 
     var body: some View {
         // Grouped Form matches System Settings. Each option gets its own group so
@@ -26,6 +27,10 @@ struct AppearanceSettingsView: View {
 
             Section {
                 fontSection
+            }
+
+            Section {
+                lookSection
             }
 
             Section {
@@ -164,6 +169,28 @@ struct AppearanceSettingsView: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// Edit Look… opens the panel in the main window, where the whole app follows it (#1205).
+    private var lookSection: some View {
+        HStack(alignment: .firstTextBaseline, spacing: SpotiglassDesign.spacingS) {
+            VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
+                Text(SpotiglassL10n.string("settings.appearance.look"))
+                    .waxFont(.headline)
+                Text(SpotiglassL10n.string("settings.appearance.look.hint"))
+                    .waxFont(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: SpotiglassDesign.spacingS)
+            if let openLookEditor {
+                EditLookButton(open: openLookEditor, availability: openLookEditor.availability)
+            } else {
+                Button(SpotiglassL10n.string("menu.view.editLook")) {}
+                    .disabled(true)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
     private var commandPaletteSection: some View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
             Text(SpotiglassL10n.string("settings.appearance.commandPalette"))
@@ -295,6 +322,8 @@ private struct LyricsTextSizePreview: View {
     /// The glow behind the active line is drawn by hand, and `shadow(color:)` wants a
     /// concrete color, so this is one of the few places that has to ask directly.
     @Environment(\.appearsActive) private var appearsActive
+    /// A look of your own sets the accent (#1205).
+    @Environment(\.waxCustomLook) private var customLook
 
     private let lines: [(text: String, distance: Int)] = [
         (SpotiglassL10n.string("settings.appearance.lyricsPreview.line1"), -1),
@@ -316,7 +345,7 @@ private struct LyricsTextSizePreview: View {
                     .blur(radius: line.distance == 0 ? 0 : 0.4)
                     .shadow(
                         color: line.distance == 0
-                            ? SpotiglassDesign.accent(appearsActive: appearsActive).opacity(0.22)
+                            ? SpotiglassDesign.accent(appearsActive: appearsActive, look: customLook).opacity(0.22)
                             : .clear,
                         radius: line.distance == 0 ? metrics.activeGlowRadius * 0.6 : 0
                     )
@@ -395,4 +424,16 @@ struct AllFontsList: View {
 
     /// The size each name in the list is written at, before a decorative family is drawn smaller.
     static let previewSize = NSFont.systemFontSize + 1
+}
+
+/// Edit Look… in Settings: dimmed while no main window can show the panel (signed out, every main
+/// window closed), instead of a click that does nothing (#1205).
+private struct EditLookButton: View {
+    let open: OpenLookEditorAction
+    @ObservedObject var availability: LookEditorAvailability
+
+    var body: some View {
+        Button(SpotiglassL10n.string("menu.view.editLook")) { open() }
+            .disabled(!availability.isAvailable)
+    }
 }

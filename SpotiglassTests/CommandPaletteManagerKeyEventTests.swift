@@ -82,6 +82,25 @@ final class CommandPaletteManagerKeyEventTests: XCTestCase {
         XCTAssertTrue(manager.handleKeyEvent(keyDown(keyCode: 53)))
     }
 
+    /// #1205: Edit Look… stands over the lyrics. Esc closed the lyrics under it and left the panel
+    /// open; it closes the panel first, wherever focus is, and only the next Esc the lyrics.
+    func testEscapeClosesEditLookBeforeTheLyrics() {
+        let manager = CommandPaletteManager()
+        var lyricsDismissed = 0
+        manager.dismissLyricsOverlayIfPresented = {
+            lyricsDismissed += 1
+            return true
+        }
+        manager.lookEditor.open()
+
+        XCTAssertTrue(manager.handleKeyEvent(keyDown(keyCode: 53)))
+        XCTAssertFalse(manager.lookEditor.isOpen)
+        XCTAssertEqual(lyricsDismissed, 0, "the lyrics stay open under the panel")
+
+        XCTAssertTrue(manager.handleKeyEvent(keyDown(keyCode: 53)))
+        XCTAssertEqual(lyricsDismissed, 1)
+    }
+
     /// #640: Esc while the lyrics are held to fix their timing cancels the hold. The palette's
     /// monitor sees it first and closed the lyrics instead, saving the hold on release.
     func testEscapeDuringALyricsTimingHoldIsLeftToTheHold() {

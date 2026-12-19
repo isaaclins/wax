@@ -6,30 +6,50 @@ struct ImmersiveLyricsBackgroundLayer: View {
     let reduceTransparency: Bool
     let albumArtURL: URL?
 
+    /// A look of your own (#1205) darkens the cover with its own deep shade instead of black, so
+    /// the lyrics stay light on dark and take the look's colors.
+    @Environment(\.waxCustomLook) private var look
+
+    private var base: Color { shades.first ?? .black }
+
+    /// The look's colors at a deep shade, main first; black with the Wax look.
+    private var shades: [Color] {
+        guard let look else { return [.black] }
+        return look.colors.map { Color(nsColor: LookOKLCH.nsColor(lightness: 0.16, color: $0, cap: 0.06)) }
+    }
+
+    /// The darkening over the cover, corner to corner as on the window: with two or three colors
+    /// it runs through them, as the window's tint does.
+    private var veil: [Color] {
+        let opacities = [0.5, 0.78, 0.88]
+        return opacities.indices.map { index in
+            let share = Double(index) / Double(opacities.count - 1)
+            let color = shades[min(shades.count - 1, Int((share * Double(shades.count - 1)).rounded()))]
+            return color.opacity(opacities[index])
+        }
+    }
+
     var body: some View {
         Group {
             if reduceTransparency {
-                Color.black
+                base
             } else {
                 ZStack {
                     if let url = albumArtURL {
                         ImmersiveBlurredArtwork(url: url)
                     } else {
-                        Color.black
+                        base
                     }
 
                     LinearGradient(
-                        colors: [
-                            Color.black.opacity(0.5),
-                            Color.black.opacity(0.78),
-                            Color.black.opacity(0.88),
-                        ],
+                        colors: veil,
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
                 }
             }
         }
+        .overlay { LookGrainLayer(amount: look?.grain ?? 0) }
     }
 }
 

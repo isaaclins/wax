@@ -37,6 +37,8 @@ struct HotkeyRecorderField: NSViewRepresentable {
         nsView.coordinator = context.coordinator
         nsView.conflictingShortcut = conflictingShortcut
         nsView.showsProblem = showsProblem
+        // A look of your own (#1205) gives the recording border its accent.
+        nsView.accent = context.environment.waxCustomLook.map(LookPaint.dynamicAccent) ?? .controlAccentColor
         nsView.syncFromStore()
     }
 
@@ -294,6 +296,11 @@ final class RecorderKeyContainerView: NSView, FocusedKeyEventOwner {
         didSet { if showsProblem != oldValue { refresh() } }
     }
 
+    /// The recording border's color: the system accent, or a look's (#1205).
+    var accent: NSColor = .controlAccentColor {
+        didSet { if accent != oldValue { needsDisplay = true } }
+    }
+
     private static let cornerRadius: CGFloat = 6
     private static let capHeight: CGFloat = 18
     private static let capMinWidth: CGFloat = 20
@@ -503,7 +510,7 @@ final class RecorderKeyContainerView: NSView, FocusedKeyEventOwner {
     override func draw(_ dirtyRect: NSRect) {
         let field = bounds.insetBy(dx: 0.75, dy: 0.75)
         let path = NSBezierPath(roundedRect: field, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
-        let accent = NSColor.controlAccentColor
+        let accent = self.accent
         let problem = showsProblem && !isRecording
         (isRecording ? accent.withAlphaComponent(0.12) : NSColor.labelColor.withAlphaComponent(0.05)).setFill()
         path.fill()

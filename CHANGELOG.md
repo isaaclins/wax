@@ -2,6 +2,22 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.266] - 2026-12-19
+
+### New
+
+- Wax had one built-in look, so there was no way to change its colors, how see-through its windows are, or its grain. The look could not be adjusted anywhere in the app. Edit Look opens a panel beside the sidebar where you pick up to three colors, set transparency and grain, and see the whole app change as you drag. ([#1205](https://github.com/isaaclins/wax/issues/1205), [#1244](https://github.com/isaaclins/wax/issues/1244), [#1210](https://github.com/isaaclins/wax/pull/1210))
+
+## [0.8.265] - 2026-12-19
+
+### Fixed
+
+- With the pop-out player open, window switchers such as AltTab listed it as a second Wax window called "Lyrics", next to the main window. It was a small floating player, not a window you would switch to. The pop-out player is marked as a floating panel, so window switchers list only the main Wax window. ([#1201](https://github.com/isaaclins/wax/issues/1201), [#1208](https://github.com/isaaclins/wax/pull/1208))
+
+### Behind the scenes
+
+- Two network guard tests sometimes hung for the full two-minute time limit while the shared URL cache opened a slow disk file. Each hang restarted the test process and made the queue tests that ran next fail. The test process keeps its URL cache in memory only, so these tests finish in milliseconds and no longer wait on the disk. ([#1235](https://github.com/isaaclins/wax/issues/1235), [#1241](https://github.com/isaaclins/wax/pull/1241))
+
 ## [0.8.264] - 2026-12-19
 
 ### Fixed

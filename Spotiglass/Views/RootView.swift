@@ -114,6 +114,9 @@ final class SpotiglassSceneRegistry: ObservableObject {
     /// Whether a main window is in front, kept apart from this registry so a flip doesn't re-run
     /// everything that observes the registry (#676).
     let mainWindowFront = MainWindowFront()
+    /// Whether the main window in front can show Edit Look…, kept apart for the same reason:
+    /// Settings' Edit Look… button observes only this (#1205).
+    let lookEditorAvailability = LookEditorAvailability()
 
     private var scenes: [SpotiglassSceneHost] = []
     private var activeSceneCancellables: Set<AnyCancellable> = []
@@ -180,7 +183,13 @@ final class SpotiglassSceneRegistry: ObservableObject {
 
         activeSceneCancellables = []
         activeScene = scene
-        guard let scene else { return }
+        guard let scene else {
+            lookEditorAvailability.set(false)
+            return
+        }
+        scene.commandPaletteManager.$canEditLook
+            .sink { [weak self] can in self?.lookEditorAvailability.set(can) }
+            .store(in: &activeSceneCancellables)
         // The scene's palette, and the lyrics opening or closing: Show/Hide Lyrics and the items
         // dimmed while they are open (#438) read both.
         for publisher in [scene.objectWillChange, scene.lyricsOverlayController.menuPresentation.objectWillChange] {
