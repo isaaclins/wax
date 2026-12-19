@@ -48,7 +48,7 @@ WAX_LATENCY_PROBE="$REPORT" scripts/screenshots.sh start --release --long-playli
 
 echo "==> measuring (the app quits by itself when it's done)"
 # The wait looks the app's process up itself: on a busy Mac it may not be there yet (#1229).
-scripts/latency-wait.sh "$REPORT" "" "$PWD/build/screenshot-mode/Wax.app/Contents/MacOS/Wax"
+LATENCY_APP="$PWD/build/screenshot-mode/Wax.app/Contents/MacOS/Wax" scripts/latency-wait.sh "$REPORT" ""
 
 cp "$REPORT" "$OUT/report.json"
 python3 scripts/latency_gate.py "$OUT/report.json" scripts/latency-baseline.json "$mode"

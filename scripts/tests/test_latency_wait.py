@@ -27,7 +27,7 @@ class LatencyWaitTests(unittest.TestCase):
         env = dict(os.environ, LATENCY_STEP_LIMIT=str(limit))
         args = [str(SCRIPT), str(self.report), str(self.app.pid) if pid is None else pid]
         if pattern is not None:
-            args.append(pattern)
+            env["LATENCY_APP"] = pattern
         return subprocess.run(args, env=env, capture_output=True, text=True, timeout=60)
 
     def run_steps(self, steps, seconds_each, then_report=True):

@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Waits for the latency probe's report (#680), as scripts/latency-test.sh runs it:
 #
-#   scripts/latency-wait.sh <report.json> <app pid> [<pgrep -f pattern for the app>]
+#   scripts/latency-wait.sh <report.json> <app pid>
+#   LATENCY_APP=<app executable path> scripts/latency-wait.sh <report.json> ""
 #
-# With an empty pid and a pattern, the app's process is looked up while waiting: on a busy Mac
+# With an empty pid and LATENCY_APP, the app's process is looked up while waiting: on a busy Mac
 # `open` can return before it's there (#1229), and a short run can be over before it's looked for.
+# The path comes from the environment, not an argument: `pgrep -f` matches command lines, and on
+# Linux it would find this script (an ancestor of pgrep) by its own arguments.
 #
 # The app writes the id of each step it starts into <report.json>.progress. There's no limit for
 # the whole run, which grows with every step added: it waits as long as each step starts within
@@ -18,7 +21,7 @@ set -euo pipefail
 
 report="${1:?report path}"
 pid="${2:-}"
-pattern="${3:-}"
+pattern="${LATENCY_APP:-}"
 limit="${LATENCY_STEP_LIMIT:-300}"
 progress="$report.progress"
 
