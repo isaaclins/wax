@@ -46,19 +46,21 @@ endif
 # in subject.OU, which is what the equalizer helper's requirement pins; the
 # self-signed identity is matched by common name instead.
 #
-# The equalizer is the exception to "any stable identity will do". Its helper is
-# a LaunchDaemon, and macOS records a launch constraint for one that demands the
-# Developer ID validation category. An Apple Development build is a different
-# category, so launchd kills the helper on sight:
+# The equalizer works in any local build: since #1223 it is a process tap and
+# needs no helper. The app still embeds the old equalizer helper, only to remove
+# the driver an older version installed, once. That removal is the exception to
+# "any stable identity will do". The helper is a LaunchDaemon, and macOS records
+# a launch constraint for one that demands the Developer ID validation category.
+# An Apple Development build is a different category, so launchd kills the
+# helper on sight:
 #
 #   xpcproxy exited due to OS_REASON_CODESIGNING | Launch Constraint Violation
 #   (Constraint not matched) ... [vc: 3]
 #
 # and an unnotarized Developer ID build never gets that far, because register()
-# returns EPERM. So a local build runs the app fine, but the equalizer only
-# works in a signed *and* notarized build from scripts/sparkle-release.sh.
-# SMAppService.h states the rule: apps containing LaunchDaemons must be
-# notarized.
+# returns EPERM. So only a signed *and* notarized build from
+# scripts/sparkle-release.sh can remove the old driver. SMAppService.h states
+# the rule: apps containing LaunchDaemons must be notarized.
 LOCAL_SIGN_IDENTITY ?= $(shell security find-identity -v -p codesigning 2>/dev/null | awk '/Developer ID Application/ { print $$2; exit }')
 ifeq ($(strip $(LOCAL_SIGN_IDENTITY)),)
 LOCAL_SIGN_IDENTITY := $(shell security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development/ { print $$2; exit }')
