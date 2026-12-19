@@ -41,6 +41,24 @@ final class LiveEqualizerAudioHardwareTests: XCTestCase {
         XCTAssertGreaterThan(EQTapRenderer_RenderedCycles(renderer), 0, "Core Audio called the renderer")
     }
 
+    func testItFindsItsOwnPrivateDeviceByUIDAndNothingForAnUnknownUID() throws {
+        // After a sound service restart Wax looks up what it made by UID instead of by old IDs.
+        let hardware = LiveEqualizerAudioHardware()
+        guard let output = hardware.defaultOutputDeviceUID() else { throw XCTSkip("no output device") }
+        let uid = "com.isaaclins.spotiglass.equalizer.test.\(UUID().uuidString)"
+        let device = try hardware.createAggregateDevice([
+            kAudioAggregateDeviceNameKey: "Wax Equalizer test",
+            kAudioAggregateDeviceUIDKey: uid,
+            kAudioAggregateDeviceIsPrivateKey: true,
+            kAudioAggregateDeviceMainSubDeviceKey: output,
+            kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: output]],
+        ])
+        defer { hardware.destroyAggregateDevice(device) }
+        XCTAssertEqual(hardware.aggregateDevice(withUID: uid), device)
+        XCTAssertNil(hardware.aggregateDevice(withUID: "com.isaaclins.spotiglass.equalizer.test.\(UUID().uuidString)"))
+        XCTAssertNil(hardware.tap(withUID: UUID().uuidString))
+    }
+
     func testFailuresCarryTheStepAndTheStatus() {
         let hardware = LiveEqualizerAudioHardware()
         let unknown = AudioObjectID(kAudioObjectUnknown)

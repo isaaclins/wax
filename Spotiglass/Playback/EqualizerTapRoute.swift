@@ -43,6 +43,9 @@ protocol EqualizerAudioHardware: AnyObject {
     func destroyTap(_ tap: AudioObjectID)
     func createAggregateDevice(_ description: [String: Any]) throws -> AudioObjectID
     func destroyAggregateDevice(_ device: AudioObjectID)
+    /// The tap or aggregate device with this UID, if one exists now.
+    func tap(withUID uid: String) -> AudioObjectID?
+    func aggregateDevice(withUID uid: String) -> AudioObjectID?
     func nominalSampleRate(of device: AudioObjectID) -> Double?
     /// Starts `renderer` on the device, using only the tap's input stream.
     func startRendering(on device: AudioObjectID, renderer: OpaquePointer) throws -> AudioDeviceIOProcID
@@ -75,6 +78,8 @@ final class EqualizerTapRoute: @unchecked Sendable {
 
     var isRunning: Bool { proc != nil }
 
+    private var deviceUID: String { "com.isaaclins.spotiglass.equalizer.\(tapUUID.uuidString)" }
+
     /// The rate the running device plays at now, which the filters must be designed for.
     var sampleRate: Double? { device.flatMap(hardware.nominalSampleRate(of:)) }
 
@@ -88,7 +93,7 @@ final class EqualizerTapRoute: @unchecked Sendable {
             self.processes = processes
             let device = try hardware.createAggregateDevice([
                 kAudioAggregateDeviceNameKey: "Wax Equalizer",
-                kAudioAggregateDeviceUIDKey: "com.isaaclins.spotiglass.equalizer.\(tapUUID.uuidString)",
+                kAudioAggregateDeviceUIDKey: deviceUID,
                 kAudioAggregateDeviceIsPrivateKey: true,
                 kAudioAggregateDeviceIsStackedKey: false,
                 kAudioAggregateDeviceTapAutoStartKey: true,
@@ -123,9 +128,17 @@ final class EqualizerTapRoute: @unchecked Sendable {
         forget()
     }
 
-    /// Drops the tap and device without touching Core Audio: after the sound service restarted
-    /// they no longer exist, and their old IDs may already name someone else's objects.
-    func forget() {
+    /// After the sound service restarted: the old tap and device are gone and their IDs may already
+    /// name someone else's objects, so they're dropped without a call. Work that was running while
+    /// the service came back may have made a new tap or device already; those are found by Wax's
+    /// own UIDs and removed, so no muted tap is left behind and the next start can reuse the UIDs.
+    func startOverAfterServiceRestart() {
+        forget()
+        if let device = hardware.aggregateDevice(withUID: deviceUID) { hardware.destroyAggregateDevice(device) }
+        if let tap = hardware.tap(withUID: tapUUID.uuidString) { hardware.destroyTap(tap) }
+    }
+
+    private func forget() {
         proc = nil
         device = nil
         tap = nil

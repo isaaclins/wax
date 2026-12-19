@@ -69,6 +69,25 @@ final class LiveEqualizerAudioHardware: EqualizerAudioHardware {
         log(AudioHardwareDestroyAggregateDevice(device), "remove its output device")
     }
 
+    func tap(withUID uid: String) -> AudioObjectID? {
+        object(withUID: uid, kAudioHardwarePropertyTranslateUIDToTap)
+    }
+
+    func aggregateDevice(withUID uid: String) -> AudioObjectID? {
+        object(withUID: uid, kAudioHardwarePropertyTranslateUIDToDevice)
+    }
+
+    private func object(withUID uid: String, _ selector: AudioObjectPropertySelector) -> AudioObjectID? {
+        var address = Self.address(selector)
+        var qualifier = uid as CFString
+        var object = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        let status = withUnsafeMutablePointer(to: &qualifier) {
+            AudioObjectGetPropertyData(system, &address, UInt32(MemoryLayout<CFString>.size), $0, &size, &object)
+        }
+        return status == noErr && object != kAudioObjectUnknown ? object : nil
+    }
+
     func nominalSampleRate(of device: AudioObjectID) -> Double? {
         var rate: Float64 = 0
         guard read(device, kAudioDevicePropertyNominalSampleRate, into: &rate), rate > 0 else { return nil }

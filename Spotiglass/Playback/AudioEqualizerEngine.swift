@@ -184,7 +184,7 @@ final class AudioEqualizerEngine: ObservableObject {
         guard state == .live else { return }
         SpotiglassLog.info(.playback, "The Mac's sound service restarted; the equalizer starts over")
         serviceRestarts += 1
-        onRouteQueue { route in route.forget() }
+        onRouteQueue { route in route.startOverAfterServiceRestart() }
         followWaxSound(rightAfterRestart: true)
     }
 
