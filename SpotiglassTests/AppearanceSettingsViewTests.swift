@@ -58,7 +58,8 @@ final class AppearanceSettingsViewTests: XCTestCase {
 
     // MARK: - Font (#1206)
 
-    /// Clicking a segment of the Font switch saves that font; while an installed font is in use
+    /// Clicking a segment of the Font switch saves that font, right after the frame that shows
+    /// the switch's new pick; while an installed font is in use
     /// no segment is selected and the All Fonts button names the font instead.
     func testFontSwitchSavesItsPickAndAnInstalledFontNamesItselfOnTheButton() throws {
         let store = try ViewTestHost.makeSettingsStore()
@@ -73,7 +74,13 @@ final class AppearanceSettingsViewTests: XCTestCase {
         let serif = try XCTUnwrap(AppFontChoice.presets.firstIndex(of: .serif))
         control.selectedSegment = serif
         XCTAssertTrue(control.sendAction(control.action, to: control.target))
-        XCTAssertEqual(store.settings.appearance.font, .serif)
+        // Saved after the frame that shows the switch's new pick, not inside the click: saving
+        // redraws every window, which held the switch back about 100 ms (#656).
+        XCTAssertEqual(store.settings.appearance.font, .system, "saved inside the click")
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { store.settings.appearance.font == .serif }),
+            "the pick was never saved")
+        XCTAssertEqual(control.selectedSegment, serif, "the switch went back while the pick was saved")
 
         store.update { $0.appearance.font = .installed(family: "Helvetica Neue") }
         XCTAssertTrue(

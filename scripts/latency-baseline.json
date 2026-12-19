@@ -89,9 +89,9 @@
       "issue": 796,
       "measuredMs": 123
     },
-    "settings.font": {
+    "settings.font.everywhere": {
       "issue": 796,
-      "measuredMs": 101
+      "measuredMs": 106
     },
     "settings.language": {
       "issue": 796,
@@ -151,6 +151,7 @@
     "settings.colorScheme": 443,
     "settings.language": 457,
     "settings.font": null,
+    "settings.font.everywhere": null,
     "settings.shortcut": 38,
     "list.flick": 62,
     "list.firstClick": 51,

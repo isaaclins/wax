@@ -485,10 +485,15 @@ struct WaxSegmentedPicker<Value: Hashable>: NSViewRepresentable {
 
         init(_ picker: WaxSegmentedPicker) { self.picker = picker }
 
+        /// The switch shows the new pick in this frame; the pick is saved right after it. Saving
+        /// can redraw every window (a font, the look, the language), and done in the click it
+        /// held the switch back until all of them had redrawn (#1206, #656).
         @objc func changed(_ control: NSSegmentedControl) {
             let index = control.selectedSegment
             guard picker.options.indices.contains(index) else { return }
-            picker.selection = picker.options[index]
+            let selection = picker.$selection
+            let value = picker.options[index]
+            MainRunLoop.afterThisFrame { selection.wrappedValue = value }
         }
     }
 }

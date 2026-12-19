@@ -225,6 +225,13 @@ final class SpotiglassFoundationTests: XCTestCase {
         XCTAssertTrue(SpotiglassSettingsSection.account.matches(searchQuery: "install automatically"))
     }
 
+    /// Searching Settings for "font" finds Appearance, where the Font switch is (#1206).
+    func testSettingsSearchForFontFindsAppearancePane() {
+        XCTAssertTrue(SpotiglassSettingsSection.appearance.matches(searchQuery: "font"))
+        XCTAssertTrue(SpotiglassSettingsSection.appearance.matches(searchQuery: "typeface"))
+        XCTAssertFalse(SpotiglassSettingsSection.equalizer.matches(searchQuery: "font"))
+    }
+
     /// The app menu's Check for Updates… takes the menu bar's language rather than reading it the
     /// way views do: that read made SwiftUI rebuild the item in the click's frame on a new
     /// language, ahead of the rest of the menu bar (#796).

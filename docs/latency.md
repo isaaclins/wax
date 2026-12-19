@@ -251,7 +251,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `palette.pin` | ⌘↩ on a highlighted palette result (the pin is there) | 67-76 → 23-38 | 74-79 → 33-41 | #797 § |
 | `settings.colorScheme` | Click Light or Dark in Settings (the main window has turned) | 158-164 → 109-122 | 168-178 → 123 | #796¶ |
 | `settings.language` | Click another language in Settings (the app speaks it) | 157-169 → 109-112 | 162-177 → 119 | #796¶ |
-| `settings.font` | Click another font in Settings (every window draws from it) | 93 | 101 | #796¶, new in #1206 |
+| `settings.font` | Click another font in Settings (the switch shows it; the windows follow right after) | 25-26 | 26-30 | new in #1206 |
+| `settings.font.everywhere` | Click another font in Settings (every window draws from it) | 74-85 | 91-106 | #796¶, new in #1206 |
 | `settings.shortcut` | Press a new shortcut in Settings' Keyboard page (the field shows it) | 94-96 → 21-29 | 102 → 36 | fixed in #815 |
 | `lyrics.holdLine` | Holding the lyrics, drag one line further (the next line is held) | 42-44 | 45-47 | |
 | `lyrics.holdRelease` | Let go of the held lyrics (the hold ends, the timing is saved) | 41-43 | 42-45 | |

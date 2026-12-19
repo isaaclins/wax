@@ -71,8 +71,11 @@ struct AppearanceSettingsView: View {
                 .accessibilityIdentifier("settings.appearance.font.all")
                 .popover(isPresented: $isShowingAllFonts, arrowEdge: .bottom) {
                     AllFontsList(selectedFamily: choice.installedFamily) { family in
+                        // The list closes in this frame; every window redraws in the font after it (#656).
                         isShowingAllFonts = false
-                        settingsStore.update { $0.appearance.font = .installed(family: family) }
+                        MainRunLoop.afterThisFrame {
+                            settingsStore.update { $0.appearance.font = .installed(family: family) }
+                        }
                     }
                 }
             }

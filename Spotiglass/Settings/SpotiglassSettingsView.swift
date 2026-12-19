@@ -46,7 +46,7 @@ enum SpotiglassSettingsSection: String, CaseIterable, Identifiable {
         case .appearance:
             [
                 "appearance", "language", "theme", "color", "scheme", "dark", "light", "lyrics", "text size",
-                "command palette", "blur", "offset",
+                "command palette", "blur", "offset", "font", "typeface",
             ]
         case .account:
             [
