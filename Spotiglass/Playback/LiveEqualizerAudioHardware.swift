@@ -108,7 +108,10 @@ final class LiveEqualizerAudioHardware: EqualizerAudioHardware {
             let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
                 switch selector {
                 case kAudioHardwarePropertyServiceRestarted:
-                    // The output's rate listener went with the old service.
+                    // AudioHardware.h asks to add every listener again after a restart, but these
+                    // three on the system object survive it (checked on macOS 27), and adding them again
+                    // makes every later notice arrive twice. The output's rate listener is on a
+                    // device ID that went with the old service, so that one moves.
                     self?.watchOutputRate(changed, quietly: true)
                     serviceRestarted()
                 case kAudioHardwarePropertyDefaultOutputDevice:

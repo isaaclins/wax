@@ -64,6 +64,9 @@ final class AudioEqualizerEngine: ObservableObject {
     /// Counts the starts. Route work finishes late; a result from before the switch went off and
     /// on again belongs to the old start and must not stop the new one.
     private var activation = 0
+    /// Counts the sound service's restarts. Route work that began before the latest restart ran
+    /// against Core Audio objects that are gone; its result, failure included, means nothing (#1237).
+    private var serviceRestarts = 0
     /// The rate the published filters are designed for.
     private(set) var sampleRate: UInt32 = 48_000
 
@@ -180,6 +183,7 @@ final class AudioEqualizerEngine: ObservableObject {
     private func soundServiceRestarted() {
         guard state == .live else { return }
         SpotiglassLog.info(.playback, "The Mac's sound service restarted; the equalizer starts over")
+        serviceRestarts += 1
         onRouteQueue { route in route.forget() }
         followWaxSound(rightAfterRestart: true)
     }
@@ -195,6 +199,7 @@ final class AudioEqualizerEngine: ObservableObject {
         let hardware = hardware
         let ownPID = ownPID
         let startedBy = activation
+        let restartsBefore = serviceRestarts
         onRouteQueue { route -> Double? in
             let processes = WaxAudioProcesses.objects(
                 in: hardware.processes(), ownPID: ownPID, responsiblePID: hardware.responsiblePID(for:))
@@ -215,7 +220,7 @@ final class AudioEqualizerEngine: ObservableObject {
             }
             return try route.start(processes: processes, outputDeviceUID: output)
         } done: { [weak self] result in
-            guard let self, state == .live, activation == startedBy else { return }
+            guard let self, state == .live, activation == startedBy, serviceRestarts == restartsBefore else { return }
             switch result {
             case .success(let rate?):
                 let rate = UInt32(rate.rounded())

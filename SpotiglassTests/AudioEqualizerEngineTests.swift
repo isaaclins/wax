@@ -323,6 +323,32 @@ final class AudioEqualizerEngineTests: XCTestCase {
         XCTAssertEqual(hardware.liveAggregates, 1)
     }
 
+    func testAFailureOfWorkStartedBeforeTheRestartDoesNotSwitchTheEqualizerOff() async throws {
+        // The output changes, and the new device is still being made when coreaudiod restarts
+        // under it: that work fails against the old service, and the rebuild after it works.
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+
+        let gate = DispatchSemaphore(value: 0)
+        hardware.aggregateGate = gate
+        hardware.aggregateFailuresLeft = 1
+        hardware.defaultOutput = "Headphones"
+        hardware.changed?()
+        hardware.restartSoundService()
+        gate.signal()
+        await settle(engine)
+
+        XCTAssertEqual(engine.state, .live, "a failure from before the restart means nothing now")
+        XCTAssertTrue(hardware.isObserving)
+        XCTAssertTrue(hardware.isRendering, "filtering again")
+        XCTAssertEqual(hardware.liveTaps, 1)
+        XCTAssertEqual(hardware.liveAggregates, 1)
+        XCTAssertEqual(hardware.aggregateOutputs.last, "Headphones")
+    }
+
     func testASoundServiceRestartWhileTheEqualizerIsOffChangesNothing() async throws {
         try setSwitch(true)
         permission.current = .allowed
