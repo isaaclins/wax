@@ -40,6 +40,12 @@ final class SpotifyNetworkGuardTests: XCTestCase {
         XCTAssertFalse(SpotifyNetworkGuard.isSpotify(URL(string: "https://notspotify.com/")))
     }
 
+    /// #1235: a stopped request still opened the shared URL cache's file on disk first, and on a
+    /// busy disk that took longer than the test limit. The test process keeps its cache in memory.
+    func testTheTestProcessKeepsNoURLCacheOnDisk() {
+        XCTAssertEqual(URLCache.shared.diskCapacity, 0)
+    }
+
     /// #747: the view tests' lyrics prefetch went to the real LRCLIB and a test loop ran into its
     /// rate limit. The app's own client, on the shared session, is stopped the same way.
     func testARealRequestToLRCLIBIsStoppedBeforeItLeavesTheMac() async {
