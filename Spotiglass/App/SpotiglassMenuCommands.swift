@@ -258,6 +258,12 @@ struct SpotiglassMenuCommands: Commands {
             .keyboardShortcut(keymapShortcut(for: CommandPaletteCommandID.popOutLyrics))
             .disabled(!isAvailable)
 
+            Button(SpotiglassL10n.string("menu.view.editLook", locale: currentLocale)) {
+                run(CommandPaletteCommandID.editLook)
+            }
+            .keyboardShortcut(keymapShortcut(for: CommandPaletteCommandID.editLook))
+            .disabled(!isAvailable)
+
             Divider()
 
             Button(SpotiglassL10n.string("menu.view.refresh", locale: currentLocale)) {

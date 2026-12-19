@@ -1080,6 +1080,7 @@ private struct DetailHeaderDescriptionText: View {
                         .frame(width: SpotiglassDesign.Layout.paragraphMaxWidth)
                         .frame(maxHeight: SpotiglassDesign.Layout.textPopoverMaxHeight)
                         .fixedSize(horizontal: false, vertical: true)
+                        .lookPopoverBackground()
                     }
             }
         }
