@@ -156,6 +156,7 @@ final class InteractionLatencyTests: XCTestCase {
         sceneWindow.isReleasedWhenClosed = false
         XCTAssertTrue(
             InteractionLatencyProbe.probeWindow(scene: sceneWindow, windows: [settings, main]) === sceneWindow)
+        for window in [settings, main, sceneWindow] { AppKitTestSupport.closeWindowSafely(window) }
     }
 
     func testALaunchThatNeverGotReadyNamesWhatItWaitedFor() {
