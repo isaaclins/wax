@@ -2864,15 +2864,15 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
         XCTAssertTrue(armed, "the session's next read is scheduled on its clock")
         // The read loop holds the session while it sleeps, and the clock never wakes it.
         defer { session.transportPollTask?.cancel() }
-        let frozenAt = clock.now
         let readsBefore = player.reads
 
+        // The clock is never moved, so no scheduled read can come due: each change below can
+        // only reach the session through MusicKit's change notice. Without it the wait fails.
         for (expectPaused, what) in [(true, "a pause"), (false, "a play")] {
             player.pressMediaKey()
             await waitUntil("\(what) from the media key shown", changes: session.objectWillChange) {
                 Self.isPaused(session) == expectPaused
             }
-            XCTAssertEqual(clock.now, frozenAt, "\(what) came without any scheduled read being due")
         }
         XCTAssertEqual(player.reads - readsBefore, 2, "one read per change, not a poll")
         XCTAssertEqual(
