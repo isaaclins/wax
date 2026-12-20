@@ -586,16 +586,17 @@ final class CommandPalettePanelTests: XCTestCase {
     ///
     /// Reads the colors, not a bitmap: the chip is glass tinted with the accent (#1202), and glass
     /// is drawn by the window server, so an `ImageRenderer` image holds only the label on macOS 26
-    /// and the contrast read 0 there whatever the colors were.
+    /// and the contrast read 0 there whatever the colors were. The colors come from the glass
+    /// button style every pill goes through, so a change to what the style draws is caught too.
     func testTheSelectedFilterKeepsItsLabelInAnInactiveWindow() throws {
         for name in [NSAppearance.Name.darkAqua, .aqua] {
             let appearance = try XCTUnwrap(NSAppearance(named: name))
             for active in [true, false] {
                 let fill = try XCTUnwrap(
-                    Self.luminance(of: SpotiglassDesign.accent(appearsActive: active, look: nil), in: appearance))
+                    Self.luminance(of: SpotiglassGlassButtonStyle.selectedTint(appearsActive: active), in: appearance))
                 let label = try XCTUnwrap(
                     Self.luminance(
-                        of: SpotiglassDesign.onAccent(appearsActive: active, look: nil), in: appearance))
+                        of: SpotiglassGlassButtonStyle.selectedTitle(appearsActive: active), in: appearance))
                 XCTAssertGreaterThan(
                     abs(label - fill), 0.35,
                     "label unreadable on the selected chip (\(name.rawValue), active \(active))")
