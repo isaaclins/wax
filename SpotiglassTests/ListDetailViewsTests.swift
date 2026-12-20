@@ -1693,9 +1693,11 @@ final class ListDetailViewsTests: XCTestCase {
         let song = savedAppleMusicSong(album: "Days Before Rodeo")
         let (_, window) = try hostedAlbumRow(song, log: log)
 
-        XCTAssertTrue(
-            try AppKitTestSupport.performAccessibilityAction(titled: "Days Before Rodeo", in: window),
-            "the album's name can't be clicked")
+        // A row without the link fails here, instead of waiting out a second timeout for a click
+        // that never happened (two of them run past the per-test limit).
+        guard try AppKitTestSupport.performAccessibilityAction(titled: "Days Before Rodeo", in: window) else {
+            return XCTFail("the album's name can't be clicked")
+        }
         let opened = await AppKitTestSupport.settle(until: { !log.albums.isEmpty })
         XCTAssertTrue(opened, "a click on the album's name opened nothing")
         XCTAssertEqual(log.albums.map(\.0), [AlbumTapTarget(id: nil, name: "Days Before Rodeo")])
