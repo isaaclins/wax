@@ -611,7 +611,8 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     }
 
     /// Call with the lock held, once the account is known: reads back the waiting album
-    /// removals kept for it. Ones kept for another account are dropped.
+    /// removals kept for it, and keeps the ones made before the account was known. Ones kept for
+    /// another account are dropped.
     private func restoreAlbumRemovals() {
         guard let defaults, !restoredAlbumRemovals, let account else { return }
         restoredAlbumRemovals = true
@@ -619,7 +620,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             // try?: unreadable (kept by another build): nothing it could finish, so it is dropped.
             let kept = try? JSONDecoder().decode(KeptAlbumRemovals.self, from: data), kept.account == account
         else {
-            defaults.removeObject(forKey: Self.albumRemovalsDefaultsKey)
+            storeAlbumRemovals()
             return
         }
         for removal in kept.removals where albumsAwaitingRemoval[removal.albumID] == nil {

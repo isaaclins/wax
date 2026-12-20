@@ -3344,6 +3344,24 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         XCTAssertNil(defaults.data(forKey: AppleMusicPendingLibraryEdits.albumRemovalsDefaultsKey))
     }
 
+    /// A removal made before Wax knew the account is kept once it knows it.
+    func testARemovalMadeBeforeTheAccountIsKnownIsKeptOnceItIs() throws {
+        let suite = "wax-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let removal = AlbumAwaitingRemoval(
+            albumID: "1830", songs: [.persistentID("000000000000000A")], keys: [["31"]], at: Date())
+        let pending = AppleMusicPendingLibraryEdits(defaults: defaults)
+        pending.recordAlbumAwaitingRemoval(removal)
+        XCTAssertNil(defaults.data(forKey: AppleMusicPendingLibraryEdits.albumRemovalsDefaultsKey))
+
+        pending.belong(toAccount: "account-a")
+
+        let relaunched = AppleMusicPendingLibraryEdits(defaults: defaults)
+        relaunched.belong(toAccount: "account-a")
+        XCTAssertEqual(relaunched.albumRemovalsAwaitingMusic, [removal])
+    }
+
     /// Signing out of Music forgets the kept removals: another account must never have them
     /// carried out in its library.
     func testSigningOutForgetsTheKeptRemovals() throws {
