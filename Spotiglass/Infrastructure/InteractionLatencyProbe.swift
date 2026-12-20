@@ -105,7 +105,14 @@ final class InteractionLatencyProbe {
     private var playback: PlaybackSessionViewModel { playbackHosts.spotify.playbackViewModel }
     private var palette: CommandPaletteViewModel { scene.commandPaletteManager.viewModel }
     private var browser: PlaylistBrowserViewModel? { scene.existingBrowserViewModel(for: .spotify) }
-    private var window: NSWindow? { scene.window }
+    /// The scene's window. The scene learns it only once it becomes key (#436); until then it is
+    /// the main window on screen, so a run launched behind another app still finds it (#1230).
+    private var window: NSWindow? { Self.probeWindow(scene: scene.window, windows: NSApp.windows) }
+
+    /// The scene's window, else the first of the app's windows that is a main window, key or not.
+    static func probeWindow(scene: NSWindow?, windows: [NSWindow]) -> NSWindow? {
+        scene ?? windows.first { SpotiglassMainWindows.contains($0) }
+    }
 
     private var isPlaying: Bool {
         if case .playing = playback.connectionState { return true }
@@ -1373,27 +1380,12 @@ final class InteractionLatencyProbe {
         var measurements: [InteractionLatency.Measurement] = []
         var setupFailure: String?
 
-        // The scene learns its window when the window first becomes key. Launched while another
-        // app keeps the focus (a system prompt on the desktop), it never does, and the probe waited
-        // the full 90 s for nothing: ask for the focus again each second until the scene has it.
-        var askedForFocusAt = 0.0
-        let ready = await waitUntil(timeout: 90) { probe in
-            if probe.window == nil, CACurrentMediaTime() - askedForFocusAt > 1,
-                let shown = NSApp.windows.first(where: { $0.canBecomeMain && $0.isVisible })
-            {
-                askedForFocusAt = CACurrentMediaTime()
-                NSApp.activate(ignoringOtherApps: true)
-                shown.makeKeyAndOrderFront(nil)
-            }
-            return probe.isReady
-        }
-        if ready {
+        let launch = await waitForLaunch(timeout: 90)
+        if launch.isReady {
             // Keys reach the window and the menu bar only while the app is active. Launched from a
-            // script it may start behind another app, and a polite activate() can be turned down.
-            NSApp.activate(ignoringOtherApps: true)
+            // script it may start behind another app, and a polite activate() is turned down (#1240).
             ensureWindowSize()
-            window?.makeKeyAndOrderFront(nil)
-            await waitUntil(timeout: 5) { _ in NSApp.isActive }
+            await takeKeyboardBack()
             // The launch script places the window and the library finishes loading its artwork.
             try? await Task.sleep(for: .seconds(6))  // try?: only cancelled when the app quits
             let only = Set(
@@ -1407,9 +1399,7 @@ final class InteractionLatencyProbe {
                 measurements += await measure(step, frameMilliseconds: frame)
             }
         } else {
-            setupFailure =
-                "the library or the player never became ready (window: \(window != nil), "
-                + "playlists: \(browser.map { "\($0.playlistState)" } ?? "none"), player: \(playback.connectionState))"
+            setupFailure = launch.failure
         }
 
         let report = InteractionLatency.Report(
@@ -1473,10 +1463,50 @@ final class InteractionLatencyProbe {
             + "songs on screen a click reaches \(visibleSongRows().map { "\($0.count)" } ?? "none")"
     }
 
-    private var isReady: Bool {
-        guard window != nil, let browser else { return false }
-        guard case .loaded = browser.playlistState else { return false }
-        return isPlaying
+    private var launchState: InteractionLatency.LaunchState {
+        let library: String? =
+            if let browser {
+                if case .loaded = browser.playlistState { nil } else { Self.caseName(browser.playlistState) }
+            } else {
+                "no browser yet"
+            }
+        let front = NSWorkspace.shared.frontmostApplication
+        return InteractionLatency.LaunchState(
+            windowShown: window != nil,
+            windowIsKey: window.map(\.isKeyWindow) ?? false,
+            appIsActive: NSApp.isActive,
+            appInFront: front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+                ? nil : front?.localizedName,
+            library: library,
+            player: isPlaying ? nil : Self.caseName(playback.connectionState)
+        )
+    }
+
+    /// `loaded`, `connecting`: an enum case's name without what it carries (a whole playlist list).
+    private static func caseName(_ value: Any) -> String {
+        String(String(describing: value).prefix { $0 != "(" })
+    }
+
+    /// Waits for the window, the library and the player, writing what it still waits for into
+    /// the progress file. Launched while another app is in front, the window never became key by
+    /// itself: the library loaded and the song played, and the probe waited for a window it only
+    /// brought forward once everything was ready (#1230). So it takes the keyboard while it waits:
+    /// launched with `open -g`, macOS turned the app's own activate() down in 10 of 10 runs, and
+    /// only LaunchServices brought it forward (`takeKeyboardBack()`).
+    private func waitForLaunch(timeout: Double) async -> InteractionLatency.LaunchState {
+        let deadline = CACurrentMediaTime() + timeout
+        var reported: String?
+        while true {
+            let state = launchState
+            if state.progressLine != reported {
+                reportProgress(state.progressLine)
+                reported = state.progressLine
+            }
+            let now = CACurrentMediaTime()
+            if state.isReady || now >= deadline { return state }
+            if window != nil { await takeKeyboardBack() }
+            try? await Task.sleep(for: .milliseconds(20))  // try?: only cancelled when the app quits
+        }
     }
 
     private func measure(_ step: Step, frameMilliseconds: Double) async -> [InteractionLatency.Measurement] {
@@ -1596,19 +1626,69 @@ final class InteractionLatencyProbe {
     private func resetBetweenSteps(keepPalette: Bool) async {
         for other in NSApp.windows where Self.isSettingsWindow(other) && other.isVisible { other.close() }
         // Another app (a test run's window on a shared Mac) can take the keyboard between tries;
-        // keys would go nowhere then. macOS turns a polite activate() down while another app is in
-        // front, and every try then ran with no key window (#1195).
-        if !NSApp.isActive || NSApp.keyWindow == nil {
-            NSApp.activate(ignoringOtherApps: true)
-            window?.makeKeyAndOrderFront(nil)
-            await waitUntil(timeout: 1) { _ in NSApp.isActive && NSApp.keyWindow != nil }
-        }
+        // keys would go nowhere then (#1195, #1240).
+        await takeKeyboardBack()
         if NSApp.keyWindow !== window, !(keepPalette && palette.isPresented) {
             window?.makeKeyAndOrderFront(nil)
         }
         if !keepPalette, palette.isPresented {
             press(.escape)
             await waitUntil { !$0.palette.isPresented }
+        }
+    }
+
+    /// Makes the app active with its main window key, when another app took the keyboard (#1240).
+    private func takeKeyboardBack() async {
+        guard !NSApp.isActive || NSApp.keyWindow == nil else { return }
+        let window = window
+        let reclaim = KeyboardReclaim(
+            isActive: { NSApp.isActive && NSApp.keyWindow != nil },
+            activateFromFront: {
+                window?.makeKeyAndOrderFront(nil)
+                guard let front = NSWorkspace.shared.frontmostApplication, front != .current else {
+                    NSApp.activate()
+                    return
+                }
+                NSRunningApplication.current.activate(from: front, options: [])
+            },
+            activateThroughLaunchServices: {
+                let configuration = NSWorkspace.OpenConfiguration()
+                configuration.activates = true
+                configuration.addsToRecentItems = false
+                NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration)
+                window?.makeKeyAndOrderFront(nil)
+            },
+            wait: { [self] seconds, condition in await waitUntil(timeout: seconds) { _ in condition() } }
+        )
+        await reclaim.run()
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// How the probe gets the keyboard back after another app took it (#1240). The probe used to
+    /// ask with `activate(ignoringOtherApps:)`, which macOS 26 turns down while a system alert
+    /// (UserNotificationCenter: a "would like to access" prompt, an "is damaged" warning) is in
+    /// front, so the app stayed inactive for as long as the alert stayed and 37 checks failed as
+    /// setup failures. Tried on a Mac: activation passed on from the app in front
+    /// (`activate(from:)`) works when that is an ordinary app, and LaunchServices opening the
+    /// running app with `activates` works in front of both. The second is the fallback for the
+    /// first, which spares the app a reopen event in the common case.
+    struct KeyboardReclaim {
+        /// The app is active and one of its windows is key.
+        var isActive: @MainActor () -> Bool
+        var activateFromFront: @MainActor () -> Void
+        var activateThroughLaunchServices: @MainActor () -> Void
+        /// Waits, untimed, until the condition holds or `seconds` passed; whether it held.
+        var wait: @MainActor (_ seconds: Double, _ condition: @escaping @MainActor () -> Bool) async -> Bool
+
+        /// Whether the app has the keyboard afterwards.
+        @MainActor
+        @discardableResult
+        func run() async -> Bool {
+            if isActive() { return true }
+            activateFromFront()
+            if await wait(1, isActive) { return true }
+            activateThroughLaunchServices()
+            return await wait(3, isActive)
         }
     }
 

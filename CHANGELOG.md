@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.269] - 2026-12-19
+
+### Fixed
+
+- On some Macs the old equalizer driver, Wax EQ, was never removed after an update. The helper that removes it refused to run, so the driver and the helper stayed installed for good. The helper now finds its own app correctly, so the old driver is removed on the first launch after the update. ([#1222](https://github.com/isaaclins/wax/pull/1222))
+
 ## [0.8.268] - 2026-12-19
 
 ### Improved

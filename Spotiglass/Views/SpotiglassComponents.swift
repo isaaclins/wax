@@ -40,6 +40,17 @@ struct SpotiglassGlassButtonStyle: ButtonStyle {
     /// Smaller, for a panel of tools that can't fit the top bar's size (Edit Look…).
     var isCompact = false
 
+    /// A selected pill's title color: the one that reads on ``selectedTint(appearsActive:look:)``.
+    static func selectedTitle(appearsActive: Bool, look: AppLook? = nil) -> Color {
+        SpotiglassDesign.onAccent(appearsActive: appearsActive, look: look)
+    }
+
+    /// What a selected pill's glass is tinted with: the accent (or my own look's), subdued in a
+    /// background window.
+    static func selectedTint(appearsActive: Bool, look: AppLook? = nil) -> Color {
+        SpotiglassDesign.accent(appearsActive: appearsActive, look: look)
+    }
+
     func makeBody(configuration: Configuration) -> some View {
         SpotiglassGlassButtonBody(
             configuration: configuration, isSelected: isSelected, isIconOnly: isIconOnly, isCompact: isCompact)
@@ -89,7 +100,8 @@ private struct SpotiglassGlassButtonBody: View {
         configuration.label
             .foregroundStyle(
                 isSelected
-                    ? AnyShapeStyle(SpotiglassDesign.onAccent(appearsActive: appearsActive, look: customLook))
+                    ? AnyShapeStyle(
+                        SpotiglassGlassButtonStyle.selectedTitle(appearsActive: appearsActive, look: customLook))
                     : AnyShapeStyle(.primary)
             )
             .opacity(isEnabled ? 1 : SpotiglassDesign.Layout.glassButtonDisabledOpacity)
@@ -98,7 +110,7 @@ private struct SpotiglassGlassButtonBody: View {
     private var glass: Glass {
         let base: Glass =
             isSelected
-            ? .regular.tint(SpotiglassDesign.accent(appearsActive: appearsActive, look: customLook))
+            ? .regular.tint(SpotiglassGlassButtonStyle.selectedTint(appearsActive: appearsActive, look: customLook))
             : .regular
         return isEnabled ? base.interactive() : base
     }

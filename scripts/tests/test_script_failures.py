@@ -100,12 +100,14 @@ class ScreenshotMode(Scratch):
             shutil.copy2(REPO / script, self.checkout / script)
         self.home = self.tmp / 'home'
         self.home.mkdir()
+        self.tmpdir = self.tmp / 'startup-disk-tmp'
+        self.tmpdir.mkdir()
         self.made = self.tmp / 'make-ran'
         self.defaults_log = self.tmp / 'defaults.log'
         write_tool(self.bin, 'make', f'touch "{self.made}"; exit 1')
 
     def run_script(self, *args, **extra):
-        env = self.env(HOME=str(self.home), SPOTIGLASS_MOCK_PORT='43979', **extra)
+        env = self.env(HOME=str(self.home), SPOTIGLASS_MOCK_PORT='43979', TMPDIR=str(self.tmpdir), **extra)
         env.pop('LOCAL_SIGN_IDENTITY', None)
         return subprocess.run([str(self.checkout / 'scripts/screenshots.sh'), *args],
                               capture_output=True, text=True, env=env)
@@ -161,8 +163,19 @@ class ScreenshotMode(Scratch):
         self.assertFalse(state.exists())
 
     def seeded_settings(self):
-        return json.loads((self.checkout / 'build/screenshot-mode/home/Library/Application Support/Spotiglass'
-                           / 'settings.json').read_text())
+        homes = list(self.tmpdir.glob('wax-screenshot-mode-*/home'))
+        self.assertEqual(len(homes), 1, homes)
+        return json.loads((homes[0] / 'Library/Application Support/Spotiglass/settings.json').read_text())
+
+    def test_the_apps_home_is_on_the_startup_disk_not_in_the_checkout(self):
+        # #1230: from a checkout on an external drive, macOS held the app's first write into the
+        # home in build/ until someone allowed access to a removable volume, for every new build.
+        self.stage_a_build()
+        self.run_script('start')
+        self.seeded_settings()
+        self.assertFalse((self.checkout / 'build/screenshot-mode/home').exists())
+        self.run_script('stop')
+        self.assertEqual(list(self.tmpdir.glob('wax-screenshot-mode-*')), [], 'stop left the home behind')
 
     def test_a_look_is_seeded_as_readable_json(self):
         # The first --look wrote `look:` without quotes, so the app found the file unreadable and

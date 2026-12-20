@@ -22,6 +22,46 @@ enum InteractionLatency {
         return URL(fileURLWithPath: path)
     }
 
+    /// What the probe waits for before its first interaction: the main window, the sample library
+    /// and the player (#1230). A launch that never got there said only "never became ready"; this
+    /// names what was missing, in the progress file while it waits and in the report after.
+    struct LaunchState: Equatable {
+        /// A main window exists, key or not.
+        let windowShown: Bool
+        let windowIsKey: Bool
+        let appIsActive: Bool
+        /// The app in front, when it isn't this one.
+        let appInFront: String?
+        /// `nil` once the playlists are loaded, else the state they're in.
+        let library: String?
+        /// `nil` once a song plays, else the player's state.
+        let player: String?
+
+        var isReady: Bool { windowShown && library == nil && player == nil }
+
+        /// What is still missing, in a word each.
+        var waitingFor: [String] {
+            (windowShown ? [] : ["window"]) + (library == nil ? [] : ["library"]) + (player == nil ? [] : ["player"])
+        }
+
+        /// The step `scripts/latency-wait.sh` names when the launch takes too long.
+        var progressLine: String {
+            "the launch (" + (isReady ? "ready" : "waiting for: \(waitingFor.joined(separator: ", "))") + ")"
+        }
+
+        /// The report's setup failure when the launch never got ready.
+        var failure: String {
+            var missing: [String] = []
+            if !windowShown { missing.append("the window (none shown)") }
+            if let library { missing.append("the library (\(library))") }
+            if let player { missing.append("the player (\(player))") }
+            let focus =
+                "window key: \(windowIsKey ? "yes" : "no"), app active: \(appIsActive ? "yes" : "no")"
+                + (appInFront.map { ", in front: \($0)" } ?? "")
+            return "the launch never got ready, waiting for \(missing.joined(separator: ", ")) (\(focus))"
+        }
+    }
+
     /// The main thread's work during an animation, added up per display refresh (#937). Core
     /// Animation commits once per run loop pass, and a pass isn't a refresh: two short passes can
     /// share one refresh and together miss it. Each pass counts towards the refresh it started in,
