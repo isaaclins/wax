@@ -138,6 +138,26 @@ enum InteractionLatency {
         }
     }
 
+    /// Which frames count for ``Launch`` (#1236): every committed frame until both times are in, or
+    /// until the probe starts pressing keys. The probe being ready doesn't end it: ready is the
+    /// model's state (the library loaded), and the frame that first shows the library can still be
+    /// to come.
+    struct LaunchWatch {
+        private(set) var launch = Launch()
+        private(set) var isWatching = true
+
+        mutating func frameCommitted(afterMilliseconds milliseconds: Double, windowOnScreen: Bool, libraryShown: Bool) {
+            guard isWatching else { return }
+            launch.frameCommitted(
+                afterMilliseconds: milliseconds, windowOnScreen: windowOnScreen, libraryShown: libraryShown)
+            if launch.isComplete { isWatching = false }
+        }
+
+        /// The first key is about to go out: whatever is missing by now stays missing, so a window
+        /// that was covered at launch adds no work to the tries.
+        mutating func probeStartsPressing() { isWatching = false }
+    }
+
     struct Report: Codable, Equatable {
         /// `CFBundleShortVersionString` of the build that was measured.
         let appVersion: String

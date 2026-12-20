@@ -209,6 +209,30 @@ final class InteractionLatencyTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(InteractionLatency.Report.self, from: old).launch)
     }
 
+    /// The probe is ready once the model has the library, which can be before the frame that shows
+    /// it (#1236). That frame still counts for the launch: frames count until the probe presses its
+    /// first key, and after that nothing moves. Stopping at "ready" would leave the library's time
+    /// out of the report.
+    func testTheLibrarysFrameAfterTheProbeIsReadyStillCounts() {
+        var watch = InteractionLatency.LaunchWatch()
+        watch.frameCommitted(afterMilliseconds: 840, windowOnScreen: true, libraryShown: false)
+        // The model has the library now and the probe is ready; the frame showing it comes next.
+        XCTAssertTrue(watch.isWatching)
+        watch.frameCommitted(afterMilliseconds: 1_120, windowOnScreen: true, libraryShown: true)
+        XCTAssertEqual(watch.launch.firstWindowMilliseconds, 840)
+        XCTAssertEqual(watch.launch.libraryMilliseconds, 1_120)
+        XCTAssertFalse(watch.isWatching, "both times are in")
+
+        // A window covered at launch: nothing counts once the probe starts pressing keys.
+        var covered = InteractionLatency.LaunchWatch()
+        covered.frameCommitted(afterMilliseconds: 900, windowOnScreen: false, libraryShown: true)
+        covered.probeStartsPressing()
+        covered.frameCommitted(afterMilliseconds: 9_000, windowOnScreen: true, libraryShown: true)
+        XCTAssertFalse(covered.isWatching)
+        XCTAssertNil(covered.launch.firstWindowMilliseconds)
+        XCTAssertNil(covered.launch.libraryMilliseconds)
+    }
+
     /// The scrubber on #1185's full run: 8 of 8 tries with "key window none", because a test
     /// run's window on the same Mac had the keyboard. Reported as a setup failure with its own
     /// words, never as a slow interaction (#1195).

@@ -82,9 +82,8 @@ final class InteractionLatencyProbe {
     /// which neither the probe nor its frame observer run, so the menu ends its try itself.
     private var menuOpenedAt: CFTimeInterval?
 
-    /// The launch's times so far (#1236), and the observer that takes them until both are in or
-    /// the probe starts pressing keys.
-    private var launch = InteractionLatency.Launch()
+    /// The launch's times so far (#1236), and the observer that takes them while they count.
+    private var launchWatch = InteractionLatency.LaunchWatch()
     private var launchObserver: CFRunLoopObserver?
 
     private init(
@@ -1397,13 +1396,12 @@ final class InteractionLatencyProbe {
             await waitUntil(timeout: 5) { _ in NSApp.isActive }
             // The launch script places the window and the library finishes loading its artwork.
             try? await Task.sleep(for: .seconds(6))  // try?: only cancelled when the app quits
-            // Not at `ready`: that's the model's state, and the frame that first shows the library
-            // can still be to come. Six seconds later it has been committed.
-            stopWatchingLaunch()
             let only = Set(
                 (ProcessInfo.processInfo.environment[Self.onlyEnvironmentKey] ?? "")
                     .split(separator: ",").map { String($0) }
             )
+            launchWatch.probeStartsPressing()
+            stopWatchingLaunch()
             for step in Self.steps where (only.isEmpty || only.contains(step.id)) && step.available(self) {
                 reportProgress(step.id)
                 measurements += await measure(step, frameMilliseconds: frame)
@@ -1420,7 +1418,7 @@ final class InteractionLatencyProbe {
             frameMilliseconds: frame,
             measurements: measurements,
             setupFailure: setupFailure,
-            launch: launch
+            launch: launchWatch.launch
         )
         do {
             let encoder = JSONEncoder()
@@ -1711,20 +1709,19 @@ final class InteractionLatencyProbe {
                 } else {
                     libraryShown = false
                 }
-                self.launch.frameCommitted(
+                self.launchWatch.frameCommitted(
                     afterMilliseconds: Date().timeIntervalSince(startedAt) * 1000 + frame,
                     windowOnScreen: window.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false,
                     libraryShown: libraryShown
                 )
-                if self.launch.isComplete { self.stopWatchingLaunch() }
+                if !self.launchWatch.isWatching { self.stopWatchingLaunch() }
             }
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
         launchObserver = observer
     }
 
-    /// Ends the launch's observer: once both times are in, or before the first try (after the
-    /// probe's settling time), so a window that was covered at launch adds no work to the tries.
+    /// Ends the launch's observer once ``InteractionLatency/LaunchWatch`` says frames no longer count.
     private func stopWatchingLaunch() {
         guard let launchObserver else { return }
         CFRunLoopObserverInvalidate(launchObserver)
