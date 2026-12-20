@@ -82,9 +82,8 @@ final class InteractionLatencyProbe {
     /// which neither the probe nor its frame observer run, so the menu ends its try itself.
     private var menuOpenedAt: CFTimeInterval?
 
-    /// The launch's times so far (#1236), and the observer that takes them while they count.
-    private var launchWatch = InteractionLatency.LaunchWatch()
-    private var launchObserver: CFRunLoopObserver?
+    /// Takes the launch's times (#1236) while they count.
+    private var launchObserver: InteractionLatency.LaunchObserver?
 
     private init(
         reportURL: URL,
@@ -1392,8 +1391,7 @@ final class InteractionLatencyProbe {
                 (ProcessInfo.processInfo.environment[Self.onlyEnvironmentKey] ?? "")
                     .split(separator: ",").map { String($0) }
             )
-            launchWatch.probeStartsPressing()
-            stopWatchingLaunch()
+            launchObserver?.probeStartsPressing()
             for step in Self.steps where (only.isEmpty || only.contains(step.id)) && step.available(self) {
                 reportProgress(step.id)
                 measurements += await measure(step, frameMilliseconds: frame)
@@ -1408,7 +1406,7 @@ final class InteractionLatencyProbe {
             frameMilliseconds: frame,
             measurements: measurements,
             setupFailure: setupFailure,
-            launch: launchWatch.launch
+            launch: launchObserver?.watch.launch ?? InteractionLatency.Launch()
         )
         do {
             let encoder = JSONEncoder()
@@ -1774,15 +1772,11 @@ final class InteractionLatencyProbe {
     private func watchLaunch() {
         guard let startedAt = InteractionLatency.Launch.processStartDate() else { return }
         let frame = 1000.0 / Double(max(NSScreen.main?.maximumFramesPerSecond ?? 60, 1))
-        let observer = CFRunLoopObserverCreateWithHandler(
-            kCFAllocatorDefault,
-            CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue,
-            true,
-            2_000_001
-        ) { [weak self] _, _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
+        launchObserver = InteractionLatency.LaunchObserver(
+            elapsed: { Date().timeIntervalSince(startedAt) * 1000 + frame },
+            shown: { [weak self] in
                 // The main window by #1230's rule: Settings showing first isn't the launch.
+                guard let self else { return (false, false) }
                 let window = self.window
                 let libraryShown: Bool
                 if let browser = self.browser, case .loaded = browser.playlistState {
@@ -1790,23 +1784,9 @@ final class InteractionLatencyProbe {
                 } else {
                     libraryShown = false
                 }
-                self.launchWatch.frameCommitted(
-                    afterMilliseconds: Date().timeIntervalSince(startedAt) * 1000 + frame,
-                    windowOnScreen: window.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false,
-                    libraryShown: libraryShown
-                )
-                if !self.launchWatch.isWatching { self.stopWatchingLaunch() }
+                return (window.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false, libraryShown)
             }
-        }
-        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
-        launchObserver = observer
-    }
-
-    /// Ends the launch's observer once ``InteractionLatency/LaunchWatch`` says frames no longer count.
-    private func stopWatchingLaunch() {
-        guard let launchObserver else { return }
-        CFRunLoopObserverInvalidate(launchObserver)
-        self.launchObserver = nil
+        )
     }
 
     /// Core Animation commits the frame in an observer at order 2000000 before the run loop

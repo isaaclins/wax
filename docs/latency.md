@@ -632,13 +632,14 @@ the look from #1236: two colors (hue 0.05 at reach 0.8, hue 0.9 at reach 0.6), t
 grain 0.45. Release build of 0.8.268, Mac mini M4, 60 Hz, 2026-12-19, other agents' work on the same
 Mac (load 2-37 in the runs below; runs taken during a spike to 80-160 are left out).
 
-**Launch**, in ms after the process started. Nine launches each way on a quieter Mac, then ten pairs
+**Launch**, in ms after the process started. Eight launches each way on a quieter Mac (left out: two
+that waited behind a system prompt, 30 s and 310 s, and one during a load spike), then ten pairs
 right after each other (one with the look, one without, in alternating order) while the Mac was
 busier, which made every launch slower:
 
 | | First window, Wax look | First window, my look | Library, Wax look | Library, my look |
 |---|---|---|---|---|
-| Quieter Mac, 9 each (median, range) | 878 (814-1063) | 922 (825-1017) | 1174 (1087-1504) | 1261 (1117-1377) |
+| Quieter Mac, 8 each (median, range) | 859 (814-967) | 909 (825-1017) | 1155 (1087-1504) | 1225 (1117-1377) |
 | Busier Mac, 10 pairs (median, range) | 1078 (973-1660) | 1154 (818-1718) | 1739 (1283-2374) | 1736 (1221-2320) |
 
 Within a pair the look was 342 ms faster to 128 ms slower to the first window and 609 ms faster to
@@ -647,7 +648,7 @@ look. The differences between the medians are run-to-run noise: launching costs 
 look. That fits what the look does at launch: some color math and the grain's 128-point tile.
 
 **Every interaction**, median and checked time in ms over three full runs each way (a range where
-they differ). Nothing is slower with the look beyond the noise between runs: for every interaction
+they differ; a fourth run with the Wax look fell into the load spike and is left out). Nothing is slower with the look beyond the noise between runs: for every interaction
 the ranges with and without it overlap, or the look's are lower (`playback.toggle.mediaKey`,
 `player.volumeKey`). The closest call is `menu.pinAfterClick`, checked 40-55 with the Wax look and
 50-61 with mine, while its medians overlap (38-43 and 40-48). It went over 50 ms in

@@ -198,6 +198,51 @@ enum InteractionLatency {
         mutating func probeStartsPressing() { isWatching = false }
     }
 
+    /// Takes the launch's frames from the main run loop (#1236), right after Core Animation commits
+    /// each one. It stops itself, and only when ``LaunchWatch`` says frames no longer count: both
+    /// times are in, or the probe presses its first key. The probe being ready is not the end: the
+    /// model can have the library a frame before the window shows it.
+    @MainActor
+    final class LaunchObserver {
+        private(set) var watch = LaunchWatch()
+        private var observer: CFRunLoopObserver?
+
+        /// `elapsed` gives the milliseconds since the process started, one refresh included;
+        /// `shown` what the frame just committed shows.
+        init(elapsed: @escaping () -> Double, shown: @escaping () -> (windowOnScreen: Bool, libraryShown: Bool)) {
+            // Core Animation commits at order 2000000 before the run loop sleeps; this runs after it.
+            let observer = CFRunLoopObserverCreateWithHandler(
+                kCFAllocatorDefault,
+                CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue,
+                true,
+                2_000_001
+            ) { [weak self] _, _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let frame = shown()
+                    self.watch.frameCommitted(
+                        afterMilliseconds: elapsed(), windowOnScreen: frame.windowOnScreen,
+                        libraryShown: frame.libraryShown)
+                    if !self.watch.isWatching { self.stop() }
+                }
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+            self.observer = observer
+        }
+
+        /// The first key is about to go out: see ``LaunchWatch/probeStartsPressing()``.
+        func probeStartsPressing() {
+            watch.probeStartsPressing()
+            stop()
+        }
+
+        private func stop() {
+            guard let observer else { return }
+            CFRunLoopObserverInvalidate(observer)
+            self.observer = nil
+        }
+    }
+
     struct Report: Codable, Equatable {
         /// `CFBundleShortVersionString` of the build that was measured.
         let appVersion: String
