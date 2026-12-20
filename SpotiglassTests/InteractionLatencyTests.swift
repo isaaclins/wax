@@ -220,6 +220,117 @@ final class InteractionLatencyTests: XCTestCase {
         XCTAssertTrue(lines[2].contains("1 never showed: not shown after 3 s (palette closed)"))
     }
 
+    /// The launch is timed from the process starting (#1236): the first frame with the window on
+    /// screen, then the first that also has the library. Frames before the window is on screen, or a
+    /// library loaded while no window shows it, don't count; later frames never move a time.
+    func testLaunchTimesTakeTheFirstFrameThatShowsEach() throws {
+        var launch = InteractionLatency.Launch()
+        launch.frameCommitted(afterMilliseconds: 180, windowOnScreen: false, libraryShown: true)
+        XCTAssertNil(launch.firstWindowMilliseconds)
+        XCTAssertNil(launch.libraryMilliseconds)
+        launch.frameCommitted(afterMilliseconds: 420, windowOnScreen: true, libraryShown: false)
+        launch.frameCommitted(afterMilliseconds: 437, windowOnScreen: true, libraryShown: false)
+        XCTAssertEqual(launch.firstWindowMilliseconds, 420)
+        XCTAssertFalse(launch.isComplete)
+        launch.frameCommitted(afterMilliseconds: 960, windowOnScreen: true, libraryShown: true)
+        launch.frameCommitted(afterMilliseconds: 977, windowOnScreen: true, libraryShown: true)
+        XCTAssertEqual(launch.libraryMilliseconds, 960)
+        XCTAssertEqual(launch.firstWindowMilliseconds, 420)
+        XCTAssertTrue(launch.isComplete)
+
+        // This test process started before the test ran, and not hours ago.
+        let started = try XCTUnwrap(InteractionLatency.Launch.processStartDate())
+        XCTAssertLessThan(started, Date())
+        XCTAssertLessThan(Date().timeIntervalSince(started), 3600)
+
+        let report = InteractionLatency.Report(
+            appVersion: "0.8.268", configuration: "Release", frameMilliseconds: 16.7,
+            measurements: [Measurement(id: "a", title: "a", milliseconds: [20, 21, 22], timedOut: 0)],
+            setupFailure: nil, launch: launch
+        )
+        XCTAssertEqual(
+            report.summaryLines()[1], "launch: first window 420.0 ms, library 960.0 ms after the process started")
+        XCTAssertTrue(report.passes)
+        XCTAssertEqual(
+            try JSONDecoder().decode(InteractionLatency.Report.self, from: JSONEncoder().encode(report)), report)
+        // A report written before the launch was timed still reads.
+        let old = Data(
+            #"{"appVersion":"0.8.260","configuration":"Release","frameMilliseconds":16.7,"measurements":[]}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(InteractionLatency.Report.self, from: old).launch)
+    }
+
+    /// The probe is ready once the model has the library, which can be before the frame that shows
+    /// it (#1236). That frame still counts for the launch: frames count until the probe presses its
+    /// first key, and after that nothing moves. Stopping at "ready" would leave the library's time
+    /// out of the report.
+    func testTheLibrarysFrameAfterTheProbeIsReadyStillCounts() {
+        var watch = InteractionLatency.LaunchWatch()
+        watch.frameCommitted(afterMilliseconds: 840, windowOnScreen: true, libraryShown: false)
+        // The model has the library now and the probe is ready; the frame showing it comes next.
+        XCTAssertTrue(watch.isWatching)
+        watch.frameCommitted(afterMilliseconds: 1_120, windowOnScreen: true, libraryShown: true)
+        XCTAssertEqual(watch.launch.firstWindowMilliseconds, 840)
+        XCTAssertEqual(watch.launch.libraryMilliseconds, 1_120)
+        XCTAssertFalse(watch.isWatching, "both times are in")
+
+        // A window covered at launch: nothing counts once the probe starts pressing keys.
+        var covered = InteractionLatency.LaunchWatch()
+        covered.frameCommitted(afterMilliseconds: 900, windowOnScreen: false, libraryShown: true)
+        covered.probeStartsPressing()
+        covered.frameCommitted(afterMilliseconds: 9_000, windowOnScreen: true, libraryShown: true)
+        XCTAssertFalse(covered.isWatching)
+        XCTAssertNil(covered.launch.firstWindowMilliseconds)
+        XCTAssertNil(covered.launch.libraryMilliseconds)
+    }
+
+    /// The same through the probe's observer on the main run loop (#1236): nothing about the probe
+    /// being ready stops it, so the library's frame after "ready" counts; with both times in it
+    /// looks at no frame again, and once the probe presses its first key nothing counts.
+    @MainActor
+    func testTheLaunchObserverCountsTheLibrarysFrameAfterReadyThenStopsLooking() {
+        var now = 0.0
+        var frame = (windowOnScreen: true, libraryShown: false)
+        var looks = 0
+        let observer = InteractionLatency.LaunchObserver(
+            elapsed: { now },
+            shown: {
+                looks += 1
+                return frame
+            })
+        now = 840
+        Self.runTheMainRunLoopOnce()
+        XCTAssertEqual(observer.watch.launch.firstWindowMilliseconds, 840)
+        XCTAssertNil(observer.watch.launch.libraryMilliseconds)
+        XCTAssertTrue(observer.watch.isWatching)
+        // The model has the library and the probe is ready; the frame showing it comes next.
+        now = 1_120
+        frame.libraryShown = true
+        Self.runTheMainRunLoopOnce()
+        XCTAssertEqual(observer.watch.launch.firstWindowMilliseconds, 840)
+        XCTAssertEqual(observer.watch.launch.libraryMilliseconds, 1_120)
+        let looksWithBothTimes = looks
+        Self.runTheMainRunLoopOnce()
+        XCTAssertEqual(looks, looksWithBothTimes, "both times are in: the observer is gone")
+
+        // A window covered at launch: once the probe presses its first key, nothing counts.
+        frame = (windowOnScreen: false, libraryShown: true)
+        let covered = InteractionLatency.LaunchObserver(elapsed: { now }, shown: { frame })
+        Self.runTheMainRunLoopOnce()
+        covered.probeStartsPressing()
+        frame.windowOnScreen = true
+        now = 9_000
+        Self.runTheMainRunLoopOnce()
+        XCTAssertNil(covered.watch.launch.firstWindowMilliseconds)
+        XCTAssertNil(covered.watch.launch.libraryMilliseconds)
+        XCTAssertFalse(covered.watch.isWatching)
+    }
+
+    /// Lets the main run loop go to sleep and wake once, which is where frames are committed.
+    @MainActor
+    private static func runTheMainRunLoopOnce() {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    }
+
     /// The scrubber on #1185's full run: 8 of 8 tries with "key window none", because a test
     /// run's window on the same Mac had the keyboard. Reported as a setup failure with its own
     /// words, never as a slow interaction (#1195).

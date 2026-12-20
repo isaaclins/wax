@@ -150,6 +150,99 @@ enum InteractionLatency {
         }
     }
 
+    /// How long the launch took on a run (#1236): from the process starting to the first frame that
+    /// showed the main window, and to the first frame with the library's playlists in it, one display
+    /// refresh included as for every time. Reported, not held to a budget.
+    struct Launch: Codable, Equatable {
+        var firstWindowMilliseconds: Double?
+        var libraryMilliseconds: Double?
+
+        var isComplete: Bool { firstWindowMilliseconds != nil && libraryMilliseconds != nil }
+
+        /// A frame was committed `milliseconds` after the process started. The library counts only
+        /// in a frame that shows the window too: a library loaded behind no window isn't on screen.
+        mutating func frameCommitted(afterMilliseconds milliseconds: Double, windowOnScreen: Bool, libraryShown: Bool) {
+            guard windowOnScreen else { return }
+            if firstWindowMilliseconds == nil { firstWindowMilliseconds = milliseconds }
+            if libraryMilliseconds == nil, libraryShown { libraryMilliseconds = milliseconds }
+        }
+
+        /// When this process started, from the kernel: earlier than anything the app itself can see.
+        static func processStartDate() -> Date? {
+            var info = kinfo_proc()
+            var size = MemoryLayout<kinfo_proc>.stride
+            var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+            guard sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
+            let started = info.kp_proc.p_un.__p_starttime
+            return Date(timeIntervalSince1970: Double(started.tv_sec) + Double(started.tv_usec) / 1_000_000)
+        }
+    }
+
+    /// Which frames count for ``Launch`` (#1236): every committed frame until both times are in, or
+    /// until the probe starts pressing keys. The probe being ready doesn't end it: ready is the
+    /// model's state (the library loaded), and the frame that first shows the library can still be
+    /// to come.
+    struct LaunchWatch {
+        private(set) var launch = Launch()
+        private(set) var isWatching = true
+
+        mutating func frameCommitted(afterMilliseconds milliseconds: Double, windowOnScreen: Bool, libraryShown: Bool) {
+            guard isWatching else { return }
+            launch.frameCommitted(
+                afterMilliseconds: milliseconds, windowOnScreen: windowOnScreen, libraryShown: libraryShown)
+            if launch.isComplete { isWatching = false }
+        }
+
+        /// The first key is about to go out: whatever is missing by now stays missing, so a window
+        /// that was covered at launch adds no work to the tries.
+        mutating func probeStartsPressing() { isWatching = false }
+    }
+
+    /// Takes the launch's frames from the main run loop (#1236), right after Core Animation commits
+    /// each one. It stops itself, and only when ``LaunchWatch`` says frames no longer count: both
+    /// times are in, or the probe presses its first key. The probe being ready is not the end: the
+    /// model can have the library a frame before the window shows it.
+    @MainActor
+    final class LaunchObserver {
+        private(set) var watch = LaunchWatch()
+        private var observer: CFRunLoopObserver?
+
+        /// `elapsed` gives the milliseconds since the process started, one refresh included;
+        /// `shown` what the frame just committed shows.
+        init(elapsed: @escaping () -> Double, shown: @escaping () -> (windowOnScreen: Bool, libraryShown: Bool)) {
+            // Core Animation commits at order 2000000 before the run loop sleeps; this runs after it.
+            let observer = CFRunLoopObserverCreateWithHandler(
+                kCFAllocatorDefault,
+                CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue,
+                true,
+                2_000_001
+            ) { [weak self] _, _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let frame = shown()
+                    self.watch.frameCommitted(
+                        afterMilliseconds: elapsed(), windowOnScreen: frame.windowOnScreen,
+                        libraryShown: frame.libraryShown)
+                    if !self.watch.isWatching { self.stop() }
+                }
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+            self.observer = observer
+        }
+
+        /// The first key is about to go out: see ``LaunchWatch/probeStartsPressing()``.
+        func probeStartsPressing() {
+            watch.probeStartsPressing()
+            stop()
+        }
+
+        private func stop() {
+            guard let observer else { return }
+            CFRunLoopObserverInvalidate(observer)
+            self.observer = nil
+        }
+    }
+
     struct Report: Codable, Equatable {
         /// `CFBundleShortVersionString` of the build that was measured.
         let appVersion: String
@@ -162,6 +255,8 @@ enum InteractionLatency {
         /// Set when the probe couldn't start measuring at all (no window, the library never
         /// loaded), so a broken setup fails instead of passing with nothing measured.
         let setupFailure: String?
+        /// How long the launch took (#1236); missing in reports from before it was measured.
+        var launch: Launch?
 
         var passes: Bool {
             setupFailure == nil && !measurements.isEmpty && measurements.allSatisfy(\.isWithinBudget)
@@ -182,6 +277,12 @@ enum InteractionLatency {
                         : onlySetupProblems ? "a check couldn't run: the app had no key window" : "over budget")
             ]
             if let setupFailure { lines.append("setup failed: \(setupFailure)") }
+            if let launch {
+                let shown = { (value: Double?) in value.map { "\(Self.format($0)) ms" } ?? "never" }
+                lines.append(
+                    "launch: first window \(shown(launch.firstWindowMilliseconds)), "
+                        + "library \(shown(launch.libraryMilliseconds)) after the process started")
+            }
             for m in measurements {
                 let verdict = m.setupProblem != nil ? "SETUP" : m.isWithinBudget ? "ok  " : "SLOW"
                 let tries = m.milliseconds.map { Self.format($0) }.joined(separator: " ")

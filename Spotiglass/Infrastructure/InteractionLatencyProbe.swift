@@ -43,6 +43,8 @@ final class InteractionLatencyProbe {
             serviceStore: serviceStore
         )
         running = probe
+        // Now, not in run(): the window's first frame can come before that task starts.
+        probe.watchLaunch()
         Task { await probe.run() }
     }
 
@@ -79,6 +81,9 @@ final class InteractionLatencyProbe {
     /// When the current try's menu started showing. A menu runs its own loop while it's open, in
     /// which neither the probe nor its frame observer run, so the menu ends its try itself.
     private var menuOpenedAt: CFTimeInterval?
+
+    /// Takes the launch's times (#1236) while they count.
+    private var launchObserver: InteractionLatency.LaunchObserver?
 
     private init(
         reportURL: URL,
@@ -1386,6 +1391,7 @@ final class InteractionLatencyProbe {
                 (ProcessInfo.processInfo.environment[Self.onlyEnvironmentKey] ?? "")
                     .split(separator: ",").map { String($0) }
             )
+            launchObserver?.probeStartsPressing()
             for step in Self.steps where (only.isEmpty || only.contains(step.id)) && step.available(self) {
                 reportProgress(step.id)
                 measurements += await measure(step, frameMilliseconds: frame)
@@ -1399,7 +1405,8 @@ final class InteractionLatencyProbe {
             configuration: configuration,
             frameMilliseconds: frame,
             measurements: measurements,
-            setupFailure: setupFailure
+            setupFailure: setupFailure,
+            launch: launchObserver?.watch.launch ?? InteractionLatency.Launch()
         )
         do {
             let encoder = JSONEncoder()
@@ -1757,6 +1764,29 @@ final class InteractionLatencyProbe {
         // The run loop keeps them for the rest of the app's life, which ends with the probe.
         CFRunLoopAddObserver(CFRunLoopGetMain(), falling, .commonModes)
         CFRunLoopAddObserver(CFRunLoopGetMain(), waking, .commonModes)
+    }
+
+    /// Times the launch (#1236): from the process starting to the first frame committed with the main
+    /// window on screen, and to the first with the library's playlists loaded, one refresh added as for
+    /// every interaction. The probe starts when the window's root view appears, before its first frame.
+    private func watchLaunch() {
+        guard let startedAt = InteractionLatency.Launch.processStartDate() else { return }
+        let frame = 1000.0 / Double(max(NSScreen.main?.maximumFramesPerSecond ?? 60, 1))
+        launchObserver = InteractionLatency.LaunchObserver(
+            elapsed: { Date().timeIntervalSince(startedAt) * 1000 + frame },
+            shown: { [weak self] in
+                // The main window by #1230's rule: Settings showing first isn't the launch.
+                guard let self else { return (false, false) }
+                let window = self.window
+                let libraryShown: Bool
+                if let browser = self.browser, case .loaded = browser.playlistState {
+                    libraryShown = true
+                } else {
+                    libraryShown = false
+                }
+                return (window.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false, libraryShown)
+            }
+        )
     }
 
     /// Core Animation commits the frame in an observer at order 2000000 before the run loop
