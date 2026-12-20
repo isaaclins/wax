@@ -1580,8 +1580,14 @@ final class MockCloudLibrary: AppleMusicCloudLibrary, @unchecked Sendable {
     var ratingError: Error?
 
     var addError: Error?
+    /// Runs once at the start of the next `addToLibrary`, for what happens meanwhile.
+    var whileAdding: (() async -> Void)?
 
     func addToLibrary(songCatalogIDs: [String], albumCatalogIDs: [String]) async throws {
+        if let step = whileAdding {
+            whileAdding = nil
+            await step()
+        }
         if let addError { throw addError }
         calls.append(
             "addToLibrary(songs:\(songCatalogIDs.joined(separator: ",")) albums:\(albumCatalogIDs.joined(separator: ",")))"
@@ -3438,6 +3444,54 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "1830"))
         let statuses = try await editor.albumStatuses(ids: ["1830"])
         XCTAssertEqual(statuses, [false])
+    }
+
+    /// The same failed add after the removal waited more than 12 hours, with this Mac's library
+    /// listing the album and its song: the songs stay out of Liked Songs and their marks.
+    func testAFailedAddAfterALongWaitKeepsTheSongsRemoved() async throws {
+        final class Clock: @unchecked Sendable { var now = Date() }
+        let clock = Clock()
+        pending = AppleMusicPendingLibraryEdits(now: { clock.now })
+        editor = AppleMusicLibraryEditor(
+            lookup: lookup, cloud: cloud, musicApp: musicApp, pending: pending,
+            songReferences: AppleMusicSongReferenceRegistry())
+        lookup.catalogAlbumTracksByID["1830"] = [AppleMusicLibraryEditorTests.track(id: "31", name: "STORM")]
+        try await editor.saveAlbums(ids: ["1830"])
+        musicApp.error = AppleMusicLibraryEditError.notInMusicYet
+        try await editor.removeAlbums(ids: ["1830"])
+        clock.now += 13 * 60 * 60
+        lookup.albumsByID["1830"] = AppleMusicAlbumReference(
+            itemID: "1830", catalogID: "1830", isInLibrary: true, librarySongs: [])
+        cloud.addError = AppleMusicLibraryEditError.requestFailed
+
+        await assertThrowsEditError(.requestFailed) {
+            try await self.editor.saveAlbums(ids: ["1830"])
+        }
+
+        let listed = AppleMusicLibraryEditorTests.track(id: "31", name: "STORM")
+        XCTAssertEqual(pending.applied(toLibrarySongs: [(listed, Set(["31"]))], isComplete: true).map(\.id), [])
+        XCTAssertTrue(pending.isRemoved(["31"]))
+        let statuses = try await editor.albumStatuses(ids: ["1830"])
+        XCTAssertEqual(statuses, [false])
+    }
+
+    /// Music signs out while the add is on its way, and the add fails: the old account's removal
+    /// is never put back into the next account's edits.
+    func testAFailedAddDoesNotBringARemovalIntoAnotherAccount() async throws {
+        lookup.catalogAlbumTracksByID["1830"] = [AppleMusicLibraryEditorTests.track(id: "31", name: "STORM")]
+        try await editor.saveAlbums(ids: ["1830"])
+        musicApp.error = AppleMusicLibraryEditError.notInMusicYet
+        try await editor.removeAlbums(ids: ["1830"])
+        let pending = try XCTUnwrap(self.pending)
+        cloud.whileAdding = { pending.forgetAccount() }
+        cloud.addError = AppleMusicLibraryEditError.requestFailed
+
+        await assertThrowsEditError(.requestFailed) {
+            try await self.editor.saveAlbums(ids: ["1830"])
+        }
+
+        XCTAssertFalse(editor.albumRemovalIsWaitingForMusic(id: "1830"))
+        XCTAssertFalse(pending.isRemovedAlbum("1830"))
     }
 
     /// An album with no songs on this Mac that wasn't added from here (Sync Library off, not

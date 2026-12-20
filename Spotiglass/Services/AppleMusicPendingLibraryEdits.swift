@@ -296,6 +296,9 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     /// The waiting album whose songs Music is removing right now, and the saves of it that wait
     /// for that to end.
     private var albumRemovalInFlight: String?
+    /// Counts the times every edit was forgotten (a sign-out, another account), so a cancelled
+    /// album removal is never put back into the next account's edits.
+    private var forgottenAccounts = 0
     private var waitingForAlbumRemoval: [CheckedContinuation<Void, Never>] = []
     /// Catalog albums saved moments ago whose songs could not be read yet, with when the save
     /// went out and the songs removed from the library since: the next Liked Songs read tries
@@ -387,6 +390,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         albumsAwaitingRemoval = [:]
         // Made in that account: the next one must never have them carried out in its library.
         defaults?.removeObject(forKey: Self.albumRemovalsDefaultsKey)
+        forgottenAccounts += 1
         albumsAwaitingSongs = [:]
         removalsWhileAlbumsAwait = []
         createdPlaylists = []
@@ -569,15 +573,15 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
 
     /// Ends the album's waiting removal before the album is saved again. A removal of it Music is
     /// carrying out right now finishes first, so it can't take out what the save adds. Returns the
-    /// removal that was waiting, to put back with ``recordAlbumAwaitingRemoval(_:)`` if the save
+    /// removal that was waiting, to put back with ``restoreCancelledAlbumRemoval(_:)`` if the save
     /// fails.
-    func cancelAlbumRemoval(_ id: String) async -> AlbumAwaitingRemoval? {
+    func cancelAlbumRemoval(_ id: String) async -> CancelledAlbumRemoval? {
         while true {
-            let outcome: (waited: Bool, removal: AlbumAwaitingRemoval?) = locked {
+            let outcome: (waited: Bool, removal: CancelledAlbumRemoval?) = locked {
                 guard albumRemovalInFlight != id else { return (true, nil) }
                 guard let removal = albumsAwaitingRemoval.removeValue(forKey: id) else { return (false, nil) }
                 storeAlbumRemovals()
-                return (false, removal)
+                return (false, CancelledAlbumRemoval(removal: removal, forgottenAccounts: forgottenAccounts))
             }
             if !outcome.waited { return outcome.removal }
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -588,6 +592,25 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
                 }
                 if !waits { continuation.resume() }
             }
+        }
+    }
+
+    /// The save that cancelled the removal failed: the album stays removed, with its songs, and
+    /// its removal waits for Music again. Not when the account's edits were forgotten meanwhile:
+    /// the removal belongs to that account.
+    func restoreCancelledAlbumRemoval(_ cancelled: CancelledAlbumRemoval) {
+        locked {
+            let removal = cancelled.removal
+            guard cancelled.forgottenAccounts == forgottenAccounts, albumsAwaitingRemoval[removal.albumID] == nil
+            else { return }
+            albumsAwaitingRemoval[removal.albumID] = removal
+            savedAlbums[removal.albumID] = nil
+            savedAlbumRequests[removal.albumID] = nil
+            removedAlbums[removal.albumID] = now()
+            trim(&removedAlbums)
+            for keys in removal.keys { removedSongs[keys] = now() }
+            trim(&removedSongs)
+            storeAlbumRemovals()
         }
     }
 
@@ -1643,6 +1666,13 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         guard !albumsAwaitingRemoval.isEmpty else { return [] }
         return Set(albumsAwaitingRemoval.values.flatMap(\.keys))
     }
+}
+
+/// An album removal a save ended, with the account it belongs to (#1269).
+struct CancelledAlbumRemoval {
+    let removal: AlbumAwaitingRemoval
+    /// ``AppleMusicPendingLibraryEdits`` forgot this many accounts' edits when it was cancelled.
+    fileprivate let forgottenAccounts: Int
 }
 
 /// The album removals waiting for Music, kept on disk with the account they were made in.
