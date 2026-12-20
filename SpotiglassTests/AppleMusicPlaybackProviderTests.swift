@@ -2848,7 +2848,8 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
     /// The session runs on a clock that never moves, so its reads every 2 s/8 s/20 s stay armed
     /// and never fire: only MusicKit's change notice can bring the change on screen. No
     /// stopwatch either: on a busy Mac it timed the test's own scheduling, not the app (#1258).
-    /// The 50 ms budget for the key is the latency probe's (`scripts/latency-test.sh`).
+    /// The 50 ms budget for this path belongs in the latency probe, in a Release build; the probe
+    /// doesn't time Apple Music's change notice yet (#1259).
     func testTheMediaKeyShowsThroughTheChangeNoticeWithoutWaitingForTheNextRead() async throws {
         let player = ScriptedAppleMusicPlayer()
         let provider = AppleMusicPlaybackProvider(player: player)
