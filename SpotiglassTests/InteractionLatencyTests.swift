@@ -139,6 +139,25 @@ final class InteractionLatencyTests: XCTestCase {
         XCTAssertEqual(behindAnotherApp.progressLine, "the launch (ready)")
     }
 
+    /// #1230: the scene learns its window only once it becomes key, and a launch behind another
+    /// app never made it key, so the probe saw no window at all. A main window that isn't key
+    /// counts; a window that isn't a main window (Settings, the pop-out) doesn't.
+    @MainActor
+    func testTheProbeFindsAMainWindowThatNeverBecameKey() {
+        let settings = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        let main = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        settings.isReleasedWhenClosed = false
+        main.isReleasedWhenClosed = false
+        XCTAssertNil(InteractionLatencyProbe.probeWindow(scene: nil, windows: [settings, main]))
+        SpotiglassMainWindows.add(main)
+        XCTAssertFalse(main.isKeyWindow)
+        XCTAssertTrue(InteractionLatencyProbe.probeWindow(scene: nil, windows: [settings, main]) === main)
+        let sceneWindow = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        sceneWindow.isReleasedWhenClosed = false
+        XCTAssertTrue(
+            InteractionLatencyProbe.probeWindow(scene: sceneWindow, windows: [settings, main]) === sceneWindow)
+    }
+
     func testALaunchThatNeverGotReadyNamesWhatItWaitedFor() {
         let stuck = InteractionLatency.LaunchState(
             windowShown: false, windowIsKey: false, appIsActive: false, appInFront: "Xcode",

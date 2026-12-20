@@ -101,8 +101,12 @@ final class InteractionLatencyProbe {
     private var browser: PlaylistBrowserViewModel? { scene.existingBrowserViewModel(for: .spotify) }
     /// The scene's window. The scene learns it only once it becomes key (#436); until then it is
     /// the main window on screen, so a run launched behind another app still finds it (#1230).
-    private var window: NSWindow? { scene.window ?? Self.shownMainWindow }
-    private static var shownMainWindow: NSWindow? { NSApp.windows.first { SpotiglassMainWindows.contains($0) } }
+    private var window: NSWindow? { Self.probeWindow(scene: scene.window, windows: NSApp.windows) }
+
+    /// The scene's window, else the first of the app's windows that is a main window, key or not.
+    static func probeWindow(scene: NSWindow?, windows: [NSWindow]) -> NSWindow? {
+        scene ?? windows.first { SpotiglassMainWindows.contains($0) }
+    }
 
     private var isPlaying: Bool {
         if case .playing = playback.connectionState { return true }
