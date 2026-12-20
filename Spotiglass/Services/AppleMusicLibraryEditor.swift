@@ -323,8 +323,9 @@ struct AppleMusicLibraryEditor: Sendable {
             references[index].musicAppMatch != nil && pending.savedSong(matching: references[index].matchKeys) != nil
         }
         let failed = left.left.subtracting(waits)
-        for reference in references.indices.filter({ !failed.contains($0) }).map({ references[$0] }) {
-            pending.recordRemovedSong(reference.matchKeys)
+        for index in references.indices where !failed.contains(index) {
+            let reference = references[index]
+            pending.recordRemovedSong(reference.matchKeys, awaitingMusic: waits.contains(index))
             rememberLibraryState(of: reference, isInLibrary: false)
             try? await rate(reference, nil)
         }

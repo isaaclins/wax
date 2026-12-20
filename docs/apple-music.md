@@ -171,7 +171,9 @@ memory only, at most 500 per kind and 12 hours) until the library shows them.
 it has, and one it can't find stops none of the others. A song Wax saved moments ago (on its own
 or with its album) that Music on this Mac doesn't have yet leaves Liked Songs at once and waits
 for Music ([`AppleMusicWaitingRemovals`](../Spotiglass/Services/AppleMusicWaitingRemovals.swift)):
-Wax asks Music again every 15 seconds and removes it as soon as Music has it. If Music still
+Wax asks Music again every 15 seconds and removes it as soon as Music has it. A Liked Songs
+read in the meantime doesn't end that removal (the library on this Mac doesn't list the song
+yet either); saving the song again does. If Music still
 doesn't have it after 10 minutes, the song stays in the library, comes back in Liked Songs, and
 a message says how many songs that was. The wait lives in memory only, so a song still waiting
 when Wax quits stays in the library. Songs that can't be removed for another reason (Music has

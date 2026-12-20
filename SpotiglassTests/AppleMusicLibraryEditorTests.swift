@@ -280,6 +280,36 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         XCTAssertTrue(pending.isRemoved([justAddedIDs[1]]))
     }
 
+    /// The reload right after the removal doesn't list the two songs (the library on this Mac
+    /// doesn't have them yet either). That must not end their removal: a read that lists them
+    /// once Music has them keeps them out of Liked Songs, and Music is still asked to remove them.
+    func testAReadWhileSongsWaitForMusicKeepsThemRemoved() async throws {
+        try await setUpTheReportedSelection()
+        try await editor.removeSongs(ids: selection)
+        let armed = await waitClock.waitForSleepers(1)
+        XCTAssertTrue(armed, "the removal waits for Music")
+
+        XCTAssertEqual(pending.applied(toLibrarySongs: [], isComplete: true).map(\.id), [], "the reload")
+        let storm = justAddedIDs.enumerated().map { index, id in
+            (
+                track: Self.track(id: "i.storm\(index)", name: "STORM", artist: "Artist", album: "STORM - Single"),
+                keys: Set([id, "i.storm\(index)"])
+            )
+        }
+        XCTAssertEqual(
+            pending.applied(toLibrarySongs: storm, isComplete: true).map(\.id), [],
+            "the library lists them before the next look at Music")
+        XCTAssertTrue(pending.isRemoved([justAddedIDs[0]]))
+        XCTAssertTrue(pending.isRemoved([justAddedIDs[1]]))
+
+        musicApp.hasSong = { _ in true }
+        let removed = expectation(description: "Music removes the two songs")
+        musicApp.onRemovePresent = { _ in removed.fulfill() }
+        waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
+        await fulfillment(of: [removed], timeout: 10)
+        XCTAssertEqual(musicApp.matches.last?.map(Self.name), ["STORM I", "STORM II"])
+    }
+
     /// Music never gets them: after `maxWait` they stay in the library, their rows come back,
     /// and the browser hears how many.
     func testSongsMusicNeverGetsComeBackAndTheBrowserIsTold() async throws {

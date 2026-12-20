@@ -62,7 +62,8 @@ actor AppleMusicWaitingRemovals {
     }
 
     private func askMusic(musicApp: any MusicAppLibraryControlling, pending: AppleMusicPendingLibraryEdits) async {
-        // Liked again since: the removal no longer stands.
+        // Liked again since (or the account was forgotten): the removal no longer stands. A read
+        // doesn't end these removals while they wait (`recordRemovedSong(_:awaitingMusic:)`).
         waiting.removeAll { !pending.isRemoved($0.song.keys) }
         let asked = waiting
         guard !asked.isEmpty else { return }
@@ -81,6 +82,9 @@ actor AppleMusicWaitingRemovals {
         let done = Set(asked.indices.filter { !left.left.contains($0) }.map { asked[$0].id })
         let ended = done.union(gaveUp.map { asked[$0].id })
         waiting.removeAll { ended.contains($0.id) }
+        for index in asked.indices where done.contains(asked[index].id) {
+            pending.musicRemovedSong(asked[index].song.keys)
+        }
         if !done.isEmpty {
             SpotiglassLog.info(.browsing, "Music had \(done.count) removed songs now and removed them")
         }

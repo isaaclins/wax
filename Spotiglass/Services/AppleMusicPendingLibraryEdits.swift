@@ -275,6 +275,11 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
 
     private var savedSongs: [SavedSong] = []
     private var removedSongs: [Set<String>: Date] = [:]
+    /// Removals of songs Music on this Mac doesn't have yet (`AppleMusicWaitingRemovals`, #1270).
+    /// The library here doesn't list such a song either, so a read that leaves it out doesn't
+    /// mean the removal reached it: these end only when Music removed the song, the song is saved
+    /// again, or the wait gives up.
+    private var removalsAwaitingMusic: Set<Set<String>> = []
     private var savedAlbums: [String: Date] = [:]
     private var removedAlbums: [String: Date] = [:]
     /// Catalog albums saved moments ago whose songs could not be read yet, with when the save
@@ -359,6 +364,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     private func forgetEverything() {
         savedSongs = []
         removedSongs = [:]
+        removalsAwaitingMusic = []
         savedAlbums = [:]
         removedAlbums = [:]
         albumsAwaitingSongs = [:]
@@ -397,6 +403,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         locked {
             let keys = reference.matchKeys.union(track.map { [$0.id, Self.metadataKey($0)] } ?? [])
             removedSongs = removedSongs.filter { $0.key.isDisjoint(with: keys) }
+            removalsAwaitingMusic = removalsAwaitingMusic.filter { $0.isDisjoint(with: keys) }
             savedSongs.removeAll { !$0.keys.isDisjoint(with: keys) }
             savedSongs.insert(SavedSong(track: track, keys: keys, at: now(), requestedAt: requestedAt), at: 0)
             savedSongs = Array(savedSongs.prefix(Self.maxEntries))
@@ -404,12 +411,16 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     }
 
     /// A song removed from the library: Music also takes it out of every playlist, so pending
-    /// playlist edits leave it out too.
-    func recordRemovedSong(_ keys: Set<String>) {
+    /// playlist edits leave it out too. `awaitingMusic`: Music on this Mac doesn't have the song
+    /// yet, so reads don't end the removal until ``musicRemovedSong(_:)`` (#1270).
+    func recordRemovedSong(_ keys: Set<String>, awaitingMusic: Bool = false) {
         locked {
             savedSongs.removeAll { !$0.keys.isDisjoint(with: keys) }
             removedSongs[keys] = now()
             trim(&removedSongs)
+            if awaitingMusic {
+                removalsAwaitingMusic.insert(keys)
+            }
             // Kept once for the albums still waiting for their songs: a read that no longer lists
             // the song ends the removal, and an album's songs read later must not bring it back.
             if !albumsAwaitingSongs.isEmpty {
@@ -442,7 +453,16 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     }
 
     func forgetRemovedSong(_ keys: Set<String>) {
-        locked { removedSongs = removedSongs.filter { $0.key.isDisjoint(with: keys) } }
+        locked {
+            removedSongs = removedSongs.filter { $0.key.isDisjoint(with: keys) }
+            removalsAwaitingMusic = removalsAwaitingMusic.filter { $0.isDisjoint(with: keys) }
+        }
+    }
+
+    /// A removal that waited for Music went through: from now on a read that leaves the song out
+    /// ends it, like any other.
+    func musicRemovedSong(_ keys: Set<String>) {
+        locked { removalsAwaitingMusic.remove(keys) }
     }
 
     func recordSavedAlbum(_ id: String) {
@@ -905,7 +925,9 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             let shownKeys = songs.reduce(into: Set<String>()) { $0.formUnion($1.keys) }
             savedSongs.removeAll { !$0.keys.isDisjoint(with: shownKeys) }
             if isComplete {
-                removedSongs = removedSongs.filter { !$0.key.isDisjoint(with: shownKeys) }
+                removedSongs = removedSongs.filter {
+                    !$0.key.isDisjoint(with: shownKeys) || removalsAwaitingMusic.contains($0.key)
+                }
             }
             let kept = songs.filter { song in
                 !removedSongs.keys.contains { !$0.isDisjoint(with: song.keys) }
@@ -1432,6 +1454,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         let cutoff = now().addingTimeInterval(-Self.maxAge)
         savedSongs.removeAll { $0.at < cutoff }
         removedSongs = removedSongs.filter { $0.value >= cutoff }
+        removalsAwaitingMusic = removalsAwaitingMusic.filter { removedSongs[$0] != nil }
         savedAlbums = savedAlbums.filter { $0.value >= cutoff }
         removedAlbums = removedAlbums.filter { $0.value >= cutoff }
         albumsAwaitingSongs = albumsAwaitingSongs.filter { $0.value.at >= cutoff }
