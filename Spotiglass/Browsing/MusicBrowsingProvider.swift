@@ -27,9 +27,10 @@ struct MusicLibraryEdits: OptionSet {
     static let deletePlaylist = MusicLibraryEdits(rawValue: 1 << 1)
     /// "Add Album to Library" / "Remove Album from Library" on an album.
     static let saveAlbums = MusicLibraryEdits(rawValue: 1 << 2)
-    /// Removing a song from Liked Songs or an album from the library deletes it from the library,
-    /// which also takes it out of every playlist on every device (Apple Music), so the browser
-    /// asks first. Spotify's unlike only leaves Liked Songs and goes through at once.
+    /// Removing an album from the library deletes its songs from the library, which also takes
+    /// them out of every playlist on every device (Apple Music), so the browser asks first.
+    /// Spotify's removal only leaves the library and goes through at once. An unlike never asks:
+    /// in both services it only leaves Liked Songs (#1268).
     static let confirmLibraryRemoval = MusicLibraryEdits(rawValue: 1 << 3)
     /// Dragging rows to a new spot in a playlist the user may edit (#543).
     static let reorderPlaylistTracks = MusicLibraryEdits(rawValue: 1 << 4)

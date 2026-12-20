@@ -61,11 +61,11 @@ protocol AppleMusicContentSource: Sendable {
     /// catalog has none with that ID.
     func catalogPlaylist(id: String) async throws -> Playlist?
     /// The songs MusicKit lists as the user's library, most recently added first. Songs that are
-    /// only in a playlist come with them (#401); `isInLibrary` tells them apart.
+    /// only in a playlist come with them (#401).
     func librarySongs(limit: Int, offset: Int) async throws -> [Song]
-    /// Whether a song from `librarySongs` is really in the library: only a library song has the
-    /// date it was added. Separate because MusicKit can't decode that date from JSON.
-    func isInLibrary(_ song: Song) -> Bool
+    /// The Apple Music API for the user's iCloud Music Library, which the provider's editor uses
+    /// for edits and for Favourite Songs, which is Liked Songs (#1268).
+    var cloudLibrary: any AppleMusicCloudLibrary { get }
     func recentlyPlayedSongs(limit: Int) async throws -> [Song]
     /// Playlists from the user's personal recommendations, in Apple's order.
     func recommendedPlaylists() async throws -> [Playlist]
@@ -215,6 +215,8 @@ struct MusicKitContentSource: AppleMusicContentSource {
         AppleMusicLibraryEditor.isCloudPlaylistID(id) || Int64(id) != nil
     }
 
+    var cloudLibrary: any AppleMusicCloudLibrary { MusicDataRequestCloudLibrary() }
+
     func librarySongs(limit: Int, offset: Int) async throws -> [Song] {
         try await Self.logged("library songs read (offset \(offset))") { () async throws -> [Song] in
             var request = MusicLibraryRequest<Song>()
@@ -223,10 +225,6 @@ struct MusicKitContentSource: AppleMusicContentSource {
             request.sort(by: \.libraryAddedDate, ascending: false)
             return Array(try await request.response().items)
         }
-    }
-
-    func isInLibrary(_ song: Song) -> Bool {
-        song.libraryAddedDate != nil
     }
 
     func recentlyPlayedSongs(limit: Int) async throws -> [Song] {

@@ -166,13 +166,6 @@ struct AppleMusicAlbumReference: Equatable, Sendable {
     var librarySongs: [AppleMusicSongReference]
 }
 
-/// A catalog album's songs, mapped for display.
-struct CatalogAlbumTracks: Equatable {
-    let albumID: String
-    /// `nil` when the catalog has the album but its songs couldn't be read (#923).
-    let tracks: [MusicTrack]?
-}
-
 /// A library playlist with what the two routes need to find it.
 struct AppleMusicPlaylistReference: Equatable, Sendable {
     let name: String
@@ -188,11 +181,6 @@ protocol AppleMusicLibraryLookup: Sendable {
     func songs(ids: [String]) async throws -> [AppleMusicSongReference]
     /// Catalog songs mapped for display, for showing a just-saved song before the library has it.
     func catalogTracks(ids: [String]) async throws -> [MusicTrack]
-    /// The songs of catalog albums, mapped for display and by album, for showing a just-saved
-    /// album's songs in Liked Songs before the library has them. Albums the catalog doesn't
-    /// have are left out; an album whose songs alone couldn't be read has `nil` tracks, so one
-    /// album doesn't fail the others.
-    func catalogAlbumTracks(albumIDs: [String]) async throws -> [CatalogAlbumTracks]
     func albums(ids: [String]) async throws -> [AppleMusicAlbumReference]
     /// The library playlist with this ID, or `nil`.
     func playlist(id: String) async throws -> AppleMusicPlaylistReference?
@@ -239,8 +227,46 @@ struct AppleMusicLibraryEditor: Sendable {
 
     // MARK: - Songs (Liked Songs)
 
-    /// Liked Songs in Apple Music mode are the songs in the library, so a like saves the song to
-    /// the library and loves it, the way the Music app's Favorite does.
+    /// How many songs of a read-only playlist are checked for being loved to tell Favourite
+    /// Songs from Apple's mixes (#1268).
+    static let favouritesSample = 20
+
+    /// Liked Songs in Apple Music mode are the user's Favourite Songs: the songs they loved, which
+    /// is what the Music app's Favorite does and what Liked Songs is on Spotify (#1268). Songs that
+    /// are only in the library, such as the songs of a saved album, aren't liked.
+    ///
+    /// Apple gives Favourite Songs no marker of its own: its name is in the account's language and
+    /// it shares "can't edit" with Apple's mixes (Apple Developer Forums). So it is the read-only
+    /// playlist whose songs are all loved, checked on its first ``favouritesSample`` songs; the
+    /// one found is remembered for the account. With no such playlist nobody liked anything yet,
+    /// and Liked Songs is empty.
+    func favouriteSongs() async throws -> [Song] {
+        let known = pending.lastFavouritesCloudID
+        if let known {
+            // Empty now (everything unliked, or gone): looked for again, which finds the same.
+            let songs = try await cloud.playlistTracks(cloudPlaylistID: known)
+            if !songs.isEmpty, try await areAllLoved(songs.prefix(Self.favouritesSample)) { return songs }
+            pending.recordFavouritesCloudID(nil)
+        }
+        for cloudID in try await cloud.readOnlyPlaylistIDs() where cloudID != known {
+            let songs = try await cloud.playlistTracks(cloudPlaylistID: cloudID)
+            // An empty one can't be told apart; Liked Songs is empty either way until a like.
+            guard !songs.isEmpty else { continue }
+            guard try await areAllLoved(songs.prefix(Self.favouritesSample)) else { continue }
+            pending.recordFavouritesCloudID(cloudID)
+            return songs
+        }
+        return []
+    }
+
+    private func areAllLoved(_ songs: ArraySlice<Song>) async throws -> Bool {
+        let ids = songs.map(\.id.rawValue)
+        let loved = try await cloud.lovedSongIDs(libraryIDs: ids, catalogIDs: [])
+        return Set(ids).isSubset(of: loved)
+    }
+
+    /// A like loves the song, and saves it to the library first when it isn't there, the way the
+    /// Music app's Favorite does.
     /// `shownTracks`: the rows the songs were listed as, keyed by their IDs. One stands in for its
     /// song in Liked Songs when the song's catalog details can't be read (#596).
     func saveSongs(ids: [String], shownTracks: [MusicTrack] = []) async throws {
@@ -251,64 +277,64 @@ struct AppleMusicLibraryEditor: Sendable {
         }
         var references: [AppleMusicSongReference] = []
         for reference in try await lookup.songs(ids: ids) {
-            references.append(needsSave(reference) ? try await withLibraryIDs(reference) : reference)
+            // The love names the song by its catalog or cloud library ID, which a playlist row
+            // listed under its persistent ID doesn't carry (#401).
+            references.append(try await withLibraryIDs(reference))
         }
         let toAdd = references.filter(needsSave)
-        let catalogIDs = toAdd.compactMap(\.catalogID)
-        guard !references.isEmpty, references.allSatisfy({ !needsSave($0) || $0.catalogID != nil }) else {
+        guard !references.isEmpty, toAdd.allSatisfy({ $0.catalogID != nil }),
+            references.allSatisfy({ $0.catalogID != nil || $0.cloudLibraryID != nil })
+        else {
             throw AppleMusicLibraryEditError.notEditable
         }
-        if !catalogIDs.isEmpty {
-            let requestedAt = Date()
-            try await cloud.addToLibrary(songCatalogIDs: catalogIDs, albumCatalogIDs: [])
-            // The save went through; a failed lookup of the songs' details must not leave their
-            // rows out of Liked Songs, so the row the song was listed as stands in (#596).
-            let tracks: [MusicTrack]
-            do {
-                tracks = try await lookup.catalogTracks(ids: catalogIDs)
-            } catch {
-                SpotiglassLog.error(
-                    .browsing,
-                    "Saved \(catalogIDs.count) songs but their catalog lookup failed; showing the rows as listed — \(SpotiglassLog.describe(error))"
-                )
-                tracks = []
-            }
-            let tracksByID = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            for reference in toAdd {
-                pending.recordSavedSong(
-                    reference.catalogID.flatMap { tracksByID[$0] }
-                        ?? reference.shownTrack
-                        ?? shownTracks.first { $0.id == reference.itemID },
-                    reference: reference,
-                    requestedAt: requestedAt
-                )
-            }
+        let requestedAt = Date()
+        if !toAdd.isEmpty {
+            try await cloud.addToLibrary(songCatalogIDs: toAdd.compactMap(\.catalogID), albumCatalogIDs: [])
+        }
+        // A failed lookup of the songs' details must not leave their rows out of Liked Songs, so
+        // the row the song was listed as stands in (#596).
+        let catalogIDs = references.compactMap(\.catalogID)
+        let tracks: [MusicTrack]
+        do {
+            tracks = try await lookup.catalogTracks(ids: catalogIDs)
+        } catch {
+            SpotiglassLog.error(
+                .browsing,
+                "Liked \(catalogIDs.count) songs but their catalog lookup failed; showing the rows as listed — \(SpotiglassLog.describe(error))"
+            )
+            tracks = []
+        }
+        let tracksByID = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let track: (AppleMusicSongReference) -> MusicTrack? = { reference in
+            reference.catalogID.flatMap { tracksByID[$0] }
+                ?? reference.shownTrack
+                ?? shownTracks.first { $0.id == reference.itemID }
+        }
+        for reference in toAdd {
+            pending.recordSavedSong(track(reference), reference: reference, requestedAt: requestedAt)
         }
         for reference in references {
             pending.forgetRemovedSong(reference.matchKeys)
             rememberLibraryState(of: reference, isInLibrary: true)
-            // The love rating is a nicety on top of the save; a failed rating does not undo it.
-            try? await rate(reference, .love)
+            try await rate(reference, .love)
+            pending.recordLovedSong(track(reference), keys: reference.matchKeys)
         }
     }
 
-    /// Removes songs from the library through the Music app and clears the love a like gave them.
+    /// An unlike clears the love. The song stays in the library and in its playlists, the way
+    /// taking Favorite off a song does in the Music app.
     func removeSongs(ids: [String]) async throws {
         var references: [AppleMusicSongReference] = []
-        for reference in try await lookup.songs(ids: ids).map(withPendingDetails) {
-            // A row listed only under its persistent ID (a song liked from a playlist moments
-            // ago) needs its catalog ID to clear the love and to end the like everywhere (#401).
-            references.append((try? await withLibraryIDs(reference)) ?? reference)
+        for reference in try await lookup.songs(ids: ids) {
+            // A row listed only under its persistent ID needs its catalog ID for the love (#401).
+            references.append(try await withLibraryIDs(reference))
         }
-        let matches = references.compactMap(\.musicAppMatch)
-        guard matches.count == references.count, !matches.isEmpty else {
-            throw AppleMusicLibraryEditError.notInMusicYet
+        guard !references.isEmpty, references.allSatisfy({ $0.catalogID != nil || $0.cloudLibraryID != nil }) else {
+            throw AppleMusicLibraryEditError.notEditable
         }
-        try await musicApp.removeFromLibrary(matches)
         for reference in references {
-            pending.recordRemovedSong(reference.matchKeys)
-            rememberLibraryState(of: reference, isInLibrary: false)
-            try? await rate(reference, nil)
+            try await rate(reference, nil)
+            pending.recordUnlovedSong(reference.matchKeys)
         }
     }
 
@@ -323,26 +349,36 @@ struct AppleMusicLibraryEditor: Sendable {
         }
     }
 
-    /// Whether each song is in the library, counting edits the library has not caught up with.
+    /// Whether each song is liked, counting likes and unlikes Favourite Songs doesn't show yet.
+    /// What the last read of Favourite Songs listed answers without asking; the rest asks Apple
+    /// Music for the songs' ratings.
     func songStatuses(ids: [String]) async throws -> [Bool] {
-        let references = try await lookup.songs(ids: ids)
+        var references: [AppleMusicSongReference] = []
+        for reference in try await lookup.songs(ids: ids) {
+            guard pending.isLoved(reference.matchKeys) == nil else {
+                references.append(reference)
+                continue
+            }
+            // try?: without its other IDs the song is asked about by the ones it has.
+            references.append((try? await withLibraryIDs(reference)) ?? reference)
+        }
+        let unknown = references.filter { pending.isLoved($0.matchKeys) == nil }
+        let loved =
+            unknown.isEmpty
+            ? []
+            : try await cloud.lovedSongIDs(
+                libraryIDs: unknown.filter { $0.catalogID == nil }.compactMap(\.cloudLibraryID),
+                catalogIDs: unknown.compactMap(\.catalogID)
+            )
         return references.map { reference in
-            if pending.isRemoved(reference.matchKeys) { return false }
-            return reference.isInLibrary || pending.isSaved(reference.matchKeys)
+            pending.isLoved(reference.matchKeys) ?? !reference.matchKeys.isDisjoint(with: loved)
         }
     }
 
-    /// What is known about a song without reading the library: what the playlist or album read
-    /// found for its row (a song can be in a playlist without being in the library, #401), else a
-    /// song listed under a cloud library ID (`i.…`) is in the library, unless Spotiglass changed
-    /// it moments ago. `nil` for a catalog ID or a persistent ID no read remembers (a row of a
-    /// very long playlist can drop out of the registry), which only a lookup can answer.
+    /// Whether a song is liked, known without asking anyone: a like or unlike from moments ago,
+    /// or the last read of Favourite Songs. `nil` before that read, which only a lookup answers.
     func knownSongStatus(id: String) -> Bool? {
-        let keys = songReferences.reference(for: id)?.matchKeys ?? [id]
-        if pending.isRemoved(keys) { return false }
-        if pending.isSaved(keys) { return true }
-        if let listed = songReferences.reference(for: id) { return listed.isInLibrary }
-        return id.hasPrefix("i.") ? true : nil
+        pending.isLoved(songReferences.reference(for: id)?.matchKeys ?? [id])
     }
 
     // MARK: - Albums
@@ -352,75 +388,12 @@ struct AppleMusicLibraryEditor: Sendable {
         let catalogIDs = references.filter { !$0.isInLibrary || pending.isRemovedAlbum($0.itemID) }
             .compactMap(\.catalogID)
         if !catalogIDs.isEmpty {
-            let requestedAt = Date()
             try await cloud.addToLibrary(songCatalogIDs: [], albumCatalogIDs: catalogIDs)
-            // Liked Songs are the library: the album's songs show there at once, in album order
-            // (each pending save goes on top). When they can't be read now, the next Liked Songs
-            // read tries again (#760).
-            do {
-                let albums = try await lookup.catalogAlbumTracks(albumIDs: catalogIDs)
-                showInLikedSongs(albums.flatMap { $0.tracks ?? [] }, requestedAt: requestedAt)
-                for album in albums where album.tracks == nil {
-                    pending.recordAlbumAwaitingSongs(catalogID: album.albumID, requestedAt: requestedAt)
-                }
-            } catch {
-                SpotiglassLog.error(
-                    .browsing,
-                    "Saved album's songs could not be read; Liked Songs tries again — \(SpotiglassLog.describe(error))"
-                )
-                for catalogID in catalogIDs {
-                    pending.recordAlbumAwaitingSongs(catalogID: catalogID, requestedAt: requestedAt)
-                }
-            }
         } else if references.contains(where: { !$0.isInLibrary }) {
             throw AppleMusicLibraryEditError.notEditable
         }
         for reference in references {
             pending.recordSavedAlbum(reference.itemID)
-        }
-    }
-
-    /// Reads the songs of albums saved moments ago whose songs couldn't be read then, and shows
-    /// them in Liked Songs (#760). Up to 500 albums can wait, so they are read in batches the
-    /// catalog accepts, one request per batch (#923). A batch whose read fails again leaves its
-    /// albums for the next one, and so does an album whose songs alone couldn't be read; an
-    /// album a batch that was read leaves out has nothing to show and stops waiting.
-    func showSongsOfSavedAlbums() async {
-        let lookup = lookup
-        let batches = MusicKitLibraryLookup.batches(pending.albumIDsAwaitingSongs.sorted())
-        await withTaskGroup(of: (batch: [String], albums: [CatalogAlbumTracks]?).self) { group in
-            for batch in batches {
-                // try?: a failed read stays pending and the next Liked Songs read tries again.
-                group.addTask { (batch, try? await lookup.catalogAlbumTracks(albumIDs: batch)) }
-            }
-            for await (batch, albums) in group {
-                guard let albums else { continue }
-                let tracksByAlbum = Dictionary(albums.map { ($0.albumID, $0.tracks) }, uniquingKeysWith: { $0 ?? $1 })
-                for catalogID in batch {
-                    switch tracksByAlbum[catalogID] {
-                    case .some(.some(let tracks)):
-                        guard let waiting = pending.takeAlbumAwaitingSongs(catalogID: catalogID) else { continue }
-                        showInLikedSongs(tracks, requestedAt: waiting.requestedAt, leavingOut: waiting.removedSince)
-                    case .some(.none):
-                        // Its songs couldn't be read: it waits for the next read.
-                        continue
-                    case .none:
-                        // The catalog doesn't have it any more: nothing to show.
-                        pending.forgetAlbumAwaitingSongs(catalogID: catalogID)
-                    }
-                }
-            }
-        }
-    }
-
-    /// `removed`: keys of songs removed from the library since the album was saved, which stay
-    /// out. A removal from before the save doesn't count: saving the album adds them back.
-    private func showInLikedSongs(_ tracks: [MusicTrack], requestedAt: Date, leavingOut removed: [Set<String>] = []) {
-        for track in tracks.reversed() {
-            let reference = AppleMusicSongReference(itemID: track.id, catalogID: track.id, isInLibrary: false)
-            if removed.contains(where: { !$0.isDisjoint(with: reference.matchKeys) }) { continue }
-            pending.recordSavedSong(track, reference: reference, requestedAt: requestedAt)
-            rememberLibraryState(of: reference, isInLibrary: true)
         }
     }
 
@@ -442,9 +415,6 @@ struct AppleMusicLibraryEditor: Sendable {
         }
         for reference in references {
             pending.recordRemovedAlbum(reference.itemID)
-            if let catalogID = reference.catalogID {
-                pending.forgetAlbumAwaitingSongs(catalogID: catalogID)
-            }
         }
     }
 

@@ -230,9 +230,9 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(api.calls.count, count * 2)
     }
 
-    /// In Apple Music's Liked Songs the removal runs after the question: Delete during it asks
-    /// nothing and sends nothing more.
-    func testDeleteWhileAConfirmedLikedSongsRemovalRunsSendsNothingMore() async throws {
+    /// Delete again in Liked Songs while the first removal still waits for the service sends
+    /// nothing more (#1066).
+    func testDeleteWhileALikedSongsRemovalRunsSendsNothingMore() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         let gate = LibraryEditsGate()
         api.removeGate = gate
@@ -241,21 +241,15 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         let removal = try XCTUnwrap(
             viewModel.deleteKeyRemoval(of: [song], onPage: SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID))
 
-        await viewModel.start(removal).value
-        let pending = try XCTUnwrap(viewModel.pendingLibraryRemoval)
-        viewModel.pendingLibraryRemoval = nil
-        let confirmed = Task { await viewModel.confirmLibraryRemoval(pending) }
+        let first = viewModel.start(removal)
         let started = await AppKitTestSupport.settle(until: { !viewModel.songRemovalsInFlight.isEmpty })
-        XCTAssertTrue(started, "the confirmed removal never started")
+        XCTAssertTrue(started, "the removal never started")
 
         await viewModel.start(removal).value
-        XCTAssertNotNil(viewModel.pendingLibraryRemoval, "Delete asks again, as the menu's Remove does")
-        let again = try XCTUnwrap(viewModel.pendingLibraryRemoval)
-        viewModel.pendingLibraryRemoval = nil
-        await viewModel.confirmLibraryRemoval(again)
         gate.open()
-        await confirmed.value
+        await first.value
 
+        XCTAssertNil(viewModel.pendingLibraryRemoval, "an unlike never asks (#1268)")
         XCTAssertEqual(api.calls.filter { $0.hasPrefix("removeSavedTracks") }, ["removeSavedTracks(699902614)"])
         XCTAssertTrue(viewModel.songRemovalsInFlight.isEmpty)
     }
@@ -291,55 +285,29 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertNil(noEdits.deleteKeyRemoval(of: songs, onPage: "-1"))
     }
 
-    /// In Liked Songs Delete is Remove from Liked Songs, with the question Apple Music asks before
-    /// taking songs out of the library, and nothing goes before it's answered.
-    func testDeleteInLikedSongsAsksBeforeRemovingFromTheLibrary() async throws {
-        let api = LibraryEditsMockAPI(edits: .all)
-        let viewModel = await makeViewModel(api)
-        let song = row("699902614", position: 1)
-        let liked = PlaylistDetailViewModel(
-            playlist: PlaylistRowViewModel(likedSongsOwnerName: "You", totalTrackCount: 1, artworkURL: nil),
-            tracks: [song])
+    /// #1268: in Liked Songs Delete and ⌘Delete are Remove from Liked Songs, and neither asks:
+    /// an unlike takes the songs only out of Liked Songs, also in Apple Music (`.all` edits).
+    func testDeleteInLikedSongsRemovesWithoutAsking() async throws {
+        for withCommand in [false, true] {
+            let api = LibraryEditsMockAPI(edits: .all)
+            let viewModel = await makeViewModel(api)
+            let song = row("699902614", position: 1)
+            let liked = PlaylistDetailViewModel(
+                playlist: PlaylistRowViewModel(likedSongsOwnerName: "You", totalTrackCount: 1, artworkURL: nil),
+                tracks: [song])
 
-        let delete = try XCTUnwrap(try listDelete(onPageOf: liked, viewModel: viewModel), "Liked Songs has no Delete")
-        delete([song.id], false)
+            let delete = try XCTUnwrap(
+                try listDelete(onPageOf: liked, viewModel: viewModel), "Liked Songs has no Delete")
+            delete([song.id], withCommand)
 
-        let happened = await AppKitTestSupport.settle(until: { viewModel.pendingLibraryRemoval != nil })
-        XCTAssertTrue(happened, "Delete in Liked Songs didn't ask first")
-        XCTAssertEqual(api.calls, [], "nothing is removed before the question is answered")
-        guard case .songs(let asked) = try XCTUnwrap(viewModel.pendingLibraryRemoval) else {
-            return XCTFail("Delete in Liked Songs asked about something else")
+            let happened = await AppKitTestSupport.settle(until: { viewModel.trackMutationToast != nil })
+            XCTAssertTrue(happened, "Delete in Liked Songs removed nothing, ⌘: \(withCommand)")
+            XCTAssertNil(viewModel.pendingLibraryRemoval, "Delete asked first, ⌘: \(withCommand)")
+            XCTAssertEqual(api.calls.filter { $0.hasPrefix("removeSavedTracks") }, ["removeSavedTracks(699902614)"])
+            XCTAssertEqual(
+                viewModel.trackMutationToast?.text,
+                SpotiglassL10n.format("playlist.mutation.removedFromLikedSongs", Int64(1)))
         }
-        XCTAssertEqual(asked.map(\.id), [song.id])
-        let pending = try XCTUnwrap(viewModel.pendingLibraryRemoval)
-        viewModel.pendingLibraryRemoval = nil
-        await viewModel.confirmLibraryRemoval(pending)
-        XCTAssertEqual(api.calls, ["removeSavedTracks(699902614)"])
-    }
-
-    // MARK: - ⌘Delete (#1092)
-
-    /// The report: in Apple Music's Liked Songs, ⌘Delete did nothing, so the question came every
-    /// time songs left the library. ⌘Delete now takes them out at once, as in the Music app, with
-    /// the same removal and message the answered question gives.
-    func testCommandDeleteInLikedSongsRemovesWithoutAsking() async throws {
-        let api = LibraryEditsMockAPI(edits: .all)
-        let viewModel = await makeViewModel(api)
-        let song = row("699902614", position: 1)
-        let liked = PlaylistDetailViewModel(
-            playlist: PlaylistRowViewModel(likedSongsOwnerName: "You", totalTrackCount: 1, artworkURL: nil),
-            tracks: [song])
-
-        let delete = try XCTUnwrap(try listDelete(onPageOf: liked, viewModel: viewModel), "Liked Songs has no Delete")
-        delete([song.id], true)
-
-        let happened = await AppKitTestSupport.settle(until: { viewModel.trackMutationToast != nil })
-        XCTAssertTrue(happened, "⌘Delete in Liked Songs removed nothing")
-        XCTAssertNil(viewModel.pendingLibraryRemoval, "⌘Delete still asked first")
-        XCTAssertEqual(api.calls.filter { $0.hasPrefix("removeSavedTracks") }, ["removeSavedTracks(699902614)"])
-        XCTAssertEqual(
-            viewModel.trackMutationToast?.text,
-            SpotiglassL10n.format("playlist.mutation.removedFromLikedSongs", Int64(1)))
     }
 
     /// In my own playlist ⌘Delete is Delete: the same single removal.
@@ -638,7 +606,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(api.calls.last, "saveTracks(102)")
         XCTAssertEqual(markedSongs(viewModel), ["Song 101", "Song 102"])
 
-        await viewModel.unfavoriteRows([try albumRow(viewModel, "Song 101")], confirmed: true)
+        await viewModel.unfavoriteRows([try albumRow(viewModel, "Song 101")])
 
         XCTAssertEqual(api.calls.last, "removeSavedTracks(101)")
         XCTAssertEqual(markedSongs(viewModel), ["Song 102"])
@@ -660,7 +628,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         let liking = Task { await hub.toggle(key) }
         await settle { hub.isLiked(key) == true }
         let row = try albumRow(viewModel, "Song 102")
-        let removing = Task { await viewModel.unfavoriteRows([row], confirmed: true) }
+        let removing = Task { await viewModel.unfavoriteRows([row]) }
         await settle { hub.isLiked(key) == false }
         gate.open()
         await liking.value
@@ -1042,24 +1010,14 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
 
     // MARK: - Removing from the library asks first
 
-    /// In Apple Music, Liked Songs are the library, and a song deleted from the library leaves
-    /// every playlist on every device. The unlike must not run before the user confirms.
-    func testUnlikeAsksFirstWhenRemovingEmptiesPlaylists() async throws {
+    /// #1268: in Apple Music an unlike only takes the love off, so the songs stay in the library
+    /// and in every playlist: it goes out at once, without the question an album removal asks.
+    func testUnlikeGoesOutWithoutAsking() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         let viewModel = await makeViewModel(api)
-        let song = row("699902614", position: 1)
 
-        await viewModel.unfavoriteRows([song])
-        XCTAssertEqual(api.calls, [], "nothing is removed before the confirmation")
-        guard case .songs(let rows) = try XCTUnwrap(viewModel.pendingLibraryRemoval) else {
-            return XCTFail("expected the songs confirmation")
-        }
-        XCTAssertEqual(rows.map(\.id), [song.id])
+        await viewModel.unfavoriteRows([row("699902614", position: 1)])
 
-        // As in the app: the alert's dismissal clears the pending removal before the button's task runs.
-        let removal = try XCTUnwrap(viewModel.pendingLibraryRemoval)
-        viewModel.pendingLibraryRemoval = nil
-        await viewModel.confirmLibraryRemoval(removal)
         XCTAssertNil(viewModel.pendingLibraryRemoval)
         XCTAssertEqual(api.calls, ["removeSavedTracks(699902614)"])
         XCTAssertEqual(viewModel.savedTrackState(for: "699902614"), false)
@@ -1080,20 +1038,10 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         ]
         try cache.saveTracks(kept, playlistID: "pl1", snapshotID: "applemusic", cachedAt: Date())
 
-        await viewModel.unfavoriteRows([row("699902614", position: 1)], confirmed: true)
+        await viewModel.unfavoriteRows([row("699902614", position: 1)])
 
         XCTAssertEqual(api.calls, ["removeSavedTracks(699902614)"])
         XCTAssertNil(try cache.loadTracksIgnoringAge(playlistID: "pl1", snapshotID: "applemusic"))
-    }
-
-    func testCancelledUnlikeRemovesNothing() async {
-        let api = LibraryEditsMockAPI(edits: .all)
-        let viewModel = await makeViewModel(api)
-
-        await viewModel.unfavoriteRows([row("699902614", position: 1)])
-        viewModel.pendingLibraryRemoval = nil
-
-        XCTAssertEqual(api.calls, [])
     }
 
     func testAlbumRemovalAsksFirstAndSavingDoesNot() async throws {
@@ -1137,8 +1085,8 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertNil(viewModel.savedTrackState(for: "11"), "loads again from the library")
     }
 
-    /// The reverse: removing an album's songs from Liked Songs changes the album's state, so the
-    /// album menu loads it again instead of offering a removal that can't work.
+    /// The reverse: unliking an album's songs may change the album's state (a service that keeps
+    /// Liked Songs in the library), so the album menu loads it again instead of guessing.
     func testASongEditForgetsTheCachedAlbumStates() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         api.albumSaved = true
@@ -1147,9 +1095,6 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .remove)
 
         await viewModel.unfavoriteRows([row("11", position: 1)])
-        let removal = try XCTUnwrap(viewModel.pendingLibraryRemoval)
-        viewModel.pendingLibraryRemoval = nil
-        await viewModel.confirmLibraryRemoval(removal)
 
         XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .unavailable)
         api.albumSaved = false
@@ -1175,7 +1120,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(viewModel.playlistState.currentValue?.last?.trackCount, 10)
 
         api.trackCounts = ["-1": 9]
-        await viewModel.unfavoriteRows([row("699902614", position: 1)], confirmed: true)
+        await viewModel.unfavoriteRows([row("699902614", position: 1)])
         XCTAssertEqual(
             viewModel.playlistState.currentValue?.last?.trackCount, 10, "the row keeps its count while it is counted")
         await viewModel.playlistTrackCountTask?.value
@@ -1469,7 +1414,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(viewModel.savedTrackState(for: "1441154439"), true)
 
         api.knownStatuses = ["-1192152853020385209": false, "-30": true]
-        await viewModel.unfavoriteRows([row("1441154439", position: 1)], confirmed: true)
+        await viewModel.unfavoriteRows([row("1441154439", position: 1)])
 
         XCTAssertEqual(viewModel.savedTrackState(for: "-1192152853020385209"), false)
         XCTAssertEqual(viewModel.savedTrackStates["-30"], true, "an answer the provider agrees with stays")

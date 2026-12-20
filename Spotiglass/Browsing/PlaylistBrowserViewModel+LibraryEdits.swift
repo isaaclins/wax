@@ -2,8 +2,6 @@ import Foundation
 
 /// A removal from the library that waits for the user's confirmation.
 enum PendingLibraryRemoval {
-    /// Rows to take out of Liked Songs.
-    case songs([TrackRowViewModel])
     case album(id: String, name: String)
 }
 
@@ -151,16 +149,15 @@ extension PlaylistBrowserViewModel {
 
     /// Runs a Delete key removal as the songs' menu runs its Remove, started from the key itself:
     /// songs leaving a playlist are off the list before this returns (#1121). The task is the rest
-    /// of it. `withoutAsking` is ⌘Delete: songs leave Liked Songs without the question, as in the
-    /// Music app (#1092). Playlists don't ask either way.
+    /// of it.
     @discardableResult
-    func start(_ removal: TrackDeleteKeyRemoval, withoutAsking: Bool = false) -> Task<Void, Never> {
+    func start(_ removal: TrackDeleteKeyRemoval) -> Task<Void, Never> {
         switch removal {
         case .fromPlaylist(let rows, let playlistID):
             startRemovingRowsFromPlaylist(
                 rows, playlistID: playlistID, playlistName: playlistsByID[playlistID]?.name ?? "")
         case .fromLikedSongs(let rows):
-            Task { await self.unfavoriteRows(rows, confirmed: withoutAsking) }
+            Task { await self.unfavoriteRows(rows) }
         }
     }
 
@@ -383,7 +380,7 @@ extension PlaylistBrowserViewModel {
         return nil
     }
 
-    /// Whether ``start(_:withoutAsking:)`` takes the songs off the open page before it returns:
+    /// Whether ``start(_:)`` takes the songs off the open page before it returns:
     /// a removal from a playlist that isn't refused, of rows the page shows. The list hides them
     /// a frame ahead of the page's change by itself (#1127), and only for a removal that makes it:
     /// Liked Songs asks first or waits for the service, and a refused one shows a message.
@@ -1018,8 +1015,6 @@ extension PlaylistBrowserViewModel {
     func confirmLibraryRemoval(_ removal: PendingLibraryRemoval) async {
         pendingLibraryRemoval = nil
         switch removal {
-        case .songs(let rows):
-            await unfavoriteRows(rows, confirmed: true)
         case .album(let id, let name):
             await toggleAlbumInLibrary(albumID: id, albumName: name, confirmed: true)
         }

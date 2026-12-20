@@ -277,16 +277,15 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     private var removedSongs: [Set<String>: Date] = [:]
     private var savedAlbums: [String: Date] = [:]
     private var removedAlbums: [String: Date] = [:]
-    /// Catalog albums saved moments ago whose songs could not be read yet, with when the save
-    /// went out and the songs removed from the library since: the next Liked Songs read tries
-    /// again (#760).
-    private var albumsAwaitingSongs: [String: AlbumAwaitingSongs] = [:]
-    /// Songs removed from the library while albums wait for their songs, numbered in order and
-    /// kept once for all of them: each album takes the ones from after its save (#923). Only
-    /// the ones a waiting album still needs are kept, at most `maxEntries`.
-    private var removalsWhileAlbumsAwait: [(number: Int, keys: Set<String>)] = []
-    /// The number the next removal gets.
-    private var nextRemovalNumber = 0
+    /// Songs liked moments ago that Favourite Songs, which is Liked Songs in Apple Music mode,
+    /// may not list yet (#1268).
+    private var lovedSongs: [SavedSong] = []
+    /// Songs unliked moments ago that Favourite Songs may still list.
+    private var unlovedSongs: [Set<String>: Date] = [:]
+    /// Every key of the songs the last read of Favourite Songs listed; `nil` before the first.
+    private var favouriteKeys: Set<String>?
+    /// The cloud library ID (`p.…`) Favourite Songs was found under.
+    private var favouritesCloudID: String?
     private var createdPlaylists: [(summary: MusicPlaylistSummary, existingIDsWithSameName: Set<String>, at: Date)] = []
     /// The playlists (ID and name as sent) the last library read listed, for a create whose own
     /// read fails: those are the playlists it knows were there (#596).
@@ -361,8 +360,10 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         removedSongs = [:]
         savedAlbums = [:]
         removedAlbums = [:]
-        albumsAwaitingSongs = [:]
-        removalsWhileAlbumsAwait = []
+        lovedSongs = []
+        unlovedSongs = [:]
+        favouriteKeys = nil
+        favouritesCloudID = nil
         createdPlaylists = []
         lastListedPlaylists = nil
         forgottenListings += 1
@@ -410,15 +411,6 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             savedSongs.removeAll { !$0.keys.isDisjoint(with: keys) }
             removedSongs[keys] = now()
             trim(&removedSongs)
-            // Kept once for the albums still waiting for their songs: a read that no longer lists
-            // the song ends the removal, and an album's songs read later must not bring it back.
-            if !albumsAwaitingSongs.isEmpty {
-                removalsWhileAlbumsAwait.append((nextRemovalNumber, keys))
-                nextRemovalNumber += 1
-                if removalsWhileAlbumsAwait.count > Self.maxEntries {
-                    removalsWhileAlbumsAwait.removeFirst(removalsWhileAlbumsAwait.count - Self.maxEntries)
-                }
-            }
             // A playlist with no record: the last read that lists the song knows where it was.
             for (id, var read) in lastReads {
                 for index in read.ids.indices
@@ -453,68 +445,53 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         }
     }
 
-    /// A saved album whose songs could not be read: they go into Liked Songs once a later read
-    /// finds them (#760).
-    func recordAlbumAwaitingSongs(catalogID: String, requestedAt: Date) {
-        locked {
-            albumsAwaitingSongs[catalogID] = AlbumAwaitingSongs(
-                requestedAt: requestedAt, at: now(), firstRemoval: nextRemovalNumber
-            )
-            if albumsAwaitingSongs.count > Self.maxEntries {
-                for (key, _) in albumsAwaitingSongs.sorted(by: { $0.value.at < $1.value.at })
-                    .prefix(albumsAwaitingSongs.count - Self.maxEntries)
-                {
-                    albumsAwaitingSongs[key] = nil
-                }
-                dropRemovalsNoAlbumAwaits()
-            }
-        }
-    }
-
-    /// The catalog IDs of the saved albums whose songs are still to be read.
-    var albumIDsAwaitingSongs: [String] {
-        locked {
-            expire()
-            return Array(albumsAwaitingSongs.keys)
-        }
-    }
-
-    /// Ends the wait for the album's songs, which were just read: when its save went out and the
-    /// songs removed since, or `nil` when it no longer waits (removed again, expired, another
-    /// read took it).
-    func takeAlbumAwaitingSongs(catalogID: String) -> AlbumAwaitingSongs? {
-        locked {
-            expire()
-            guard var album = albumsAwaitingSongs.removeValue(forKey: catalogID) else { return nil }
-            album.removedSince = removalsWhileAlbumsAwait.filter { $0.number >= album.firstRemoval }.map(\.keys)
-            dropRemovalsNoAlbumAwaits()
-            return album
-        }
-    }
-
-    /// The album was removed again.
-    func forgetAlbumAwaitingSongs(catalogID: String) {
-        locked {
-            albumsAwaitingSongs[catalogID] = nil
-            dropRemovalsNoAlbumAwaits()
-        }
-    }
-
-    /// Removals from before the save of every album still waiting can't matter any more.
-    private func dropRemovalsNoAlbumAwaits() {
-        guard let first = albumsAwaitingSongs.values.map(\.firstRemoval).min() else {
-            removalsWhileAlbumsAwait = []
-            return
-        }
-        removalsWhileAlbumsAwait.removeAll { $0.number < first }
-    }
-
     func recordRemovedAlbum(_ id: String) {
         locked {
             savedAlbums[id] = nil
             removedAlbums[id] = now()
             trim(&removedAlbums)
         }
+    }
+
+    // MARK: - Favourite Songs (Liked Songs)
+
+    /// A song liked moments ago: it shows on top of Liked Songs until Favourite Songs lists it.
+    func recordLovedSong(_ track: MusicTrack?, keys: Set<String>) {
+        locked {
+            let keys = keys.union(track.map { [$0.id, Self.metadataKey($0)] } ?? [])
+            unlovedSongs = unlovedSongs.filter { $0.key.isDisjoint(with: keys) }
+            lovedSongs.removeAll { !$0.keys.isDisjoint(with: keys) }
+            lovedSongs.insert(SavedSong(track: track, keys: keys, at: now()), at: 0)
+            lovedSongs = Array(lovedSongs.prefix(Self.maxEntries))
+        }
+    }
+
+    /// A song unliked moments ago: it stays out of Liked Songs until Favourite Songs drops it.
+    func recordUnlovedSong(_ keys: Set<String>) {
+        locked {
+            lovedSongs.removeAll { !$0.keys.isDisjoint(with: keys) }
+            unlovedSongs[keys] = now()
+            trim(&unlovedSongs)
+        }
+    }
+
+    /// Whether a song with these keys is liked: a like or unlike from moments ago first, then the
+    /// last read of Favourite Songs. `nil` before the first read.
+    func isLoved(_ keys: Set<String>) -> Bool? {
+        locked {
+            expire()
+            if lovedSongs.contains(where: { !$0.keys.isDisjoint(with: keys) }) { return true }
+            if unlovedSongs.keys.contains(where: { !$0.isDisjoint(with: keys) }) { return false }
+            return favouriteKeys.map { !$0.isDisjoint(with: keys) }
+        }
+    }
+
+    var lastFavouritesCloudID: String? {
+        locked { favouritesCloudID }
+    }
+
+    func recordFavouritesCloudID(_ cloudID: String?) {
+        locked { favouritesCloudID = cloudID }
     }
 
     /// `existingIDsWithSameName`: playlists that already had this name, which don't count as
@@ -896,21 +873,20 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
 
     // MARK: - Laying edits over reads
 
-    /// Liked Songs: library songs (with every ID each is known by), newest first. Pending saves
-    /// go on top, pending removals are left out. `isComplete` says the read covered the whole
-    /// library, so a removal it no longer shows has reached it.
-    func applied(toLibrarySongs songs: [(track: MusicTrack, keys: Set<String>)], isComplete: Bool) -> [MusicTrack] {
+    /// Liked Songs: the songs of Favourite Songs (with every ID each is known by), as a complete
+    /// read. Songs liked moments ago go on top, songs unliked moments ago are left out; a like
+    /// the read lists, or an unlike it no longer lists, has reached it and ends.
+    func applied(toFavourites songs: [(track: MusicTrack, keys: Set<String>)]) -> [MusicTrack] {
         locked {
             expire()
             let shownKeys = songs.reduce(into: Set<String>()) { $0.formUnion($1.keys) }
-            savedSongs.removeAll { !$0.keys.isDisjoint(with: shownKeys) }
-            if isComplete {
-                removedSongs = removedSongs.filter { !$0.key.isDisjoint(with: shownKeys) }
-            }
+            favouriteKeys = shownKeys
+            lovedSongs.removeAll { !$0.keys.isDisjoint(with: shownKeys) }
+            unlovedSongs = unlovedSongs.filter { !$0.key.isDisjoint(with: shownKeys) }
             let kept = songs.filter { song in
-                !removedSongs.keys.contains { !$0.isDisjoint(with: song.keys) }
+                !unlovedSongs.keys.contains { !$0.isDisjoint(with: song.keys) }
             }
-            return savedSongs.compactMap(\.track) + kept.map(\.track)
+            return lovedSongs.compactMap(\.track) + kept.map(\.track)
         }
     }
 
@@ -1434,8 +1410,8 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         removedSongs = removedSongs.filter { $0.value >= cutoff }
         savedAlbums = savedAlbums.filter { $0.value >= cutoff }
         removedAlbums = removedAlbums.filter { $0.value >= cutoff }
-        albumsAwaitingSongs = albumsAwaitingSongs.filter { $0.value.at >= cutoff }
-        dropRemovalsNoAlbumAwaits()
+        lovedSongs.removeAll { $0.at < cutoff }
+        unlovedSongs = unlovedSongs.filter { $0.value >= cutoff }
         createdPlaylists.removeAll { $0.at < cutoff }
         renamedPlaylists = renamedPlaylists.filter { $0.value.at >= cutoff }
         deletedPlaylists = deletedPlaylists.filter { $0.value >= cutoff }
@@ -1466,17 +1442,4 @@ extension MusicPlaylistSummary {
             description: description
         )
     }
-}
-
-/// A saved album whose songs could not be read yet (#760).
-struct AlbumAwaitingSongs {
-    /// When the save went out.
-    let requestedAt: Date
-    /// When it was recorded, for expiry.
-    let at: Date
-    /// The number of the first song removal from after the save.
-    let firstRemoval: Int
-    /// The keys of songs removed from the library since, filled in when the album is taken:
-    /// they stay out when the songs are read.
-    var removedSince: [Set<String>] = []
 }
