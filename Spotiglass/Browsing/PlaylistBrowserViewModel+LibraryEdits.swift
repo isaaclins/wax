@@ -945,6 +945,10 @@ extension PlaylistBrowserViewModel {
         }
         savedAlbumStates[albumID] = !isSaved
         let marks = markOpenAlbumRows(nil, inLibrary: !isSaved, albumID: albumID)
+        // The Albums section shows the press in the same update as the button, and goes back
+        // with it when the edit fails (#1268).
+        let sidebarBefore = savedAlbumEdits[albumID]
+        noteSavedAlbumEdit(albumID: albumID, albumName: albumName, isSaved: !isSaved)
         // Presses go out one after another (#1069): a quick second press on the header button
         // would otherwise send its removal while the save is still on its way, and the two could
         // arrive the other way round. The button shows each press at once all the same.
@@ -955,7 +959,8 @@ extension PlaylistBrowserViewModel {
         let edit = Task { @MainActor [weak self] in
             await previous?.value
             await self?.sendAlbumLibraryEdit(
-                albumID: albumID, albumName: albumName, isSaved: isSaved, press: press, marks: marks)
+                albumID: albumID, albumName: albumName, isSaved: isSaved, press: press, marks: marks,
+                sidebarBefore: sidebarBefore)
         }
         queue.last = edit
         albumLibraryEdits[albumID] = queue
@@ -968,7 +973,8 @@ extension PlaylistBrowserViewModel {
     /// A failure puts the button and the album's song marks back to what the service last
     /// confirmed, unless a later press is still to go out: that one decides.
     private func sendAlbumLibraryEdit(
-        albumID: String, albumName: String, isSaved: Bool, press: Int, marks: OpenAlbumMarks?
+        albumID: String, albumName: String, isSaved: Bool, press: Int, marks: OpenAlbumMarks?,
+        sidebarBefore: SavedAlbumEdit?
     ) async {
         guard let confirmed = albumLibraryEdits[albumID]?.confirmed, confirmed == isSaved else { return }
         do {
@@ -980,7 +986,8 @@ extension PlaylistBrowserViewModel {
             albumLibraryEdits[albumID]?.confirmed = !isSaved
             // A check that answered while this was on its way may have put the old state back.
             if albumLibraryEdits[albumID]?.presses == press { savedAlbumStates[albumID] = !isSaved }
-            noteSavedAlbumEdit(albumID: albumID, albumName: albumName, isSaved: !isSaved)
+            // The Albums section showed it at the press; the service's list is read again.
+            refreshSavedAlbums()
             // Removing an album takes its songs out of the library (Apple Music), so playlists and
             // Liked Songs load again. Adding one likes none of its songs (#1268).
             if isSaved, supportedLibraryEdits.contains(.markSavedSongs) {
@@ -1004,6 +1011,8 @@ extension PlaylistBrowserViewModel {
             if albumLibraryEdits[albumID]?.presses == press {
                 savedAlbumStates[albumID] = isSaved
                 undoOpenAlbumMarks(marks)
+                savedAlbumEdits[albumID] = sidebarBefore
+                showSavedAlbums()
             }
             trackMutationToast = Self.failureToast(error, operation: .saveAlbum)
         }
@@ -1035,7 +1044,8 @@ extension PlaylistBrowserViewModel {
         }
     }
 
-    /// An album added or removed from here shows in the Albums section at once.
+    /// An album added or removed from here shows in the Albums section at once, before the
+    /// service answers.
     func noteSavedAlbumEdit(albumID: String, albumName: String, isSaved: Bool) {
         let album = isSaved ? (shownAlbum(albumID) ?? listedSavedAlbums.first { $0.id == albumID }) : nil
         savedAlbumEdits[albumID] = SavedAlbumEdit(
@@ -1049,7 +1059,6 @@ extension PlaylistBrowserViewModel {
             at: now()
         )
         showSavedAlbums()
-        refreshSavedAlbums()
     }
 
     /// The open album page's album, as the Albums section lists it.

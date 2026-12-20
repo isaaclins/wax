@@ -249,18 +249,26 @@ struct AppleMusicLibraryEditor: Sendable {
             pending.recordFavouritesCloudID(nil)
         }
         for cloudID in try await cloud.readOnlyPlaylistIDs() where cloudID != known {
-            let songs = try await cloud.playlistTracks(cloudPlaylistID: cloudID)
+            // Its first page tells: a long smart playlist that isn't it isn't read whole.
+            let firstPage = try await cloud.playlistTracks(cloudPlaylistID: cloudID, maxPages: 1)
             // An empty one can't be told apart; Liked Songs is empty either way until a like.
-            guard !songs.isEmpty else { continue }
-            guard try await areAllLoved(songs.prefix(Self.favouritesSample)) else { continue }
+            guard !firstPage.isEmpty else { continue }
+            guard try await areAllLoved(firstPage.prefix(Self.favouritesSample)) else { continue }
             pending.recordFavouritesCloudID(cloudID)
-            return songs
+            guard firstPage.count >= AppleMusicCloudRequests.playlistTracksPageSize else { return firstPage }
+            return try await cloud.playlistTracks(cloudPlaylistID: cloudID)
         }
         return []
     }
 
+    /// A song unliked here moments ago that Favourite Songs still lists isn't loved any more, and
+    /// doesn't count against the playlist: Favourite Songs drops it a little later. Without this,
+    /// Liked Songs read right after an unlike found no Favourite Songs and showed nothing.
     private func areAllLoved(_ songs: ArraySlice<Song>) async throws -> Bool {
-        let ids = songs.map(\.id.rawValue)
+        let ids = songs.filter { song in
+            !pending.wasUnlovedMomentsAgo(AppleMusicSongIdentity(encoding: song).keys(itemID: song.id.rawValue))
+        }.map(\.id.rawValue)
+        guard !ids.isEmpty else { return true }
         let loved = try await cloud.lovedSongIDs(libraryIDs: ids, catalogIDs: [])
         return Set(ids).isSubset(of: loved)
     }

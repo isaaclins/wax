@@ -486,6 +486,14 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         }
     }
 
+    /// Whether a song with these keys was unliked moments ago and Favourite Songs may still list it.
+    func wasUnlovedMomentsAgo(_ keys: Set<String>) -> Bool {
+        locked {
+            expire()
+            return unlovedSongs.keys.contains { !$0.isDisjoint(with: keys) }
+        }
+    }
+
     var lastFavouritesCloudID: String? {
         locked { favouritesCloudID }
     }

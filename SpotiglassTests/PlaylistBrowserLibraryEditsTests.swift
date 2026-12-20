@@ -1790,6 +1790,35 @@ final class SavedAlbumsSidebarTests: XCTestCase {
         XCTAssertTrue(viewModel.savedAlbumEdits.isEmpty, "the add reached the library")
     }
 
+    /// Lets the main actor run what the press scheduled, until the condition holds.
+    private func settle(until condition: () -> Bool) async {
+        for _ in 0..<200 where !condition() {
+            await Task.yield()
+        }
+    }
+
+    /// The row shows with the button, before the service answers, and leaves again with it when
+    /// the save fails.
+    func testTheAlbumsSectionShowsTheAddBeforeTheAnswerAndUndoesAFailedOne() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        let viewModel = await makeViewModel(api)
+        await openComputerWorld(viewModel, api)
+        let gate = LibraryEditsGate()
+        api.albumGate = gate
+        api.error = URLError(.notConnectedToInternet)
+
+        let saving = Task { await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World") }
+        await settle { api.startedAlbumCalls == ["saveAlbums(1440)"] }
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .remove)
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "l1"], "the row shows with the button")
+
+        gate.open()
+        await saving.value
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .add)
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"], "a failed save takes the row back out")
+    }
+
     func testASameNamedAlbumOfAnotherArtistDoesntEndTheAdd() async {
         let api = LibraryEditsMockAPI(edits: .all)
         let viewModel = await makeViewModel(api)
@@ -1876,6 +1905,16 @@ final class SavedAlbumsSidebarTests: XCTestCase {
         await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
 
         XCTAssertEqual(viewModel.savedAlbums, [])
+    }
+
+    /// A pinned album that is also in the library is listed once, by its pin: two rows with one
+    /// selection tag would both highlight.
+    func testAPinnedSavedAlbumIsListedByItsPinAlone() {
+        let saved = [album("l1", "Trans-Europe Express"), album("l2", "Autobahn")]
+        let pins = SavedAlbumsSidebarSectionContent.pins([album("l2", "Autobahn")])
+
+        XCTAssertEqual(SavedAlbumsSidebarSectionContent.unpinned(saved, pins: pins).map(\.id), ["l1"])
+        XCTAssertEqual(SavedAlbumsSidebarSectionContent.unpinned(saved, pins: []).map(\.id), ["l1", "l2"])
     }
 
     /// A click on an album of the section opens it like its pin would, also when nothing is pinned.

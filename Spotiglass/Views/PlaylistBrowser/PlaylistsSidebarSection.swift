@@ -320,6 +320,12 @@ struct SavedAlbumsSidebarSectionContent: View {
         albums.map(PinnedItem.album)
     }
 
+    /// The albums that aren't pinned: a pinned one is listed by its pin alone.
+    static func unpinned(_ albums: [MusicAlbum], pins: [PinnedItem]) -> [MusicAlbum] {
+        let pinned = Set(pins.map(\.id))
+        return albums.filter { !pinned.contains(PinnedItem.album($0).id) }
+    }
+
     var body: some View {
         ForEach(albums) { album in
             let item = PinnedItem.album(album)

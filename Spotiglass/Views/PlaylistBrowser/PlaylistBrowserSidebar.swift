@@ -79,11 +79,16 @@ struct PlaylistBrowserSidebar: View {
                     PlaylistsSidebarSectionHeader(playlistState: viewModel.playlistState)
                 }
                 // The albums in the library (#1268): an album added from its page shows here at once.
-                if !viewModel.savedAlbums.isEmpty {
-                    Section {
-                        SavedAlbumsSidebarSectionContent(albums: viewModel.savedAlbums, viewModel: viewModel)
-                    } header: {
-                        Text(SpotiglassL10n.string("browser.albums"))
+                // A pinned one shows once, as its pin, like a pinned item in Spotify's library:
+                // two rows with one selection tag would both highlight.
+                PinnedItemsReader { store in
+                    let albums = SavedAlbumsSidebarSectionContent.unpinned(viewModel.savedAlbums, pins: store.items)
+                    if !albums.isEmpty {
+                        Section {
+                            SavedAlbumsSidebarSectionContent(albums: albums, viewModel: viewModel)
+                        } header: {
+                            Text(SpotiglassL10n.string("browser.albums"))
+                        }
                     }
                 }
             }

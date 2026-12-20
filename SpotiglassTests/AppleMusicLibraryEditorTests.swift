@@ -267,6 +267,60 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         XCTAssertEqual(cloud.reads.filter { $0 == "playlistTracks(p.old)" }.count, 1, "not read twice")
     }
 
+    /// Unliking the newest favourite, then Liked Songs reads again at once (what the browser does
+    /// after an unlike): Favourite Songs still lists the song though its love is gone. That is the
+    /// lag, not another playlist: Liked Songs keeps the other favourites instead of turning empty.
+    func testLikedSongsReadRightAfterAnUnlikeStillFindFavouriteSongs() async throws {
+        lookup.songsByID["i.7PJNXv2f0Z6aYYv"] = Self.librarySong(
+            "i.7PJNXv2f0Z6aYYv", catalog: "1710983273", persistent: "367911FB05FE6876")
+        cloud.readOnlyIDs = ["p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = [
+            try AppleMusicFixtures.song(id: "i.7PJNXv2f0Z6aYYv", title: "Meu Carro Não Tem Porta Luva"),
+            try AppleMusicFixtures.song(id: "i.NJv8KLQHldKbYYR", title: "DOMINGO DE BOTE"),
+        ]
+        cloud.lovedIDs = ["i.7PJNXv2f0Z6aYYv", "i.NJv8KLQHldKbYYR", "1710983273"]
+        _ = try await editor.favouriteSongs()
+
+        try await editor.removeSongs(ids: ["i.7PJNXv2f0Z6aYYv"])
+        // Apple keeps one rating per song: the clear by catalog ID clears it under the library ID too.
+        cloud.lovedIDs.remove("i.7PJNXv2f0Z6aYYv")
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.map(\.id.rawValue), ["i.7PJNXv2f0Z6aYYv", "i.NJv8KLQHldKbYYR"], "still Favourite Songs")
+        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+        let shown = pending.applied(
+            toFavourites: songs.map { song in
+                (
+                    track: Self.track(id: song.id.rawValue, name: song.title),
+                    keys: AppleMusicSongIdentity(encoding: song).keys(itemID: song.id.rawValue)
+                )
+            })
+        XCTAssertEqual(shown.map(\.id), ["i.NJv8KLQHldKbYYR"], "the unliked song is left out until it drops")
+    }
+
+    /// Looking for Favourite Songs reads one page of each other read-only playlist: a long smart
+    /// playlist that isn't it isn't read whole.
+    func testLookingForFavouriteSongsReadsOnePageOfEachOtherPlaylist() async throws {
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.smart"] = try (0..<250).map {
+            try AppleMusicFixtures.song(id: "i.smart\($0)", title: "Smart \($0)")
+        }
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try (0..<150).map {
+            try AppleMusicFixtures.song(id: "i.fav\($0)", title: "Favourite \($0)")
+        }
+        cloud.lovedIDs = Set((0..<150).map { "i.fav\($0)" })
+
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.count, 150, "Favourite Songs itself is read whole")
+        XCTAssertEqual(
+            cloud.reads.filter { $0.hasPrefix("playlistTracks") },
+            [
+                "playlistTracks(p.smart, pages:1)", "playlistTracks(p.xYUMXrPzza, pages:1)",
+                "playlistTracks(p.xYUMXrPzza)",
+            ])
+    }
+
     /// A song's liked state: a like or unlike from moments ago and the last Favourite Songs read
     /// answer without asking; any other song is asked about by its rating.
     func testSongStatusesAskRatingsOnlyForSongsNothingKnows() async throws {
@@ -1762,14 +1816,18 @@ final class MockCloudLibrary: AppleMusicCloudLibrary, @unchecked Sendable {
     var playlistSongs: [Song] = []
     /// Songs by playlist; a playlist not in it has `playlistSongs`.
     var songsByPlaylist: [String: [Song]] = [:]
-    func playlistTracks(cloudPlaylistID: String) async throws -> [Song] {
-        reads.append("playlistTracks(\(cloudPlaylistID))")
+    func playlistTracks(cloudPlaylistID: String, maxPages: Int) async throws -> [Song] {
+        let isWhole = maxPages >= MusicDataRequestCloudLibrary.maxPlaylistTrackPages
+        reads.append(
+            isWhole ? "playlistTracks(\(cloudPlaylistID))" : "playlistTracks(\(cloudPlaylistID), pages:\(maxPages))")
+        let songs: [Song]
         if cloudPlaylistID == Self.favouritesID, let favourites {
-            let songs = try await favourites()
+            songs = try await favourites()
             favouriteIDs = Set(songs.map(\.id.rawValue))
-            return songs
+        } else {
+            songs = songsByPlaylist[cloudPlaylistID] ?? playlistSongs
         }
-        return songsByPlaylist[cloudPlaylistID] ?? playlistSongs
+        return Array(songs.prefix(maxPages * AppleMusicCloudRequests.playlistTracksPageSize))
     }
 }
 

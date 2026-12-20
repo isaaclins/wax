@@ -113,7 +113,9 @@ protocol AppleMusicCloudLibrary: Sendable {
     func setRating(_ rating: AppleMusicRating?, songID: String, isLibraryID: Bool) async throws
     /// Every playlist the user can edit, with its cloud library ID.
     func editablePlaylists() async throws -> [AppleMusicCloudPlaylist]
-    func playlistTracks(cloudPlaylistID: String) async throws -> [Song]
+    /// A playlist's songs, read `maxPages` pages of ``AppleMusicCloudRequests/playlistTracksPageSize``
+    /// at most.
+    func playlistTracks(cloudPlaylistID: String, maxPages: Int) async throws -> [Song]
     /// Every playlist in the user's iCloud Music Library with its description (#1178).
     func playlistTexts() async throws -> [AppleMusicCloudPlaylistText]
     /// One of them by its cloud library ID (`p.…`); `nil` when the library has none with it.
@@ -124,6 +126,14 @@ protocol AppleMusicCloudLibrary: Sendable {
     /// Which of these songs the user loved (liked). `libraryIDs` are cloud library IDs
     /// (`i.…`, `a.…`), `catalogIDs` catalog IDs; the answer holds IDs from either list.
     func lovedSongIDs(libraryIDs: [String], catalogIDs: [String]) async throws -> Set<String>
+}
+
+extension AppleMusicCloudLibrary {
+    /// All of a playlist's songs.
+    func playlistTracks(cloudPlaylistID: String) async throws -> [Song] {
+        try await playlistTracks(
+            cloudPlaylistID: cloudPlaylistID, maxPages: MusicDataRequestCloudLibrary.maxPlaylistTrackPages)
+    }
 }
 
 /// The Apple Music API through `MusicDataRequest`, which signs each request with the developer
@@ -275,11 +285,11 @@ struct MusicDataRequestCloudLibrary: AppleMusicCloudLibrary {
         return AppleMusicCloudPlaylistText(id: resource.id, name: name, description: text)
     }
 
-    func playlistTracks(cloudPlaylistID: String) async throws -> [Song] {
+    func playlistTracks(cloudPlaylistID: String, maxPages: Int) async throws -> [Song] {
         var songs: [Song] = []
         var next: String? = AppleMusicCloudRequests.playlistTracksPath(cloudPlaylistID)
         var pages = 0
-        while let path = next, pages < Self.maxPlaylistTrackPages {
+        while let path = next, pages < min(maxPages, Self.maxPlaylistTrackPages) {
             try Task.checkCancellation()
             let data: Data
             do {
@@ -357,8 +367,11 @@ enum AppleMusicCloudRequests {
         "/v1/me/library/playlists/\(pathComponent(cloudPlaylistID))"
     }
 
+    /// Songs per page of a playlist's songs, the most the API gives.
+    static let playlistTracksPageSize = 100
+
     static func playlistTracksPath(_ cloudPlaylistID: String) -> String {
-        "/v1/me/library/playlists/\(pathComponent(cloudPlaylistID))/tracks?limit=100"
+        "/v1/me/library/playlists/\(pathComponent(cloudPlaylistID))/tracks?limit=\(playlistTracksPageSize)"
     }
 
     /// `POST /v1/me/library?ids[songs]=…&ids[albums]=…`; `nil` when there is nothing to add.
