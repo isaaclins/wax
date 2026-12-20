@@ -21,7 +21,7 @@ From the repository root:
 
 ```sh
 make build          # Debug build
-make test           # unit tests (unsigned: make test UNSIGNED=1)
+make test           # unit tests (without a signing identity: make test UNSIGNED=1)
 make coverage       # tests + coverage report
 ```
 

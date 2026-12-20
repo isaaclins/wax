@@ -95,7 +95,7 @@ class ScreenshotMode(Scratch):
     def setUp(self):
         super().setUp()
         self.checkout = self.tmp / 'checkout'
-        for script in ('scripts/screenshots.sh', 'scripts/screenshot-mode/stage-app.sh'):
+        for script in ('scripts/screenshots.sh', 'scripts/screenshot-mode/stage-app.sh', 'scripts/signing.sh'):
             (self.checkout / script).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPO / script, self.checkout / script)
         self.home = self.tmp / 'home'
