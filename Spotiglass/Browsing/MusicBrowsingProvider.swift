@@ -149,6 +149,9 @@ protocol MusicBrowsingProvider {
         maxPages: Int?,
         firstPage: @escaping @Sendable (MusicSavedTracksResult) async -> Void
     ) async throws -> MusicSavedTracksResult
+    /// The albums in the user's library, newest added first, for the sidebar's Albums section
+    /// (#1268). Empty for a provider that has none.
+    func currentUserSavedAlbums() async throws -> [MusicAlbum]
     func currentUserProfile() async throws -> MusicUserProfile
     func artist(id: String, cacheMode: MusicRequestCacheMode) async throws -> MusicArtistDetail
     func artistCached(id: String, cacheMode: MusicRequestCacheMode) async throws -> MusicCachedResponse<
@@ -392,6 +395,8 @@ extension MusicBrowsingProvider {
     }
 
     func lastReadPlaylistTracks(playlistID: String) async -> [MusicPlaylistTrackItem]? { nil }
+
+    func currentUserSavedAlbums() async throws -> [MusicAlbum] { [] }
 
     func playlistTracks(
         playlistID: String,

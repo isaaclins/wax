@@ -108,6 +108,9 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     /// Upper bound for Liked Songs, so a very large library cannot grow without limit.
     static let maxLibrarySongs = 10_000
     static let librarySongsPageSize = 200
+    /// Upper bound for library albums; far above any real library, it only stops a runaway.
+    static let maxLibraryAlbums = 10_000
+    static let libraryAlbumsPageSize = 200
     /// Upper bound for library playlists; far above any real library, it only stops a runaway.
     static let maxLibraryPlaylists = 5_000
     /// Library matches per type on the first search page.
@@ -153,6 +156,9 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     /// Called once album ratings that came after their artist page was shown are kept for its
     /// next read. Tests replace it.
     var lateAlbumRatingsStored: @Sendable () -> Void = {}
+    /// When an album was added to the library, for the Albums section's order (#1268). MusicKit
+    /// can't decode it from JSON, so tests replace it.
+    var albumAddedDate: @Sendable (Album) -> Date? = { $0.libraryAddedDate }
     /// Whether this Mac only allows clean music, read on every artist page so a change of the
     /// setting shows the next time one opens. Tests replace it.
     var explicitMusicBlocked: @Sendable () -> Bool = { AppleMusicContentRestrictions.isExplicitMusicBlocked() }
@@ -430,6 +436,23 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
             tracks: AppleMusicItemMapping.playlistItems(tracks),
             totalAvailable: tracks.count
         )
+    }
+
+    /// The albums in the library, newest added first (#1268). Albums removed from here moments
+    /// ago that the library on this Mac still lists are left out.
+    func currentUserSavedAlbums() async throws -> [MusicAlbum] {
+        var albums: [Album] = []
+        while albums.count < Self.maxLibraryAlbums {
+            try Task.checkCancellation()
+            let page = try await source.libraryAlbums(limit: Self.libraryAlbumsPageSize, offset: albums.count)
+            albums += page
+            if page.count < Self.libraryAlbumsPageSize { break }
+        }
+        return
+            albums
+            .filter { !editor.pending.isRemovedAlbum($0.id.rawValue) }
+            .sorted { (albumAddedDate($0) ?? .distantPast) > (albumAddedDate($1) ?? .distantPast) }
+            .map(AppleMusicItemMapping.album)
     }
 
     /// Gives the saved songs among `songs` their catalog release's rating before they're

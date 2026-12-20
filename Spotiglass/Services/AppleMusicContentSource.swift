@@ -63,6 +63,8 @@ protocol AppleMusicContentSource: Sendable {
     /// The songs MusicKit lists as the user's library, most recently added first. Songs that are
     /// only in a playlist come with them (#401).
     func librarySongs(limit: Int, offset: Int) async throws -> [Song]
+    /// One page of the albums in the library (#1268).
+    func libraryAlbums(limit: Int, offset: Int) async throws -> [Album]
     /// The Apple Music API for the user's iCloud Music Library, which the provider's editor uses
     /// for edits and for Favourite Songs, which is Liked Songs (#1268).
     var cloudLibrary: any AppleMusicCloudLibrary { get }
@@ -104,6 +106,7 @@ protocol AppleMusicContentSource: Sendable {
 }
 
 extension AppleMusicContentSource {
+    func libraryAlbums(limit: Int, offset: Int) async throws -> [Album] { [] }
     func cloudLibraryHasItems(_ part: MusicLibraryPart) async throws -> Bool { false }
     func syncsLibraryToThisMac() async throws -> Bool { true }
 }
@@ -149,6 +152,16 @@ struct MusicKitContentSource: AppleMusicContentSource {
             request.offset = offset
             // No `sort(by:)`: on macOS MusicKit's library backend aborts the process on sort
             // descriptors it does not support (seen on macOS 27 with `lastPlayedDate`).
+            return Array(try await request.response().items)
+        }
+    }
+
+    func libraryAlbums(limit: Int, offset: Int) async throws -> [Album] {
+        try await Self.logged("library albums read (offset \(offset))") { () async throws -> [Album] in
+            var request = MusicLibraryRequest<Album>()
+            request.limit = limit
+            request.offset = offset
+            // No `sort(by:)`, as for playlists: the albums are sorted after the read.
             return Array(try await request.response().items)
         }
     }

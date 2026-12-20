@@ -980,14 +980,15 @@ extension PlaylistBrowserViewModel {
             albumLibraryEdits[albumID]?.confirmed = !isSaved
             // A check that answered while this was on its way may have put the old state back.
             if albumLibraryEdits[albumID]?.presses == press { savedAlbumStates[albumID] = !isSaved }
-            // Where saving an album saves its songs (Apple Music), the songs changed too; their
-            // liked state loads again when a menu needs it. Spotify keeps albums and Liked Songs apart.
-            if supportedLibraryEdits.contains(.markSavedSongs) {
+            noteSavedAlbumEdit(albumID: albumID, albumName: albumName, isSaved: !isSaved)
+            // Removing an album takes its songs out of the library (Apple Music), so playlists and
+            // Liked Songs load again. Adding one likes none of its songs (#1268).
+            if isSaved, supportedLibraryEdits.contains(.markSavedSongs) {
                 forgetSavedTrackStates()
                 // Which songs, the hearts and the other windows don't know: they ask again (#982).
                 shareLikedSongsEdit(ids: [], isSaved: nil)
                 invalidateLikedSongsCache()
-                if isSaved { recountPlaylistTracksAfterLibraryRemoval() }
+                recountPlaylistTracksAfterLibraryRemoval()
                 await refreshLikedSongsDetailAfterMutation()
             }
             // A nameless album's stand-in is said in the language the note is read in (#571).
@@ -1008,6 +1009,92 @@ extension PlaylistBrowserViewModel {
         }
     }
 
+    // MARK: - Saved albums in the sidebar (#1268)
+
+    /// How long an album added or removed from here is laid over the service's list: the library
+    /// on this Mac can take minutes to show an album added through Apple Music.
+    static let savedAlbumEditLifetime: TimeInterval = 12 * 60 * 60
+
+    /// Reads the albums in the library for the sidebar, in the background. A failed read keeps the
+    /// list the sidebar has.
+    func refreshSavedAlbums() {
+        savedAlbumsTask?.cancel()
+        savedAlbumsTask = Task { @MainActor [weak self, api] in
+            do {
+                let albums = try await api.currentUserSavedAlbums()
+                guard !Task.isCancelled, let self else { return }
+                self.listedSavedAlbums = albums
+                self.showSavedAlbums()
+            } catch is CancellationError {
+                return
+            } catch {
+                SpotiglassLog.error(
+                    .browsing,
+                    "Saved albums could not be read; the sidebar keeps its list — \(SpotiglassLog.describe(error))")
+            }
+        }
+    }
+
+    /// An album added or removed from here shows in the Albums section at once.
+    func noteSavedAlbumEdit(albumID: String, albumName: String, isSaved: Bool) {
+        let album = isSaved ? (shownAlbum(albumID) ?? listedSavedAlbums.first { $0.id == albumID }) : nil
+        savedAlbumEdits[albumID] = SavedAlbumEdit(
+            album: isSaved
+                ? (album
+                    ?? MusicAlbum(
+                        id: albumID, name: albumName, artists: [], imageURL: nil,
+                        uri: "\(likedSongsService == .appleMusic ? "applemusic" : "spotify"):album:\(albumID)"))
+                : nil,
+            name: albumName,
+            at: now()
+        )
+        showSavedAlbums()
+        refreshSavedAlbums()
+    }
+
+    /// The open album page's album, as the Albums section lists it.
+    private func shownAlbum(_ albumID: String) -> MusicAlbum? {
+        guard let detail = shownPlaylistDetail, detail.playlist.isAlbumDetail, detail.playlist.id == albumID else {
+            return nil
+        }
+        let scheme = detail.tracks.first?.playableURI?.split(separator: ":").first.map(String.init)
+        return MusicAlbum(
+            id: albumID,
+            name: detail.playlist.playlistName,
+            artists: detail.playlist.owner.isEmpty ? [] : [detail.playlist.owner],
+            imageURL: detail.playlist.artworkURL,
+            uri: "\(scheme ?? (likedSongsService == .appleMusic ? "applemusic" : "spotify")):album:\(albumID)"
+        )
+    }
+
+    /// The service's list with the edits from here on top. An added album shows first until the
+    /// list has it (by ID, or by title and artist: Apple Music lists the library copy under
+    /// another ID); a removed one stays out while the list still has it.
+    func showSavedAlbums() {
+        let cutoff = now().addingTimeInterval(-Self.savedAlbumEditLifetime)
+        let listed = listedSavedAlbums
+        let isListed: (String, SavedAlbumEdit) -> Bool = { id, edit in
+            listed.contains { $0.id == id || Self.isSameAlbum($0, as: edit) }
+        }
+        savedAlbumEdits = savedAlbumEdits.filter { id, edit in
+            edit.at >= cutoff && (edit.album == nil ? isListed(id, edit) : !isListed(id, edit))
+        }
+        let removed = savedAlbumEdits.filter { $0.value.album == nil }
+        let added = savedAlbumEdits.values.filter { $0.album != nil }.sorted { $0.at > $1.at }.compactMap(\.album)
+        savedAlbums =
+            added
+            + listed.filter { album in
+                !removed.contains { id, edit in album.id == id || Self.isSameAlbum(album, as: edit) }
+            }
+    }
+
+    /// The same album under another ID: same title and, where both say, same first artist.
+    private static func isSameAlbum(_ album: MusicAlbum, as edit: SavedAlbumEdit) -> Bool {
+        guard album.name.caseInsensitiveCompare(edit.album?.name ?? edit.name) == .orderedSame else { return false }
+        guard let artist = edit.album?.artists.first, let listedArtist = album.artists.first else { return true }
+        return artist.caseInsensitiveCompare(listedArtist) == .orderedSame
+    }
+
     // MARK: - Library removal confirmation
 
     /// Runs the removal the user just confirmed. The alert hands it over itself: dismissing the
@@ -1019,6 +1106,14 @@ extension PlaylistBrowserViewModel {
             await toggleAlbumInLibrary(albumID: id, albumName: name, confirmed: true)
         }
     }
+}
+
+/// An album added (`album` set) or removed from here, laid over the service's list of saved
+/// albums until the list shows it (#1268).
+struct SavedAlbumEdit {
+    let album: MusicAlbum?
+    let name: String
+    let at: Date
 }
 
 /// One album's saves and removals still going out (#1069): the last one sent, which the next

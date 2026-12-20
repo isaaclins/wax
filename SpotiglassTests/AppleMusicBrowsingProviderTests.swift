@@ -2203,6 +2203,33 @@ final class AppleMusicCollectionDescriptionTests: XCTestCase {
         XCTAssertFalse(ids.isRecentMiss("628", name: "Road Trip"))
     }
 
+    /// The sidebar's Albums section (#1268): every page of the library's albums, newest added
+    /// first, without one removed from here moments ago that the library on this Mac still lists.
+    func testSavedAlbumsAreEveryLibraryAlbumNewestAddedFirst() async throws {
+        let source = MockAppleMusicSource()
+        let count = AppleMusicBrowsingProvider.libraryAlbumsPageSize + 1
+        source.libraryAlbumsList = try (0..<count).map {
+            try AppleMusicFixtures.album(id: "\($0)", title: "Album \($0)", catalogID: "c\($0)")
+        }
+        let pending = AppleMusicPendingLibraryEdits()
+        pending.recordRemovedAlbum("3")
+        var provider = AppleMusicBrowsingProvider(
+            source: source, editor: AppleMusicLibraryEditor(cloud: cloud, pending: pending))
+        // Added in the order of their IDs, so the last one is the newest.
+        provider.albumAddedDate = { album in Int(album.id.rawValue).map { Date(timeIntervalSince1970: Double($0)) } }
+
+        let albums = try await provider.currentUserSavedAlbums()
+
+        XCTAssertEqual(albums.count, count - 1)
+        XCTAssertEqual(albums.prefix(3).map(\.id), ["\(count - 1)", "\(count - 2)", "\(count - 3)"])
+        XCTAssertFalse(albums.contains { $0.id == "3" }, "removed moments ago")
+        XCTAssertEqual(albums.first?.name, "Album \(count - 1)")
+        XCTAssertEqual(albums.first?.artists, ["Bonobo"])
+        XCTAssertEqual(
+            source.calls.filter { $0.hasPrefix("libraryAlbums") },
+            ["libraryAlbums(200,0)", "libraryAlbums(200,200)"])
+    }
+
     /// The match is only for descriptions: an edit still finds its playlist its own way, so one I
     /// can't edit keeps saying so. One gone from the cloud under that ID is looked up by name again
     /// in the same open (#1181).
@@ -4444,6 +4471,13 @@ private final class MockAppleMusicSource: AppleMusicContentSource, @unchecked Se
         return cloud
     }()
     var cloudLibrary: any AppleMusicCloudLibrary { cloud }
+
+    var libraryAlbumsList: [Album] = []
+
+    func libraryAlbums(limit: Int, offset: Int) async throws -> [Album] {
+        record("libraryAlbums(\(limit),\(offset))")
+        return Array(libraryAlbumsList.dropFirst(offset).prefix(limit))
+    }
 
     func librarySongs(limit: Int, offset: Int) async throws -> [Song] {
         record("librarySongs(\(limit),\(offset))")

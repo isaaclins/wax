@@ -55,6 +55,8 @@ extension PlaylistBrowserViewModel {
     }
 
     func refreshPlaylists(trigger: PlaylistRefreshTrigger = .automatic) async {
+        // The Albums section reads alongside, without holding up the playlists.
+        refreshSavedAlbums()
         let existingRows = playlistState.currentValue
         if let existingRows, !existingRows.isEmpty {
             playlistState = .refreshing(existingRows)

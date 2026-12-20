@@ -1070,9 +1070,10 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(api.calls.last, "saveAlbums(1440)")
     }
 
-    /// An album edit changes its songs' liked state; a song menu opened before must not keep
-    /// offering the opposite action.
-    func testAnAlbumEditForgetsTheCachedLikedStates() async throws {
+    /// Removing an album takes its songs out of the library (Apple Music), so a song menu opened
+    /// before must not keep offering what it knew. Adding one likes none of its songs (#1268): what
+    /// the menus knew stays.
+    func testOnlyAnAlbumRemovalForgetsTheCachedLikedStates() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         api.albumSaved = false
         let viewModel = await makeViewModel(api)
@@ -1081,7 +1082,9 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         await viewModel.loadSavedAlbumState(for: "1440")
 
         await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
+        XCTAssertEqual(viewModel.savedTrackState(for: "11"), true, "an add changes no like")
 
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World", confirmed: true)
         XCTAssertNil(viewModel.savedTrackState(for: "11"), "loads again from the library")
     }
 
@@ -1609,6 +1612,14 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
     }
 
     func currentUserPlaylists(limit: Int) async throws -> [MusicPlaylistSummary] { playlists }
+
+    /// The albums the service lists for the sidebar's Albums section (#1268).
+    var savedAlbumsList: [MusicAlbum] = []
+    var savedAlbumsError: Error?
+    func currentUserSavedAlbums() async throws -> [MusicAlbum] {
+        if let savedAlbumsError { throw savedAlbumsError }
+        return savedAlbumsList
+    }
     func playlistTracks(playlistID: String, limit: Int, maxPages: Int) async throws -> [MusicPlaylistTrackItem] { [] }
     func currentUserSavedTracks(limit: Int, maxPages: Int?) async throws -> MusicSavedTracksResult {
         MusicSavedTracksResult(tracks: [], totalAvailable: 0)
@@ -1704,5 +1715,183 @@ extension PlaylistBrowserViewModel {
     /// answers (#1121).
     func removeRowsFromPlaylist(_ rows: [TrackRowViewModel], playlistID: String, playlistName: String) async {
         await startRemovingRowsFromPlaylist(rows, playlistID: playlistID, playlistName: playlistName).value
+    }
+}
+
+// MARK: - Saved albums in the sidebar (#1268)
+
+/// What #1268 was about: Add on an album page left the album nowhere to be found. The album now
+/// shows in the sidebar's Albums section at once, also while Apple Music's library on this Mac
+/// doesn't list it yet.
+@MainActor
+final class SavedAlbumsSidebarTests: XCTestCase {
+    private final class Clock: @unchecked Sendable {
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+    }
+
+    private let artwork = URL(string: "https://is1-ssl.mzstatic.com/image/thumb/computer-world/600x600bb.jpg")!
+
+    private func album(_ id: String, _ name: String, artist: String = "Kraftwerk") -> MusicAlbum {
+        MusicAlbum(id: id, name: name, artists: [artist], imageURL: nil, uri: "applemusic:album:\(id)")
+    }
+
+    private func makeViewModel(_ api: LibraryEditsMockAPI, clock: Clock = Clock()) async -> PlaylistBrowserViewModel {
+        let viewModel = PlaylistBrowserViewModel(api: api, cache: DisabledBrowsingCache(), now: { clock.now })
+        await viewModel.load()
+        await viewModel.savedAlbumsTask?.value
+        return viewModel
+    }
+
+    /// Opens the album page of "Computer World" (catalog ID 1440), not in the library yet.
+    private func openComputerWorld(_ viewModel: PlaylistBrowserViewModel, _ api: LibraryEditsMockAPI) async {
+        api.albumTracksByID["1440"] = [
+            MusicTrack(
+                id: "101", name: "Numbers", artists: ["Kraftwerk"], albumArtworkURL: nil, durationMilliseconds: 1000,
+                isExplicit: false, isPlayable: true, linkedFromID: nil, uri: "applemusic:song:101")
+        ]
+        await viewModel.selectAlbum(
+            id: "1440", displayTitle: "Computer World", displaySubtitle: "Kraftwerk", artworkURL: artwork)
+        await viewModel.loadSavedAlbumState(for: "1440")
+    }
+
+    func testTheSidebarListsTheServicesSavedAlbums() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express"), album("l2", "Autobahn")]
+        let viewModel = await makeViewModel(api)
+
+        XCTAssertEqual(viewModel.savedAlbums.map(\.name), ["Trans-Europe Express", "Autobahn"])
+    }
+
+    func testAnAlbumAddedOnItsPageShowsOnTopAtOnceAndStaysUntilTheLibraryListsIt() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        let viewModel = await makeViewModel(api)
+        await openComputerWorld(viewModel, api)
+
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
+
+        let added = try XCTUnwrap(viewModel.savedAlbums.first)
+        XCTAssertEqual(added.id, "1440")
+        XCTAssertEqual(added.name, "Computer World")
+        XCTAssertEqual(added.artists, ["Kraftwerk"])
+        XCTAssertEqual(added.imageURL, artwork)
+        XCTAssertEqual(added.uri, "applemusic:album:1440")
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "l1"])
+
+        // Apple Music's library on this Mac doesn't list it yet: it stays.
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "l1"])
+
+        // The library lists its copy under another ID: that one shows, once.
+        api.savedAlbumsList = [album("-77", "Computer World"), album("l1", "Trans-Europe Express")]
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["-77", "l1"])
+        XCTAssertTrue(viewModel.savedAlbumEdits.isEmpty, "the add reached the library")
+    }
+
+    func testASameNamedAlbumOfAnotherArtistDoesntEndTheAdd() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await makeViewModel(api)
+        await openComputerWorld(viewModel, api)
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
+
+        api.savedAlbumsList = [album("x", "Computer World", artist: "Someone Else")]
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "x"])
+    }
+
+    func testAnAlbumAddedFromElsewhereShowsUnderItsName() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await makeViewModel(api)
+        await viewModel.loadSavedAlbumState(for: "999")
+
+        await viewModel.toggleAlbumInLibrary(albumID: "999", albumName: "Radio-Activity")
+
+        XCTAssertEqual(viewModel.savedAlbums.map(\.name), ["Radio-Activity"])
+        XCTAssertEqual(viewModel.savedAlbums.first?.uri, "spotify:album:999")
+    }
+
+    func testARemovedAlbumLeavesAtOnceAndStaysOutWhileTheListStillHasIt() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.albumSaved = true
+        api.savedAlbumsList = [album("-77", "Computer World"), album("l1", "Trans-Europe Express")]
+        let viewModel = await makeViewModel(api)
+        await viewModel.loadSavedAlbumState(for: "1440")
+
+        // Removed from the catalog album's page: the library lists it under another ID.
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World", confirmed: true)
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"])
+
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"], "the library on this Mac still lists it")
+
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"])
+        XCTAssertTrue(viewModel.savedAlbumEdits.isEmpty, "the removal reached the library")
+    }
+
+    func testAnEditTheListNeverShowsEndsAfterItsLifetime() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let clock = Clock()
+        let viewModel = await makeViewModel(api, clock: clock)
+        await openComputerWorld(viewModel, api)
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
+        await viewModel.savedAlbumsTask?.value
+
+        clock.now += PlaylistBrowserViewModel.savedAlbumEditLifetime - 1
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440"])
+
+        clock.now += 2
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums, [])
+    }
+
+    func testAFailedReadKeepsTheListTheSidebarHas() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        let viewModel = await makeViewModel(api)
+
+        api.savedAlbumsError = URLError(.notConnectedToInternet)
+        api.savedAlbumsList = []
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"])
+    }
+
+    func testAFailedAddPutsNothingInTheSidebar() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await makeViewModel(api)
+        await openComputerWorld(viewModel, api)
+        api.error = AppleMusicLibraryEditError.requestFailed
+
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
+
+        XCTAssertEqual(viewModel.savedAlbums, [])
+    }
+
+    /// A click on an album of the section opens it like its pin would, also when nothing is pinned.
+    func testClickingASavedAlbumOpensIt() {
+        let pins = SavedAlbumsSidebarSectionContent.pins([album("l1", "Trans-Europe Express")])
+        let selection = SidebarSelection.pinnedItem(PinnedItem.id(forKind: .album, spotifyID: "l1"))
+
+        XCTAssertEqual(
+            PlaylistBrowserSidebarSelectionHandling.selectionChangeAction(
+                oldValue: .home, newValue: selection, pinnedItems: pins),
+            .activatePinned(pins[0]))
+        XCTAssertEqual(
+            PlaylistBrowserSidebarSelectionHandling.clickAction(
+                clicked: selection, currentSelection: selection, currentTarget: .sidebar(.home), pinnedItems: pins),
+            .activatePinned(pins[0]))
+        XCTAssertEqual(pins[0].kind, .album)
+        XCTAssertEqual(pins[0].subtitle, "Kraftwerk")
     }
 }

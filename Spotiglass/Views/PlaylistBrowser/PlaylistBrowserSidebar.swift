@@ -78,6 +78,14 @@ struct PlaylistBrowserSidebar: View {
                 } header: {
                     PlaylistsSidebarSectionHeader(playlistState: viewModel.playlistState)
                 }
+                // The albums in the library (#1268): an album added from its page shows here at once.
+                if !viewModel.savedAlbums.isEmpty {
+                    Section {
+                        SavedAlbumsSidebarSectionContent(albums: viewModel.savedAlbums, viewModel: viewModel)
+                    } header: {
+                        Text(SpotiglassL10n.string("browser.albums"))
+                    }
+                }
             }
             // Every row takes the pin drop itself: a drop on the list as a whole never reached a
             // handler, since the list's rows are what the drag lands on (#1081).
