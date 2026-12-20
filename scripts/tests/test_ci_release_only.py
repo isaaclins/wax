@@ -8,10 +8,15 @@ and the appcast, and ran the same job on the same code for another 25 minutes.
 These tests replay both pushes in a scratch repository with the same files
 and the same project.pbxproj lines, then check that a code or project change
 mixed into a release, a release title on a code change, and every case the
-check can't be sure about still get the full run. The last class checks the
-workflow keeps the latency job wired to the check, and only to it.
+check can't be sure about still get the full run. A release push also needs
+the CI run of the commit before it to have passed the latency job: on
+2026-12-19 the merge runs of #1210 and #1217 were cancelled with no jobs when
+their release pushes arrived, so the release run was the only one that timed
+that code. The last class checks the workflow keeps the latency job wired to
+the check, and only to it.
 """
 
+import json
 import os
 import re
 import subprocess
@@ -93,6 +98,37 @@ class Repo:
         return self.git("rev-parse", "HEAD")
 
 
+LATENCY = "Interaction latency (Release)"
+
+
+def jobs(*rows):
+    """The `jobs` answer of the GitHub API for one run, as (name, status, conclusion) rows."""
+    return {
+        "total_count": len(rows),
+        "jobs": [{"name": name, "status": status, "conclusion": conclusion} for name, status, conclusion in rows],
+    }
+
+
+# The real runs on main (actions/runs/<id>/jobs, trimmed to the fields the script reads).
+# e3221b1ca, the merge of #1222 (run 50522717598): latency passed.
+MERGE_1222_RUN = jobs(
+    ("Static audits", "completed", "success"),
+    ("Unit tests and coverage gate", "completed", "success"),
+    ("Format check", "completed", "success"),
+    (LATENCY, "completed", "success"),
+)
+# 08cf320b5, the merge of #1210 (run 50487833321): cancelled while it waited
+# behind the run before it, when the release push of 0.8.266 arrived.
+MERGE_1210_RUN = jobs()
+# 9586e3a09, the merge of #1208 (run 50484000046): the unit tests failed, latency passed.
+MERGE_1208_RUN = jobs(
+    ("Format check", "completed", "success"),
+    ("Unit tests and coverage gate", "completed", "failure"),
+    ("Static audits", "completed", "success"),
+    (LATENCY, "completed", "success"),
+)
+
+
 def release_files(version="0.8.269", build=280, changelog="- Helper fix (#1222)\n"):
     return {
         PROJECT: project(version, build),
@@ -106,6 +142,8 @@ class ReleasePushes(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = Repo(self.tmp.name)
+        # Outside the repository, so `git add -A` never picks it up.
+        self.run_dir = tempfile.TemporaryDirectory()
         self.start = self.repo.commit(
             "release: 0.8.268",
             {
@@ -129,6 +167,7 @@ class ReleasePushes(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+        self.run_dir.cleanup()
 
     def classify(self, before, after):
         cwd = os.getcwd()
@@ -138,9 +177,16 @@ class ReleasePushes(unittest.TestCase):
         finally:
             os.chdir(cwd)
 
-    def run_script(self, before, after):
+    def run_script(self, before, after, before_run=MERGE_1222_RUN):
+        """The script's answer, given the job list of the CI run on `before` (None: no file)."""
+        jobs_file = Path(self.run_dir.name) / "before-jobs.json"
+        jobs_file.unlink(missing_ok=True)
+        if isinstance(before_run, str):
+            jobs_file.write_text(before_run)
+        elif before_run is not None:
+            jobs_file.write_text(json.dumps(before_run))
         result = subprocess.run(
-            [sys.executable, str(SCRIPT), before, after],
+            [sys.executable, str(SCRIPT), before, after, str(jobs_file)],
             cwd=self.repo.path,
             capture_output=True,
             text=True,
@@ -151,6 +197,47 @@ class ReleasePushes(unittest.TestCase):
     def test_release_commit_991dd65_skips_the_latency_job(self):
         release = self.repo.commit("release: 0.8.269", release_files())
         self.assertEqual(self.run_script(self.merge, release), "release_only=true")
+
+    def test_a_release_after_a_cancelled_merge_run_runs_everything(self):
+        # 0.8.266 after #1210: the merge's run never started, so the release
+        # run is the only one that times this code.
+        release = self.repo.commit("release: 0.8.269", release_files())
+        self.assertEqual(self.run_script(self.merge, release, MERGE_1210_RUN), "release_only=false")
+
+    def test_a_release_after_a_failed_latency_job_runs_everything(self):
+        release = self.repo.commit("release: 0.8.269", release_files())
+        failed = jobs(("Static audits", "completed", "success"), (LATENCY, "completed", "failure"))
+        self.assertEqual(self.run_script(self.merge, release, failed), "release_only=false")
+
+    def test_a_release_needs_the_latency_job_itself_to_have_passed(self):
+        release = self.repo.commit("release: 0.8.269", release_files())
+        # Another job failing on the merge (#1208's unit tests) is that job's
+        # own red run; it doesn't stop the release skipping latency.
+        self.assertEqual(self.run_script(self.merge, release, MERGE_1208_RUN), "release_only=true")
+        others = {
+            "skipped (a release before it)": jobs((LATENCY, "completed", "skipped")),
+            "cancelled": jobs((LATENCY, "completed", "cancelled")),
+            "timed out": jobs((LATENCY, "completed", "timed_out")),
+            "still running": jobs((LATENCY, "in_progress", None)),
+            "two latency jobs, one failed": jobs((LATENCY, "completed", "success"), (LATENCY, "completed", "failure")),
+            "only other jobs": jobs(("Static audits", "completed", "success")),
+        }
+        for name, before_run in others.items():
+            with self.subTest(name):
+                self.assertEqual(self.run_script(self.merge, release, before_run), "release_only=false")
+
+    def test_a_release_without_a_readable_run_runs_everything(self):
+        release = self.repo.commit("release: 0.8.269", release_files())
+        for name, before_run in {
+            "no file (no run, API error)": None,
+            "empty file": "",
+            "not JSON": "<html>rate limited</html>",
+            "no jobs key": json.dumps({"message": "Not Found"}),
+            "jobs not a list": json.dumps({"jobs": "none"}),
+            "a job that isn't an object": json.dumps({"jobs": ["Interaction latency (Release)"]}),
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(self.run_script(self.merge, release, before_run), "release_only=false")
 
     def test_merge_e3221b1_still_runs_everything(self):
         self.assertEqual(self.run_script(self.start, self.merge), "release_only=false")
@@ -264,6 +351,13 @@ class ReleasePushes(unittest.TestCase):
 
     def test_wrong_arguments_run_everything(self):
         self.assertEqual(self.run_script(self.merge, "").splitlines()[-1], "release_only=false")
+        release = self.repo.commit("release: 0.8.269", release_files())
+        # Without the job list, even a real release push gets the full run.
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), self.merge, release], cwd=self.repo.path, capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.strip(), "release_only=false")
 
 
 class RealHistory(unittest.TestCase):
@@ -335,6 +429,25 @@ class Workflow(unittest.TestCase):
         self.assertIn("${{ github.event.before }}", block)
         self.assertIn("scripts/ci_release_only.py", block)
         self.assertIn('>> "$GITHUB_OUTPUT"', block)
+
+    def test_the_check_reads_the_run_on_the_commit_before_the_push(self):
+        block = job_block(self.text, "release-check")
+        self.assertIn("actions: read", block)
+        self.assertIn("contents: read", block)
+        self.assertIn("actions/workflows/ci.yml/runs?head_sha=$BEFORE&event=push", block)
+        self.assertIn('"$RUNNER_TEMP/before-jobs.json"', block)
+        self.assertIn(
+            'scripts/ci_release_only.py "$BEFORE" "$AFTER" "$RUNNER_TEMP/before-jobs.json"', block
+        )
+        # The job's name in ci.yml is the one the script looks for.
+        self.assertEqual(ci_release_only.LATENCY_JOB, LATENCY)
+        self.assertIn(f"name: {LATENCY}", job_block(self.text, "latency"))
+
+    def test_runs_on_main_wait_for_each_other(self):
+        # The check reads the run on the commit before the push as finished:
+        # that holds only while runs on main share a group and aren't cancelled.
+        self.assertIn("group: ci-${{ github.ref }}", self.text)
+        self.assertIn("cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}", self.text)
 
     def test_the_latency_job_skips_only_on_a_proved_release(self):
         block = job_block(self.text, "latency")

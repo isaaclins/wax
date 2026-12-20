@@ -286,10 +286,17 @@ jobs:
     # merge's own run already timed that code, so the latency job below skips
     # such a push instead of repeating 25 minutes for it (#1264). The script
     # compares the files the push changed, never the commit title, and says
-    # `false` for anything it can't tell for sure. Pushes to main only.
+    # `false` for anything it can't tell for sure. It also needs the run on
+    # the commit before the push to have passed the latency job: a waiting
+    # run on main is cancelled when a newer push arrives (#1210 and #1217
+    # were), and a failed one must not turn green behind its release. Runs on
+    # main wait for each other, so that run has finished. Pushes to main only.
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       release_only: ${{ steps.check.outputs.release_only }}
     steps:
@@ -300,12 +307,25 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
+      - name: Look up the latency job on the commit before the push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        # No run or an API error leaves no file, and the script says `false`.
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$BEFORE&event=push" \
+            -q '.workflow_runs[0].id // empty') || run=
+          if [ -n "$run" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" > "$RUNNER_TEMP/before-jobs.json" \
+              || rm -f "$RUNNER_TEMP/before-jobs.json"
+          fi
+
       - name: Compare the push with the commit before it
         id: check
         env:
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
-        run: python3 scripts/ci_release_only.py "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
+        run: python3 scripts/ci_release_only.py "$BEFORE" "$AFTER" "$RUNNER_TEMP/before-jobs.json" >> "$GITHUB_OUTPUT"
 
   latency:
     name: Interaction latency (Release)

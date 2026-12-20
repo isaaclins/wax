@@ -6,19 +6,28 @@ checked, then pushes one commit that changes nothing but the version and
 build numbers in project.pbxproj, CHANGELOG.md, the release notes and the
 appcast. That push used to repeat the 25 minute latency job on the same code.
 
-Usage: ci_release_only.py <before-sha> <after-sha>
+Usage: ci_release_only.py <before-sha> <after-sha> <jobs-of-before.json>
 
-Prints `release_only=true` only when every file the push changes is one of
-those, and project.pbxproj reads the same before and after once each
+The third argument is the GitHub API's job list of the CI run on <before>
+(`actions/runs/<id>/jobs`). Skipping is only safe when that run really timed
+the code: on main a waiting run is cancelled when a newer push arrives (the
+merges of #1210 and #1217 were, with no jobs at all), and a failed latency
+job there must not turn green behind a release push.
+
+Prints `release_only=true` only when that run's latency job passed, every
+file the push changes is one of those, and project.pbxproj reads the same before and after once each
 well-formed MARKETING_VERSION (X.Y.Z) and CURRENT_PROJECT_VERSION (a number)
 value is blanked in place: a version setting that moves to another target,
 appears, disappears or gets a malformed value is a project change. The
 commit message is never looked at, so a release title can't hide a change.
 Anything else, and anything this can't tell for sure (a new branch, a force
 push, a commit it can't read, a git error), prints `release_only=false`, so
-the full check runs. It always exits 0: a failure here must never skip a check.
+the full check runs. A missing or unreadable job list, a run with no latency
+job, or one that didn't pass (failed, cancelled, skipped) also prints false.
+It always exits 0: a failure here must never skip a check.
 """
 
+import json
 import re
 import subprocess
 import sys
@@ -33,6 +42,8 @@ VERSION_VALUE = re.compile(
     r"^(\t*MARKETING_VERSION = )\d+\.\d+\.\d+;$|^(\t*CURRENT_PROJECT_VERSION = )\d+;$", re.M
 )
 NO_COMMIT = re.compile(r"^0+$")
+# The job in ci.yml a release push may skip.
+LATENCY_JOB = "Interaction latency (Release)"
 
 
 def git(*args):
@@ -53,6 +64,22 @@ def without_versions(text):
 def project_change_is_version_only(before_text, after_text):
     """The files differ, and are the same once each well-formed version value is blanked."""
     return before_text != after_text and without_versions(before_text) == without_versions(after_text)
+
+
+def latency_passed(jobs_path):
+    """(passed, reason) from the job list of the CI run on the commit before the push."""
+    try:
+        with open(jobs_path, encoding="utf-8") as handle:
+            jobs = json.load(handle)["jobs"]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        return False, f"can't read the CI run of the commit before the push ({error})"
+    latency = [job for job in jobs if isinstance(job, dict) and job.get("name") == LATENCY_JOB]
+    if not latency:
+        return False, f"the CI run of the commit before the push has no '{LATENCY_JOB}' job (cancelled?)"
+    if any(job.get("status") != "completed" or job.get("conclusion") != "success" for job in latency):
+        states = ", ".join(f"{job.get('status')}/{job.get('conclusion')}" for job in latency)
+        return False, f"'{LATENCY_JOB}' didn't pass on the commit before the push ({states})"
+    return True, "the CI run of the commit before the push passed the latency job"
 
 
 def classify(before, after):
@@ -91,12 +118,15 @@ def classify(before, after):
 
 
 def main(argv):
-    if len(argv) != 3:
-        print("usage: ci_release_only.py <before-sha> <after-sha>", file=sys.stderr)
+    if len(argv) != 4:
+        print("usage: ci_release_only.py <before-sha> <after-sha> <jobs-of-before.json>", file=sys.stderr)
         print("release_only=false")
         return 0
     try:
         release_only, reason = classify(argv[1], argv[2])
+        if release_only:
+            release_only, timed = latency_passed(argv[3])
+            reason = f"{reason}, and {timed}" if release_only else timed
     except Exception as error:  # noqa: BLE001 - anything unexpected means run everything
         release_only, reason = False, f"couldn't tell: {error}"
     print(f"{'Release only' if release_only else 'Full check'}: {reason}", file=sys.stderr)
