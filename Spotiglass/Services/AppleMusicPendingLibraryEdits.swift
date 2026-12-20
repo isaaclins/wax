@@ -400,8 +400,18 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
 
     /// `requestedAt` is when the save request went out.
     func recordSavedSong(_ track: MusicTrack?, reference: AppleMusicSongReference, requestedAt: Date? = nil) {
+        recordSavedSong(track, keys: reference.matchKeys, requestedAt: requestedAt)
+    }
+
+    /// A removal that waited for Music and never went through (`AppleMusicWaitingRemovals`,
+    /// #1270): the save it ended shows the song in Liked Songs again until the library lists it.
+    func restoreSavedSong(_ track: MusicTrack, keys: Set<String>, requestedAt: Date?) {
+        recordSavedSong(track, keys: keys, requestedAt: requestedAt)
+    }
+
+    private func recordSavedSong(_ track: MusicTrack?, keys songKeys: Set<String>, requestedAt: Date?) {
         locked {
-            let keys = reference.matchKeys.union(track.map { [$0.id, Self.metadataKey($0)] } ?? [])
+            let keys = songKeys.union(track.map { [$0.id, Self.metadataKey($0)] } ?? [])
             removedSongs = removedSongs.filter { $0.key.isDisjoint(with: keys) }
             removalsAwaitingMusic = removalsAwaitingMusic.filter { $0.isDisjoint(with: keys) }
             savedSongs.removeAll { !$0.keys.isDisjoint(with: keys) }

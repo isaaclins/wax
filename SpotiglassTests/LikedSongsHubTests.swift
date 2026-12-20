@@ -50,6 +50,22 @@ final class LikedSongsHubTests: XCTestCase {
         }
     }
 
+    /// Apple Music songs whose removal never reached the library came back (#1270): every heart
+    /// and window asks again, also with no main window open.
+    func testSongsWhoseRemovalNeverWentThroughAreAskedAgain() async {
+        let hub = makeHub(makeAPI())
+        var heard: [LikedSongsChange] = []
+        let subscription = hub.changes.sink { heard.append($0) }
+        defer { subscription.cancel() }
+
+        NotificationCenter.default.post(
+            name: AppleMusicWaitingRemovals.musicNeverGotThem, object: nil,
+            userInfo: [AppleMusicWaitingRemovals.countKey: 2])
+        await settle { !heard.isEmpty }
+
+        XCTAssertEqual(heard, [LikedSongsChange(service: .appleMusic, ids: [], isSaved: nil, origin: nil)])
+    }
+
     func testOnlySongsCanBeLiked() {
         XCTAssertNil(LikedSongsHub.Key(service: .spotify, uri: "spotify:episode:e1"))
         XCTAssertNil(LikedSongsHub.Key(service: .spotify, uri: "spotify:local:a:b:c:1"))

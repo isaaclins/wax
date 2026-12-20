@@ -6,15 +6,20 @@ import Foundation
 /// a minute in another). So the removal shows at once (`AppleMusicPendingLibraryEdits`) and these
 /// ask Music again every `retryInterval` until it has the songs, for up to `maxWait`.
 ///
-/// A song liked again meanwhile stops waiting. One Music still doesn't have after `maxWait`, or
-/// has twice, stays in the library: its pending removal ends, so the next read lists it again,
-/// and `musicNeverGotThem` tells the browser how many, which says so. Memory only: a song still
-/// waiting when Wax quits stays in the library.
+/// A song liked again meanwhile stops waiting; a save holds the asking (`pause()`) so a delete
+/// can't land after it. One Music still doesn't have after `maxWait`, or has twice, stays in the
+/// library: its pending removal ends and its pending save comes back, so Liked Songs lists it
+/// again, and `musicNeverGotThem` tells the app how many. Memory only: a song still waiting when
+/// Wax quits stays in the library.
 actor AppleMusicWaitingRemovals {
     struct Song: Sendable {
         let match: MusicAppTrackMatch
         /// The song's IDs, as `AppleMusicSongReference.matchKeys`.
         let keys: Set<String>
+        /// The pending save the removal ended (`AppleMusicPendingLibraryEdits.savedSong`): it
+        /// shows the song in Liked Songs again if the removal never goes through.
+        var savedTrack: MusicTrack?
+        var savedAt: Date?
     }
 
     static let shared = AppleMusicWaitingRemovals()
@@ -33,6 +38,10 @@ actor AppleMusicWaitingRemovals {
     private let clock: any PlaybackClock
     private var waiting: [Entry] = []
     private var task: Task<Void, Never>?
+    /// Saves on their way (`pause()`): Music isn't asked while there are any.
+    private var pauses = 0
+    private var asking = false
+    private var askEnded: [CheckedContinuation<Void, Never>] = []
 
     init(clock: any PlaybackClock = ContinuousClock()) {
         self.clock = clock
@@ -41,12 +50,27 @@ actor AppleMusicWaitingRemovals {
     func add(_ songs: [Song], musicApp: any MusicAppLibraryControlling, pending: AppleMusicPendingLibraryEdits) {
         guard !songs.isEmpty else { return }
         let until = clock.now.advanced(by: Self.maxWait)
+        // Removed again after a like: the new removal replaces the old one, deadline and all.
+        let keys = songs.reduce(into: Set<String>()) { $0.formUnion($1.keys) }
+        waiting.removeAll { !$0.song.keys.isDisjoint(with: keys) }
         waiting += songs.map { Entry(song: $0, until: until) }
         SpotiglassLog.info(
             .browsing, "\(songs.count) removed songs wait for Music on this Mac to have them (\(waiting.count) waiting)"
         )
         guard task == nil else { return }
         task = Task { await self.askMusicUntilDone(musicApp: musicApp, pending: pending) }
+    }
+
+    /// Holds the asking while a save goes out, and waits for an ask already on its way: a song
+    /// liked again must not be deleted after its save. Pair with `resume()`.
+    func pause() async {
+        pauses += 1
+        guard asking else { return }
+        await withCheckedContinuation { askEnded.append($0) }
+    }
+
+    func resume() {
+        pauses = max(0, pauses - 1)
     }
 
     private func askMusicUntilDone(musicApp: any MusicAppLibraryControlling, pending: AppleMusicPendingLibraryEdits)
@@ -56,7 +80,13 @@ actor AppleMusicWaitingRemovals {
             // try?: a cancelled wait ends the waiting; nothing else stops the sleep.
             guard (try? await clock.sleep(until: clock.now.advanced(by: Self.retryInterval), tolerance: nil)) != nil
             else { break }
+            guard pauses == 0 else { continue }
+            asking = true
             await askMusic(musicApp: musicApp, pending: pending)
+            asking = false
+            let ended = askEnded
+            askEnded = []
+            for waiter in ended { waiter.resume() }
         }
         task = nil
     }
@@ -90,7 +120,12 @@ actor AppleMusicWaitingRemovals {
         }
         guard !gaveUp.isEmpty else { return }
         for index in gaveUp {
-            pending.forgetRemovedSong(asked[index].song.keys)
+            let song = asked[index].song
+            pending.forgetRemovedSong(song.keys)
+            // The library on this Mac may not list it yet either: the save it had shows it.
+            if let track = song.savedTrack {
+                pending.restoreSavedSong(track, keys: song.keys, requestedAt: song.savedAt)
+            }
         }
         SpotiglassLog.error(
             .browsing,

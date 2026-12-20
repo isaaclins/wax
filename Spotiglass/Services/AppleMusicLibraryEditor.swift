@@ -262,6 +262,22 @@ struct AppleMusicLibraryEditor: Sendable {
         guard !references.isEmpty, references.allSatisfy({ !needsSave($0) || $0.catalogID != nil }) else {
             throw AppleMusicLibraryEditError.notEditable
         }
+        // A song removed moments ago may still wait for Music to delete it (#1270): no delete may
+        // land after this save, so the asking holds until the save is recorded.
+        await waitingRemovals.pause()
+        do {
+            try await save(references, toAdd: toAdd, catalogIDs: catalogIDs, shownTracks: shownTracks)
+        } catch {
+            await waitingRemovals.resume()
+            throw error
+        }
+        await waitingRemovals.resume()
+    }
+
+    private func save(
+        _ references: [AppleMusicSongReference], toAdd: [AppleMusicSongReference], catalogIDs: [String],
+        shownTracks: [MusicTrack]
+    ) async throws {
         if !catalogIDs.isEmpty {
             let requestedAt = Date()
             try await cloud.addToLibrary(songCatalogIDs: catalogIDs, albumCatalogIDs: [])
@@ -323,6 +339,11 @@ struct AppleMusicLibraryEditor: Sendable {
             references[index].musicAppMatch != nil && pending.savedSong(matching: references[index].matchKeys) != nil
         }
         let failed = left.left.subtracting(waits)
+        // Before the removal ends it: the save shows the song again should Music never get it.
+        let saves = Dictionary(
+            uniqueKeysWithValues: waits.compactMap { index in
+                pending.savedSong(matching: references[index].matchKeys).map { (index, $0) }
+            })
         for index in references.indices where !failed.contains(index) {
             let reference = references[index]
             pending.recordRemovedSong(reference.matchKeys, awaitingMusic: waits.contains(index))
@@ -333,7 +354,9 @@ struct AppleMusicLibraryEditor: Sendable {
             await waitingRemovals.add(
                 waits.sorted().compactMap { index in
                     references[index].musicAppMatch.map {
-                        AppleMusicWaitingRemovals.Song(match: $0, keys: references[index].matchKeys)
+                        AppleMusicWaitingRemovals.Song(
+                            match: $0, keys: references[index].matchKeys, savedTrack: saves[index]?.track,
+                            savedAt: saves[index]?.at)
                     }
                 },
                 musicApp: musicApp, pending: pending)
@@ -390,6 +413,18 @@ struct AppleMusicLibraryEditor: Sendable {
     // MARK: - Albums
 
     func saveAlbums(ids: [String]) async throws {
+        // An album's songs may include one still waiting for Music to delete it (#1270).
+        await waitingRemovals.pause()
+        do {
+            try await saveAlbumsNow(ids: ids)
+        } catch {
+            await waitingRemovals.resume()
+            throw error
+        }
+        await waitingRemovals.resume()
+    }
+
+    private func saveAlbumsNow(ids: [String]) async throws {
         let references = try await lookup.albums(ids: ids)
         let catalogIDs = references.filter { !$0.isInLibrary || pending.isRemovedAlbum($0.itemID) }
             .compactMap(\.catalogID)

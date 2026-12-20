@@ -242,7 +242,7 @@ struct PlaylistBrowserMainDetailColumn: View {
         .toast($viewModel.trackMutationToast)
         .onReceive(NotificationCenter.default.publisher(for: AppleMusicWaitingRemovals.musicNeverGotThem)) { note in
             let count = note.userInfo?[AppleMusicWaitingRemovals.countKey] as? Int ?? 0
-            Task { await viewModel.removalsStayedInLibrary(count: count) }
+            viewModel.removalsStayedInLibrary(count: count)
         }
     }
 

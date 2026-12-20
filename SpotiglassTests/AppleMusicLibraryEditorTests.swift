@@ -330,6 +330,9 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         XCTAssertFalse(pending.isRemoved([justAddedIDs[0]]), "the next read lists it again")
         XCTAssertFalse(pending.isRemoved([justAddedIDs[1]]))
         XCTAssertTrue(pending.isRemoved([olderSongIDs[0]]), "the four Music removed stay removed")
+        XCTAssertEqual(
+            pending.applied(toLibrarySongs: [], isComplete: true).map(\.id), justAddedIDs.reversed(),
+            "back in Liked Songs although the library on this Mac still doesn't list them")
     }
 
     /// Liked again while it waited: the removal no longer stands, so Music isn't asked for it again.
@@ -347,6 +350,57 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
         await fulfillment(of: [asked], timeout: 10)
         XCTAssertEqual(musicApp.matches.last?.map(Self.name), ["STORM II"], "the liked song stays")
+    }
+
+    /// Liked again while Music is being asked to delete it: the save waits for that delete, so it
+    /// goes out after it and the song stays liked.
+    func testALikeDuringARetryGoesOutAfterTheDelete() async throws {
+        try await setUpTheReportedSelection()
+        try await editor.removeSongs(ids: [justAddedIDs[0]])
+        let armed = await waitClock.waitForSleepers(1)
+        XCTAssertTrue(armed)
+
+        musicApp.hasSong = { _ in true }
+        let (opened, open) = AsyncStream<Void>.makeStream()
+        musicApp.removePresentGate = {
+            for await _ in opened { break }
+        }
+        let asking = expectation(description: "Music is asked again")
+        musicApp.onRemovePresent = { _ in asking.fulfill() }
+        waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
+        await fulfillment(of: [asking], timeout: 10)
+
+        lookup.catalogTracksByID[justAddedIDs[0]] = Self.track(
+            id: justAddedIDs[0], name: "STORM I", artist: "Artist", album: "STORM - Single")
+        let like = Task { try await editor.saveSongs(ids: [justAddedIDs[0]]) }
+        let saves = { self.cloud.calls.filter { $0.hasPrefix("addToLibrary(songs:\(self.justAddedIDs[0])") } }
+        for _ in 0..<500 where saves().isEmpty {
+            await Task.yield()
+        }
+        XCTAssertEqual(saves(), [], "the save waits while the delete is on its way")
+
+        open.yield()
+        try await like.value
+        XCTAssertEqual(saves().count, 1, "then it goes out")
+        XCTAssertFalse(pending.isRemoved([justAddedIDs[0]]))
+    }
+
+    /// Removed, liked again and removed again before Music was asked: Music is asked once.
+    func testARemovalAfterALikeReplacesTheOneThatWaited() async throws {
+        try await setUpTheReportedSelection()
+        try await editor.removeSongs(ids: [justAddedIDs[0]])
+        lookup.catalogTracksByID[justAddedIDs[0]] = Self.track(
+            id: justAddedIDs[0], name: "STORM I", artist: "Artist", album: "STORM - Single")
+        try await editor.saveSongs(ids: [justAddedIDs[0]])
+        try await editor.removeSongs(ids: [justAddedIDs[0]])
+        let armed = await waitClock.waitForSleepers(1)
+        XCTAssertTrue(armed)
+
+        let asked = expectation(description: "Music is asked again")
+        musicApp.onRemovePresent = { _ in asked.fulfill() }
+        waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
+        await fulfillment(of: [asked], timeout: 10)
+        XCTAssertEqual(musicApp.matches.last?.map(Self.name), ["STORM I"])
     }
 
     /// Songs Music can't find that Wax didn't just save can't wait for anything: the others go,
@@ -1875,8 +1929,12 @@ final class MockMusicApp: MusicAppLibraryControlling, @unchecked Sendable {
         matches.append(tracks)
         calls.append("removeFromLibrary([\(tracks.map(Self.describe).joined(separator: ", "))])")
         onRemovePresent?(tracks)
+        await removePresentGate?()
         return left
     }
+
+    /// Awaited before `removeFromLibrary(present:)` returns: holds a removal on its way to Music.
+    var removePresentGate: (@Sendable () async -> Void)?
 
     func removeFromPlaylist(_ playlist: MusicAppPlaylistMatch, removals: [MusicAppPlaylistRemoval]) async throws {
         if let error { throw error }

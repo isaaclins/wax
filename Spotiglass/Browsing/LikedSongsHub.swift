@@ -74,9 +74,19 @@ final class LikedSongsHub: ObservableObject {
     /// Per service, how many times its account left or changed (``forget(_:)``).
     private var accounts: [MusicService: Int] = [:]
     private var accountObservations: [AnyCancellable] = []
+    private var waitingRemovalsObservation: AnyCancellable?
 
     init(makeProvider: @escaping (MusicService) -> (any MusicBrowsingProvider)?) {
         self.makeProvider = makeProvider
+        // Apple Music songs whose removal never reached the library are back (#1270): every
+        // heart and every window's Liked Songs asks again, also with no main window open.
+        waitingRemovalsObservation = NotificationCenter.default
+            .publisher(for: AppleMusicWaitingRemovals.musicNeverGotThem)
+            .sink { [weak self] _ in
+                Task { @MainActor in
+                    self?.record(LikedSongsChange(service: .appleMusic, ids: [], isSaved: nil, origin: nil))
+                }
+            }
     }
 
     private func provider(for service: MusicService) -> (any MusicBrowsingProvider)? {

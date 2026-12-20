@@ -18,7 +18,13 @@ extension AppleMusicBrowsingProvider {
     }
 
     func removeSavedTracks(ids: [String]) async throws {
-        try await editor.removeSongs(ids: ids)
+        do {
+            try await editor.removeSongs(ids: ids)
+        } catch let partial as MusicLibraryPartialEditError {
+            // Some went (#1270): their playlists changed too.
+            await trackCountCache.forgetAll()
+            throw partial
+        }
         // Music takes the songs out of every playlist they were in, and which ones that are is
         // not known here.
         await trackCountCache.forgetAll()
