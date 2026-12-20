@@ -1631,24 +1631,29 @@ final class ListDetailViewsTests: XCTestCase {
 
     /// Liked Songs listed only a song's title, artists and length, even in a wide window, so two
     /// versions of a song looked the same. Its rows now show the album; the album's own page,
-    /// where every song is on that album, doesn't.
+    /// where every song is on that album, doesn't. Read from the page SwiftUI really draws, as the
+    /// row tests below are: an offline inspection can lose the row's `trackRowShowsAlbum`.
     func testLikedSongsShowsEachSongsAlbumAndTheAlbumsOwnPageDoesNot() throws {
         let log = NavigationLog()
         let song = savedAppleMusicSong(album: "Days Before Rodeo")
+        func rowLabel(on playlist: PlaylistRowViewModel) throws -> String {
+            let controller = ViewTestHost.host(
+                songPage(playlist, songs: [song], log: log), size: CGSize(width: 900, height: 520))
+            let window = try XCTUnwrap(controller.view.window)
+            window.makeKeyAndOrderFront(nil)
+            return try self.rowLabel(in: window)
+        }
         let liked = PlaylistRowViewModel(likedSongsOwnerDisplay: "You", totalTrackCount: 1, artworkURL: nil)
-        let likedPage = songPage(liked, songs: [song], log: log)
-        ViewTestHost.host(likedPage, size: CGSize(width: 900, height: 520))
-        XCTAssertNoThrow(try likedPage.inspect().find(text: "Days Before Rodeo"), "Liked Songs shows no album")
+        let likedRow = try rowLabel(on: liked)
+        XCTAssertTrue(likedRow.contains("Days Before Rodeo"), "Liked Songs shows no album: \(likedRow)")
 
         let album = PlaylistRowViewModel(
             albumDisplayName: "Days Before Rodeo", artistsDisplay: "Travis Scott", totalTrackCount: 1,
             artworkURL: nil, albumID: "l.rodeo")
-        let albumPage = songPage(album, songs: [song], log: log)
-        ViewTestHost.host(albumPage, size: CGSize(width: 900, height: 520))
-        XCTAssertNoThrow(try albumPage.inspect().find(text: "Burn This Down"))
-        XCTAssertEqual(
-            try albumPage.inspect().findAll(ViewType.Text.self, where: { try $0.string() == "Days Before Rodeo" })
-                .count, 1, "the album's own page shows its name beside each song, not only in its header")
+        let albumRow = try rowLabel(on: album)
+        XCTAssertFalse(
+            albumRow.contains("Days Before Rodeo"),
+            "the album's own page shows its name beside each song, not only in its header: \(albumRow)")
     }
 
     /// A song row hosted in a window of its own, in a list that shows albums or not. These tests
