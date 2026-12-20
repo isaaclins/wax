@@ -356,19 +356,26 @@ struct AppleMusicLibraryEditor: Sendable {
         let references = try await lookup.albums(ids: ids)
         // A removal still waiting for Music ends first (#1269): Music must not take out what this
         // adds, and the album has to be added again even when the library still lists it.
-        var removalsEnded: Set<String> = []
+        var removalsEnded: [AlbumAwaitingRemoval] = []
         for reference in references {
-            if await pending.cancelAlbumRemoval(reference.itemID) { removalsEnded.insert(reference.itemID) }
+            if let removal = await pending.cancelAlbumRemoval(reference.itemID) { removalsEnded.append(removal) }
         }
+        let endedIDs = Set(removalsEnded.map(\.albumID))
         let catalogIDs = references.filter {
-            !$0.isInLibrary || pending.isRemovedAlbum($0.itemID) || removalsEnded.contains($0.itemID)
+            !$0.isInLibrary || pending.isRemovedAlbum($0.itemID) || endedIDs.contains($0.itemID)
         }
         .compactMap(\.catalogID)
         var saveRequestedAt: Date?
         if !catalogIDs.isEmpty {
             let requestedAt = Date()
             saveRequestedAt = requestedAt
-            try await cloud.addToLibrary(songCatalogIDs: [], albumCatalogIDs: catalogIDs)
+            do {
+                try await cloud.addToLibrary(songCatalogIDs: [], albumCatalogIDs: catalogIDs)
+            } catch {
+                // The album stays removed, so its removal waits for Music again.
+                for removal in removalsEnded { pending.recordAlbumAwaitingRemoval(removal) }
+                throw error
+            }
             // Liked Songs are the library: the album's songs show there at once, in album order
             // (each pending save goes on top). When they can't be read now, the next Liked Songs
             // read tries again (#760).

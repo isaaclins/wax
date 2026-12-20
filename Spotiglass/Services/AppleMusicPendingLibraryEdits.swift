@@ -17,9 +17,6 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     /// the API in testing (macOS 27), so entries live for a working day.
     static let maxAge: TimeInterval = 12 * 60 * 60
     static let maxEntries = 500
-    /// A removal Music on this Mac can't carry out yet waits this long for Music to have the
-    /// album, also across launches (#1269).
-    static let albumRemovalMaxAge: TimeInterval = 30 * 24 * 60 * 60
     static let albumRemovalsDefaultsKey = "appleMusicAlbumRemovalsWaitingForMusic"
 
     private struct SavedSong {
@@ -561,6 +558,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             if removed, let album = albumsAwaitingRemoval.removeValue(forKey: id) {
                 for keys in album.keys { removedSongs[keys] = now() }
                 trim(&removedSongs)
+                removedAlbums[id] = now()
                 storeAlbumRemovals()
             }
             defer { waitingForAlbumRemoval = [] }
@@ -570,17 +568,18 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     }
 
     /// Ends the album's waiting removal before the album is saved again. A removal of it Music is
-    /// carrying out right now finishes first, so it can't take out what the save adds. `true`
-    /// when a removal was waiting.
-    func cancelAlbumRemoval(_ id: String) async -> Bool {
+    /// carrying out right now finishes first, so it can't take out what the save adds. Returns the
+    /// removal that was waiting, to put back with ``recordAlbumAwaitingRemoval(_:)`` if the save
+    /// fails.
+    func cancelAlbumRemoval(_ id: String) async -> AlbumAwaitingRemoval? {
         while true {
-            let cancelled: Bool? = locked {
-                guard albumRemovalInFlight != id else { return nil }
-                guard albumsAwaitingRemoval.removeValue(forKey: id) != nil else { return false }
+            let outcome: (waited: Bool, removal: AlbumAwaitingRemoval?) = locked {
+                guard albumRemovalInFlight != id else { return (true, nil) }
+                guard let removal = albumsAwaitingRemoval.removeValue(forKey: id) else { return (false, nil) }
                 storeAlbumRemovals()
-                return true
+                return (false, removal)
             }
-            if let cancelled { return cancelled }
+            if !outcome.waited { return outcome.removal }
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 let waits = locked {
                     guard albumRemovalInFlight == id else { return false }
@@ -1614,12 +1613,8 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     private func expire() {
         let cutoff = now().addingTimeInterval(-Self.maxAge)
         savedSongs.removeAll { $0.at < cutoff }
-        let removalCutoff = now().addingTimeInterval(-Self.albumRemovalMaxAge)
-        let waitingCount = albumsAwaitingRemoval.count
-        albumsAwaitingRemoval = albumsAwaitingRemoval.filter { $0.value.at >= removalCutoff }
-        if albumsAwaitingRemoval.count != waitingCount { storeAlbumRemovals() }
-        // An album removal waiting for Music keeps its album and songs removed until Music has
-        // carried it out (#1269).
+        // An album removal waiting for Music doesn't expire: it keeps its album and songs removed
+        // until Music has carried it out or the album is added again (#1269).
         let waitingSongs = songKeysAwaitingRemoval
         removedSongs = removedSongs.filter { $0.value >= cutoff || waitingSongs.contains($0.key) }
         savedAlbums = savedAlbums.filter { $0.value >= cutoff }
