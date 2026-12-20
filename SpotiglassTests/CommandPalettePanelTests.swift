@@ -584,33 +584,40 @@ final class CommandPalettePanelTests: XCTestCase {
     /// The selected chip drew a fixed white label on the accent, and the accent turns white while
     /// the window is not the active one: a white blob with no label.
     ///
-    /// Reads the colors, not a bitmap: the chip is glass tinted with the accent (#1202), and glass
-    /// is drawn by the window server, so an `ImageRenderer` image holds only the label on macOS 26
-    /// and the contrast read 0 there whatever the colors were. The colors come from the glass
-    /// button style every pill goes through, so a change to what the style draws is caught too.
+    /// Read from the chip's style and the colors that style paints with, not a bitmap: the chip's glass is
+    /// drawn by the window server, so whether a rendered image shows its tint at all depends on the
+    /// machine (GitHub's runner drew a single flat color with no label in it).
     func testTheSelectedFilterKeepsItsLabelInAnInactiveWindow() throws {
+        let viewModel = CommandPaletteViewModel()
+        viewModel.show()
+        func style(of category: CommandPaletteSearchCategory) throws -> SpotiglassGlassButtonStyle? {
+            let chip = CommandPaletteCategoryPillView(category: category, viewModel: viewModel)
+            return try chip.inspect().find(ViewType.Button.self).buttonStyle() as? SpotiglassGlassButtonStyle
+        }
+        let selected = viewModel.searchCategoryFilter
+        let other = try XCTUnwrap(viewModel.availableSearchCategories.first { $0 != selected })
+        XCTAssertEqual(try style(of: selected)?.isSelected, true, "the selected chip is the tinted pill")
+        XCTAssertEqual(try style(of: other)?.isSelected, false, "only the selected chip is tinted")
+
         for name in [NSAppearance.Name.darkAqua, .aqua] {
             let appearance = try XCTUnwrap(NSAppearance(named: name))
             for active in [true, false] {
-                let fill = try XCTUnwrap(
-                    Self.luminance(of: SpotiglassGlassButtonStyle.selectedTint(appearsActive: active), in: appearance))
-                let label = try XCTUnwrap(
-                    Self.luminance(
-                        of: SpotiglassGlassButtonStyle.selectedTitle(appearsActive: active), in: appearance))
-                XCTAssertGreaterThan(
-                    abs(label - fill), 0.35,
-                    "label unreadable on the selected chip (\(name.rawValue), active \(active))")
+                var fill: NSColor?
+                var label: NSColor?
+                appearance.performAsCurrentDrawingAppearance {
+                    fill = NSColor(SpotiglassGlassButtonStyle.selectedTint(appearsActive: active)).usingColorSpace(
+                        .sRGB)
+                    label = NSColor(SpotiglassGlassButtonStyle.selectedTitle(appearsActive: active)).usingColorSpace(
+                        .sRGB)
+                }
+                // The bar is that the label never disappears, whatever accent this Mac has: the
+                // title turns dark only on a fill brighter than luminance 0.5, so any accent keeps
+                // at least about 1.9:1, and the bug (a white title on the white background-window
+                // tint) was 1:1.
+                let ratio = try XCTUnwrap(label).contrastRatio(with: XCTUnwrap(fill))
+                XCTAssertGreaterThanOrEqual(
+                    ratio, 1.5, "label unreadable on the selected chip (\(name.rawValue), active \(active))")
             }
         }
-    }
-
-    /// The luminance `color` resolves to in `appearance`, on the same scale as a pixel's (0...1).
-    private static func luminance(of color: Color, in appearance: NSAppearance) -> Double? {
-        var resolved: NSColor?
-        appearance.performAsCurrentDrawingAppearance {
-            resolved = NSColor(color).usingColorSpace(.sRGB)
-        }
-        guard let rgb = resolved else { return nil }
-        return 0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent + 0.0722 * rgb.blueComponent
     }
 }

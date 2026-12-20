@@ -72,16 +72,6 @@ final class SpotiglassComponentsViewTests: XCTestCase {
     /// 3:1 is the WCAG AA floor for user interface components, which is the right bar here:
     /// the point is that the label never disappears, not that it beats body-text contrast.
     func testContrastingLabelStaysLegibleOnAccentFills() throws {
-        func luminance(_ color: NSColor) throws -> CGFloat {
-            let rgb = try XCTUnwrap(color.usingColorSpace(.sRGB))
-            func linear(_ component: CGFloat) -> CGFloat {
-                component <= 0.03928 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
-            }
-            return 0.2126 * linear(rgb.redComponent)
-                + 0.7152 * linear(rgb.greenComponent)
-                + 0.0722 * linear(rgb.blueComponent)
-        }
-
         let fills: [NSColor] = [
             .white,
             .black,
@@ -91,9 +81,7 @@ final class SpotiglassComponentsViewTests: XCTestCase {
         ]
         for fill in fills {
             let label = SpotiglassDesign.contrastingLabel(on: fill)
-            let first = try luminance(label)
-            let second = try luminance(fill)
-            let ratio = (max(first, second) + 0.05) / (min(first, second) + 0.05)
+            let ratio = try label.contrastRatio(with: fill)
             XCTAssertGreaterThanOrEqual(ratio, 3.0, "label on \(fill) only reaches \(ratio):1")
         }
     }

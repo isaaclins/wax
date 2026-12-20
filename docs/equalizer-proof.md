@@ -1,7 +1,7 @@
 # Wax EQ — proof bundle
 
 What the unit tests prove about the equalizer (#1223), what was checked on a real Mac, and what
-still needs one.
+was left out on purpose.
 
 ## Automatically verified (XCTest)
 
@@ -64,9 +64,18 @@ process tap outside the equalizer, or a missing `NSAudioCaptureUsageDescription`
     refuses it), so the driver was copied in place the way the helper installs it (owned by root,
     then Core Audio restarted). An older Wax only left a driver on Macs where its helper worked.
 
-## Still needs a real Mac
+## Checked with a Bluetooth headset (MacBook Pro, macOS 27.0, Wax 0.8.269, 2026-12-19)
 
-- A headset (AirPods) as the output, to confirm macOS keeps it out of call-quality mode.
+- AirPods Max as the output, equalizer on and live, Apple Music playing with a custom curve and
+  +10.5 dB preamp: the music stayed at full quality, the Sound menu kept showing the AirPods in
+  Stereo, no orange microphone dot appeared and macOS asked nothing about the microphone.
+- coreaudiod's log for the same run: when the equalizer started, the AirPods started IO on their
+  music profile (`Starting IO on profile tacl`) and no switch to the call profile (`tsco`) was
+  requested. Only the tap's input stream runs (`EQTapRenderer_UseOnlyLastInputStream`), so the
+  headset's microphone side is never opened.
+- To check again: `log show --last 10m --predicate 'process == "coreaudiod" AND eventMessage
+  CONTAINS "profile"'` after turning the equalizer on with a headset as the output. `tacl` is
+  full quality; a `reqDeviceType: tsco` line means it went to call quality.
 
 ## Not checked, on purpose
 
