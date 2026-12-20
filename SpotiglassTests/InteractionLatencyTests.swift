@@ -128,6 +128,56 @@ final class InteractionLatencyTests: XCTestCase {
         XCTAssertTrue(InteractionLatencyProbe.listHoldsWholePlaylist(rows: 401, songs: nil))
     }
 
+    /// #1230: a merge test ended in "never became ready (window: false, ...)" with the playlists
+    /// loaded and a song playing. The window was on screen but had never become key, because the
+    /// app launched behind another one. That launch is ready: the probe brings the app forward.
+    func testALaunchBehindAnotherAppIsReadyOnceTheWindowIsShown() {
+        let behindAnotherApp = InteractionLatency.LaunchState(
+            windowShown: true, windowIsKey: false, appIsActive: false, appInFront: "Finder",
+            library: nil, player: nil)
+        XCTAssertTrue(behindAnotherApp.isReady)
+        XCTAssertEqual(behindAnotherApp.progressLine, "the launch (ready)")
+    }
+
+    /// #1230: the scene learns its window only once it becomes key, and a launch behind another
+    /// app never made it key, so the probe saw no window at all. A main window that isn't key
+    /// counts; a window that isn't a main window (Settings, the pop-out) doesn't.
+    @MainActor
+    func testTheProbeFindsAMainWindowThatNeverBecameKey() {
+        let settings = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        let main = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        settings.isReleasedWhenClosed = false
+        main.isReleasedWhenClosed = false
+        XCTAssertNil(InteractionLatencyProbe.probeWindow(scene: nil, windows: [settings, main]))
+        SpotiglassMainWindows.add(main)
+        XCTAssertFalse(main.isKeyWindow)
+        XCTAssertTrue(InteractionLatencyProbe.probeWindow(scene: nil, windows: [settings, main]) === main)
+        let sceneWindow = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        sceneWindow.isReleasedWhenClosed = false
+        XCTAssertTrue(
+            InteractionLatencyProbe.probeWindow(scene: sceneWindow, windows: [settings, main]) === sceneWindow)
+        for window in [settings, main, sceneWindow] { AppKitTestSupport.closeWindowSafely(window) }
+    }
+
+    func testALaunchThatNeverGotReadyNamesWhatItWaitedFor() {
+        let stuck = InteractionLatency.LaunchState(
+            windowShown: false, windowIsKey: false, appIsActive: false, appInFront: "Xcode",
+            library: "loading", player: nil)
+        XCTAssertFalse(stuck.isReady)
+        XCTAssertEqual(stuck.waitingFor, ["window", "library"])
+        XCTAssertEqual(stuck.progressLine, "the launch (waiting for: window, library)")
+        XCTAssertEqual(
+            stuck.failure,
+            "the launch never got ready, waiting for the window (none shown), the library (loading) "
+                + "(window key: no, app active: no, in front: Xcode)")
+        let noPlayer = InteractionLatency.LaunchState(
+            windowShown: true, windowIsKey: true, appIsActive: true, appInFront: nil,
+            library: nil, player: "connecting")
+        XCTAssertEqual(
+            noPlayer.failure,
+            "the launch never got ready, waiting for the player (connecting) (window key: yes, app active: yes)")
+    }
+
     func testMedianOfAnEvenCount() {
         XCTAssertEqual(Measurement(id: "a", title: "a", milliseconds: [10, 40, 20, 30], timedOut: 0).median, 25)
     }
@@ -193,6 +243,72 @@ final class InteractionLatencyTests: XCTestCase {
         // Tries done again once the app had its window back count like any other.
         let redone = Measurement(id: "a", title: "a", milliseconds: [20, 21, 22], timedOut: 0, triesRedone: 2)
         XCTAssertTrue(redone.isWithinBudget)
+    }
+
+    // MARK: - Getting the keyboard back (#1240)
+
+    /// The desktop as macOS 26 treats activation, as tried on a Mac: in front of an ordinary app,
+    /// `activate(ignoringOtherApps:)`, `activate(from:)` and LaunchServices all bring the app back;
+    /// in front of a system alert (UserNotificationCenter) only LaunchServices does.
+    @MainActor
+    private final class Desktop {
+        static let alert = "UserNotificationCenter"
+        var front = "Wax"
+        var askedLaunchServices = 0
+
+        /// `oldProbe`: what the probe did before #1240, `activate(ignoringOtherApps:)` alone.
+        func reclaim(oldProbe: Bool = false) -> InteractionLatencyProbe.KeyboardReclaim {
+            InteractionLatencyProbe.KeyboardReclaim(
+                isActive: { self.front == "Wax" },
+                // The old probe's activate(ignoringOtherApps:) and the new activate(from:) alike.
+                activateFromFront: { if self.front != Self.alert { self.front = "Wax" } },
+                activateThroughLaunchServices: {
+                    guard !oldProbe else { return }
+                    self.askedLaunchServices += 1
+                    self.front = "Wax"
+                },
+                wait: { _, condition in condition() }
+            )
+        }
+    }
+
+    /// Runs 45 checks; before the 9th `thief` comes to the front and stays there, as in the run on
+    /// #1217 where every try after it said "app active false". Returns how many checks measured
+    /// and how many couldn't start.
+    @MainActor
+    private func runChecks(on desktop: Desktop, thief: String, oldProbe: Bool = false) async -> (
+        measured: Int, setup: Int
+    ) {
+        var measured = 0
+        var setup = 0
+        for check in 0..<45 {
+            if check == 8 { desktop.front = thief }
+            await desktop.reclaim(oldProbe: oldProbe).run()
+            if desktop.front == "Wax" { measured += 1 } else { setup += 1 }
+        }
+        return (measured, setup)
+    }
+
+    @MainActor
+    func testChecksAfterASystemAlertTookTheKeyboardStillMeasure() async {
+        // What #1240's run did: the old probe never got the keyboard back from the alert, and
+        // the 37 checks after it failed as setup failures.
+        let before = await runChecks(on: Desktop(), thief: Desktop.alert, oldProbe: true)
+        XCTAssertEqual(before.setup, 37)
+
+        let desktop = Desktop()
+        let after = await runChecks(on: desktop, thief: Desktop.alert)
+        XCTAssertEqual(after.measured, 45)
+        XCTAssertEqual(after.setup, 0)
+        XCTAssertEqual(desktop.askedLaunchServices, 1, "only once, when the alert took the keyboard")
+    }
+
+    @MainActor
+    func testAnOrdinaryAppPassesTheKeyboardBackWithoutLaunchServices() async {
+        let desktop = Desktop()
+        let after = await runChecks(on: desktop, thief: "Xcode test host")
+        XCTAssertEqual(after.measured, 45)
+        XCTAssertEqual(desktop.askedLaunchServices, 0, "activate(from:) is enough, no reopen event")
     }
 
     /// ⌥⌘S, ⌥⌘R, ⌘→ and ⌘[ live only in the menu bar, and SwiftUI's menu bar items ignore a key
