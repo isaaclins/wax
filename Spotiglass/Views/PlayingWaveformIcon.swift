@@ -50,6 +50,8 @@ struct PlayingWaveformIcon: View {
     @Environment(\.appearsActive) private var appearsActive
     /// A look of your own sets the accent (#1205).
     @Environment(\.waxCustomLook) private var customLook
+    /// On a sidebar row highlighted in that accent, the row's label color (#1216).
+    @Environment(\.sidebarLabelOnAccent) private var labelOnAccent
 
     var body: some View {
         // The bars move through Core Animation, which runs outside the app.
@@ -61,7 +63,7 @@ struct PlayingWaveformIcon: View {
         // the bars hold their frozen state instead (#118).
         WaveformBars(
             isAnimating: Self.shouldAnimate(isPlaying: isPlaying, reduceMotion: reduceMotion),
-            color: color ?? SpotiglassDesign.accent(appearsActive: appearsActive, look: customLook)
+            color: color ?? labelOnAccent ?? SpotiglassDesign.accent(appearsActive: appearsActive, look: customLook)
         )
         .frame(
             width: CGFloat(Self.barCount) * Self.barWidth + CGFloat(Self.barCount - 1) * Self.barSpacing,

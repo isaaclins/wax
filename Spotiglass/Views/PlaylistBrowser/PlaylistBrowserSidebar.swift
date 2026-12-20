@@ -40,6 +40,10 @@ struct PlaylistBrowserSidebar: View {
     var header: AnyView? = nil
     /// Where Search reads the shortcut it shows beside it; without one it shows none.
     var keymapStore: CommandPaletteKeymapStore? = nil
+    /// A look of your own draws the selected row in its accent (#1216).
+    @Environment(\.waxCustomLook) private var look
+    /// Kept, not observed: the list doesn't update with it, only each row's label modifier.
+    @State private var lookHighlight = SidebarLookHighlight()
 
     var body: some View {
         #if DEBUG
@@ -53,6 +57,7 @@ struct PlaylistBrowserSidebar: View {
                     // default). Outside the `ForEach` (and `LibrarySidebarOrder`), so it stays on
                     // top and never joins the drag-to-reorder group.
                     SearchSidebarRow(keymapStore: keymapStore)
+                        .sidebarRowLabelOnLook(tag: SidebarSelection.search)
                         .tag(SidebarSelection.search)
                         .modifier(SidebarPinDropTarget())
                     PinnedItemsReader { store in
@@ -77,6 +82,7 @@ struct PlaylistBrowserSidebar: View {
             // Every row takes the pin drop itself: a drop on the list as a whole never reached a
             // handler, since the list's rows are what the drag lands on (#1081).
             .environment(\.sidebarPinDrop, pinDroppedTransfers)
+            .environment(\.sidebarLookHighlight, lookHighlight)
             .onChange(of: navigation.sidebarSelection) { oldValue, newValue in
                 onSidebarListSelectionChange(oldValue, newValue)
             }
@@ -113,6 +119,9 @@ struct PlaylistBrowserSidebar: View {
                 }
             }
             .background(SidebarRepeatClickWatcher { onSidebarRowClick(navigation.sidebarSelection) })
+            .background(
+                SidebarLookSelection(look: look, selection: navigation.sidebarSelection, highlight: lookHighlight)
+            )
             .listStyle(.sidebar)
             .tint(SpotiglassTintStyle())
             // The window's glass, a touch lighter, in place of the system's sidebar material (#976).
@@ -137,6 +146,7 @@ struct PlaylistBrowserSidebar: View {
     private func libraryRows(_ store: PinnedItemsStore) -> some View {
         ForEach(PlaylistBrowserLibraryActions.libraryRows(order: libraryRowOrder, pinnedItems: store.items)) { row in
             libraryRow(row)
+                .sidebarRowLabelOnLook(tag: row.sidebarSelectionTag)
                 .tag(row.sidebarSelectionTag)
                 .modifier(SidebarPinDropTarget())
         }
