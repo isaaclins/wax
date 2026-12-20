@@ -321,6 +321,43 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
             ])
     }
 
+    /// A smart playlist of loved songs only ("Top 25 Most Played", every song loved), listed
+    /// before Favourite Songs, passes the loved check too; Favourite Songs holds every loved song,
+    /// so the longer one is Liked Songs.
+    func testAShorterPlaylistOfLovedSongsIsntTakenForFavouriteSongs() async throws {
+        cloud.readOnlyIDs = ["p.top25", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.top25"] = try (0..<25).map {
+            try AppleMusicFixtures.song(id: "i.fav\($0)", title: "Favourite \($0)")
+        }
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try (0..<32).map {
+            try AppleMusicFixtures.song(id: "i.fav\($0)", title: "Favourite \($0)")
+        }
+        cloud.lovedIDs = Set((0..<32).map { "i.fav\($0)" })
+
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.count, 32)
+        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+    }
+
+    /// A smart playlist of recently added songs that starts with 20 loved ones isn't Favourite
+    /// Songs: songs further down aren't loved.
+    func testAPlaylistThatOnlyStartsWithLovedSongsIsntFavouriteSongs() async throws {
+        cloud.readOnlyIDs = ["p.recent", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.recent"] = try (0..<60).map {
+            try AppleMusicFixtures.song(id: "i.recent\($0)", title: "Recent \($0)")
+        }
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try (0..<20).map {
+            try AppleMusicFixtures.song(id: "i.recent\($0)", title: "Recent \($0)")
+        }
+        cloud.lovedIDs = Set((0..<20).map { "i.recent\($0)" })
+
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.count, 20)
+        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+    }
+
     /// A song's liked state: a like or unlike from moments ago and the last Favourite Songs read
     /// answer without asking; any other song is asked about by its rating.
     func testSongStatusesAskRatingsOnlyForSongsNothingKnows() async throws {

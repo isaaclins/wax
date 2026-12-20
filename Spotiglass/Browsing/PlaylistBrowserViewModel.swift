@@ -501,6 +501,12 @@ final class PlaylistBrowserViewModel: ObservableObject {
         artistPageLookupsInFlight = [:]
         forgetSavedTrackStates()
         savedAlbumStates = [:]
+        // The Albums section belongs to the account too (#1268).
+        savedAlbumsTask?.cancel()
+        savedAlbumsTask = nil
+        savedAlbums = []
+        listedSavedAlbums = []
+        savedAlbumEdits = [:]
         albumStateCheckFailures = []
         collectionDescriptions.removeAll()
         playlistPendingDeletion = nil

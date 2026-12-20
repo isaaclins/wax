@@ -35,6 +35,8 @@ extension PlaylistBrowserViewModel {
                 // Learned alongside the detail load, not in front of it: the ID only decides
                 // the owner line and the rename item.
                 async let currentUser: Void = loadCurrentUserIfUnknown()
+                // The Albums section isn't saved with the list: it reads alongside (#1268).
+                refreshSavedAlbums()
                 // Also alongside, since the first answer after launch takes 0.1-0.2 s: with Sync
                 // Library off the saved list may still hold the library Music took off this Mac
                 // while Wax was closed (#1030).

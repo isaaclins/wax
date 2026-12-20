@@ -82,7 +82,8 @@ struct PlaylistBrowserSidebar: View {
                 // A pinned one shows once, as its pin, like a pinned item in Spotify's library:
                 // two rows with one selection tag would both highlight.
                 PinnedItemsReader { store in
-                    let albums = SavedAlbumsSidebarSectionContent.unpinned(viewModel.savedAlbums, pins: store.items)
+                    let albums = SavedAlbumsSidebarSectionContent.unpinned(
+                        viewModel.savedAlbums, isPinned: store.isPinned(id:))
                     if !albums.isEmpty {
                         Section {
                             SavedAlbumsSidebarSectionContent(albums: albums, viewModel: viewModel)

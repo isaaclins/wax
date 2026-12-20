@@ -248,17 +248,34 @@ struct AppleMusicLibraryEditor: Sendable {
             if !songs.isEmpty, try await areAllLoved(songs.prefix(Self.favouritesSample)) { return songs }
             pending.recordFavouritesCloudID(nil)
         }
+        var found: (cloudID: String, songs: [Song])?
         for cloudID in try await cloud.readOnlyPlaylistIDs() where cloudID != known {
             // Its first page tells: a long smart playlist that isn't it isn't read whole.
             let firstPage = try await cloud.playlistTracks(cloudPlaylistID: cloudID, maxPages: 1)
             // An empty one can't be told apart; Liked Songs is empty either way until a like.
             guard !firstPage.isEmpty else { continue }
             guard try await areAllLoved(firstPage.prefix(Self.favouritesSample)) else { continue }
-            pending.recordFavouritesCloudID(cloudID)
-            guard firstPage.count >= AppleMusicCloudRequests.playlistTracksPageSize else { return firstPage }
-            return try await cloud.playlistTracks(cloudPlaylistID: cloudID)
+            let songs =
+                firstPage.count < AppleMusicCloudRequests.playlistTracksPageSize
+                ? firstPage : try await cloud.playlistTracks(cloudPlaylistID: cloudID)
+            // Loved at the start isn't enough: a smart playlist of recent songs can begin with
+            // loved ones. Songs spread over the whole of it are checked too.
+            if songs.count > Self.favouritesSample {
+                guard try await areAllLoved(Self.spread(songs)) else { continue }
+            }
+            // A smart playlist of loved songs only ("Top 25 Most Played", all loved) passes as
+            // well, but Favourite Songs holds every loved song: the longest one is it.
+            if songs.count > found?.songs.count ?? 0 { found = (cloudID, songs) }
         }
-        return []
+        guard let found else { return [] }
+        pending.recordFavouritesCloudID(found.cloudID)
+        return found.songs
+    }
+
+    /// ``favouritesSample`` songs spread evenly over the whole list.
+    private static func spread(_ songs: [Song]) -> ArraySlice<Song> {
+        let step = Double(songs.count) / Double(favouritesSample)
+        return ArraySlice((0..<favouritesSample).map { songs[min(songs.count - 1, Int(Double($0) * step))] })
     }
 
     /// A song unliked here moments ago that Favourite Songs still lists isn't loved any more, and

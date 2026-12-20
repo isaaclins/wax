@@ -1819,6 +1819,52 @@ final class SavedAlbumsSidebarTests: XCTestCase {
         XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"], "a failed save takes the row back out")
     }
 
+    /// Removing an album from its page leaves another artist's album of the same title listed.
+    func testRemovingAnAlbumKeepsAnotherArtistsAlbumOfTheSameTitle() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.albumSaved = true
+        api.savedAlbumsList = [
+            album("-77", "Computer World"), album("x", "Computer World", artist: "Someone Else"),
+        ]
+        let viewModel = await makeViewModel(api)
+        await openComputerWorld(viewModel, api)
+
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World", confirmed: true)
+
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["x"])
+    }
+
+    /// Opening the window again within the playlist list's cache time still reads the Albums
+    /// section: it isn't saved with the list.
+    func testTheAlbumsSectionLoadsWhenThePlaylistsComeFromTheCache() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        let saved = MusicPlaylistSummary(
+            id: "p.1", name: "Italian", ownerID: "me", ownerName: "You", imageURL: nil, trackCount: 2,
+            snapshotID: "applemusic")
+        let cache = MockBrowsingCache(cachedPlaylists: [saved], playlistListCacheAge: 60)
+        let viewModel = PlaylistBrowserViewModel(api: api, cache: cache)
+
+        await viewModel.load()
+        await viewModel.savedAlbumsTask?.value
+
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"])
+    }
+
+    /// Another account's albums don't stay in the section.
+    func testSigningOutClearsTheAlbumsSection() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        let viewModel = await makeViewModel(api)
+        await viewModel.loadSavedAlbumState(for: "999")
+        await viewModel.toggleAlbumInLibrary(albumID: "999", albumName: "Radio-Activity")
+
+        viewModel.forgetAccount()
+
+        XCTAssertEqual(viewModel.savedAlbums, [])
+        XCTAssertTrue(viewModel.savedAlbumEdits.isEmpty)
+    }
+
     func testASameNamedAlbumOfAnotherArtistDoesntEndTheAdd() async {
         let api = LibraryEditsMockAPI(edits: .all)
         let viewModel = await makeViewModel(api)
@@ -1913,8 +1959,10 @@ final class SavedAlbumsSidebarTests: XCTestCase {
         let saved = [album("l1", "Trans-Europe Express"), album("l2", "Autobahn")]
         let pins = SavedAlbumsSidebarSectionContent.pins([album("l2", "Autobahn")])
 
-        XCTAssertEqual(SavedAlbumsSidebarSectionContent.unpinned(saved, pins: pins).map(\.id), ["l1"])
-        XCTAssertEqual(SavedAlbumsSidebarSectionContent.unpinned(saved, pins: []).map(\.id), ["l1", "l2"])
+        let pinned = Set(pins.map(\.id))
+        XCTAssertEqual(SavedAlbumsSidebarSectionContent.unpinned(saved, isPinned: pinned.contains).map(\.id), ["l1"])
+        XCTAssertEqual(
+            SavedAlbumsSidebarSectionContent.unpinned(saved, isPinned: { _ in false }).map(\.id), ["l1", "l2"])
     }
 
     /// A click on an album of the section opens it like its pin would, also when nothing is pinned.

@@ -1047,7 +1047,8 @@ extension PlaylistBrowserViewModel {
     /// An album added or removed from here shows in the Albums section at once, before the
     /// service answers.
     func noteSavedAlbumEdit(albumID: String, albumName: String, isSaved: Bool) {
-        let album = isSaved ? (shownAlbum(albumID) ?? listedSavedAlbums.first { $0.id == albumID }) : nil
+        let known = shownAlbum(albumID) ?? listedSavedAlbums.first { $0.id == albumID }
+        let album = isSaved ? known : nil
         savedAlbumEdits[albumID] = SavedAlbumEdit(
             album: isSaved
                 ? (album
@@ -1056,6 +1057,7 @@ extension PlaylistBrowserViewModel {
                         uri: "\(likedSongsService == .appleMusic ? "applemusic" : "spotify"):album:\(albumID)"))
                 : nil,
             name: albumName,
+            artist: known?.artists.first,
             at: now()
         )
         showSavedAlbums()
@@ -1100,7 +1102,9 @@ extension PlaylistBrowserViewModel {
     /// The same album under another ID: same title and, where both say, same first artist.
     private static func isSameAlbum(_ album: MusicAlbum, as edit: SavedAlbumEdit) -> Bool {
         guard album.name.caseInsensitiveCompare(edit.album?.name ?? edit.name) == .orderedSame else { return false }
-        guard let artist = edit.album?.artists.first, let listedArtist = album.artists.first else { return true }
+        guard let artist = edit.album?.artists.first ?? edit.artist, let listedArtist = album.artists.first else {
+            return true
+        }
         return artist.caseInsensitiveCompare(listedArtist) == .orderedSame
     }
 
@@ -1122,6 +1126,9 @@ extension PlaylistBrowserViewModel {
 struct SavedAlbumEdit {
     let album: MusicAlbum?
     let name: String
+    /// The first artist, when known: a removal matches the library's copy by title and artist,
+    /// so another artist's album of the same title stays.
+    var artist: String? = nil
     let at: Date
 }
 
