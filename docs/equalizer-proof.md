@@ -67,5 +67,9 @@ process tap outside the equalizer, or a missing `NSAudioCaptureUsageDescription`
 ## Still needs a real Mac
 
 - A headset (AirPods) as the output, to confirm macOS keeps it out of call-quality mode.
-- A real Spotify song through the equalizer. The Web Playback SDK needs Spotify Premium, and my
-  test account doesn't have it, so the check so far used a tone played in Wax's web view.
+
+## Not checked, on purpose
+
+- A real Spotify song through the equalizer. The Web Playback SDK needs Spotify Premium, and I'm
+  not paying for it just for this check (#1239). The tap caught a tone played in Wax's web view,
+  and Spotify's songs play in that same process.
