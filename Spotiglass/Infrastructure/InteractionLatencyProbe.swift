@@ -1782,7 +1782,8 @@ final class InteractionLatencyProbe {
         ) { [weak self] _, _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let window = self.window ?? NSApp.windows.first { $0.canBecomeMain }
+                // The main window by #1230's rule: Settings showing first isn't the launch.
+                let window = self.window
                 let libraryShown: Bool
                 if let browser = self.browser, case .loaded = browser.playlistState {
                     libraryShown = true
