@@ -142,11 +142,16 @@ start() {
     echo "==> building $configuration app"
     if [ "$configuration" = "Release" ]; then
         # Timings (see `resize`) are only meaningful in the build people run.
+        # Signed like `make build` (scripts/signing.sh): an ad hoc build is a new app to macOS each
+        # time, so it would ask for its permissions again on every run (#1272).
+        scripts/signing.sh check
+        local sign_flags=() flag
+        while IFS= read -r flag; do sign_flags+=("$flag"); done < <(scripts/signing.sh xcode-flags)
         xcodebuild -project Spotiglass.xcodeproj -scheme Spotiglass -configuration Release \
-            -destination 'platform=macOS' -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build \
+            -destination 'platform=macOS' -derivedDataPath build/DerivedData "${sign_flags[@]}" build \
             >"$WORK/build.log" 2>&1 || { tail -30 "$WORK/build.log"; exit 1; }
     else
-        make build UNSIGNED=1 >"$WORK/build.log" 2>&1 || { tail -30 "$WORK/build.log"; exit 1; }
+        make build >"$WORK/build.log" 2>&1 || { tail -30 "$WORK/build.log"; exit 1; }
     fi
 
     local bundle_id="$BUNDLE_ID"
