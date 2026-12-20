@@ -1637,8 +1637,14 @@ final class MockMusicApp: MusicAppLibraryControlling, @unchecked Sendable {
     /// The matches of each `removeFromLibrary`, for checks on more than their description.
     var matches: [[MusicAppTrackMatch]] = []
     var error: Error?
+    /// Runs once at the start of the next `removeFromLibrary`, for what happens meanwhile.
+    var whileRemoving: (([MusicAppTrackMatch]) async throws -> Void)?
 
     func removeFromLibrary(_ tracks: [MusicAppTrackMatch]) async throws {
+        if let step = whileRemoving {
+            whileRemoving = nil
+            try await step(tracks)
+        }
         if let error { throw error }
         matches.append(tracks)
         calls.append("removeFromLibrary([\(tracks.map(Self.describe).joined(separator: ", "))])")
@@ -3217,6 +3223,33 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
 
         XCTAssertFalse(editor.albumRemovalIsWaitingForMusic(id: "1830"))
         let statuses = try await editor.albumStatuses(ids: ["1830"])
+        XCTAssertEqual(statuses, [true])
+    }
+
+    /// Adding an album back while a finishing pass removes an earlier one: the pass skips it,
+    /// so Music doesn't take out what was just added again.
+    func testAnAlbumAddedBackDuringAFinishingPassIsNotRemoved() async throws {
+        lookup.catalogAlbumTracksByID["1830"] = [AppleMusicLibraryEditorTests.track(id: "31", name: "STORM")]
+        lookup.catalogAlbumTracksByID["1840"] = [AppleMusicLibraryEditorTests.track(id: "41", name: "RHYNO")]
+        try await editor.saveAlbums(ids: ["1830", "1840"])
+        musicApp.error = AppleMusicLibraryEditError.notInMusicYet
+        try await editor.removeAlbums(ids: ["1830"])
+        try await editor.removeAlbums(ids: ["1840"])
+        musicApp.error = nil
+        let editor = try XCTUnwrap(self.editor)
+        var addedBack = ""
+        // Whichever album the pass takes first, the other one is added back meanwhile.
+        musicApp.whileRemoving = { tracks in
+            guard case .metadata(let name, _, _, _) = tracks.first else { return }
+            addedBack = name == "STORM" ? "1840" : "1830"
+            try await editor.saveAlbums(ids: [addedBack])
+        }
+
+        await editor.finishAlbumRemovals()
+
+        XCTAssertEqual(musicApp.matches.map(\.count), [1], "only the album still removed goes to Music")
+        XCTAssertFalse(editor.albumRemovalIsWaitingForMusic(id: addedBack))
+        let statuses = try await editor.albumStatuses(ids: [addedBack])
         XCTAssertEqual(statuses, [true])
     }
 

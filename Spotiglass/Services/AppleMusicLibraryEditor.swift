@@ -538,6 +538,9 @@ struct AppleMusicLibraryEditor: Sendable {
         guard !waiting.isEmpty, musicApp.isRunning, pending.beginFinishingAlbumRemovals() else { return }
         defer { pending.endFinishingAlbumRemovals() }
         for album in waiting {
+            // Added back while an earlier album of this pass was being removed: Music must not
+            // take out what was just added again.
+            guard pending.isAlbumRemovalAwaitingMusic(album.albumID) else { continue }
             do {
                 try await musicApp.removeFromLibrary(album.songs)
                 pending.endAlbumRemovalAwaitingMusic(album.albumID)
