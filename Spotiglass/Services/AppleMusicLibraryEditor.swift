@@ -222,19 +222,23 @@ struct AppleMusicLibraryEditor: Sendable {
     let pending: AppleMusicPendingLibraryEdits
     /// Where playlist reads record the songs MusicKit lists under a persistent ID.
     let songReferences: AppleMusicSongReferenceRegistry
+    /// Removed songs Music doesn't have yet, waiting for it (#1270).
+    let waitingRemovals: AppleMusicWaitingRemovals
 
     init(
         lookup: any AppleMusicLibraryLookup = MusicKitLibraryLookup(),
         cloud: any AppleMusicCloudLibrary = MusicDataRequestCloudLibrary(),
         musicApp: any MusicAppLibraryControlling = MusicAppLibraryScripting(),
         pending: AppleMusicPendingLibraryEdits = .shared,
-        songReferences: AppleMusicSongReferenceRegistry = .shared
+        songReferences: AppleMusicSongReferenceRegistry = .shared,
+        waitingRemovals: AppleMusicWaitingRemovals = .shared
     ) {
         self.lookup = lookup
         self.cloud = cloud
         self.musicApp = musicApp
         self.pending = pending
         self.songReferences = songReferences
+        self.waitingRemovals = waitingRemovals
     }
 
     // MARK: - Songs (Liked Songs)
@@ -293,6 +297,11 @@ struct AppleMusicLibraryEditor: Sendable {
     }
 
     /// Removes songs from the library through the Music app and clears the love a like gave them.
+    ///
+    /// Each song goes on its own (#1270): one Music can't remove stops none of the others. A song
+    /// Wax saved moments ago that Music doesn't have yet counts as removed at once and waits for
+    /// Music in `waitingRemovals`. When others stay, the edit throws `MusicLibraryPartialEditError`
+    /// naming them, or the reason itself when none went.
     func removeSongs(ids: [String]) async throws {
         var references: [AppleMusicSongReference] = []
         for reference in try await lookup.songs(ids: ids).map(withPendingDetails) {
@@ -300,16 +309,48 @@ struct AppleMusicLibraryEditor: Sendable {
             // ago) needs its catalog ID to clear the love and to end the like everywhere (#401).
             references.append((try? await withLibraryIDs(reference)) ?? reference)
         }
-        let matches = references.compactMap(\.musicAppMatch)
-        guard matches.count == references.count, !matches.isEmpty else {
-            throw AppleMusicLibraryEditError.notInMusicYet
+        guard !references.isEmpty else { throw AppleMusicLibraryEditError.notInMusicYet }
+        let matched = references.indices.filter { references[$0].musicAppMatch != nil }
+        var left = MusicAppLibraryRemoval(missing: Set(references.indices).subtracting(matched))
+        if !matched.isEmpty {
+            let removal = try await musicApp.removeFromLibrary(
+                present: matched.compactMap { references[$0].musicAppMatch })
+            left.missing.formUnion(removal.missing.map { matched[$0] })
+            left.ambiguous.formUnion(removal.ambiguous.map { matched[$0] })
         }
-        try await musicApp.removeFromLibrary(matches)
-        for reference in references {
+        // Saved moments ago and not in Music yet: Music gets it from the cloud soon.
+        let waits = left.missing.filter { index in
+            references[index].musicAppMatch != nil && pending.savedSong(matching: references[index].matchKeys) != nil
+        }
+        let failed = left.left.subtracting(waits)
+        for reference in references.indices.filter({ !failed.contains($0) }).map({ references[$0] }) {
             pending.recordRemovedSong(reference.matchKeys)
             rememberLibraryState(of: reference, isInLibrary: false)
             try? await rate(reference, nil)
         }
+        if !waits.isEmpty {
+            await waitingRemovals.add(
+                waits.sorted().compactMap { index in
+                    references[index].musicAppMatch.map {
+                        AppleMusicWaitingRemovals.Song(match: $0, keys: references[index].matchKeys)
+                    }
+                },
+                musicApp: musicApp, pending: pending)
+        }
+        guard !failed.isEmpty else { return }
+        let reason: AppleMusicLibraryEditError =
+            failed.isSubset(of: left.ambiguous) ? .ambiguousSong : .notInMusicYet
+        // `lookup.songs` answers each ID in turn, so the IDs that stayed are these.
+        let stayed = Set(failed.compactMap { ids.indices.contains($0) ? ids[$0] : nil })
+        let total = Set(ids).count
+        guard stayed.count < total else { throw reason }
+        SpotiglassLog.error(
+            .browsing,
+            "Removed \(total - stayed.count) of \(total) songs from the library; Music couldn't remove the rest — \(SpotiglassLog.describe(reason))"
+        )
+        throw MusicLibraryPartialEditError(
+            step: "remove from library", completed: total - stayed.count, total: total, underlying: reason,
+            unchangedIDs: stayed)
     }
 
     /// A playlist or album row remembers whether its song was in the library when it was read;

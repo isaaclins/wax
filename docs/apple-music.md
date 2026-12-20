@@ -165,9 +165,18 @@ Mac follows later: a new playlist showed up after 20 seconds in one test and not
 hour in another, and the Music app had a liked song about 20 seconds after the like. So the browser
 lays its own edits over MusicKit's reads
 ([`AppleMusicPendingLibraryEdits`](../Spotiglass/Services/AppleMusicPendingLibraryEdits.swift),
-memory only, at most 500 per kind and 12 hours) until the library shows them. Removing a song
-seconds after liking it may say "Music on this Mac doesn't have this change yet"; trying again a
-moment later works.
+memory only, at most 500 per kind and 12 hours) until the library shows them.
+
+**Removing songs from Liked Songs** goes song by song (#1270): Music removes every selected song
+it has, and one it can't find stops none of the others. A song Wax saved moments ago (on its own
+or with its album) that Music on this Mac doesn't have yet leaves Liked Songs at once and waits
+for Music ([`AppleMusicWaitingRemovals`](../Spotiglass/Services/AppleMusicWaitingRemovals.swift)):
+Wax asks Music again every 15 seconds and removes it as soon as Music has it. If Music still
+doesn't have it after 10 minutes, the song stays in the library, comes back in Liked Songs, and
+a message says how many songs that was. The wait lives in memory only, so a song still waiting
+when Wax quits stays in the library. Songs that can't be removed for another reason (Music has
+no such song, or has it twice) stay, and the message says how many of the selected songs were
+removed; the rows left are exactly the ones that stayed.
 
 Playlist edits take two ways that don't wait for each other: adds through the Apple Music API come
 back from the cloud, removals (and adds of songs only the Music app knows) change this Mac's

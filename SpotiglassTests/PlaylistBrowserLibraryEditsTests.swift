@@ -747,6 +747,30 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(markedSongs(viewModel), ["Song 102"])
     }
 
+    /// Apple Music removes each song on its own, so the one that stayed can be any of them
+    /// (#1270): exactly that one keeps its check, and the toast says how many went.
+    func testARemovalThatLeftSomeSongsKeepsExactlyThoseChecked() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await openAlbum(api, saved: ["101", "102", "103"])
+        api.error = MusicLibraryPartialEditError(
+            step: "remove from library", completed: 2, total: 3,
+            underlying: AppleMusicLibraryEditError.notInMusicYet, unchangedIDs: ["101"])
+
+        await viewModel.unfavoriteRows(
+            [
+                try albumRow(viewModel, "Song 101"), try albumRow(viewModel, "Song 102"),
+                try albumRow(viewModel, "Song 103"),
+            ],
+            confirmed: true)
+
+        XCTAssertEqual(markedSongs(viewModel), ["Song 101"])
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            SpotiglassL10n.format(
+                "playlist.mutation.partialRemoveFromLikedSongs", Int64(2), Int64(3),
+                SpotiglassL10n.string("appleMusic.edit.error.notInMusicYet")))
+    }
+
     func testAFailedAlbumRemovalPutsTheChecksBack() async {
         let api = LibraryEditsMockAPI(edits: .all)
         api.albumSaved = true

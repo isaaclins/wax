@@ -240,6 +240,10 @@ struct PlaylistBrowserMainDetailColumn: View {
         // Over every state, loading and errors included: a toast set while the page loads
         // used to wait for the rows and show up late (#608).
         .toast($viewModel.trackMutationToast)
+        .onReceive(NotificationCenter.default.publisher(for: AppleMusicWaitingRemovals.musicNeverGotThem)) { note in
+            let count = note.userInfo?[AppleMusicWaitingRemovals.countKey] as? Int ?? 0
+            Task { await viewModel.removalsStayedInLibrary(count: count) }
+        }
     }
 
     private func playlistRow(id: String) -> PlaylistRowViewModel? {

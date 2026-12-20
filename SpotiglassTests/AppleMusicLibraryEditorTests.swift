@@ -14,6 +14,7 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
     private var cloud: MockCloudLibrary!
     private var musicApp: MockMusicApp!
     private var pending: AppleMusicPendingLibraryEdits!
+    private var waitClock: ManualPlaybackClock!
     private var editor: AppleMusicLibraryEditor!
 
     override func setUp() {
@@ -26,12 +27,14 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         cloud = MockCloudLibrary()
         musicApp = MockMusicApp()
         pending = AppleMusicPendingLibraryEdits()
+        waitClock = ManualPlaybackClock()
         editor = AppleMusicLibraryEditor(
             lookup: lookup,
             cloud: cloud,
             musicApp: musicApp,
             pending: pending,
-            songReferences: AppleMusicSongReferenceRegistry()
+            songReferences: AppleMusicSongReferenceRegistry(),
+            waitingRemovals: AppleMusicWaitingRemovals(clock: waitClock)
         )
     }
 
@@ -203,6 +206,153 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
                 XCTAssertEqual(pending.applied(toLibrarySongs: others, isComplete: true).count, 3)
             }
         }
+    }
+
+    // MARK: Several songs at once (#1270)
+
+    /// The six rows of the real report: STORM I and II, whose album was added a minute before,
+    /// and four songs of an album in the library since before Wax started.
+    private let olderSongIDs = ["i.gta1", "i.gta2", "i.gta3", "i.gta4"]
+    private let justAddedIDs = ["1790000001", "1790000002"]
+
+    private func setUpTheReportedSelection() async throws {
+        for (index, id) in olderSongIDs.enumerated() {
+            lookup.songsByID[id] = Self.librarySong(
+                id, catalog: "17800000\(index)", persistent: "000000000000010\(index)")
+        }
+        lookup.catalogAlbumTracksByID["1790000000"] = [
+            Self.track(id: justAddedIDs[0], name: "STORM I", artist: "Artist", album: "STORM - Single"),
+            Self.track(id: justAddedIDs[1], name: "STORM II", artist: "Artist", album: "STORM - Single"),
+        ]
+        try await editor.saveAlbums(ids: ["1790000000"])
+        // Music on this Mac doesn't have the album's songs yet.
+        musicApp.hasSong = { match in
+            if case .metadata = match { return false }
+            return true
+        }
+    }
+
+    private var selection: [String] { [justAddedIDs[0], justAddedIDs[1]] + olderSongIDs }
+
+    /// The report: the two just-added songs stopped the whole selection. Now Music removes the four
+    /// it has, the two it doesn't have yet are removed for the screen at once and wait for Music.
+    func testRemovingSixSongsWithTwoJustAddedRemovesAllSix() async throws {
+        try await setUpTheReportedSelection()
+
+        try await editor.removeSongs(ids: selection)
+
+        XCTAssertEqual(musicApp.matches.count, 1)
+        XCTAssertEqual(musicApp.matches.first?.count, 6, "one Music edit for the whole selection")
+        for id in selection {
+            XCTAssertTrue(pending.isRemoved([id]), "\(id) shows as removed")
+        }
+        XCTAssertEqual(
+            cloud.calls.filter { $0.hasPrefix("rate(clear") }.count, 6, "every song's love is cleared")
+        let statuses = try await editor.songStatuses(ids: selection)
+        XCTAssertEqual(statuses, Array(repeating: false, count: 6))
+    }
+
+    /// The two songs Music didn't have reach it a little later: the waiting removal takes them out
+    /// then, and only them.
+    func testSongsMusicDidNotHaveYetAreRemovedOnceMusicHasThem() async throws {
+        try await setUpTheReportedSelection()
+        try await editor.removeSongs(ids: selection)
+        let firstTry = await waitClock.waitForSleepers(1)
+        XCTAssertTrue(firstTry, "the removal waits for Music")
+
+        // Music hasn't got them at the first look either.
+        let start = waitClock.now
+        waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
+        let secondTry = await waitClock.waitForSleeper(
+            dueAt: start.advanced(by: AppleMusicWaitingRemovals.retryInterval * 2))
+        XCTAssertTrue(secondTry, "still waiting")
+        XCTAssertEqual(musicApp.matches.count, 2)
+        XCTAssertEqual(musicApp.matches.last?.map(Self.name), ["STORM I", "STORM II"])
+
+        // Now Music has them.
+        musicApp.hasSong = { _ in true }
+        let removed = expectation(description: "Music removes the two songs")
+        musicApp.onRemovePresent = { _ in removed.fulfill() }
+        waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
+        await fulfillment(of: [removed], timeout: 10)
+        XCTAssertEqual(musicApp.matches.last?.map(Self.name), ["STORM I", "STORM II"])
+        XCTAssertTrue(pending.isRemoved([justAddedIDs[0]]))
+        XCTAssertTrue(pending.isRemoved([justAddedIDs[1]]))
+    }
+
+    /// Music never gets them: after `maxWait` they stay in the library, their rows come back,
+    /// and the browser hears how many.
+    func testSongsMusicNeverGetsComeBackAndTheBrowserIsTold() async throws {
+        try await setUpTheReportedSelection()
+        let told = expectation(forNotification: AppleMusicWaitingRemovals.musicNeverGotThem, object: nil) { note in
+            note.userInfo?[AppleMusicWaitingRemovals.countKey] as? Int == 2
+        }
+        try await editor.removeSongs(ids: selection)
+
+        var waited: Duration = .zero
+        while waited < AppleMusicWaitingRemovals.maxWait {
+            let armed = await waitClock.waitForSleepers(1)
+            XCTAssertTrue(armed)
+            waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
+            waited += AppleMusicWaitingRemovals.retryInterval
+        }
+        await fulfillment(of: [told], timeout: 10)
+        XCTAssertFalse(pending.isRemoved([justAddedIDs[0]]), "the next read lists it again")
+        XCTAssertFalse(pending.isRemoved([justAddedIDs[1]]))
+        XCTAssertTrue(pending.isRemoved([olderSongIDs[0]]), "the four Music removed stay removed")
+    }
+
+    /// Liked again while it waited: the removal no longer stands, so Music isn't asked for it again.
+    func testASongLikedAgainStopsWaiting() async throws {
+        try await setUpTheReportedSelection()
+        try await editor.removeSongs(ids: justAddedIDs)
+        let armed = await waitClock.waitForSleepers(1)
+        XCTAssertTrue(armed)
+        lookup.catalogTracksByID[justAddedIDs[0]] = Self.track(
+            id: justAddedIDs[0], name: "STORM I", artist: "Artist", album: "STORM - Single")
+        try await editor.saveSongs(ids: [justAddedIDs[0]])
+
+        let asked = expectation(description: "Music is asked again")
+        musicApp.onRemovePresent = { _ in asked.fulfill() }
+        waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
+        await fulfillment(of: [asked], timeout: 10)
+        XCTAssertEqual(musicApp.matches.last?.map(Self.name), ["STORM II"], "the liked song stays")
+    }
+
+    /// Songs Music can't find that Wax didn't just save can't wait for anything: the others go,
+    /// the error names the ones that stayed, and the browser keeps exactly those rows.
+    func testSongsMusicCantFindStayAndTheErrorNamesThem() async throws {
+        for (index, id) in olderSongIDs.enumerated() {
+            lookup.songsByID[id] = Self.librarySong(
+                id, catalog: "17800000\(index)", persistent: "000000000000010\(index)")
+        }
+        musicApp.hasSong = { $0 != .persistentID("0000000000000101") && $0 != .persistentID("0000000000000103") }
+
+        do {
+            try await editor.removeSongs(ids: olderSongIDs)
+            XCTFail("expected a partial removal")
+        } catch let partial as MusicLibraryPartialEditError {
+            XCTAssertEqual(partial.completed, 2)
+            XCTAssertEqual(partial.total, 4)
+            XCTAssertEqual(partial.unchangedIDs, ["i.gta2", "i.gta4"])
+            XCTAssertEqual(partial.underlying as? AppleMusicLibraryEditError, .notInMusicYet)
+        }
+        XCTAssertTrue(pending.isRemoved(["i.gta1"]))
+        XCTAssertFalse(pending.isRemoved(["i.gta2"]))
+        XCTAssertTrue(pending.isRemoved(["i.gta3"]))
+        XCTAssertFalse(pending.isRemoved(["i.gta4"]))
+    }
+
+    func testOneSongMusicCantFindIsStillItsOwnError() async {
+        lookup.songsByID["i.gta1"] = Self.librarySong("i.gta1", catalog: "178000000", persistent: "0000000000000100")
+        musicApp.hasSong = { _ in false }
+        await assertThrowsEditError(.notInMusicYet) { try await self.editor.removeSongs(ids: ["i.gta1"]) }
+        XCTAssertFalse(pending.isRemoved(["i.gta1"]))
+    }
+
+    private static func name(_ match: MusicAppTrackMatch) -> String {
+        if case .metadata(let name, _, _, _) = match { return name }
+        return "\(match)"
     }
 
     func testUnlikeOfASongNobodyCanFindSaysMusicIsNotThereYet() async {
@@ -1191,6 +1341,47 @@ final class MusicAppScriptsTests: XCTestCase {
         XCTAssertLessThan(lastLookup.lowerBound, firstDelete.lowerBound)
     }
 
+    /// One song Music doesn't have stops none of the others (#1270): it is listed, not an error.
+    func testRemovingSongsOneByOneListsTheOnesMusicLeft() throws {
+        let script = MusicAppScripts.removeFromLibrary(present: [
+            .persistentID("367911FB05FE6876"),
+            .metadata(name: "STORM I", artist: "Artist", album: "STORM - Single", addedSince: Date()),
+        ])
+
+        XCTAssertFalse(script.contains("number 9001"), "a missing song is no error")
+        XCTAssertFalse(script.contains("number 9004"), "nor is a doubled one")
+        XCTAssertTrue(script.contains("set end of notFound to 2"))
+        XCTAssertTrue(script.contains("set end of doubled to 2"))
+        XCTAssertTrue(script.hasSuffix("return outcome"))
+        let lastLookup = try XCTUnwrap(script.range(of: "set end of targets", options: .backwards))
+        let firstDelete = try XCTUnwrap(script.range(of: "delete target"))
+        XCTAssertLessThan(lastLookup.lowerBound, firstDelete.lowerBound)
+    }
+
+    func testTheOutcomeOfARemovalComesBackZeroBased() {
+        XCTAssertEqual(MusicAppScripts.libraryRemoval("|"), MusicAppLibraryRemoval())
+        XCTAssertEqual(
+            MusicAppScripts.libraryRemoval("1,3|2"), MusicAppLibraryRemoval(missing: [0, 2], ambiguous: [1]))
+        XCTAssertEqual(MusicAppScripts.libraryRemoval("4|"), MusicAppLibraryRemoval(missing: [3]))
+    }
+
+    /// The script's answer is the songs it left; a late delete finishes only the ones it found.
+    func testRemovalOneByOneReadsWhatMusicLeftAndFinishesOnlyTheFoundOnesWhenLate() async throws {
+        let tracks: [MusicAppTrackMatch] = [.persistentID("A"), .persistentID("B"), .persistentID("C")]
+        let answered = try await MusicAppLibraryScripting(runner: StubScriptRunner(result: "2|")).removeFromLibrary(
+            present: tracks)
+        XCTAssertEqual(answered, MusicAppLibraryRemoval(missing: [1]))
+
+        let runner = LateChangeRunner()
+        runner.lateProgress = "|3"
+        let late = try await MusicAppLibraryScripting(runner: runner).removeFromLibrary(present: tracks)
+        XCTAssertEqual(late, MusicAppLibraryRemoval(ambiguous: [2]))
+        let finish = try XCTUnwrap(runner.settled.last)
+        XCTAssertTrue(finish.contains(#"persistent ID is "A""#))
+        XCTAssertTrue(finish.contains(#"persistent ID is "B""#))
+        XCTAssertFalse(finish.contains(#"persistent ID is "C""#))
+    }
+
     func testPlaylistRemovalsRunFromTheLastPositionToTheFirst() throws {
         let script = MusicAppScripts.removeFromPlaylist(
             .persistentID("FE82FB07F4D3B511"),
@@ -1641,6 +1832,20 @@ final class MockMusicApp: MusicAppLibraryControlling, @unchecked Sendable {
         if let error { throw error }
         matches.append(tracks)
         calls.append("removeFromLibrary([\(tracks.map(Self.describe).joined(separator: ", "))])")
+    }
+
+    /// Whether Music has a song, for `removeFromLibrary(present:)`; every song by default.
+    var hasSong: (MusicAppTrackMatch) -> Bool = { _ in true }
+    /// Called with each `removeFromLibrary(present:)`'s matches, after it is recorded.
+    var onRemovePresent: (([MusicAppTrackMatch]) -> Void)?
+
+    func removeFromLibrary(present tracks: [MusicAppTrackMatch]) async throws -> MusicAppLibraryRemoval {
+        if let error { throw error }
+        let left = MusicAppLibraryRemoval(missing: Set(tracks.indices.filter { !hasSong(tracks[$0]) }))
+        matches.append(tracks)
+        calls.append("removeFromLibrary([\(tracks.map(Self.describe).joined(separator: ", "))])")
+        onRemovePresent?(tracks)
+        return left
     }
 
     func removeFromPlaylist(_ playlist: MusicAppPlaylistMatch, removals: [MusicAppPlaylistRemoval]) async throws {
@@ -2130,6 +2335,7 @@ final class AppleMusicPlaylistEditFixTests: XCTestCase {
                 MusicAppScripts.addToPlaylist(playlist, tracks: [track, saved, entry]),
                 MusicAppScripts.createPlaylist(name: "Spotiglass test", tracks: [track, saved]),
                 MusicAppScripts.removeFromLibrary([track, saved]),
+                MusicAppScripts.removeFromLibrary(present: [track, saved]),
                 MusicAppScripts.removeFromPlaylist(
                     playlist, removals: [MusicAppPlaylistRemoval(track: saved, positions: [0, 2])]),
                 MusicAppScripts.renamePlaylist(.name("Spotiglass test"), to: "Renamed"),
