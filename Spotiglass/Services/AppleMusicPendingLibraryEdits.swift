@@ -8,13 +8,19 @@ import Foundation
 /// after a reload. Each entry ends when a read shows the change, or after `maxAge` at the latest.
 ///
 /// One instance is shared by every Apple Music provider in the app (the browser and the search
-/// view each have one). It lives in memory only, bounded by `maxEntries` per kind.
+/// view each have one). It lives in memory only, bounded by `maxEntries` per kind, except for
+/// album removals that wait for Music on this Mac: those are kept on disk for their account, so
+/// quitting Wax doesn't undo a removal it already showed as done (#1269).
 final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
-    static let shared = AppleMusicPendingLibraryEdits()
+    static let shared = AppleMusicPendingLibraryEdits(defaults: .standard)
     /// The library on this Mac took more than half an hour to show a playlist created through
     /// the API in testing (macOS 27), so entries live for a working day.
     static let maxAge: TimeInterval = 12 * 60 * 60
     static let maxEntries = 500
+    /// A removal Music on this Mac can't carry out yet waits this long for Music to have the
+    /// album, also across launches (#1269).
+    static let albumRemovalMaxAge: TimeInterval = 30 * 24 * 60 * 60
+    static let albumRemovalsDefaultsKey = "appleMusicAlbumRemovalsWaitingForMusic"
 
     private struct SavedSong {
         /// `nil` when the song's details could not be loaded: it still counts as saved, it just
@@ -278,10 +284,22 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     /// By album ID, when the save went out (when it was recorded, for an album saved without a
     /// request).
     private var savedAlbums: [String: Date] = [:]
+    /// By album ID, when the save request went out, for albums saved with a request: only those
+    /// have songs Music adds after that moment (#1269).
+    private var savedAlbumRequests: [String: Date] = [:]
     private var removedAlbums: [String: Date] = [:]
     /// Albums removed in Spotiglass before Music on this Mac had their songs, by album ID: the
-    /// removal is finished through Music once it has them (#1269).
+    /// removal is finished through Music once it has them (#1269). Their songs stay in
+    /// `removedSongs` until then.
     private var albumsAwaitingRemoval: [String: AlbumAwaitingRemoval] = [:]
+    /// Where waiting album removals are kept across launches; `nil` keeps them in memory only.
+    private let defaults: UserDefaults?
+    /// Whether the waiting album removals kept on disk were read back for the account.
+    private var restoredAlbumRemovals = false
+    /// The waiting album whose songs Music is removing right now, and the saves of it that wait
+    /// for that to end.
+    private var albumRemovalInFlight: String?
+    private var waitingForAlbumRemoval: [CheckedContinuation<Void, Never>] = []
     /// Catalog albums saved moments ago whose songs could not be read yet, with when the save
     /// went out and the songs removed from the library since: the next Liked Songs read tries
     /// again (#760).
@@ -333,8 +351,9 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         var shownIDs: [String] { ids.indices.filter { leftOut[$0] == nil }.map { ids[$0] } }
     }
 
-    init(now: @escaping @Sendable () -> Date = Date.init) {
+    init(now: @escaping @Sendable () -> Date = Date.init, defaults: UserDefaults? = nil) {
         self.now = now
+        self.defaults = defaults
         descriptionCloudIDs = AppleMusicDescriptionCloudIDs(now: now)
     }
 
@@ -357,6 +376,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
                 forgetEverything()
             }
             self.account = account
+            restoreAlbumRemovals()
         }
     }
 
@@ -365,8 +385,11 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         savedSongs = []
         removedSongs = [:]
         savedAlbums = [:]
+        savedAlbumRequests = [:]
         removedAlbums = [:]
         albumsAwaitingRemoval = [:]
+        // Made in that account: the next one must never have them carried out in its library.
+        defaults?.removeObject(forKey: Self.albumRemovalsDefaultsKey)
         albumsAwaitingSongs = [:]
         removalsWhileAlbumsAwait = []
         createdPlaylists = []
@@ -455,17 +478,19 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     func recordSavedAlbum(_ id: String, requestedAt: Date? = nil) {
         locked {
             removedAlbums[id] = nil
-            albumsAwaitingRemoval[id] = nil
+            if albumsAwaitingRemoval.removeValue(forKey: id) != nil { storeAlbumRemovals() }
             savedAlbums[id] = requestedAt ?? now()
+            savedAlbumRequests[id] = requestedAt
             trim(&savedAlbums)
         }
     }
 
-    /// When the album was saved from Spotiglass, while that save is pending.
+    /// When the request that saved the album from Spotiglass went out, while that save is
+    /// pending; `nil` for an album that was in the library already.
     func savedAlbumRequestedAt(_ id: String) -> Date? {
         locked {
             expire()
-            return savedAlbums[id]
+            return savedAlbums[id] == nil ? nil : savedAlbumRequests[id]
         }
     }
 
@@ -481,6 +506,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
                     albumsAwaitingRemoval[key] = nil
                 }
             }
+            storeAlbumRemovals()
         }
     }
 
@@ -516,9 +542,94 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         locked { finishingAlbumRemovals = false }
     }
 
-    /// Music removed the album's songs, or the album was saved again: nothing waits any more.
-    func endAlbumRemovalAwaitingMusic(_ id: String) {
-        locked { albumsAwaitingRemoval[id] = nil }
+    /// Starts Music's removal of a waiting album; `false` when it no longer waits (saved again).
+    /// A save of the album waits until ``endRemovingWaitingAlbum(_:removed:)``.
+    func beginRemovingWaitingAlbum(_ id: String) -> Bool {
+        locked {
+            guard albumsAwaitingRemoval[id] != nil else { return false }
+            albumRemovalInFlight = id
+            return true
+        }
+    }
+
+    /// Music's removal of a waiting album ended. `removed`: Music took the songs out, so nothing
+    /// waits any more; the library on this Mac shows that minutes later, so its songs stay left
+    /// out until then.
+    func endRemovingWaitingAlbum(_ id: String, removed: Bool) {
+        let waiting = locked {
+            albumRemovalInFlight = nil
+            if removed, let album = albumsAwaitingRemoval.removeValue(forKey: id) {
+                for keys in album.keys { removedSongs[keys] = now() }
+                trim(&removedSongs)
+                storeAlbumRemovals()
+            }
+            defer { waitingForAlbumRemoval = [] }
+            return waitingForAlbumRemoval
+        }
+        for save in waiting { save.resume() }
+    }
+
+    /// Ends the album's waiting removal before the album is saved again. A removal of it Music is
+    /// carrying out right now finishes first, so it can't take out what the save adds. `true`
+    /// when a removal was waiting.
+    func cancelAlbumRemoval(_ id: String) async -> Bool {
+        while true {
+            let cancelled: Bool? = locked {
+                guard albumRemovalInFlight != id else { return nil }
+                guard albumsAwaitingRemoval.removeValue(forKey: id) != nil else { return false }
+                storeAlbumRemovals()
+                return true
+            }
+            if let cancelled { return cancelled }
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                let waits = locked {
+                    guard albumRemovalInFlight == id else { return false }
+                    waitingForAlbumRemoval.append(continuation)
+                    return true
+                }
+                if !waits { continuation.resume() }
+            }
+        }
+    }
+
+    /// Call with the lock held. Keeps the waiting album removals for the account they were made
+    /// in; nothing while the account isn't known yet, so a launch doesn't drop the kept ones
+    /// before they are read back.
+    private func storeAlbumRemovals() {
+        guard let defaults, let account else { return }
+        guard !albumsAwaitingRemoval.isEmpty else {
+            defaults.removeObject(forKey: Self.albumRemovalsDefaultsKey)
+            return
+        }
+        let kept = KeptAlbumRemovals(account: account, removals: Array(albumsAwaitingRemoval.values))
+        do {
+            defaults.set(try JSONEncoder().encode(kept), forKey: Self.albumRemovalsDefaultsKey)
+        } catch {
+            // They still wait in memory; only a quit before Music has the albums loses them.
+            SpotiglassLog.error(
+                .browsing, "Waiting album removals could not be kept — \(SpotiglassLog.describe(error))")
+        }
+    }
+
+    /// Call with the lock held, once the account is known: reads back the waiting album
+    /// removals kept for it. Ones kept for another account are dropped.
+    private func restoreAlbumRemovals() {
+        guard let defaults, !restoredAlbumRemovals, let account else { return }
+        restoredAlbumRemovals = true
+        guard let data = defaults.data(forKey: Self.albumRemovalsDefaultsKey),
+            // try?: unreadable (kept by another build): nothing it could finish, so it is dropped.
+            let kept = try? JSONDecoder().decode(KeptAlbumRemovals.self, from: data), kept.account == account
+        else {
+            defaults.removeObject(forKey: Self.albumRemovalsDefaultsKey)
+            return
+        }
+        for removal in kept.removals where albumsAwaitingRemoval[removal.albumID] == nil {
+            albumsAwaitingRemoval[removal.albumID] = removal
+            removedAlbums[removal.albumID] = removedAlbums[removal.albumID] ?? removal.at
+            for keys in removal.keys where removedSongs[keys] == nil { removedSongs[keys] = removal.at }
+        }
+        expire()
+        storeAlbumRemovals()
     }
 
     /// A saved album whose songs could not be read: they go into Liked Songs once a later read
@@ -580,6 +691,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     func recordRemovedAlbum(_ id: String) {
         locked {
             savedAlbums[id] = nil
+            savedAlbumRequests[id] = nil
             removedAlbums[id] = now()
             trim(&removedAlbums)
         }
@@ -973,12 +1085,13 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             let shownKeys = songs.reduce(into: Set<String>()) { $0.formUnion($1.keys) }
             savedSongs.removeAll { !$0.keys.isDisjoint(with: shownKeys) }
             if isComplete {
-                removedSongs = removedSongs.filter { !$0.key.isDisjoint(with: shownKeys) }
+                // A removal waiting for Music hasn't reached the library yet, even when a read
+                // doesn't list its songs (#1269).
+                let waiting = songKeysAwaitingRemoval
+                removedSongs = removedSongs.filter { !$0.key.isDisjoint(with: shownKeys) || waiting.contains($0.key) }
             }
-            let awaitingRemoval = albumsAwaitingRemoval.values.flatMap(\.keys)
             let kept = songs.filter { song in
                 !removedSongs.keys.contains { !$0.isDisjoint(with: song.keys) }
-                    && !awaitingRemoval.contains { !$0.isDisjoint(with: song.keys) }
             }
             return savedSongs.compactMap(\.track) + kept.map(\.track)
         }
@@ -1501,10 +1614,17 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     private func expire() {
         let cutoff = now().addingTimeInterval(-Self.maxAge)
         savedSongs.removeAll { $0.at < cutoff }
-        removedSongs = removedSongs.filter { $0.value >= cutoff }
+        let removalCutoff = now().addingTimeInterval(-Self.albumRemovalMaxAge)
+        let waitingCount = albumsAwaitingRemoval.count
+        albumsAwaitingRemoval = albumsAwaitingRemoval.filter { $0.value.at >= removalCutoff }
+        if albumsAwaitingRemoval.count != waitingCount { storeAlbumRemovals() }
+        // An album removal waiting for Music keeps its album and songs removed until Music has
+        // carried it out (#1269).
+        let waitingSongs = songKeysAwaitingRemoval
+        removedSongs = removedSongs.filter { $0.value >= cutoff || waitingSongs.contains($0.key) }
         savedAlbums = savedAlbums.filter { $0.value >= cutoff }
-        removedAlbums = removedAlbums.filter { $0.value >= cutoff }
-        albumsAwaitingRemoval = albumsAwaitingRemoval.filter { $0.value.at >= cutoff }
+        savedAlbumRequests = savedAlbumRequests.filter { savedAlbums[$0.key] != nil }
+        removedAlbums = removedAlbums.filter { $0.value >= cutoff || albumsAwaitingRemoval[$0.key] != nil }
         albumsAwaitingSongs = albumsAwaitingSongs.filter { $0.value.at >= cutoff }
         dropRemovalsNoAlbumAwaits()
         createdPlaylists.removeAll { $0.at < cutoff }
@@ -1521,6 +1641,18 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             entries[key] = nil
         }
     }
+
+    /// Call with the lock held. The keys of every song an album removal waiting for Music has.
+    private var songKeysAwaitingRemoval: Set<Set<String>> {
+        guard !albumsAwaitingRemoval.isEmpty else { return [] }
+        return Set(albumsAwaitingRemoval.values.flatMap(\.keys))
+    }
+}
+
+/// The album removals waiting for Music, kept on disk with the account they were made in.
+private struct KeptAlbumRemovals: Codable {
+    let account: String
+    let removals: [AlbumAwaitingRemoval]
 }
 
 extension MusicPlaylistSummary {
@@ -1541,7 +1673,7 @@ extension MusicPlaylistSummary {
 
 /// An album removed in Spotiglass that Music on this Mac didn't have yet (#1269). The Apple Music
 /// API can add to the library but not remove from it, so only Music can, once it has the songs.
-struct AlbumAwaitingRemoval: Equatable, Sendable {
+struct AlbumAwaitingRemoval: Codable, Equatable, Sendable {
     let albumID: String
     /// How Music finds each of the album's songs.
     let songs: [MusicAppTrackMatch]

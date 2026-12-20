@@ -3253,6 +3253,127 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         XCTAssertEqual(statuses, [true])
     }
 
+    /// Adding the same album back while Music removes it: the save waits until Music is done,
+    /// then adds the album again, so it ends up in the library as asked.
+    func testAddingTheAlbumBackWhileMusicRemovesItWaitsForMusic() async throws {
+        lookup.catalogAlbumTracksByID["1830"] = [AppleMusicLibraryEditorTests.track(id: "31", name: "STORM")]
+        try await editor.saveAlbums(ids: ["1830"])
+        musicApp.error = AppleMusicLibraryEditError.notInMusicYet
+        try await editor.removeAlbums(ids: ["1830"])
+        musicApp.error = nil
+        cloud.calls = []
+        let editor = try XCTUnwrap(self.editor)
+        let cloud = try XCTUnwrap(self.cloud)
+        var save: Task<Void, Error>?
+        musicApp.whileRemoving = { _ in
+            save = Task { try await editor.saveAlbums(ids: ["1830"]) }
+            // Every chance for the save to go out while Music still removes the album.
+            for _ in 0..<1000 where cloud.calls.isEmpty { await Task.yield() }
+            XCTAssertEqual(cloud.calls, [], "the save waits for Music")
+        }
+
+        await editor.finishAlbumRemovals()
+        try await XCTUnwrap(save).value
+
+        XCTAssertEqual(musicApp.matches.count, 1)
+        XCTAssertEqual(cloud.calls, ["addToLibrary(songs: albums:1830)"], "added again after Music removed it")
+        XCTAssertFalse(editor.albumRemovalIsWaitingForMusic(id: "1830"))
+        let statuses = try await editor.albumStatuses(ids: ["1830"])
+        XCTAssertEqual(statuses, [true])
+    }
+
+    /// GTA again: a complete Liked Songs read before the album reaches this Mac doesn't list its
+    /// songs. That must not end the removal: once the library lists them, Liked Songs and the
+    /// song marks still leave them out until Music has removed them.
+    func testAWaitingRemovalOutlastsACompleteReadThatDoesntListTheSongsYet() async throws {
+        lookup.catalogAlbumTracksByID["6812476961"] = [
+            AppleMusicLibraryEditorTests.track(
+                id: "41", name: "Flower In A Hurricane", artist: "Justice", album: "Grand Theft Auto VI: The Album")
+        ]
+        try await editor.saveAlbums(ids: ["6812476961"])
+        musicApp.error = AppleMusicLibraryEditError.notInMusicYet
+        try await editor.removeAlbums(ids: ["6812476961"])
+
+        XCTAssertEqual(pending.applied(toLibrarySongs: [], isComplete: true).map(\.id), [])
+
+        XCTAssertTrue(pending.hasPendingSongs, "Liked Songs keep laying the removal over the library")
+        let listed = AppleMusicLibraryEditorTests.track(id: "41", name: "Flower In A Hurricane", artist: "Justice")
+        XCTAssertEqual(pending.applied(toLibrarySongs: [(listed, Set(["41"]))], isComplete: true).map(\.id), [])
+        let songStatuses = try await editor.songStatuses(ids: ["41"])
+        XCTAssertEqual(songStatuses, [false])
+    }
+
+    /// A removal shown as done stays done: it is kept when Wax quits, read back for the same
+    /// Apple Account (never for another), and outlasts the 12 hours other edits wait.
+    func testAWaitingRemovalIsKeptAcrossLaunchesForItsAccount() throws {
+        final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_000_000) }
+        let clock = Clock()
+        let suite = "wax-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let keys: Set<String> = ["41", "flower in a hurricane|justice"]
+        let removal = AlbumAwaitingRemoval(
+            albumID: "6812476961",
+            songs: [
+                .metadata(
+                    name: "Flower In A Hurricane", artist: "Justice", album: "Grand Theft Auto VI: The Album",
+                    addedSince: clock.now)
+            ],
+            keys: [keys], at: clock.now)
+        let first = AppleMusicPendingLibraryEdits(now: { clock.now }, defaults: defaults)
+        first.belong(toAccount: "account-a")
+        first.recordRemovedSong(keys)
+        first.recordRemovedAlbum("6812476961")
+        first.recordAlbumAwaitingRemoval(removal)
+
+        let relaunched = AppleMusicPendingLibraryEdits(now: { clock.now }, defaults: defaults)
+        XCTAssertFalse(relaunched.isAlbumRemovalAwaitingMusic("6812476961"), "not before the account is known")
+        relaunched.belong(toAccount: "account-a")
+        XCTAssertEqual(relaunched.albumRemovalsAwaitingMusic, [removal])
+        clock.now += 13 * 60 * 60
+        XCTAssertTrue(relaunched.isAlbumRemovalAwaitingMusic("6812476961"))
+        XCTAssertTrue(relaunched.isRemoved(["41"]), "its songs stay removed")
+        XCTAssertTrue(relaunched.isRemovedAlbum("6812476961"), "and the album")
+
+        let otherAccount = AppleMusicPendingLibraryEdits(now: { clock.now }, defaults: defaults)
+        otherAccount.belong(toAccount: "account-b")
+        XCTAssertEqual(otherAccount.albumRemovalsAwaitingMusic, [])
+        XCTAssertNil(defaults.data(forKey: AppleMusicPendingLibraryEdits.albumRemovalsDefaultsKey))
+    }
+
+    /// Signing out of Music forgets the kept removals: another account must never have them
+    /// carried out in its library.
+    func testSigningOutForgetsTheKeptRemovals() throws {
+        let suite = "wax-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let pending = AppleMusicPendingLibraryEdits(defaults: defaults)
+        pending.belong(toAccount: "account-a")
+        pending.recordAlbumAwaitingRemoval(
+            AlbumAwaitingRemoval(
+                albumID: "1830", songs: [.persistentID("000000000000000A")], keys: [["31"]], at: Date()))
+        XCTAssertNotNil(defaults.data(forKey: AppleMusicPendingLibraryEdits.albumRemovalsDefaultsKey))
+
+        pending.forgetAccount()
+
+        XCTAssertNil(defaults.data(forKey: AppleMusicPendingLibraryEdits.albumRemovalsDefaultsKey))
+    }
+
+    /// Saving an album the library already had sends no request, so Music adds nothing after it:
+    /// removing it isn't matched by songs added since then (it would wait forever), it says the
+    /// album's songs aren't on this Mac.
+    func testAnAlbumSavedWithoutARequestIsNotTreatedAsJustAdded() async throws {
+        lookup.albumsByID["-24"] = AppleMusicAlbumReference(
+            itemID: "-24", catalogID: "1440", isInLibrary: true, librarySongs: [])
+        try await editor.saveAlbums(ids: ["-24"])
+        XCTAssertNil(pending.savedAlbumRequestedAt("-24"))
+
+        await assertThrowsEditError(.albumNotOnThisMac) {
+            try await self.editor.removeAlbums(ids: ["-24"])
+        }
+        XCTAssertFalse(editor.albumRemovalIsWaitingForMusic(id: "-24"))
+    }
+
     /// An album with no songs on this Mac that wasn't added from here (Sync Library off, not
     /// synced) says what stops it instead of "try again in a minute".
     func testAnAlbumNotOnThisMacSaysSoInsteadOfTryAgain() async throws {

@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 /// How the Music app finds a track.
-enum MusicAppTrackMatch: Equatable, Sendable {
+enum MusicAppTrackMatch: Codable, Equatable, Sendable {
     /// Music's own persistent ID, 16 hex digits.
     case persistentID(String)
     /// Title, artist and album, for a song added through Apple Music moments ago that this Mac

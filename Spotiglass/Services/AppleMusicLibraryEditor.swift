@@ -354,8 +354,16 @@ struct AppleMusicLibraryEditor: Sendable {
 
     func saveAlbums(ids: [String]) async throws {
         let references = try await lookup.albums(ids: ids)
-        let catalogIDs = references.filter { !$0.isInLibrary || pending.isRemovedAlbum($0.itemID) }
-            .compactMap(\.catalogID)
+        // A removal still waiting for Music ends first (#1269): Music must not take out what this
+        // adds, and the album has to be added again even when the library still lists it.
+        var removalsEnded: Set<String> = []
+        for reference in references {
+            if await pending.cancelAlbumRemoval(reference.itemID) { removalsEnded.insert(reference.itemID) }
+        }
+        let catalogIDs = references.filter {
+            !$0.isInLibrary || pending.isRemovedAlbum($0.itemID) || removalsEnded.contains($0.itemID)
+        }
+        .compactMap(\.catalogID)
         var saveRequestedAt: Date?
         if !catalogIDs.isEmpty {
             let requestedAt = Date()
@@ -538,12 +546,14 @@ struct AppleMusicLibraryEditor: Sendable {
         guard !waiting.isEmpty, musicApp.isRunning, pending.beginFinishingAlbumRemovals() else { return }
         defer { pending.endFinishingAlbumRemovals() }
         for album in waiting {
-            // Added back while an earlier album of this pass was being removed: Music must not
-            // take out what was just added again.
-            guard pending.isAlbumRemovalAwaitingMusic(album.albumID) else { continue }
+            // Added back meanwhile: Music must not take out what was just added again. A save of
+            // the album waits while Music removes it.
+            guard pending.beginRemovingWaitingAlbum(album.albumID) else { continue }
+            var removed = false
+            defer { pending.endRemovingWaitingAlbum(album.albumID, removed: removed) }
             do {
                 try await musicApp.removeFromLibrary(album.songs)
-                pending.endAlbumRemovalAwaitingMusic(album.albumID)
+                removed = true
                 SpotiglassLog.info(.browsing, "Finished removing an album once Music on this Mac had its songs")
             } catch AppleMusicLibraryEditError.notInMusicYet {
                 SpotiglassLog.info(.browsing, "Music on this Mac still doesn't have a removed album's songs; it waits")
@@ -572,7 +582,9 @@ struct AppleMusicLibraryEditor: Sendable {
     func albumStatuses(ids: [String]) async throws -> [Bool] {
         finishAlbumRemovalsAlongside()
         return try await lookup.albums(ids: ids).map { reference in
-            if pending.isRemovedAlbum(reference.itemID) { return false }
+            if pending.isRemovedAlbum(reference.itemID) || pending.isAlbumRemovalAwaitingMusic(reference.itemID) {
+                return false
+            }
             return reference.isInLibrary || pending.isSavedAlbum(reference.itemID)
         }
     }
