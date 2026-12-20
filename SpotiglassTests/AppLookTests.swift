@@ -152,21 +152,6 @@ final class AppLookTests: XCTestCase {
 
     // MARK: Done means 2: readable on any color, light and dark
 
-    private func luminance(_ color: NSColor) -> Double {
-        let rgb = color.usingColorSpace(.sRGB)!
-        func linear(_ c: CGFloat) -> Double {
-            let c = Double(c)
-            return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent)
-            + 0.0722 * linear(rgb.blueComponent)
-    }
-
-    private func contrast(_ a: NSColor, _ b: NSColor) -> Double {
-        let (la, lb) = (luminance(a), luminance(b))
-        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
-    }
-
     /// Every spot of the field, in light and dark, with and without Increase Contrast: text on the
     /// window, the accent on the window, and a label on the accent all stay readable.
     func testEveryColorOnTheFieldStaysReadable() {
@@ -183,17 +168,20 @@ final class AppLookTests: XCTestCase {
                     let window = LookOKLCH.nsColor(lightness: shade.lightness, color: look.main, cap: shade.cap)
                     let text: NSColor = dark ? .white : .black
                     let place = "hue \(hueStep * 10)°, reach \(reach), \(name.rawValue)"
-                    XCTAssertGreaterThanOrEqual(contrast(text, window), 12, "text on the window, \(place)")
+                    XCTAssertGreaterThanOrEqual(
+                        try text.contrastRatio(with: window), 12, "text on the window, \(place)")
 
                     let accent = LookPaint.accent(look, dark: dark, increasedContrast: increased)
-                    XCTAssertGreaterThanOrEqual(contrast(accent, window), 3, "accent on the window, \(place)")
+                    XCTAssertGreaterThanOrEqual(
+                        try accent.contrastRatio(with: window), 3, "accent on the window, \(place)")
 
                     let appearance = NSAppearance(named: name)!
                     var label = NSColor.white
                     appearance.performAsCurrentDrawingAppearance {
                         label = SpotiglassDesign.contrastingLabel(on: accent, threshold: 0.179)
                     }
-                    XCTAssertGreaterThanOrEqual(contrast(label, accent), 4.5, "label on the accent, \(place)")
+                    XCTAssertGreaterThanOrEqual(
+                        try label.contrastRatio(with: accent), 4.5, "label on the accent, \(place)")
                 }
             }
         }
@@ -217,8 +205,10 @@ final class AppLookTests: XCTestCase {
                     }
                     let bottom = LookPaint.accent(look, dark: dark, increasedContrast: false)
                     let top = LookPaint.accentTop(look, dark: dark)
-                    XCTAssertGreaterThanOrEqual(contrast(label, bottom), 3, "glyph on the tile's bottom, \(place)")
-                    XCTAssertGreaterThanOrEqual(contrast(label, top), 3, "glyph on the tile's top, \(place)")
+                    XCTAssertGreaterThanOrEqual(
+                        try label.contrastRatio(with: bottom), 3, "glyph on the tile's bottom, \(place)")
+                    XCTAssertGreaterThanOrEqual(
+                        try label.contrastRatio(with: top), 3, "glyph on the tile's top, \(place)")
                 }
             }
         }
