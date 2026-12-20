@@ -264,8 +264,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `player.volume` | Click in the volume slider (the volume is set) | 48-55 | 55-62 | #798 |
 | `player.volumeKey` | ⌘↑ or ⌘↓ turns the volume up or down a step (the slider moves) | 23 | 24 | new in #1063 |
 | `page.artistFromSong` | Click the artist under the song in the player bar (the artist's page opens) | 52-55 | 59-64 | #798 |
-| `queue.clickPlaying` | Click the playing song in the queue (it shows selected). The list refused to select it before, and a double-click gesture on every queue row held each click back until macOS knew it wasn't the first of two. Since #1261 a selection change builds no queue row's song and menu again ※ | never → 382 → 41 → 41-44 → 39-42 | never → 397 → 48 → 46-57 → 41-48 | new in #1218 (#1215), fixed in #1261 |
-| `queue.upToPlaying` | ↑ from the first song of Up next in the queue (the playing song shows selected) ※ | never → 39-41 → 40-47 → 37-41 | never → 41-53 → 45-55 → 39-44 | new in #1218 (#1215), fixed in #1261 |
+| `queue.clickPlaying` | Click the playing song in the queue (it shows selected). The list refused to select it before, and a double-click gesture on every queue row held each click back until macOS knew it wasn't the first of two. Since #1261 a selection change builds no queue row's song and menu again ※ | never → 382 → 41 → 41-44 → 39-40 | never → 397 → 48 → 46-57 → 40-43 | new in #1218 (#1215), fixed in #1261 |
+| `queue.upToPlaying` | ↑ from the first song of Up next in the queue (the playing song shows selected) ※ | never → 39-41 → 40-47 → 37-39 | never → 41-53 → 45-55 → 40-46 | new in #1218 (#1215), fixed in #1261 |
 | `queue.playNow` | Play Now on a song in the queue (the bar shows it starting) | 29 | 33-36 | |
 | `switcher.open` | Click the service switcher (its list opens) | 21-22 | 26-27 | |
 | `service.switch` | ⌃1 / ⌃2 switches to the other service (it shows with its sidebar's playlists) | 81-95 | 92-102 | #939 |
@@ -289,8 +289,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `dock.toggle` | Choose Play/Pause in the Dock menu, timed from building the menu (the Dock asks for it when it opens) to the bar showing the change | 24 | 24 | #1057 ◊ |
 | `dock.next` | Choose Next Track in the Dock menu (the bar names another song) | 32 | 35 | #1057 ◊ |
 
-※ Three Release runs each of 0.8.270 and of the fix, on the Mac mini under load 4-11 on
-2026-12-20, with only these two steps. A Time Profiler trace of them showed what a selection
+※ Three Release runs each of 0.8.270 and of the fix, on the Mac mini on 2026-12-20 (load 4-11
+before, 12-23 after), with only these two steps. A Time Profiler trace of them showed what a selection
 change cost: the queue's list gives every row on screen its view again, and every row ran its whole
 body, menu included, because its closures are new each time the panel runs, so SwiftUI never found
 one unchanged; the panel's header ran with them. About 18 ms of main-thread work per click or arrow
