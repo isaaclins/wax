@@ -358,6 +358,37 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
     }
 
+    /// A 21-song smart playlist whose first 20 are loved and whose last isn't: every song of a
+    /// playlist of one page is checked, so it doesn't beat the real 20-song Favourite Songs.
+    func testAPlaylistWithOneUnlovedSongAtTheEndIsntFavouriteSongs() async throws {
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.smart"] = try (0..<21).map {
+            try AppleMusicFixtures.song(id: "i.s\($0)", title: "Song \($0)")
+        }
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try (0..<20).map {
+            try AppleMusicFixtures.song(id: "i.s\($0)", title: "Song \($0)")
+        }
+        cloud.lovedIDs = Set((0..<20).map { "i.s\($0)" })
+
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.count, 20)
+        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+    }
+
+    /// A longer playlist is checked on a spread that ends with its last song.
+    func testTheSpreadOverALongPlaylistEndsWithItsLastSong() throws {
+        let songs = try (0..<1000).map { try AppleMusicFixtures.song(id: "i.s\($0)", title: "Song \($0)") }
+
+        let sample = AppleMusicLibraryEditor.restSample(songs).map(\.id.rawValue)
+
+        XCTAssertEqual(sample.count, AppleMusicCloudRequests.maxRatingIDs)
+        XCTAssertEqual(sample.first, "i.s20")
+        XCTAssertEqual(sample.last, "i.s999")
+        XCTAssertEqual(
+            AppleMusicLibraryEditor.restSample(Array(songs.prefix(100))).count, 80, "one page: all of the rest")
+    }
+
     /// A song's liked state: a like or unlike from moments ago and the last Favourite Songs read
     /// answer without asking; any other song is asked about by its rating.
     func testSongStatusesAskRatingsOnlyForSongsNothingKnows() async throws {

@@ -259,9 +259,10 @@ struct AppleMusicLibraryEditor: Sendable {
                 firstPage.count < AppleMusicCloudRequests.playlistTracksPageSize
                 ? firstPage : try await cloud.playlistTracks(cloudPlaylistID: cloudID)
             // Loved at the start isn't enough: a smart playlist of recent songs can begin with
-            // loved ones. Songs spread over the whole of it are checked too.
+            // loved ones. The rest is checked too: every song of a playlist of up to one page,
+            // songs spread over a longer one, its last among them.
             if songs.count > Self.favouritesSample {
-                guard try await areAllLoved(Self.spread(songs)) else { continue }
+                guard try await areAllLoved(Self.restSample(songs)) else { continue }
             }
             // A smart playlist of loved songs only ("Top 25 Most Played", all loved) passes as
             // well, but Favourite Songs holds every loved song: the longest one is it.
@@ -272,10 +273,15 @@ struct AppleMusicLibraryEditor: Sendable {
         return found.songs
     }
 
-    /// ``favouritesSample`` songs spread evenly over the whole list.
-    private static func spread(_ songs: [Song]) -> ArraySlice<Song> {
-        let step = Double(songs.count) / Double(favouritesSample)
-        return ArraySlice((0..<favouritesSample).map { songs[min(songs.count - 1, Int(Double($0) * step))] })
+    /// The songs after the first ``favouritesSample`` to check: all of them up to one page, else
+    /// one ratings read's worth spread evenly from the first of them to the last song.
+    static func restSample(_ songs: [Song]) -> ArraySlice<Song> {
+        let rest = songs.dropFirst(favouritesSample)
+        guard songs.count > AppleMusicCloudRequests.playlistTracksPageSize else { return rest }
+        let count = AppleMusicCloudRequests.maxRatingIDs
+        let first = rest.startIndex
+        let span = Double(rest.endIndex - 1 - first)
+        return ArraySlice((0..<count).map { rest[first + Int((Double($0) * span / Double(count - 1)).rounded())] })
     }
 
     /// A song unliked here moments ago that Favourite Songs still lists isn't loved any more, and
