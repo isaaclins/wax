@@ -75,6 +75,12 @@ final class LikedSongsHub: ObservableObject {
     private var accounts: [MusicService: Int] = [:]
     private var accountObservations: [AnyCancellable] = []
     private var waitingRemovalsObservation: AnyCancellable?
+    /// Apple Music songs whose removal never reached the library (#1270) that no window has said
+    /// so for yet: the window in use takes them (``takeRemovalsStayed()``), or the next one
+    /// that is, so the message shows once, also after every main window was closed.
+    private(set) var removalsStayed = 0
+    /// Sent after ``removalsStayed`` went up.
+    let removalsStayedChanged = PassthroughSubject<Void, Never>()
 
     init(makeProvider: @escaping (MusicService) -> (any MusicBrowsingProvider)?) {
         self.makeProvider = makeProvider
@@ -84,11 +90,25 @@ final class LikedSongsHub: ObservableObject {
         waitingRemovalsObservation = NotificationCenter.default
             .publisher(for: AppleMusicWaitingRemovals.musicNeverGotThem)
             .merge(with: NotificationCenter.default.publisher(for: AppleMusicWaitingRemovals.musicRemovedThem))
-            .sink { [weak self] _ in
-                Task { @MainActor in
-                    self?.record(LikedSongsChange(service: .appleMusic, ids: [], isSaved: nil, origin: nil))
-                }
+            .sink { [weak self] note in
+                let stayed =
+                    note.name == AppleMusicWaitingRemovals.musicNeverGotThem
+                    ? note.userInfo?[AppleMusicWaitingRemovals.countKey] as? Int ?? 0 : 0
+                Task { @MainActor in self?.appleMusicLibraryChangedLater(stayed: stayed) }
             }
+    }
+
+    private func appleMusicLibraryChangedLater(stayed: Int) {
+        record(LikedSongsChange(service: .appleMusic, ids: [], isSaved: nil, origin: nil))
+        guard stayed > 0 else { return }
+        removalsStayed += stayed
+        removalsStayedChanged.send()
+    }
+
+    /// How many songs to tell about, once: the count starts over.
+    func takeRemovalsStayed() -> Int {
+        defer { removalsStayed = 0 }
+        return removalsStayed
     }
 
     private func provider(for service: MusicService) -> (any MusicBrowsingProvider)? {
@@ -407,6 +427,7 @@ final class LikedSongsHub: ObservableObject {
         }
         providers[service] = nil
         if failure?.key.service == service { failure = nil }
+        if service == .appleMusic { removalsStayed = 0 }
         generation &+= 1
     }
 

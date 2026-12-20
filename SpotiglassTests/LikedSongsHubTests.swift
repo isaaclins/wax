@@ -64,6 +64,26 @@ final class LikedSongsHubTests: XCTestCase {
         await settle { !heard.isEmpty }
 
         XCTAssertEqual(heard, [LikedSongsChange(service: .appleMusic, ids: [], isSaved: nil, origin: nil)])
+        // Kept until a window takes it, and taken once: one message, also when no window was open.
+        XCTAssertEqual(hub.removalsStayed, 2)
+        XCTAssertEqual(hub.takeRemovalsStayed(), 2)
+        XCTAssertEqual(hub.takeRemovalsStayed(), 0, "a second window says nothing")
+    }
+
+    /// The account left before any window said so: the new account hears nothing about it.
+    func testSongsWhoseRemovalNeverWentThroughAreForgottenWithTheAccount() async {
+        let hub = makeHub(makeAPI())
+        var told = 0
+        let subscription = hub.removalsStayedChanged.sink { told += 1 }
+        defer { subscription.cancel() }
+
+        NotificationCenter.default.post(
+            name: AppleMusicWaitingRemovals.musicNeverGotThem, object: nil,
+            userInfo: [AppleMusicWaitingRemovals.countKey: 1])
+        await settle { told > 0 }
+        hub.forget(.appleMusic)
+
+        XCTAssertEqual(hub.takeRemovalsStayed(), 0)
     }
 
     func testOnlySongsCanBeLiked() {

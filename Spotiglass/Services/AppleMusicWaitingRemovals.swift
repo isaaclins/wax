@@ -120,17 +120,11 @@ actor AppleMusicWaitingRemovals {
         let done = asked.indices.filter { !left.left.contains($0) }
         let ended = Set((done + gaveUp).map { asked[$0].id })
         waiting.removeAll { ended.contains($0.id) || !pending.isRemoved($0.song.keys) }
+        // Every change to the pending edits happens here, before anything waits: an account
+        // forgotten in between would get them otherwise.
         for index in done {
             pending.musicRemovedSong(asked[index].song.keys)
         }
-        if !done.isEmpty {
-            musicRemovals += 1
-            SpotiglassLog.info(.browsing, "Music had \(done.count) removed songs now and removed them")
-            await MainActor.run {
-                NotificationCenter.default.post(name: Self.musicRemovedThem, object: nil)
-            }
-        }
-        guard !gaveUp.isEmpty else { return }
         for index in gaveUp {
             let song = asked[index].song
             pending.forgetRemovedSong(song.keys)
@@ -139,13 +133,27 @@ actor AppleMusicWaitingRemovals {
                 pending.restoreSavedSong(track, keys: song.keys, requestedAt: song.savedAt)
             }
         }
-        SpotiglassLog.error(
-            .browsing,
-            "\(gaveUp.count) removed songs stay in the library: Music on this Mac didn't have them once in \(Self.maxWait)"
-        )
-        let count = gaveUp.count
+        if !done.isEmpty {
+            musicRemovals += 1
+            SpotiglassLog.info(.browsing, "Music had \(done.count) removed songs now and removed them")
+        }
+        if !gaveUp.isEmpty {
+            SpotiglassLog.error(
+                .browsing,
+                "\(gaveUp.count) removed songs stay in the library: Music on this Mac didn't have them once in \(Self.maxWait)"
+            )
+        }
+        let removed = !done.isEmpty
+        let stayed = gaveUp.count
+        guard removed || stayed > 0 else { return }
         await MainActor.run {
-            NotificationCenter.default.post(name: Self.musicNeverGotThem, object: nil, userInfo: [Self.countKey: count])
+            if removed {
+                NotificationCenter.default.post(name: Self.musicRemovedThem, object: nil)
+            }
+            if stayed > 0 {
+                NotificationCenter.default.post(
+                    name: Self.musicNeverGotThem, object: nil, userInfo: [Self.countKey: stayed])
+            }
         }
     }
 }
