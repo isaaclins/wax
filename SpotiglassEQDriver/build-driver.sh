@@ -14,8 +14,8 @@
 # compiles cleanly on macOS 26 SDK and produces a valid Mach-O without
 # needing to add a new Xcode target.
 #
-# The Xcode-target version (which adds proper embed-in-host-app integration
-# and signing) is documented in docs/equalizer-xcode-target.md.
+# Since #1223 no release ships this driver; the app shares only
+# SpotiglassEQDSP.{h,c} with it. The build stays so the driver tests keep running.
 
 set -euo pipefail
 
@@ -120,8 +120,6 @@ echo
 echo "OK: $OUT_ROOT"
 echo "    $(file "$OUT_BIN")"
 echo
-echo "Embed this bundle with: make embed-driver"
-echo "A signed Spotiglass build installs it through the registered privileged helper."
 echo
 if [ -z "$DRIVER_CODESIGN_IDENTITY" ]; then
     echo "NOTE: ad-hoc signing is not enough for coreaudiod on macOS 26 (kAudioHardwareIllegalOperationError)."

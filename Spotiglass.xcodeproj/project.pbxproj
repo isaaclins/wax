@@ -164,6 +164,7 @@
 		E50000000000000000000024 /* LrcLibClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50000000000000000000025 /* LrcLibClientTests.swift */; };
 		E50000000000000000000040 /* PlaybackOutputSFResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50000000000000000000041 /* PlaybackOutputSFResolver.swift */; };
 		E50000000000000000000042 /* MacDefaultAudioOutputNameProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50000000000000000000043 /* MacDefaultAudioOutputNameProvider.swift */; };
+		B47C28A0A7A45784707BBD51 /* MacDefaultAudioOutputNameProviderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 241402788001EF16FD98258B /* MacDefaultAudioOutputNameProviderTests.swift */; };
 		E50000000000000000000046 /* PlaybackOutputSFResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50000000000000000000047 /* PlaybackOutputSFResolverTests.swift */; };
 		E50000000000000000000048 /* MacAudioOutputHardware.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50000000000000000000049 /* MacAudioOutputHardware.swift */; };
 		E50000000000000000000052 /* WebPlaybackViewCommander.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50000000000000000000051 /* WebPlaybackViewCommander.swift */; };
@@ -211,7 +212,6 @@
 		E60000000000000000000014 /* PlaylistBrowserView+SidebarSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = E60000000000000000000064 /* PlaylistBrowserView+SidebarSelection.swift */; };
 		E60000000000000000000015 /* PlaylistBrowserView+TapTargets.swift in Sources */ = {isa = PBXBuildFile; fileRef = E60000000000000000000065 /* PlaylistBrowserView+TapTargets.swift */; };
 		E60000000000000000000016 /* PlaylistBrowserView+CommandPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = E60000000000000000000066 /* PlaylistBrowserView+CommandPalette.swift */; };
-		EFT000000000000000000001 /* EqualizerForwardingTargetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFT000000000000000000002 /* EqualizerForwardingTargetTests.swift */; };
 		EQR000000000000000000001 /* EqualizerSettingsRowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EQR000000000000000000002 /* EqualizerSettingsRowTests.swift */; };
 		F60000000000000000000001 /* SpotiglassDesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = F60000000000000000000011 /* SpotiglassDesignSystem.swift */; };
 		F12050000000000000000001 /* AppLook.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12050000000000000000002 /* AppLook.swift */; };
@@ -314,13 +314,13 @@
 		F10670000000000000000002 /* MusicShareLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10670000000000000000012 /* MusicShareLinkTests.swift */; };
 		SRC0000000000000000000010 /* EqualizerPresets.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC0000000000000000080010 /* EqualizerPresets.swift */; };
 		SRC0000000000000000000011 /* EqualizerSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC0000000000000000080011 /* EqualizerSettingsView.swift */; };
+		64C397F8549E6C1982367392 /* EqualizerTapRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD5EE219F3014EDB1D1EA240 /* EqualizerTapRoute.swift */; };
 		3CEDB1EA6D449C819F2B691F /* ErrorReportingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C97802341F9E485AF6209FA7 /* ErrorReportingTests.swift */; };
 		47D6BD8B4BEEB98A27ACBDE5 /* ErrorSurfaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69C7A85086F77ED40EC3B3D8 /* ErrorSurfaces.swift */; };
 		SRC0000000000000000000012 /* AudioEqualizerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC0000000000000000080012 /* AudioEqualizerEngine.swift */; };
+		44186B8C8E0BEF97EE540045 /* AudioEqualizerEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE1D5F77FF75CB5F7C52E7F6 /* AudioEqualizerEngineTests.swift */; };
 		SRC0000000000000000000013 /* EQCoefficients.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC0000000000000000080013 /* EQCoefficients.swift */; };
-		SRC0000000000000000000014 /* EQCoefficientPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC0000000000000000080014 /* EQCoefficientPublisher.swift */; };
 		SRC0000000000000000000015 /* EqualizerHALPluginController.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC0000000000000000080015 /* EqualizerHALPluginController.swift */; };
-		EQPOLICY000000000000001 /* EqualizerDriverInstallPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = EQPOLICY000000000000002 /* EqualizerDriverInstallPolicy.swift */; };
 		EQCLIENT000000000000001 /* EqualizerPrivilegedHelperClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = EQCLIENT000000000000002 /* EqualizerPrivilegedHelperClient.swift */; };
 		EQIDENTITY000000000001 /* EqualizerPrivilegedHelperIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = EQIDENTITY000000000002 /* EqualizerPrivilegedHelperIdentity.swift */; };
 		EQHELPERIDENTITY000000001 /* EqualizerPrivilegedHelperIdentity.swift in Helper Sources */ = {isa = PBXBuildFile; fileRef = EQIDENTITY000000000002 /* EqualizerPrivilegedHelperIdentity.swift */; };
@@ -336,7 +336,6 @@
 		F759000000000000000000A1 /* MainRunLoopTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F759000000000000000000A2 /* MainRunLoopTests.swift */; };
 		515545A0C26A278485622323 /* SettingsLanguageSwitchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D614C9B833214402B058244D /* SettingsLanguageSwitchTests.swift */; };
 		EQSECURITY000000000001 /* Security.framework in Helper Frameworks */ = {isa = PBXBuildFile; fileRef = EQSECURITY000000000002 /* Security.framework */; };
-		EQPOLICYTEST0000000000001 /* EqualizerDriverInstallPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EQPOLICYTEST0000000000002 /* EqualizerDriverInstallPolicyTests.swift */; };
 		TST00000000000000000000D0 /* SpotifyPlaybackAPITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000100D0 /* SpotifyPlaybackAPITests.swift */; };
 		TST00000000000000000000D1 /* LoopbackOAuthCallbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000100D1 /* LoopbackOAuthCallbackTests.swift */; };
 		TST00000000000000000000D2 /* SpotifyLocalCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000100D2 /* SpotifyLocalCacheTests.swift */; };
@@ -389,6 +388,8 @@
 		TST00000000000000000000F8 /* TrackRowViewModelContentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000100F8 /* TrackRowViewModelContentTests.swift */; };
 		TST00000000000000000000F9 /* SpotifyTokenClientCoverageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000100F9 /* SpotifyTokenClientCoverageTests.swift */; };
 		TST00000000000000000000FA /* ListDetailViewsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000100FA /* ListDetailViewsTests.swift */; };
+		DF5ED5A1C07D73FE5574F1A6 /* LiveEqualizerAudioHardware.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B1270CA3310BF36F38837F4 /* LiveEqualizerAudioHardware.swift */; };
+		EF9F7A16D0DA793AF73D246D /* LiveEqualizerAudioHardwareTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD0A4C4B72A43EAA3B50EA2F /* LiveEqualizerAudioHardwareTests.swift */; };
 		TST00000000000000000000FB /* CommandPaletteViewModelActionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000100FB /* CommandPaletteViewModelActionsTests.swift */; };
 		TST00000000000000000000FC /* PlaylistBrowserLikedSongsCoverageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000100FC /* PlaylistBrowserLikedSongsCoverageTests.swift */; };
 		TST00000000000000000000FD /* PlaybackSessionViewModelCoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000100FD /* PlaybackSessionViewModelCoreTests.swift */; };
@@ -439,20 +440,19 @@
 		TST0000000000000000000119 /* EqualizerPresetsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000010119 /* EqualizerPresetsTests.swift */; };
 		TST000000000000000000011A /* EqualizerCoefficientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST000000000000000001011A /* EqualizerCoefficientTests.swift */; };
 		TST000000000000000000011B /* QueueViewModelEnqueueCoverageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST000000000000000001011B /* QueueViewModelEnqueueCoverageTests.swift */; };
-		TST000000000000000000011C /* EQCoefficientPublisherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST000000000000000001011C /* EQCoefficientPublisherTests.swift */; };
 		TST000000000000000000011D /* SpotifyDTOsCommonTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST000000000000000001011D /* SpotifyDTOsCommonTests.swift */; };
 		TST000000000000000000011E /* SpotifyPlaybackAPIStepTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST000000000000000001011E /* SpotifyPlaybackAPIStepTests.swift */; };
 		TST000000000000000000011F /* SpotiglassL10nTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST000000000000000001011F /* SpotiglassL10nTests.swift */; };
 		TST0000000000000000000120 /* SpotiglassLogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000010120 /* SpotiglassLogTests.swift */; };
-		TST0000000000000000000121 /* EqualizerHALPluginTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000010121 /* EqualizerHALPluginTests.swift */; };
 		F59000000000000000000003 /* PlaybackTraceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F59000000000000000000004 /* PlaybackTraceTests.swift */; };
 		4AEF70172699F798633B0734 /* PlaybackTransportButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB685D2654036F8B905F3E2B /* PlaybackTransportButtons.swift */; };
 		D70B7DCEB1AF9C926FED3FCD /* PlaybackTransportLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B9D450355483A7A2EABF27C /* PlaybackTransportLayout.swift */; };
 		F73400000000000000000007 /* FullLogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F73400000000000000000008 /* FullLogTests.swift */; };
 		TST0000000000000000000122 /* EqualizerABRMSTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000010122 /* EqualizerABRMSTests.swift */; };
-		TSTEQDRIVERC0000000000B1 /* SpotiglassEQDSP.c in Sources */ = {isa = PBXBuildFile; fileRef = TSTEQDRIVERC0000000000F1 /* SpotiglassEQDSP.c */; };
-		TSTEQDRIVERC0000000000B2 /* EQCoefficientReader.c in Sources */ = {isa = PBXBuildFile; fileRef = TSTEQDRIVERC0000000000F2 /* EQCoefficientReader.c */; };
-		TSTEQDRIVERC0000000000B3 /* EQDriverTestShim.c in Sources */ = {isa = PBXBuildFile; fileRef = TSTEQDRIVERC0000000000F3 /* EQDriverTestShim.c */; };
+		856FB2E194128350B21E16ED /* EqualizerAudioCapturePermission.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C011DDFFB4B6A6FCFF2B2BC /* EqualizerAudioCapturePermission.swift */; };
+		F1223DSP0000000000000001 /* SpotiglassEQDSP.c in Sources */ = {isa = PBXBuildFile; fileRef = TSTEQDRIVERC0000000000F1 /* SpotiglassEQDSP.c */; };
+		7732E3FA3A8E56F7DDB2C33F /* EQTapRenderer.c in Sources */ = {isa = PBXBuildFile; fileRef = 5C165BEE0386AA0707A1C925 /* EQTapRenderer.c */; };
+		728E03F5EA0C3FDB84052351 /* EQTapRendererTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F5516E6A09DF0421BE8861E /* EQTapRendererTests.swift */; };
 		TST00000000000000000002 /* PlaylistBrowsingTestFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000052 /* PlaylistBrowsingTestFixtures.swift */; };
 		TST00000000000000000003 /* CommandPaletteTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000053 /* CommandPaletteTestSupport.swift */; };
 		TST00000000000000000004 /* SpotifyAPIClientTestHTTP.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000054 /* SpotifyAPIClientTestHTTP.swift */; };
@@ -498,6 +498,7 @@
 		TST000000000000000000C1 /* PlaybackProgressAnchorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST000000000000000000C0 /* PlaybackProgressAnchorTests.swift */; };
 		TST000000000000000000C2 /* PlaylistBrowserPrefetchAllTracksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST000000000000000000C3 /* PlaylistBrowserPrefetchAllTracksTests.swift */; };
 		TST0000000000000000000130 /* LayoutGridTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000010130 /* LayoutGridTests.swift */; };
+		A6F5A9BC899DDEB2B7621E26 /* LegacyEqualizerDriverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8041E652E6EFEA288779DCFF /* LegacyEqualizerDriverTests.swift */; };
 		TST00000000000000000800F0 /* CrossServicePlaybackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000800F1 /* CrossServicePlaybackTests.swift */; };
 		SRC0000000000000000080B00 /* PlaybackPositionUpdateScopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC0000000000000000080B01 /* PlaybackPositionUpdateScopeTests.swift */; };
 		F67100000000000000000001 /* CommandPaletteRenderScopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F67100000000000000000002 /* CommandPaletteRenderScopeTests.swift */; };
@@ -743,6 +744,7 @@
 		E50000000000000000000025 /* LrcLibClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LrcLibClientTests.swift; sourceTree = "<group>"; };
 		E50000000000000000000041 /* PlaybackOutputSFResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackOutputSFResolver.swift; sourceTree = "<group>"; };
 		E50000000000000000000043 /* MacDefaultAudioOutputNameProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDefaultAudioOutputNameProvider.swift; sourceTree = "<group>"; };
+		241402788001EF16FD98258B /* MacDefaultAudioOutputNameProviderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDefaultAudioOutputNameProviderTests.swift; sourceTree = "<group>"; };
 		E50000000000000000000047 /* PlaybackOutputSFResolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackOutputSFResolverTests.swift; sourceTree = "<group>"; };
 		E50000000000000000000049 /* MacAudioOutputHardware.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAudioOutputHardware.swift; sourceTree = "<group>"; };
 		E50000000000000000000051 /* WebPlaybackViewCommander.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebPlaybackViewCommander.swift; sourceTree = "<group>"; };
@@ -790,7 +792,6 @@
 		E60000000000000000000064 /* PlaylistBrowserView+SidebarSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaylistBrowserView+SidebarSelection.swift"; sourceTree = "<group>"; };
 		E60000000000000000000065 /* PlaylistBrowserView+TapTargets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaylistBrowserView+TapTargets.swift"; sourceTree = "<group>"; };
 		E60000000000000000000066 /* PlaylistBrowserView+CommandPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaylistBrowserView+CommandPalette.swift"; sourceTree = "<group>"; };
-		EFT000000000000000000002 /* EqualizerForwardingTargetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerForwardingTargetTests.swift; sourceTree = "<group>"; };
 		EQR000000000000000000002 /* EqualizerSettingsRowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerSettingsRowTests.swift; sourceTree = "<group>"; };
 		F60000000000000000000011 /* SpotiglassDesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotiglassDesignSystem.swift; sourceTree = "<group>"; };
 		F12050000000000000000002 /* AppLook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLook.swift; sourceTree = "<group>"; };
@@ -892,11 +893,12 @@
 		SPKL00000000000000000014 /* SparkleInfo.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = SparkleInfo.plist; sourceTree = "<group>"; };
 		SRC0000000000000000080010 /* EqualizerPresets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerPresets.swift; sourceTree = "<group>"; };
 		SRC0000000000000000080011 /* EqualizerSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerSettingsView.swift; sourceTree = "<group>"; };
+		DD5EE219F3014EDB1D1EA240 /* EqualizerTapRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerTapRoute.swift; sourceTree = "<group>"; };
 		C97802341F9E485AF6209FA7 /* ErrorReportingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrorReportingTests.swift; sourceTree = "<group>"; };
 		69C7A85086F77ED40EC3B3D8 /* ErrorSurfaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrorSurfaces.swift; sourceTree = "<group>"; };
 		SRC0000000000000000080012 /* AudioEqualizerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEqualizerEngine.swift; sourceTree = "<group>"; };
+		DE1D5F77FF75CB5F7C52E7F6 /* AudioEqualizerEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEqualizerEngineTests.swift; sourceTree = "<group>"; };
 		SRC0000000000000000080013 /* EQCoefficients.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EQCoefficients.swift; sourceTree = "<group>"; };
-		SRC0000000000000000080014 /* EQCoefficientPublisher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EQCoefficientPublisher.swift; sourceTree = "<group>"; };
 		SRC0000000000000000080015 /* EqualizerHALPluginController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerHALPluginController.swift; sourceTree = "<group>"; };
 		TST00000000000000000051 /* TestTemporaryDirectories.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestTemporaryDirectories.swift; sourceTree = "<group>"; };
 		F5100000000000000000002 /* ManualPlaybackClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualPlaybackClock.swift; sourceTree = "<group>"; };
@@ -947,6 +949,7 @@
 		TST000000000000000000C0 /* PlaybackProgressAnchorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackProgressAnchorTests.swift; sourceTree = "<group>"; };
 		TST000000000000000000C3 /* PlaylistBrowserPrefetchAllTracksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistBrowserPrefetchAllTracksTests.swift; sourceTree = "<group>"; };
 		TST0000000000000000010130 /* LayoutGridTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutGridTests.swift; sourceTree = "<group>"; };
+		8041E652E6EFEA288779DCFF /* LegacyEqualizerDriverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyEqualizerDriverTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000800F1 /* CrossServicePlaybackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrossServicePlaybackTests.swift; sourceTree = "<group>"; };
 		SRC0000000000000000080B01 /* PlaybackPositionUpdateScopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackPositionUpdateScopeTests.swift; sourceTree = "<group>"; };
 		F67100000000000000000002 /* CommandPaletteRenderScopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteRenderScopeTests.swift; sourceTree = "<group>"; };
@@ -1038,6 +1041,8 @@
 		TST00000000000000000100F8 /* TrackRowViewModelContentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackRowViewModelContentTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000100F9 /* SpotifyTokenClientCoverageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyTokenClientCoverageTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000100FA /* ListDetailViewsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListDetailViewsTests.swift; sourceTree = "<group>"; };
+		8B1270CA3310BF36F38837F4 /* LiveEqualizerAudioHardware.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveEqualizerAudioHardware.swift; sourceTree = "<group>"; };
+		FD0A4C4B72A43EAA3B50EA2F /* LiveEqualizerAudioHardwareTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveEqualizerAudioHardwareTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000100FB /* CommandPaletteViewModelActionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteViewModelActionsTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000100FC /* PlaylistBrowserLikedSongsCoverageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistBrowserLikedSongsCoverageTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000100FD /* PlaybackSessionViewModelCoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackSessionViewModelCoreTests.swift; sourceTree = "<group>"; };
@@ -1084,21 +1089,19 @@
 		TST0000000000000000010119 /* EqualizerPresetsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerPresetsTests.swift; sourceTree = "<group>"; };
 		TST000000000000000001011A /* EqualizerCoefficientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerCoefficientTests.swift; sourceTree = "<group>"; };
 		TST000000000000000001011B /* QueueViewModelEnqueueCoverageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueViewModelEnqueueCoverageTests.swift; sourceTree = "<group>"; };
-		TST000000000000000001011C /* EQCoefficientPublisherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EQCoefficientPublisherTests.swift; sourceTree = "<group>"; };
 		TST000000000000000001011D /* SpotifyDTOsCommonTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyDTOsCommonTests.swift; sourceTree = "<group>"; };
 		TST000000000000000001011E /* SpotifyPlaybackAPIStepTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyPlaybackAPIStepTests.swift; sourceTree = "<group>"; };
 		TST000000000000000001011F /* SpotiglassL10nTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotiglassL10nTests.swift; sourceTree = "<group>"; };
 		TST0000000000000000010120 /* SpotiglassLogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotiglassLogTests.swift; sourceTree = "<group>"; };
-		TST0000000000000000010121 /* EqualizerHALPluginTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerHALPluginTests.swift; sourceTree = "<group>"; };
 		F59000000000000000000004 /* PlaybackTraceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackTraceTests.swift; sourceTree = "<group>"; };
 		AB685D2654036F8B905F3E2B /* PlaybackTransportButtons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackTransportButtons.swift; sourceTree = "<group>"; };
 		5B9D450355483A7A2EABF27C /* PlaybackTransportLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackTransportLayout.swift; sourceTree = "<group>"; };
 		F73400000000000000000008 /* FullLogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FullLogTests.swift; sourceTree = "<group>"; };
 		TST0000000000000000010122 /* EqualizerABRMSTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerABRMSTests.swift; sourceTree = "<group>"; };
+		8C011DDFFB4B6A6FCFF2B2BC /* EqualizerAudioCapturePermission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerAudioCapturePermission.swift; sourceTree = "<group>"; };
 		TSTEQDRIVERC0000000000F1 /* SpotiglassEQDSP.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = SpotiglassEQDSP.c; path = SpotiglassEQDriver/SpotiglassEQDSP.c; sourceTree = SOURCE_ROOT; };
-		TSTEQDRIVERC0000000000F2 /* EQCoefficientReader.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = EQCoefficientReader.c; path = SpotiglassEQDriver/EQCoefficientReader.c; sourceTree = SOURCE_ROOT; };
-		TSTEQDRIVERC0000000000F3 /* EQDriverTestShim.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = EQDriverTestShim.c; path = SpotiglassTests/EQDriverC/EQDriverTestShim.c; sourceTree = SOURCE_ROOT; };
-		EQPOLICY000000000000002 /* EqualizerDriverInstallPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerDriverInstallPolicy.swift; sourceTree = "<group>"; };
+		5C165BEE0386AA0707A1C925 /* EQTapRenderer.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = EQTapRenderer.c; sourceTree = "<group>"; };
+		0F5516E6A09DF0421BE8861E /* EQTapRendererTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EQTapRendererTests.swift; sourceTree = "<group>"; };
 		EQCLIENT000000000000002 /* EqualizerPrivilegedHelperClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerPrivilegedHelperClient.swift; sourceTree = "<group>"; };
 		EQIDENTITY000000000002 /* EqualizerPrivilegedHelperIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerPrivilegedHelperIdentity.swift; sourceTree = "<group>"; };
 		EQHELPERMAIN0000000000002 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
@@ -1114,7 +1117,6 @@
 		F759000000000000000000A2 /* MainRunLoopTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainRunLoopTests.swift; sourceTree = "<group>"; };
 		D614C9B833214402B058244D /* SettingsLanguageSwitchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsLanguageSwitchTests.swift; sourceTree = "<group>"; };
 		EQSECURITY000000000002 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
-		EQPOLICYTEST0000000000002 /* EqualizerDriverInstallPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerDriverInstallPolicyTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1298,15 +1300,17 @@
 			children = (
 				PRO00000000000000000000G2 /* Resources */,
 				E50000000000000000000015 /* HiddenPlaybackWebView.swift */,
+				8B1270CA3310BF36F38837F4 /* LiveEqualizerAudioHardware.swift */,
 				F982000000000000000000A3 /* NowPlayingLikeButton.swift */,
 				84CBE0B488B2EC0014500DF9 /* PlaybackControlsView+Controls.swift */,
 				E50000000000000000000016 /* PlaybackControlsView.swift */,
 				SRC0000000000000000080015 /* EqualizerHALPluginController.swift */,
 				EQCLIENT000000000000002 /* EqualizerPrivilegedHelperClient.swift */,
 				EQIDENTITY000000000002 /* EqualizerPrivilegedHelperIdentity.swift */,
-				EQPOLICY000000000000002 /* EqualizerDriverInstallPolicy.swift */,
-				SRC0000000000000000080014 /* EQCoefficientPublisher.swift */,
+				DD5EE219F3014EDB1D1EA240 /* EqualizerTapRoute.swift */,
 				SRC0000000000000000080013 /* EQCoefficients.swift */,
+				5C165BEE0386AA0707A1C925 /* EQTapRenderer.c */,
+				8C011DDFFB4B6A6FCFF2B2BC /* EqualizerAudioCapturePermission.swift */,
 				SRC0000000000000000080012 /* AudioEqualizerEngine.swift */,
 				E50000000000000000000018 /* QueueViewModel.swift */,
 				F42200000000000000000006 /* PlaybackValueReader.swift */,
@@ -1376,6 +1380,7 @@
 				TST00000000000000000065 /* PlaylistBrowserArtistFallbackTests.swift */,
 				TST000000000000000000C3 /* PlaylistBrowserPrefetchAllTracksTests.swift */,
 				TST0000000000000000010130 /* LayoutGridTests.swift */,
+				8041E652E6EFEA288779DCFF /* LegacyEqualizerDriverTests.swift */,
 				TST00000000000000000800F1 /* CrossServicePlaybackTests.swift */,
 				SRC0000000000000000080B01 /* PlaybackPositionUpdateScopeTests.swift */,
 				F67100000000000000000002 /* CommandPaletteRenderScopeTests.swift */,
@@ -1412,6 +1417,7 @@
 				TST000000000000000001012C /* ScreenshotModeTests.swift */,
 				TST000000000000000001012B /* DetailSurfaceRegressionTests.swift */,
 				F2C1B12961CB73C22A32C859 /* DisplayErrorTestSupport.swift */,
+				0F5516E6A09DF0421BE8861E /* EQTapRendererTests.swift */,
 				TST0000000000000000010127 /* PlaylistBrowserLibraryContinuationTests.swift */,
 				TST000000000000000001012A /* LibraryContinuationRankingTests.swift */,
 				TST0000000000000000010126 /* CatalogSearchViewTests.swift */,
@@ -1429,16 +1435,10 @@
 				F07B276904C45D5C8DAD1670 /* ShelfScrollBehaviorTests.swift */,
 				TST0000000000000000010122 /* EqualizerABRMSTests.swift */,
 				TSTEQDRIVERC0000000000F1 /* SpotiglassEQDSP.c */,
-				TSTEQDRIVERC0000000000F2 /* EQCoefficientReader.c */,
-				TSTEQDRIVERC0000000000F3 /* EQDriverTestShim.c */,
-				EQPOLICYTEST0000000000002 /* EqualizerDriverInstallPolicyTests.swift */,
-				TST0000000000000000010121 /* EqualizerHALPluginTests.swift */,
 				F59000000000000000000004 /* PlaybackTraceTests.swift */,
 				F73400000000000000000008 /* FullLogTests.swift */,
-				EFT000000000000000000002 /* EqualizerForwardingTargetTests.swift */,
 				EQR000000000000000000002 /* EqualizerSettingsRowTests.swift */,
 				C97802341F9E485AF6209FA7 /* ErrorReportingTests.swift */,
-				TST000000000000000001011C /* EQCoefficientPublisherTests.swift */,
 				TST000000000000000001011A /* EqualizerCoefficientTests.swift */,
 				TST0000000000000000010119 /* EqualizerPresetsTests.swift */,
 				TST0000000000000000010114 /* LocalizationCoverageTests.swift */,
@@ -1479,6 +1479,7 @@
 				F10620000000000000000003 /* GoToCurrentSongTests.swift */,
 				F10640000000000000000001 /* LikeCurrentSongCommandTests.swift */,
 				ACEC7C74993E8046CCBBAEF2 /* LyricsTimingHoldTests.swift */,
+				241402788001EF16FD98258B /* MacDefaultAudioOutputNameProviderTests.swift */,
 				229A9559D6BDA3D94DA53A79 /* MainWindowLanguageSwitchTests.swift */,
 				F57600000000000000000002 /* CommandPaletteRateLimitLanguageSwitchTests.swift */,
 				0DCEB90D25003FA7DD4F0A7A /* MainWindowLiveSettingsTests.swift */,
@@ -1500,6 +1501,7 @@
 				TST00000000000000000100F1 /* WebPlaybackCommandScriptBuilderTests.swift */,
 				TST00000000000000000100F0 /* TransportPollSchedulingTests.swift */,
 				TST00000000000000000100FA /* ListDetailViewsTests.swift */,
+				FD0A4C4B72A43EAA3B50EA2F /* LiveEqualizerAudioHardwareTests.swift */,
 				TST00000000000000000100ED /* BrowserChromeViewsTests.swift */,
 				TST00000000000000000100EC /* PlaylistBrowserPinnedSidebarPolicyTests.swift */,
 				TST00000000000000000100EB /* PlaylistBrowserTapTargetResolverTests.swift */,
@@ -1522,6 +1524,7 @@
 				TST00000000000000000100E1 /* HiddenPlaybackWebViewSmokeTests.swift */,
 				TST00000000000000000100E0 /* PinnedRowViewTests.swift */,
 				TST00000000000000000100DF /* ArtworkViewTests.swift */,
+				DE1D5F77FF75CB5F7C52E7F6 /* AudioEqualizerEngineTests.swift */,
 				TST00000000000000000100DE /* SettingsShellViewsTests.swift */,
 				TST00000000000000000100DD /* ViewTestHost.swift */,
 				206956CAFC20531F072B29E9 /* VolumeShortcutTests.swift */,
@@ -2168,6 +2171,7 @@
 				F10620000000000000000002 /* PlaylistBrowserViewModel+GoToCurrentSong.swift in Sources */,
 				D40000000000000000000091 /* PlaylistBrowserViewModel+TrackMutations.swift in Sources */,
 				F982000000000000000000B1 /* LikedSongsHub.swift in Sources */,
+				DF5ED5A1C07D73FE5574F1A6 /* LiveEqualizerAudioHardware.swift in Sources */,
 				F982000000000000000000B2 /* PlaylistBrowserViewModel+LikedSongsHub.swift in Sources */,
 				SRC00000000000000000000B6 /* PlaylistBrowserViewModel+LibraryEdits.swift in Sources */,
 				F54300000000000000000001 /* PlaylistTrackReorder.swift in Sources */,
@@ -2263,9 +2267,10 @@
 				SRC0000000000000000000015 /* EqualizerHALPluginController.swift in Sources */,
 				EQCLIENT000000000000001 /* EqualizerPrivilegedHelperClient.swift in Sources */,
 				EQIDENTITY000000000001 /* EqualizerPrivilegedHelperIdentity.swift in Sources */,
-				EQPOLICY000000000000001 /* EqualizerDriverInstallPolicy.swift in Sources */,
-				SRC0000000000000000000014 /* EQCoefficientPublisher.swift in Sources */,
 				SRC0000000000000000000013 /* EQCoefficients.swift in Sources */,
+				7732E3FA3A8E56F7DDB2C33F /* EQTapRenderer.c in Sources */,
+				F1223DSP0000000000000001 /* SpotiglassEQDSP.c in Sources */,
+				856FB2E194128350B21E16ED /* EqualizerAudioCapturePermission.swift in Sources */,
 				SRC0000000000000000000012 /* AudioEqualizerEngine.swift in Sources */,
 				728E7A042FEAA68100FB3C01 /* HomeFeedModels.swift in Sources */,
 				E50000000000000000000040 /* PlaybackOutputSFResolver.swift in Sources */,
@@ -2314,6 +2319,7 @@
 				FD3BFDB15E786004C17999E9 /* SkippedVersionsReleaseNotes.swift in Sources */,
 				J90000000000000000000105 /* AppearanceSettingsView.swift in Sources */,
 				SRC0000000000000000000011 /* EqualizerSettingsView.swift in Sources */,
+				64C397F8549E6C1982367392 /* EqualizerTapRoute.swift in Sources */,
 				47D6BD8B4BEEB98A27ACBDE5 /* ErrorSurfaces.swift in Sources */,
 				SRC0000000000000000000010 /* EqualizerPresets.swift in Sources */,
 				J90000000000000000000103 /* AccountSettingsView.swift in Sources */,
@@ -2334,6 +2340,7 @@
 				F5100000000000000000001 /* ManualPlaybackClock.swift in Sources */,
 				C0105A570000000000000001 /* ColorContrast.swift in Sources */,
 				TST0000000000000000E001 /* EphemeralUserDefaults.swift in Sources */,
+				728E03F5EA0C3FDB84052351 /* EQTapRendererTests.swift in Sources */,
 				TST00000000000000000002 /* PlaylistBrowsingTestFixtures.swift in Sources */,
 				TST00000000000000000003 /* CommandPaletteTestSupport.swift in Sources */,
 				TST00000000000000000004 /* SpotifyAPIClientTestHTTP.swift in Sources */,
@@ -2358,6 +2365,7 @@
 				TST00000000000000000015 /* PlaylistBrowserArtistFallbackTests.swift in Sources */,
 				TST000000000000000000C2 /* PlaylistBrowserPrefetchAllTracksTests.swift in Sources */,
 				TST0000000000000000000130 /* LayoutGridTests.swift in Sources */,
+				A6F5A9BC899DDEB2B7621E26 /* LegacyEqualizerDriverTests.swift in Sources */,
 				TST00000000000000000800F0 /* CrossServicePlaybackTests.swift in Sources */,
 				SRC0000000000000000080B00 /* PlaybackPositionUpdateScopeTests.swift in Sources */,
 				F67100000000000000000001 /* CommandPaletteRenderScopeTests.swift in Sources */,
@@ -2410,17 +2418,10 @@
 				F676000000000000000000B1 /* SettingsWindowControllerTests.swift in Sources */,
 				293E0B8E4EDD4E4E87C7C61F /* ShelfScrollBehaviorTests.swift in Sources */,
 				TST0000000000000000000122 /* EqualizerABRMSTests.swift in Sources */,
-				TSTEQDRIVERC0000000000B1 /* SpotiglassEQDSP.c in Sources */,
-				TSTEQDRIVERC0000000000B2 /* EQCoefficientReader.c in Sources */,
-				TSTEQDRIVERC0000000000B3 /* EQDriverTestShim.c in Sources */,
-				EQPOLICYTEST0000000000001 /* EqualizerDriverInstallPolicyTests.swift in Sources */,
-				TST0000000000000000000121 /* EqualizerHALPluginTests.swift in Sources */,
 				F59000000000000000000003 /* PlaybackTraceTests.swift in Sources */,
 				F73400000000000000000007 /* FullLogTests.swift in Sources */,
-				EFT000000000000000000001 /* EqualizerForwardingTargetTests.swift in Sources */,
 				EQR000000000000000000001 /* EqualizerSettingsRowTests.swift in Sources */,
 				3CEDB1EA6D449C819F2B691F /* ErrorReportingTests.swift in Sources */,
-				TST000000000000000000011C /* EQCoefficientPublisherTests.swift in Sources */,
 				TST000000000000000000011A /* EqualizerCoefficientTests.swift in Sources */,
 				TST0000000000000000000119 /* EqualizerPresetsTests.swift in Sources */,
 				TST0000000000000000000114 /* LocalizationCoverageTests.swift in Sources */,
@@ -2461,6 +2462,7 @@
 				F10620000000000000000004 /* GoToCurrentSongTests.swift in Sources */,
 				F10640000000000000000002 /* LikeCurrentSongCommandTests.swift in Sources */,
 				29BA3B9754F245C2663FE20E /* LyricsTimingHoldTests.swift in Sources */,
+				B47C28A0A7A45784707BBD51 /* MacDefaultAudioOutputNameProviderTests.swift in Sources */,
 				401E4AC78673A0C53DDD9B0E /* MainWindowLanguageSwitchTests.swift in Sources */,
 				F57600000000000000000001 /* CommandPaletteRateLimitLanguageSwitchTests.swift in Sources */,
 				17D206BF00FBB16E91E45A38 /* MainWindowLiveSettingsTests.swift in Sources */,
@@ -2482,6 +2484,7 @@
 				TST00000000000000000000F1 /* WebPlaybackCommandScriptBuilderTests.swift in Sources */,
 				TST00000000000000000000F0 /* TransportPollSchedulingTests.swift in Sources */,
 				TST00000000000000000000FA /* ListDetailViewsTests.swift in Sources */,
+				EF9F7A16D0DA793AF73D246D /* LiveEqualizerAudioHardwareTests.swift in Sources */,
 				TST00000000000000000000ED /* BrowserChromeViewsTests.swift in Sources */,
 				TST00000000000000000000EC /* PlaylistBrowserPinnedSidebarPolicyTests.swift in Sources */,
 				TST00000000000000000000EB /* PlaylistBrowserTapTargetResolverTests.swift in Sources */,
@@ -2504,6 +2507,7 @@
 				TST00000000000000000000E1 /* HiddenPlaybackWebViewSmokeTests.swift in Sources */,
 				TST00000000000000000000E0 /* PinnedRowViewTests.swift in Sources */,
 				TST00000000000000000000DF /* ArtworkViewTests.swift in Sources */,
+				44186B8C8E0BEF97EE540045 /* AudioEqualizerEngineTests.swift in Sources */,
 				TST00000000000000000000DE /* SettingsShellViewsTests.swift in Sources */,
 				TST00000000000000000000DD /* ViewTestHost.swift in Sources */,
 				06E9AC14D40871B9042B5951 /* VolumeShortcutTests.swift in Sources */,
@@ -2579,7 +2583,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
-				CURRENT_PROJECT_VERSION = 278;
+				CURRENT_PROJECT_VERSION = 280;
 				DEVELOPMENT_TEAM = BHAF4L4726;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -2600,7 +2604,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
-				CURRENT_PROJECT_VERSION = 278;
+				CURRENT_PROJECT_VERSION = 280;
 				DEVELOPMENT_TEAM = BHAF4L4726;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -2747,7 +2751,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 278;
+				CURRENT_PROJECT_VERSION = 280;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = BHAF4L4726;
@@ -2766,7 +2770,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.8.267;
+				MARKETING_VERSION = 0.8.269;
 				PRODUCT_BUNDLE_IDENTIFIER = com.isaaclins.spotiglass;
 				PRODUCT_NAME = Wax;
 				PRODUCT_MODULE_NAME = Spotiglass;
@@ -2785,7 +2789,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 278;
+				CURRENT_PROJECT_VERSION = 280;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = BHAF4L4726;
@@ -2804,7 +2808,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.8.267;
+				MARKETING_VERSION = 0.8.269;
 				PRODUCT_BUNDLE_IDENTIFIER = com.isaaclins.spotiglass;
 				PRODUCT_NAME = Wax;
 				PRODUCT_MODULE_NAME = Spotiglass;
@@ -2819,7 +2823,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 278;
+				CURRENT_PROJECT_VERSION = 280;
 				DEAD_CODE_STRIPPING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSPrincipalClass = SpotiglassTestsPrincipal;
@@ -2829,10 +2833,10 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.8.267;
+				MARKETING_VERSION = 0.8.269;
 				PRODUCT_BUNDLE_IDENTIFIER = com.isaaclins.spotiglass.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/SpotiglassTests/EQDriverC";
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/SpotiglassTests/EQTapRendererC";
 				SWIFT_VERSION = 5.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Wax.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Wax";
 			};
@@ -2843,7 +2847,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 278;
+				CURRENT_PROJECT_VERSION = 280;
 				DEAD_CODE_STRIPPING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSPrincipalClass = SpotiglassTestsPrincipal;
@@ -2853,10 +2857,10 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.8.267;
+				MARKETING_VERSION = 0.8.269;
 				PRODUCT_BUNDLE_IDENTIFIER = com.isaaclins.spotiglass.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/SpotiglassTests/EQDriverC";
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/SpotiglassTests/EQTapRendererC";
 				SWIFT_VERSION = 5.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Wax.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Wax";
 			};

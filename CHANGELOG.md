@@ -2,6 +2,23 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.269] - 2026-12-19
+
+### Fixed
+
+- On some Macs the old equalizer driver, Wax EQ, was never removed after an update. The helper that removes it refused to run, so the driver and the helper stayed installed for good. The helper now finds its own app correctly, so the old driver is removed on the first launch after the update. ([#1222](https://github.com/isaaclins/wax/pull/1222))
+
+## [0.8.268] - 2026-12-19
+
+### Improved
+
+- Turning on the equalizer needed an admin password, a trip to Login Items, and a sound driver that changed the output for every app on the Mac. Only Wax's music is filtered, nothing gets installed, and the Mac's output stays as it was, with one macOS permission question the first time you switch it on. ([#1223](https://github.com/isaaclins/wax/issues/1223), [#1232](https://github.com/isaaclins/wax/pull/1232))
+
+### Behind the scenes
+
+- A palette filter test measured the label against itself on the test runner's macOS version, so the main branch failed on GitHub. The test now checks the chip's accent and label colors directly, so it gives the same result on any macOS version. ([#1246](https://github.com/isaaclins/wax/pull/1246))
+- Two queue tests failed when they ran first in a fresh test process, because the slide-out animation was still running when the next open came. Both tests host the browser without animations, so each open and close finishes at once and the tests pass whatever runs before them. ([#1225](https://github.com/isaaclins/wax/issues/1225), [#1234](https://github.com/isaaclins/wax/pull/1234))
+
 ## [0.8.267] - 2026-12-19
 
 ### Fixed

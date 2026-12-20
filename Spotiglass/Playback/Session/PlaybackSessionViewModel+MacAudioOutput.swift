@@ -35,25 +35,11 @@ extension PlaybackSessionViewModel {
         systemDefaultOutputDeviceID = MacAudioOutputHardware.defaultOutputDeviceID()
     }
 
-    /// While the EQ is engaged, a device pick must not replace the system
-    /// default: that would route audio around the virtual EQ device. The
-    /// selection becomes the EQRouter's forwarding target instead, and the
-    /// engine's route state records whether that target actually opened (#253).
+    /// Makes the pick the Mac's output. The equalizer follows it by itself (#1223).
     func setSystemDefaultOutputDevice(
         _ audioDeviceID: AudioDeviceID,
         setDefault: (AudioDeviceID) -> OSStatus = MacAudioOutputHardware.setDefaultOutputDevice
     ) {
-        if let equalizerEngine, equalizerEngine.isEngaged {
-            // The engine waits for the router off the main actor (#604); the
-            // list and tray follow once the route has settled.
-            Task { @MainActor [weak self] in
-                await equalizerEngine.selectOutputDevice(audioDeviceID)
-                self?.refreshMacAudioOutputDevices()
-                self?.refreshTrayOutputSymbol()
-            }
-            return
-        }
-
         let status = setDefault(audioDeviceID)
         if status != noErr {
             // Usually the device went away after the menu was built: the refreshed list drops it.
@@ -66,29 +52,10 @@ extension PlaybackSessionViewModel {
         refreshTrayOutputSymbol()
     }
 
-    /// Reconciles a default-output notification after the playback UI has
-    /// refreshed its own device list. A hardware device selected by Control
-    /// Center or another app becomes the EQRouter target; the EQ virtual device
-    /// remains the sole system default while the route is live.
-    ///
-    /// The re-route's own write of the virtual device raises this notification
-    /// again; ``AudioEqualizerEngine/reconcileSystemDefaultOutputDevice(_:)``
-    /// ignores its own device, which is what terminates the loop.
+    /// The Mac's output changed here or elsewhere (Control Center, another app).
     func handleMacAudioOutputChange() {
         refreshTrayOutputSymbol()
         refreshMacAudioOutputDevices()
-        // Engaged, not only running: a change made while the equalizer is still starting is
-        // kept by the engine and applied once it is up (#604).
-        guard let equalizerEngine,
-            equalizerEngine.isEngaged,
-            let outputDeviceID = macAudioOutput.currentOutputDeviceID
-        else { return }
-
-        Task { @MainActor [weak self] in
-            await equalizerEngine.reconcileSystemDefaultOutputDevice(outputDeviceID)
-            self?.refreshMacAudioOutputDevices()
-            self?.refreshTrayOutputSymbol()
-        }
     }
 
     func refreshTrayOutputSymbol() {

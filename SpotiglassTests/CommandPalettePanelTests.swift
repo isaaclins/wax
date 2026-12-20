@@ -605,10 +605,10 @@ final class CommandPalettePanelTests: XCTestCase {
                 var fill: NSColor?
                 var label: NSColor?
                 appearance.performAsCurrentDrawingAppearance {
-                    fill = SpotiglassGlassButtonStyle.tint(isSelected: true, appearsActive: active)
-                        .flatMap { NSColor($0).usingColorSpace(.sRGB) }
-                    label = SpotiglassGlassButtonStyle.titleColor(isSelected: true, appearsActive: active)
-                        .flatMap { NSColor($0).usingColorSpace(.sRGB) }
+                    fill = NSColor(SpotiglassGlassButtonStyle.selectedTint(appearsActive: active)).usingColorSpace(
+                        .sRGB)
+                    label = NSColor(SpotiglassGlassButtonStyle.selectedTitle(appearsActive: active)).usingColorSpace(
+                        .sRGB)
                 }
                 // The bar is that the label never disappears, whatever accent this Mac has: the
                 // title turns dark only on a fill brighter than luminance 0.5, so any accent keeps

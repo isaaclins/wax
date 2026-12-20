@@ -88,14 +88,6 @@
     ]
   },
   {
-    "file": "Spotiglass/Playback/EQCoefficientPublisher.swift",
-    "kind": "function.method.instance",
-    "name": "readForTesting()",
-    "hints": [
-      "unused"
-    ]
-  },
-  {
     "file": "Spotiglass/Playback/EQCoefficients.swift",
     "kind": "function.method.static",
     "name": "bypass(sampleRateHz:)",
@@ -109,30 +101,6 @@
     "name": "sequence",
     "hints": [
       "assignOnlyProperty"
-    ]
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerHALPluginController.swift",
-    "kind": "function.method.instance",
-    "name": "install()",
-    "hints": [
-      "unused"
-    ]
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerHALPluginController.swift",
-    "kind": "function.method.instance",
-    "name": "uninstall()",
-    "hints": [
-      "unused"
-    ]
-  },
-  {
-    "file": "Spotiglass/Playback/EqualizerHALPluginController.swift",
-    "kind": "var.static",
-    "name": "driverBundleID",
-    "hints": [
-      "unused"
     ]
   },
   {

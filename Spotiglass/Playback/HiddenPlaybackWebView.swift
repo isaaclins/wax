@@ -312,7 +312,6 @@ final class SpotiglassPlaybackHost: ObservableObject {
     init(
         tokenProvider: PlaybackAccessTokenProviding,
         catalogTokenProvider: (any SpotifyAccessTokenProviding)? = nil,
-        equalizerEngine: AudioEqualizerEngine? = nil,
         playerHTTPClient: HTTPClient = URLSession.shared
     ) {
         let commander = WebPlaybackViewCommander()
@@ -321,8 +320,7 @@ final class SpotiglassPlaybackHost: ObservableObject {
             webCommander: commander
         )
         let playbackViewModel = PlaybackSessionViewModel(
-            provider: playbackProvider,
-            equalizerEngine: equalizerEngine
+            provider: playbackProvider
         )
         let coordinator = SpotifyPlaybackWebViewCoordinator(
             tokenBridge: PlaybackTokenBridge(provider: tokenProvider)
@@ -353,12 +351,10 @@ final class SpotiglassPlaybackHost: ObservableObject {
     /// `ApplicationMusicPlayer`). Containers still mount, but there is nothing to attach.
     init(
         provider: any MusicPlaybackProvider,
-        equalizerEngine: AudioEqualizerEngine? = nil,
         clock: any PlaybackClock = ContinuousClock()
     ) {
         let playbackViewModel = PlaybackSessionViewModel(
             provider: provider,
-            equalizerEngine: equalizerEngine,
             clock: clock
         )
         self.playbackProvider = provider

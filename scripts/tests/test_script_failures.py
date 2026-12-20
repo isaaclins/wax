@@ -35,58 +35,6 @@ class Scratch(unittest.TestCase):
         return env
 
 
-class DriverTargets(Scratch):
-    """`make embed-driver` and `make sign-driver` run from a scratch folder against the real Makefile."""
-
-    def make(self, target, *args):
-        (self.tmp / 'build' / 'SpotiglassEQDriver.driver' / 'Contents').mkdir(parents=True, exist_ok=True)
-        # -o skips the Xcode and driver builds the targets depend on.
-        return subprocess.run(['make', '-f', str(REPO / 'Makefile'), '-C', str(self.tmp),
-                               '-o', 'build', '-o', 'build-driver', target, *args],
-                              capture_output=True, text=True, env=self.env())
-
-    def test_embed_driver_fails_when_signing_the_app_fails(self):
-        write_tool(self.bin, 'codesign', 'echo "nonexistent-identity: no identity found" >&2; exit 1')
-        result = self.make('embed-driver', f'DEBUG_APP={self.tmp}/Wax.app', 'LOCAL_SIGN_IDENTITY=nonexistent-identity')
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertNotIn('embedded', result.stdout)
-        self.assertIn('no identity found', result.stderr)
-
-    def test_embed_driver_fails_when_the_copy_fails(self):
-        self.make('embed-driver', f'DEBUG_APP={self.tmp}/Wax.app', 'UNSIGNED=1')  # creates the driver folder
-        shutil.rmtree(self.tmp / 'build')
-        result = subprocess.run(['make', '-f', str(REPO / 'Makefile'), '-C', str(self.tmp), '-o', 'build',
-                                 '-o', 'build-driver', 'embed-driver', f'DEBUG_APP={self.tmp}/Wax.app', 'UNSIGNED=1'],
-                                capture_output=True, text=True, env=self.env())
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertNotIn('embedded', result.stdout)
-
-    def test_embed_driver_still_succeeds_when_every_step_works(self):
-        result = self.make('embed-driver', f'DEBUG_APP={self.tmp}/Wax.app', 'UNSIGNED=1')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('embedded', result.stdout)
-        self.assertTrue((self.tmp / 'Wax.app/Contents/Library/Audio/Plug-Ins/HAL/SpotiglassEQDriver.driver').is_dir())
-
-    def test_sign_driver_fails_when_the_signature_cannot_be_read(self):
-        # Signing "works", but reading the signature back fails and prints no TeamIdentifier line.
-        write_tool(self.bin, 'codesign', 'case "$1" in -dv) echo "code object is not signed at all" >&2; exit 1 ;; esac')
-        result = self.make('sign-driver', 'CODESIGN_IDENTITY=Someone')
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertNotIn('OK:', result.stdout)
-
-    def test_sign_driver_fails_when_the_team_identifier_line_is_missing(self):
-        write_tool(self.bin, 'codesign', 'case "$1" in -dv) echo "Identifier=SpotiglassEQDriver" >&2 ;; esac')
-        result = self.make('sign-driver', 'CODESIGN_IDENTITY=Someone')
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn('ad-hoc', result.stderr)
-
-    def test_sign_driver_passes_with_a_team_identifier(self):
-        write_tool(self.bin, 'codesign', 'case "$1" in -dv) echo "TeamIdentifier=TEAM123456" >&2 ;; esac')
-        result = self.make('sign-driver', 'CODESIGN_IDENTITY=Someone')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('OK:', result.stdout)
-
-
 @unittest.skipUnless(ON_MACOS, 'release script uses BSD tools')
 class ReleaseTempFolders(Scratch):
     """`scripts/sparkle-release.sh` from a scratch checkout, with the build and Apple's tools stubbed.
@@ -105,9 +53,6 @@ class ReleaseTempFolders(Scratch):
         project.mkdir()
         (project / 'project.pbxproj').write_text(
             '\t\t\t\tCURRENT_PROJECT_VERSION = 5;\n\t\t\t\tMARKETING_VERSION = 1.0.0;\n')
-        driver = self.checkout / 'SpotiglassEQDriver'
-        driver.mkdir()
-        (driver / 'build-driver.sh').write_text('mkdir -p ../build/SpotiglassEQDriver.driver/Contents\n')
         tools = self.checkout / 'build/dmg-tools/bin'
         tools.mkdir(parents=True)
         write_tool(tools, 'python', 'exit 0')

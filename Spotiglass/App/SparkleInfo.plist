@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>The equalizer changes only the music Wax plays. Wax never records other apps or the microphone.</string>
 	<key>SUFeedURL</key>
 	<string>https://isaaclins.com/spotiglass/appcast.xml</string>
 	<key>SUPublicEDKey</key>
