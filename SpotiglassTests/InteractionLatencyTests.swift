@@ -71,6 +71,23 @@ final class InteractionLatencyTests: XCTestCase {
         XCTAssertNil(InteractionLatency.reportURL(in: [:], screenshotModeActive: true))
     }
 
+    /// `--only menu.pinAfterClick` left out the first menu shortcut after launch, so that
+    /// shortcut's one-time framework load landed on ⌥⌘P's first try: 54.5 ms, with 20 ms of it in
+    /// the menu's first action (#1271). The first-time step runs first in every run, but is only
+    /// reported when it was asked for.
+    func testOnlyRunsTheFirstTimeStepsAheadWithoutReportingThem() {
+        let only = "menu.pinAfterClick,popOut.toggle.click"
+        XCTAssertEqual(InteractionLatency.stepInRun("menu.firstShortcut", once: true, only: only), .warmUp)
+        XCTAssertEqual(InteractionLatency.stepInRun("menu.pinAfterClick", once: false, only: only), .timed)
+        XCTAssertEqual(InteractionLatency.stepInRun("popOut.toggle.click", once: false, only: only), .timed)
+        XCTAssertEqual(InteractionLatency.stepInRun("playback.toggle.key", once: false, only: only), .skipped)
+        XCTAssertEqual(
+            InteractionLatency.stepInRun("menu.firstShortcut", once: true, only: "menu.firstShortcut"), .timed)
+        // A full run: everything is timed.
+        XCTAssertEqual(InteractionLatency.stepInRun("menu.firstShortcut", once: true, only: nil), .timed)
+        XCTAssertEqual(InteractionLatency.stepInRun("playback.toggle.key", once: false, only: ""), .timed)
+    }
+
     func testProbeWritesWhereTheScriptAsks() {
         XCTAssertEqual(
             InteractionLatency.reportURL(in: ["WAX_LATENCY_PROBE": "/tmp/wax/report.json"], screenshotModeActive: true),

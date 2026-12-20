@@ -22,6 +22,22 @@ enum InteractionLatency {
         return URL(fileURLWithPath: path)
     }
 
+    /// What a run with `--only <ids>` (`WAX_LATENCY_ONLY`) does with a step. A step timed on one
+    /// try only, for something that happens the first time after launch, still runs ahead of the
+    /// rest, as in a full run, but stays out of the report unless asked for: left out, its
+    /// first-time cost landed on the first try of whatever came first. The first menu shortcut
+    /// after launch loads a framework for the menu bar's donations (12-20 ms), which made
+    /// `--only menu.pinAfterClick`'s first try 54 ms (#1271).
+    enum StepInRun: Equatable {
+        case timed, warmUp, skipped
+    }
+
+    static func stepInRun(_ id: String, once: Bool, only: String?) -> StepInRun {
+        let ids = Set((only ?? "").split(separator: ",").map(String.init))
+        if ids.isEmpty || ids.contains(id) { return .timed }
+        return once ? .warmUp : .skipped
+    }
+
     /// What the probe waits for before its first interaction: the main window, the sample library
     /// and the player (#1230). A launch that never got there said only "never became ready"; this
     /// names what was missing, in the progress file while it waits and in the report after.

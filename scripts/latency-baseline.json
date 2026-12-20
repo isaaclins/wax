@@ -37,6 +37,10 @@
       "issue": 1244,
       "measuredMs": 66
     },
+    "lyrics.toggle": {
+      "issue": 1289,
+      "measuredMs": 53
+    },
     "page.artistFromSong": {
       "issue": 798,
       "measuredMs": 64
@@ -72,6 +76,10 @@
     "popOut.widen.frames": {
       "issue": 1148,
       "measuredMs": 28
+    },
+    "popOut.toggle.click": {
+      "issue": 1289,
+      "measuredMs": 58
     },
     "playback.next": {
       "issue": 704,

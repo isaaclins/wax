@@ -48,7 +48,8 @@ final class InteractionLatencyProbe {
         Task { await probe.run() }
     }
 
-    /// Set by `scripts/latency-test.sh --only <ids>`: comma-separated step ids to run.
+    /// Set by `scripts/latency-test.sh --only <ids>`: comma-separated step ids to run, with the
+    /// first-time steps (``InteractionLatency/stepInRun(_:once:only:)``).
     private static let onlyEnvironmentKey = "WAX_LATENCY_ONLY"
     /// How many times each interaction is tried. Even, so a toggle (sidebar, queue, lyrics,
     /// play/pause) ends the way it started and the next interaction finds the window as it was.
@@ -1416,14 +1417,14 @@ final class InteractionLatencyProbe {
             await takeKeyboardBack()
             // The launch script places the window and the library finishes loading its artwork.
             try? await Task.sleep(for: .seconds(6))  // try?: only cancelled when the app quits
-            let only = Set(
-                (ProcessInfo.processInfo.environment[Self.onlyEnvironmentKey] ?? "")
-                    .split(separator: ",").map { String($0) }
-            )
+            let only = ProcessInfo.processInfo.environment[Self.onlyEnvironmentKey]
             launchObserver?.probeStartsPressing()
-            for step in Self.steps where (only.isEmpty || only.contains(step.id)) && step.available(self) {
+            for step in Self.steps where step.available(self) {
+                let inRun = InteractionLatency.stepInRun(step.id, once: step.once, only: only)
+                guard inRun != .skipped else { continue }
                 reportProgress(step.id)
-                measurements += await measure(step, frameMilliseconds: frame)
+                let measured = await measure(step, frameMilliseconds: frame)
+                if inRun == .timed { measurements += measured }
             }
         } else {
             setupFailure = launch.failure
