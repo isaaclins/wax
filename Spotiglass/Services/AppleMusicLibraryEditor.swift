@@ -17,6 +17,9 @@ enum AppleMusicLibraryEditError: LocalizedError, Equatable {
     /// The item was changed through Apple Music moments ago and the Music app on this Mac has not
     /// received it yet, so Music can't find it to change it again.
     case notInMusicYet
+    /// An album has no songs in the library on this Mac and wasn't saved from Spotiglass moments
+    /// ago, so Music has nothing to remove (Sync Library off, or the album not synced, #1269).
+    case albumNotOnThisMac
     /// Two editable playlists share the name Apple Music needs to tell them apart.
     case ambiguousPlaylist
     /// More than one song in the library matches (a duplicate copy), so Music can't tell which to remove.
@@ -44,6 +47,8 @@ enum AppleMusicLibraryEditError: LocalizedError, Equatable {
             SpotiglassL10n.string("appleMusic.edit.error.musicStillBusy")
         case .notInMusicYet:
             SpotiglassL10n.string("appleMusic.edit.error.notInMusicYet")
+        case .albumNotOnThisMac:
+            SpotiglassL10n.string("appleMusic.edit.error.albumNotOnThisMac")
         case .ambiguousPlaylist:
             SpotiglassL10n.string("appleMusic.edit.error.ambiguousPlaylist")
         case .ambiguousSong:
@@ -351,8 +356,10 @@ struct AppleMusicLibraryEditor: Sendable {
         let references = try await lookup.albums(ids: ids)
         let catalogIDs = references.filter { !$0.isInLibrary || pending.isRemovedAlbum($0.itemID) }
             .compactMap(\.catalogID)
+        var saveRequestedAt: Date?
         if !catalogIDs.isEmpty {
             let requestedAt = Date()
+            saveRequestedAt = requestedAt
             try await cloud.addToLibrary(songCatalogIDs: [], albumCatalogIDs: catalogIDs)
             // Liked Songs are the library: the album's songs show there at once, in album order
             // (each pending save goes on top). When they can't be read now, the next Liked Songs
@@ -376,7 +383,7 @@ struct AppleMusicLibraryEditor: Sendable {
             throw AppleMusicLibraryEditError.notEditable
         }
         for reference in references {
-            pending.recordSavedAlbum(reference.itemID)
+            pending.recordSavedAlbum(reference.itemID, requestedAt: saveRequestedAt)
         }
     }
 
@@ -427,18 +434,61 @@ struct AppleMusicLibraryEditor: Sendable {
     /// Removes the album's songs from the library through the Music app. A song of the album that
     /// is only in a playlist isn't in the library, so Music couldn't find it there, unless it was
     /// liked moments ago.
+    ///
+    /// An album saved from Spotiglass moments ago has no songs in the library on this Mac yet, and
+    /// Music on this Mac may not get them for a long time while it stays open (#1269). The Apple
+    /// Music API can't remove from the library, so Music is asked for the songs by title, artist
+    /// and album, added since the save; when it doesn't have them yet, the removal counts as done
+    /// here and is finished through Music once it has them (`finishAlbumRemovals()`).
     func removeAlbums(ids: [String]) async throws {
         let references = try await lookup.albums(ids: ids)
-        // A song liked moments ago counts too: the library on this Mac just doesn't show it yet.
-        let songs = references.flatMap(\.librarySongs).filter { $0.isInLibrary || pending.isSaved($0.matchKeys) }
-        let matches = songs.compactMap(\.musicAppMatch)
-        guard !matches.isEmpty else {
-            throw AppleMusicLibraryEditError.notInMusicYet
+        var removals: [AlbumAwaitingRemoval] = []
+        var songs: [AppleMusicSongReference] = []
+        var justSaved: [(reference: AppleMusicAlbumReference, catalogID: String, savedAt: Date)] = []
+        for reference in references {
+            // Removed already; it only waits for Music to have the songs.
+            if pending.isAlbumRemovalAwaitingMusic(reference.itemID) { continue }
+            // A song liked moments ago counts too: the library on this Mac just doesn't show it yet.
+            let albumSongs = reference.librarySongs
+                .filter { $0.isInLibrary || pending.isSaved($0.matchKeys) }
+                .filter { $0.musicAppMatch != nil }
+            if !albumSongs.isEmpty {
+                songs += albumSongs
+                removals.append(
+                    AlbumAwaitingRemoval(
+                        albumID: reference.itemID,
+                        songs: albumSongs.compactMap(\.musicAppMatch),
+                        keys: albumSongs.map(\.matchKeys),
+                        at: Date()
+                    ))
+            } else if let catalogID = reference.catalogID,
+                let savedAt = pending.savedAlbumRequestedAt(reference.itemID)
+                    ?? pending.savedAlbumRequestedAt(catalogID)
+            {
+                justSaved.append((reference, catalogID, savedAt))
+            } else {
+                throw AppleMusicLibraryEditError.albumNotOnThisMac
+            }
         }
-        try await musicApp.removeFromLibrary(matches)
+        removals += try await justSavedAlbumSongs(justSaved)
+        // Each album on its own: one Music doesn't have yet waits without holding up the others.
+        var waitingForMusic: [AlbumAwaitingRemoval] = []
+        for removal in removals {
+            do {
+                try await musicApp.removeFromLibrary(removal.songs)
+            } catch AppleMusicLibraryEditError.notInMusicYet {
+                SpotiglassLog.info(
+                    .browsing,
+                    "Music on this Mac doesn't have the \(removal.songs.count) songs of an album yet; its removal is finished once it has them"
+                )
+                waitingForMusic.append(removal)
+            }
+        }
         for song in songs {
-            pending.recordRemovedSong(song.matchKeys)
             rememberLibraryState(of: song, isInLibrary: false)
+        }
+        for keys in removals.flatMap(\.keys) {
+            pending.recordRemovedSong(keys)
         }
         for reference in references {
             pending.recordRemovedAlbum(reference.itemID)
@@ -446,10 +496,79 @@ struct AppleMusicLibraryEditor: Sendable {
                 pending.forgetAlbumAwaitingSongs(catalogID: catalogID)
             }
         }
+        for removal in waitingForMusic {
+            pending.recordAlbumAwaitingRemoval(removal)
+        }
     }
 
+    /// The songs of albums saved from Spotiglass moments ago, as Music finds them once it has
+    /// them: by title, artist and album, added since the save.
+    private func justSavedAlbumSongs(
+        _ albums: [(reference: AppleMusicAlbumReference, catalogID: String, savedAt: Date)]
+    ) async throws -> [AlbumAwaitingRemoval] {
+        guard !albums.isEmpty else { return [] }
+        let read = try await lookup.catalogAlbumTracks(albumIDs: albums.map(\.catalogID))
+        let tracksByAlbum = Dictionary(read.map { ($0.albumID, $0.tracks) }, uniquingKeysWith: { $0 ?? $1 })
+        return try albums.map { album in
+            // Without its songs Music can't be asked for them, now or later.
+            guard let tracks = tracksByAlbum[album.catalogID] ?? nil, !tracks.isEmpty else {
+                throw AppleMusicLibraryEditError.requestFailed
+            }
+            return AlbumAwaitingRemoval(
+                albumID: album.reference.itemID,
+                songs: tracks.map { track in
+                    .metadata(
+                        name: track.name,
+                        artist: track.artists.first ?? "",
+                        album: track.albumName,
+                        addedSince: pending.savedSong(matching: [track.id])?.at ?? album.savedAt
+                    )
+                },
+                keys: tracks.map { [$0.id, AppleMusicPendingLibraryEdits.metadataKey($0)] },
+                at: Date()
+            )
+        }
+    }
+
+    /// Finishes the removals of albums Music on this Mac didn't have yet (#1269): each one whose
+    /// songs Music has now is removed, the others keep waiting. Only while Music is open, so a
+    /// read never opens it; once it opens again it has the songs the cloud sent meanwhile.
+    func finishAlbumRemovals() async {
+        let waiting = pending.albumRemovalsAwaitingMusic
+        guard !waiting.isEmpty, musicApp.isRunning, pending.beginFinishingAlbumRemovals() else { return }
+        defer { pending.endFinishingAlbumRemovals() }
+        for album in waiting {
+            do {
+                try await musicApp.removeFromLibrary(album.songs)
+                pending.endAlbumRemovalAwaitingMusic(album.albumID)
+                SpotiglassLog.info(.browsing, "Finished removing an album once Music on this Mac had its songs")
+            } catch AppleMusicLibraryEditError.notInMusicYet {
+                SpotiglassLog.info(.browsing, "Music on this Mac still doesn't have a removed album's songs; it waits")
+            } catch {
+                SpotiglassLog.error(
+                    .browsing,
+                    "Finishing an album's removal through Music failed; it tries again — \(SpotiglassLog.describe(error))"
+                )
+            }
+        }
+    }
+
+    /// Starts `finishAlbumRemovals()` without waiting for it, when an album removal waits.
+    func finishAlbumRemovalsAlongside() {
+        guard !pending.albumRemovalsAwaitingMusic.isEmpty else { return }
+        Task { [self] in await finishAlbumRemovals() }
+    }
+
+    /// Whether the album's removal waits for Music on this Mac to have its songs.
+    func albumRemovalIsWaitingForMusic(id: String) -> Bool {
+        pending.isAlbumRemovalAwaitingMusic(id)
+    }
+
+    /// Also finishes, alongside, the album removals that wait for Music (#1269); the check
+    /// doesn't wait for that.
     func albumStatuses(ids: [String]) async throws -> [Bool] {
-        try await lookup.albums(ids: ids).map { reference in
+        finishAlbumRemovalsAlongside()
+        return try await lookup.albums(ids: ids).map { reference in
             if pending.isRemovedAlbum(reference.itemID) { return false }
             return reference.isInLibrary || pending.isSavedAlbum(reference.itemID)
         }

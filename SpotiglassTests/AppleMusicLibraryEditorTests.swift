@@ -1633,6 +1633,7 @@ final class MockCloudLibrary: AppleMusicCloudLibrary, @unchecked Sendable {
 
 final class MockMusicApp: MusicAppLibraryControlling, @unchecked Sendable {
     var calls: [String] = []
+    var isRunning = true
     /// The matches of each `removeFromLibrary`, for checks on more than their description.
     var matches: [[MusicAppTrackMatch]] = []
     var error: Error?
@@ -3097,6 +3098,138 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         )
 
         XCTAssertEqual(editor.knownSongStatus(id: rowID), true)
+    }
+
+    // MARK: #1269: removing an album Music on this Mac doesn't have yet
+
+    /// STORM - Single on 2026-12-19: added, removed a second later. The library on this Mac didn't
+    /// list the album (its lookup found nothing), so the removal failed with "doesn't have this
+    /// change yet" without ever asking Music. Now Music is asked for the album's songs by title,
+    /// artist and album, added since the save.
+    func testAnAlbumAddedMomentsAgoIsRemovedRightAway() async throws {
+        lookup.catalogAlbumTracksByID["1830"] = [
+            AppleMusicLibraryEditorTests.track(
+                id: "31", name: "STORM", artist: "Travis Scott", album: "STORM - Single"),
+            AppleMusicLibraryEditorTests.track(
+                id: "32", name: "STORM (Instrumental)", artist: "Travis Scott", album: "STORM - Single"),
+        ]
+        try await editor.saveAlbums(ids: ["1830"])
+        let savedAt = try XCTUnwrap(pending.savedAlbumRequestedAt("1830"))
+
+        try await editor.removeAlbums(ids: ["1830"])
+
+        XCTAssertEqual(
+            musicApp.matches,
+            [
+                [
+                    .metadata(name: "STORM", artist: "Travis Scott", album: "STORM - Single", addedSince: savedAt),
+                    .metadata(
+                        name: "STORM (Instrumental)", artist: "Travis Scott", album: "STORM - Single",
+                        addedSince: savedAt),
+                ]
+            ])
+        let statuses = try await editor.albumStatuses(ids: ["1830"])
+        XCTAssertEqual(statuses, [false])
+        XCTAssertEqual(pending.applied(toLibrarySongs: [], isComplete: true).map(\.id), [], "Liked Songs follow")
+        XCTAssertFalse(editor.albumRemovalIsWaitingForMusic(id: "1830"))
+    }
+
+    /// Grand Theft Auto VI: The Album on 2026-12-19: added through Wax, and three minutes later
+    /// Music on this Mac still didn't have it, so three removals in a row failed. When Music
+    /// can't find the songs yet, the removal is taken now: the button, the song marks and Liked
+    /// Songs follow at once, and Music removes the songs once it has them.
+    func testAnAlbumMusicDoesNotHaveYetIsRemovedOnceMusicHasIt() async throws {
+        lookup.catalogAlbumTracksByID["6812476961"] = [
+            AppleMusicLibraryEditorTests.track(
+                id: "41", name: "Flower In A Hurricane", artist: "Justice", album: "Grand Theft Auto VI: The Album"),
+            AppleMusicLibraryEditorTests.track(
+                id: "42", name: "RHYNO", artist: "Travis Scott", album: "Grand Theft Auto VI: The Album"),
+        ]
+        try await editor.saveAlbums(ids: ["6812476961"])
+        musicApp.error = AppleMusicLibraryEditError.notInMusicYet
+
+        try await editor.removeAlbums(ids: ["6812476961"])
+        try await editor.removeAlbums(ids: ["6812476961"])
+
+        XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "6812476961"))
+        XCTAssertTrue(pending.isRemovedAlbum("6812476961"), "the button shows it removed")
+        let songStatuses = try await editor.songStatuses(ids: ["41", "42"])
+        XCTAssertEqual(songStatuses, [false, false], "and the song marks")
+        // The library on this Mac lists the songs before Music has removed them: they stay out.
+        let listed = [
+            AppleMusicLibraryEditorTests.track(id: "41", name: "Flower In A Hurricane"),
+            AppleMusicLibraryEditorTests.track(id: "42", name: "RHYNO"),
+        ]
+        XCTAssertEqual(
+            pending.applied(toLibrarySongs: listed.map { ($0, [$0.id]) }, isComplete: true).map(\.id), [],
+            "Liked Songs leave them out")
+
+        musicApp.error = nil
+        await editor.finishAlbumRemovals()
+
+        XCTAssertEqual(musicApp.matches.map(\.count), [2], "Music is asked once, for both songs")
+        let statuses = try await editor.albumStatuses(ids: ["6812476961"])
+        XCTAssertEqual(statuses, [false])
+        XCTAssertFalse(editor.albumRemovalIsWaitingForMusic(id: "6812476961"))
+    }
+
+    /// An album the library on this Mac lists whose songs the open Music app hasn't loaded yet
+    /// waits the same way instead of failing on every try.
+    func testAnAlbumOnThisMacThatMusicCantFindYetWaitsForMusic() async throws {
+        lookup.albumsByID["-24"] = AppleMusicAlbumReference(
+            itemID: "-24", catalogID: "1440", isInLibrary: true,
+            librarySongs: [
+                AppleMusicLibraryEditorTests.librarySong("i.1", catalog: "11", persistent: "000000000000000A")
+            ])
+        musicApp.error = AppleMusicLibraryEditError.notInMusicYet
+
+        try await editor.removeAlbums(ids: ["-24"])
+
+        XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "-24"))
+        musicApp.error = nil
+        await editor.finishAlbumRemovals()
+        XCTAssertEqual(musicApp.calls, ["removeFromLibrary([persistentID(\"000000000000000A\")])"])
+    }
+
+    /// Finishing a waiting removal never opens Music: only an edit the user makes does.
+    func testAWaitingRemovalIsNotFinishedWhileMusicIsClosed() async throws {
+        lookup.catalogAlbumTracksByID["1830"] = [AppleMusicLibraryEditorTests.track(id: "31", name: "STORM")]
+        try await editor.saveAlbums(ids: ["1830"])
+        musicApp.error = AppleMusicLibraryEditError.notInMusicYet
+        try await editor.removeAlbums(ids: ["1830"])
+        musicApp.error = nil
+        musicApp.isRunning = false
+
+        await editor.finishAlbumRemovals()
+
+        XCTAssertEqual(musicApp.calls, [])
+        XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "1830"))
+    }
+
+    /// Adding the album again ends the wait: Music must not remove what was just added back.
+    func testAddingAnAlbumAgainEndsItsWaitingRemoval() async throws {
+        lookup.catalogAlbumTracksByID["1830"] = [AppleMusicLibraryEditorTests.track(id: "31", name: "STORM")]
+        try await editor.saveAlbums(ids: ["1830"])
+        musicApp.error = AppleMusicLibraryEditError.notInMusicYet
+        try await editor.removeAlbums(ids: ["1830"])
+
+        try await editor.saveAlbums(ids: ["1830"])
+
+        XCTAssertFalse(editor.albumRemovalIsWaitingForMusic(id: "1830"))
+        let statuses = try await editor.albumStatuses(ids: ["1830"])
+        XCTAssertEqual(statuses, [true])
+    }
+
+    /// An album with no songs on this Mac that wasn't added from here (Sync Library off, not
+    /// synced) says what stops it instead of "try again in a minute".
+    func testAnAlbumNotOnThisMacSaysSoInsteadOfTryAgain() async throws {
+        await assertThrowsEditError(.albumNotOnThisMac) {
+            try await self.editor.removeAlbums(ids: ["1830"])
+        }
+        XCTAssertEqual(musicApp.calls, [])
+        XCTAssertNotEqual(
+            AppleMusicLibraryEditError.albumNotOnThisMac.localizedDescription,
+            AppleMusicLibraryEditError.notInMusicYet.localizedDescription)
     }
 
     /// Removing the album takes the song out of the library; its remembered row follows, so

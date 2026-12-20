@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// How the Music app finds a track.
@@ -29,6 +30,9 @@ struct MusicAppPlaylistRemoval: Equatable, Sendable {
 
 /// The library edits only the Music app can make. `MusicAppLibraryScripting` is the live one.
 protocol MusicAppLibraryControlling: Sendable {
+    /// Whether the Music app is open. An edit opens it; a check that only finishes earlier
+    /// edits doesn't (#1269).
+    var isRunning: Bool { get }
     func removeFromLibrary(_ tracks: [MusicAppTrackMatch]) async throws
     func removeFromPlaylist(_ playlist: MusicAppPlaylistMatch, removals: [MusicAppPlaylistRemoval]) async throws
     func renamePlaylist(_ playlist: MusicAppPlaylistMatch, to name: String) async throws
@@ -45,6 +49,10 @@ protocol MusicAppLibraryControlling: Sendable {
     /// positions of the entries to move to the end, in turn (`PlaylistTrackReorder`).
     func reorderPlaylist(_ playlist: MusicAppPlaylistMatch, expectedPersistentIDs: [String], moveToEnd: [Int])
         async throws
+}
+
+extension MusicAppLibraryControlling {
+    var isRunning: Bool { true }
 }
 
 /// Runs one AppleScript against the Music app. Separate from the script text so tests check
@@ -76,6 +84,12 @@ struct MusicAppLibraryScripting: MusicAppLibraryControlling {
 
     init(runner: any MusicAppScriptRunning = AppleEventMusicAppScriptRunner()) {
         self.runner = runner
+    }
+
+    static let bundleIdentifier = "com.apple.Music"
+
+    var isRunning: Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundleIdentifier).isEmpty
     }
 
     func removeFromLibrary(_ tracks: [MusicAppTrackMatch]) async throws {

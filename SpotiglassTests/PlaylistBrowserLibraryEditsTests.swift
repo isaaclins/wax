@@ -812,6 +812,41 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(viewModel.trackMutationToast?.text, SpotiglassL10n.string("appleMusic.edit.error.requestFailed"))
     }
 
+    /// #1269: the toast for a removal Music on this Mac can't carry out yet says it finishes
+    /// once Music has the album, not "try again in a minute".
+    func testARemovalWaitingForMusicSaysItFinishesOnceMusicHasTheAlbum() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.albumSaved = true
+        api.albumRemovalsWaiting = ["1440"]
+        let viewModel = await makeViewModel(api)
+        await viewModel.loadSavedAlbumState(for: "1440")
+
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World", confirmed: true)
+
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .add)
+        XCTAssertEqual(
+            viewModel.trackMutationToast?.text,
+            SpotiglassL10n.format("playlist.mutation.removedAlbumWaitingForMusic", "Computer World"))
+    }
+
+    /// #1269: a failed removal was logged as `saveAlbum` with the generic title, while the toast
+    /// said something else. The line names the removal and what the toast said.
+    func testAFailedAlbumRemovalIsLoggedAsARemovalWithWhatTheToastSaid() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.albumSaved = true
+        let viewModel = await makeViewModel(api)
+        await viewModel.loadSavedAlbumState(for: "1440")
+        api.error = AppleMusicLibraryEditError.albumNotOnThisMac
+
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World", confirmed: true)
+
+        let shown = SpotiglassL10n.string("appleMusic.edit.error.albumNotOnThisMac")
+        XCTAssertEqual(viewModel.trackMutationToast?.text, shown)
+        let line = try XCTUnwrap(try SpotiglassLogReader.lines(containing: "albumNotOnThisMac").last)
+        XCTAssertTrue(line.contains("editing the library (removeAlbum) failed"), line)
+        XCTAssertTrue(line.contains("saying \(SpotiglassLog.personal(shown))"), line)
+    }
+
     /// The album page's header button and its right-click menu read one state (#1069): a save
     /// from either shows as "In Library" on both at once, before the service answers, and a
     /// failed save puts both back to "Add" with a message.
@@ -1583,6 +1618,13 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
 
     /// The first this many checks whether an album is saved fail.
     var failingAlbumStatusChecks = 0
+
+    /// Albums whose removal waits for the service on this Mac (#1269).
+    var albumRemovalsWaiting: Set<String> = []
+
+    func albumRemovalIsWaiting(id: String) -> Bool {
+        albumRemovalsWaiting.contains(id)
+    }
 
     func savedAlbumStatuses(ids: [String]) async throws -> [Bool] {
         let check = lock.withLock {
