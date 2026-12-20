@@ -404,20 +404,33 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     }
 
     /// A removal that waited for Music and never went through (`AppleMusicWaitingRemovals`,
-    /// #1270): the save it ended shows the song in Liked Songs again until the library lists it.
-    func restoreSavedSong(_ track: MusicTrack, keys: Set<String>, requestedAt: Date?) {
-        recordSavedSong(track, keys: keys, requestedAt: requestedAt)
-    }
-
-    private func recordSavedSong(_ track: MusicTrack?, keys songKeys: Set<String>, requestedAt: Date?) {
+    /// #1270) ends, and the save it ended (`track`) shows the song in Liked Songs again until the
+    /// library lists it. Only while the removal still stands, checked under the same lock: an
+    /// account forgotten meanwhile has none, and gets nothing. Returns whether it ended one.
+    func endRemovalMusicNeverGot(_ keys: Set<String>, restoring track: MusicTrack?, requestedAt: Date?) -> Bool {
         locked {
-            let keys = songKeys.union(track.map { [$0.id, Self.metadataKey($0)] } ?? [])
+            guard removedSongs.keys.contains(where: { !$0.isDisjoint(with: keys) }) else { return false }
             removedSongs = removedSongs.filter { $0.key.isDisjoint(with: keys) }
             removalsAwaitingMusic = removalsAwaitingMusic.filter { $0.isDisjoint(with: keys) }
-            savedSongs.removeAll { !$0.keys.isDisjoint(with: keys) }
-            savedSongs.insert(SavedSong(track: track, keys: keys, at: now(), requestedAt: requestedAt), at: 0)
-            savedSongs = Array(savedSongs.prefix(Self.maxEntries))
+            if let track {
+                insertSavedSong(track, keys: keys, requestedAt: requestedAt)
+            }
+            return true
         }
+    }
+
+    private func recordSavedSong(_ track: MusicTrack?, keys: Set<String>, requestedAt: Date?) {
+        locked { insertSavedSong(track, keys: keys, requestedAt: requestedAt) }
+    }
+
+    /// Call with the lock held.
+    private func insertSavedSong(_ track: MusicTrack?, keys songKeys: Set<String>, requestedAt: Date?) {
+        let keys = songKeys.union(track.map { [$0.id, Self.metadataKey($0)] } ?? [])
+        removedSongs = removedSongs.filter { $0.key.isDisjoint(with: keys) }
+        removalsAwaitingMusic = removalsAwaitingMusic.filter { $0.isDisjoint(with: keys) }
+        savedSongs.removeAll { !$0.keys.isDisjoint(with: keys) }
+        savedSongs.insert(SavedSong(track: track, keys: keys, at: now(), requestedAt: requestedAt), at: 0)
+        savedSongs = Array(savedSongs.prefix(Self.maxEntries))
     }
 
     /// A song removed from the library: Music also takes it out of every playlist, so pending

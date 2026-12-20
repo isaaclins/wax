@@ -70,6 +70,46 @@ final class LikedSongsHubTests: XCTestCase {
         XCTAssertEqual(hub.takeRemovalsStayed(), 0, "a second window says nothing")
     }
 
+    /// Two Apple Music windows (#1280): only the one in use says how many songs stayed, once;
+    /// the other says nothing when it's used later.
+    func testOnlyTheWindowInUseSaysSongsStayedAndOnlyOnce() async {
+        let api = makeAPI()
+        let hub = makeHub(api)
+        let inUse = appleMusicWindow(api, hub: hub)
+        let other = appleMusicWindow(api, hub: hub)
+
+        NotificationCenter.default.post(
+            name: AppleMusicWaitingRemovals.musicNeverGotThem, object: nil,
+            userInfo: [AppleMusicWaitingRemovals.countKey: 2])
+        other.tellRemovalsStayed(isActiveWindow: false)
+        inUse.tellRemovalsStayed(isActiveWindow: true)
+        other.tellRemovalsStayed(isActiveWindow: true)
+
+        XCTAssertNotNil(inUse.trackMutationToast)
+        XCTAssertNil(other.trackMutationToast)
+    }
+
+    /// Every main window was closed when it happened: the next window opened says so.
+    func testAWindowOpenedLaterSaysSongsStayed() async {
+        let api = makeAPI()
+        let hub = makeHub(api)
+
+        NotificationCenter.default.post(
+            name: AppleMusicWaitingRemovals.musicNeverGotThem, object: nil,
+            userInfo: [AppleMusicWaitingRemovals.countKey: 1])
+        let opened = appleMusicWindow(api, hub: hub)
+        opened.tellRemovalsStayed(isActiveWindow: true)
+
+        XCTAssertNotNil(opened.trackMutationToast)
+        XCTAssertEqual(hub.removalsStayed, 0)
+    }
+
+    private func appleMusicWindow(_ api: MockBrowsingAPI, hub: LikedSongsHub) -> PlaylistBrowserViewModel {
+        let browser = PlaylistBrowserViewModel(api: api, cache: DisabledBrowsingCache())
+        browser.followLikedSongs(hub, service: .appleMusic)
+        return browser
+    }
+
     /// The account left before any window said so: the new account hears nothing about it.
     func testSongsWhoseRemovalNeverWentThroughAreForgottenWithTheAccount() async {
         let hub = makeHub(makeAPI())

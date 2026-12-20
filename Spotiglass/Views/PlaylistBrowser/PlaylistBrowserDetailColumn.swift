@@ -253,10 +253,7 @@ struct PlaylistBrowserMainDetailColumn: View {
     }
 
     private func tellRemovalsStayed() {
-        guard appearsActive, viewModel.likedSongsService == .appleMusic, let hub = viewModel.likedSongsHub,
-            hub.removalsStayed > 0
-        else { return }
-        viewModel.removalsStayedInLibrary(count: hub.takeRemovalsStayed())
+        viewModel.tellRemovalsStayed(isActiveWindow: appearsActive)
     }
 
     private func playlistRow(id: String) -> PlaylistRowViewModel? {

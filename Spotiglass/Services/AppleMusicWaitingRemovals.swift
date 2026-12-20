@@ -125,32 +125,30 @@ actor AppleMusicWaitingRemovals {
         for index in done {
             pending.musicRemovedSong(asked[index].song.keys)
         }
-        for index in gaveUp {
+        // Only the ones whose removal still stands, each checked as it ends.
+        let account = pending.playlistsReadMark
+        let stayed = gaveUp.filter { index in
             let song = asked[index].song
-            pending.forgetRemovedSong(song.keys)
-            // The library on this Mac may not list it yet either: the save it had shows it.
-            if let track = song.savedTrack {
-                pending.restoreSavedSong(track, keys: song.keys, requestedAt: song.savedAt)
-            }
-        }
+            return pending.endRemovalMusicNeverGot(song.keys, restoring: song.savedTrack, requestedAt: song.savedAt)
+        }.count
         if !done.isEmpty {
             musicRemovals += 1
             SpotiglassLog.info(.browsing, "Music had \(done.count) removed songs now and removed them")
         }
-        if !gaveUp.isEmpty {
+        if stayed > 0 {
             SpotiglassLog.error(
                 .browsing,
-                "\(gaveUp.count) removed songs stay in the library: Music on this Mac didn't have them once in \(Self.maxWait)"
+                "\(stayed) removed songs stay in the library: Music on this Mac didn't have them once in \(Self.maxWait)"
             )
         }
         let removed = !done.isEmpty
-        let stayed = gaveUp.count
         guard removed || stayed > 0 else { return }
         await MainActor.run {
             if removed {
                 NotificationCenter.default.post(name: Self.musicRemovedThem, object: nil)
             }
-            if stayed > 0 {
+            // An account forgotten since isn't told about the old one's songs.
+            if stayed > 0, pending.playlistsReadMark == account {
                 NotificationCenter.default.post(
                     name: Self.musicNeverGotThem, object: nil, userInfo: [Self.countKey: stayed])
             }

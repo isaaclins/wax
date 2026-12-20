@@ -823,6 +823,26 @@ final class AppleMusicPendingLibraryEditsTests: XCTestCase {
             snapshotID: "applemusic")
     }
 
+    /// A removal Music never carried out ends with its save back, but only while it stands: an
+    /// account forgotten meanwhile gets nothing (#1270).
+    func testARemovalMusicNeverGotEndsOnlyWhileItStands() {
+        let track = MusicTrack(
+            id: "1790000001", name: "STORM I", artists: ["Artist"], albumArtworkURL: nil,
+            durationMilliseconds: 1000, isExplicit: false, isPlayable: true, linkedFromID: nil,
+            uri: "applemusic:song:1790000001")
+        let pending = AppleMusicPendingLibraryEdits()
+        pending.recordRemovedSong(["1790000001"], awaitingMusic: true)
+
+        XCTAssertTrue(pending.endRemovalMusicNeverGot(["1790000001"], restoring: track, requestedAt: nil))
+        XCTAssertEqual(pending.applied(toLibrarySongs: [], isComplete: true).map(\.id), ["1790000001"])
+
+        let other = AppleMusicPendingLibraryEdits()
+        other.recordRemovedSong(["1790000001"], awaitingMusic: true)
+        other.forgetAccount()
+        XCTAssertFalse(other.endRemovalMusicNeverGot(["1790000001"], restoring: track, requestedAt: nil))
+        XCTAssertEqual(other.applied(toLibrarySongs: [], isComplete: true).map(\.id), [])
+    }
+
     func testCreatedPlaylistStaysUntilTheLibraryShowsOneWithItsName() {
         let pending = AppleMusicPendingLibraryEdits()
         pending.recordCreatedPlaylist(summary("p.new", "Spotiglass test"))

@@ -94,7 +94,9 @@ final class LikedSongsHub: ObservableObject {
                 let stayed =
                     note.name == AppleMusicWaitingRemovals.musicNeverGotThem
                     ? note.userInfo?[AppleMusicWaitingRemovals.countKey] as? Int ?? 0 : 0
-                Task { @MainActor in self?.appleMusicLibraryChangedLater(stayed: stayed) }
+                // Posted on the main actor: taken in right there, so an account forgotten after
+                // it can't be told about the old account's songs.
+                MainActor.assumeIsolated { self?.appleMusicLibraryChangedLater(stayed: stayed) }
             }
     }
 

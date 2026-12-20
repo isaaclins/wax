@@ -1203,8 +1203,16 @@ extension PlaylistBrowserViewModel {
     /// Songs removed from Liked Songs moments after they were saved, which Music on this Mac never
     /// got, stayed in the library (`AppleMusicWaitingRemovals`, #1270). `LikedSongsHub` brings
     /// their rows and hearts back in every window; the window in use says how many.
-    func removalsStayedInLibrary(count: Int) {
-        guard count > 0, likedSongsService == .appleMusic else { return }
+    /// Called when the count goes up, when the window becomes the one in use, and when it opens:
+    /// only the window in use takes the count (#1280), so the message shows once.
+    func tellRemovalsStayed(isActiveWindow: Bool) {
+        guard isActiveWindow, likedSongsService == .appleMusic, let hub = likedSongsHub, hub.removalsStayed > 0
+        else { return }
+        removalsStayedInLibrary(count: hub.takeRemovalsStayed())
+    }
+
+    private func removalsStayedInLibrary(count: Int) {
+        guard count > 0 else { return }
         trackMutationToast = Self.failureToast(
             nil, while: "removing songs Music on this Mac never got",
             SpotiglassL10n.format("appleMusic.edit.error.removalsStayedInLibrary", Int64(count)))
