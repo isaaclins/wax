@@ -88,7 +88,7 @@ class MakefileSigning(Scratch):
 
     def assert_signed_with_the_identity(self, out):
         self.assertIn(f'CODE_SIGN_IDENTITY="{IDENTITY}"', out)
-        self.assertIn(f'--keychain={DEVELOPER_ID_KEYCHAIN}', out,
+        self.assertIn(f'--keychain="{DEVELOPER_ID_KEYCHAIN}"', out,
                       'codesign would look for the private key in the wrong keychain')
         self.assertNotIn('CODE_SIGNING_ALLOWED=NO', out)
 
@@ -109,6 +109,13 @@ class MakefileSigning(Scratch):
         self.assertIn('CODE_SIGNING_ALLOWED=NO', out)
         self.assertNotIn('ignored', out)
 
+    def test_a_keychain_path_with_a_space_stays_one_argument(self):
+        # Xcode splits OTHER_CODE_SIGN_FLAGS at spaces: unquoted, codesign got `--keychain=/Users/me/Local`
+        # and `Signing.keychain-db` and failed, after the check had signed with the same path fine.
+        keychain = '/Users/someone/Library/Keychains/Local Signing.keychain-db'
+        out = self.make('build', LOCAL_SIGN_KEYCHAIN=keychain)
+        self.assertIn(f"OTHER_CODE_SIGN_FLAGS='--keychain=\"{keychain}\"'", out)
+
     def test_ad_hoc_on_purpose_is_still_possible(self):
         out = self.make('build', 'UNSIGNED=1', LOCAL_SIGN_IDENTITY='-')
         self.assertIn('CODE_SIGN_IDENTITY="-"', out)
@@ -124,7 +131,12 @@ class SigningScript(Scratch):
     def test_xcode_flags_sign_with_the_identity_from_its_own_keychain(self):
         out = self.run_script('xcode-flags').stdout.splitlines()
         self.assertEqual(out, ['CODE_SIGN_STYLE=Manual', f'CODE_SIGN_IDENTITY={IDENTITY}',
-                               f'OTHER_CODE_SIGN_FLAGS=--keychain={DEVELOPER_ID_KEYCHAIN}'])
+                               f'OTHER_CODE_SIGN_FLAGS=--keychain="{DEVELOPER_ID_KEYCHAIN}"'])
+
+    def test_xcode_flags_keep_a_keychain_path_with_a_space_one_argument(self):
+        keychain = '/Users/someone/Library/Keychains/Local Signing.keychain-db'
+        out = self.run_script('xcode-flags', LOCAL_SIGN_KEYCHAIN=keychain).stdout.splitlines()
+        self.assertEqual(out[-1], f'OTHER_CODE_SIGN_FLAGS=--keychain="{keychain}"')
 
     def test_xcode_flags_without_an_identity_build_without_a_certificate(self):
         self.assertEqual(self.run_script('xcode-flags', with_identity=False).stdout.splitlines(),

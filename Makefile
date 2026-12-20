@@ -77,7 +77,9 @@ endif
 endif
 CODE_SIGN_FLAGS += CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$(LOCAL_SIGN_IDENTITY)"
 ifneq ($(strip $(LOCAL_SIGN_KEYCHAIN)),)
-CODE_SIGN_FLAGS += OTHER_CODE_SIGN_FLAGS="--keychain=$(LOCAL_SIGN_KEYCHAIN)"
+# Xcode splits OTHER_CODE_SIGN_FLAGS at spaces; the inner quotes keep a keychain
+# path with a space in it one argument.
+CODE_SIGN_FLAGS += OTHER_CODE_SIGN_FLAGS='--keychain="$(LOCAL_SIGN_KEYCHAIN)"'
 endif
 else ifeq ($(UNSIGNED),1)
 CODE_SIGN_FLAGS += CODE_SIGNING_ALLOWED=NO

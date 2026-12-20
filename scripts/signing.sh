@@ -79,7 +79,7 @@ sign() {
         echo "$out" >&2
         if [ "$id" != "-" ]; then
             echo "  A locked keychain fails with errSecInternalComponent: unlock it first" >&2
-            echo "  (security unlock-keychain ${kc:-<keychain>}). LOCAL_SIGN_IDENTITY=- builds ad hoc on" >&2
+            echo "  (security unlock-keychain \"${kc:-<keychain>}\"). LOCAL_SIGN_IDENTITY=- builds ad hoc on" >&2
             echo "  purpose, and macOS then asks for its permissions again after every build." >&2
         fi
         return 1
@@ -110,7 +110,9 @@ case "${1:-}" in
             echo "CODE_SIGN_STYLE=Manual"
             echo "CODE_SIGN_IDENTITY=$id"
             kc="$(keychain "$id")"
-            [ -z "$kc" ] || echo "OTHER_CODE_SIGN_FLAGS=--keychain=$kc"
+            # Xcode splits this setting at spaces like a shell; the quotes keep a keychain path
+            # with a space in it one argument.
+            [ -z "$kc" ] || printf 'OTHER_CODE_SIGN_FLAGS=--keychain="%s"\n' "$kc"
         fi
         ;;
     sign)
