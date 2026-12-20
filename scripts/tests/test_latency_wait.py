@@ -1,5 +1,6 @@
 """scripts/latency-wait.sh: how long scripts/latency-test.sh waits for the probe's report (#680)."""
 import os
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -65,6 +66,7 @@ class LatencyWaitTests(unittest.TestCase):
         self.assertIn("quit during palette.pin", result.stderr)
         self.assertLess(time.monotonic() - started, 5)
 
+    @unittest.skipUnless(shutil.which("sample"), "needs macOS's sample")
     def test_an_app_stuck_before_its_window_fails_at_the_launch_limit_and_says_where(self):
         # #1230: a macOS prompt held the app's first file write at launch. Nothing was written to
         # the progress file and the run sat silent for the whole 300 s step limit. Here the app
