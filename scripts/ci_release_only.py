@@ -15,9 +15,8 @@ merges of #1210 and #1217 were, with no jobs at all), and a failed latency
 job there must not turn green behind a release push.
 
 Prints `release_only=true` only when that run's latency job passed, every
-file the push changes is one of those, and project.pbxproj reads the same before and after once each
-well-formed MARKETING_VERSION (X.Y.Z) and CURRENT_PROJECT_VERSION (a number)
-value is blanked in place: a version setting that moves to another target,
+file the push changes is one of those, and every line project.pbxproj changes is a well-formed MARKETING_VERSION
+(X.Y.Z) or CURRENT_PROJECT_VERSION (a number) on both sides, in place: a version setting that moves to another target,
 appears, disappears or gets a malformed value is a project change. The
 commit message is never looked at, so a release title can't hide a change.
 Anything else, and anything this can't tell for sure (a new branch, a force
@@ -36,11 +35,8 @@ PROJECT = "Spotiglass.xcodeproj/project.pbxproj"
 # Changed by the release script and read by nothing that is built or tested.
 RELEASE_FILES = {"CHANGELOG.md", "docs/appcast.xml"}
 RELEASE_NOTES = re.compile(r"^docs/release-notes/v\d+\.\d+\.\d+\.md$")
-# Only well-formed values are blanked, in place, so a key that moves, appears,
-# disappears or gets a malformed value still differs.
-VERSION_VALUE = re.compile(
-    r"^(\t*MARKETING_VERSION = )\d+\.\d+\.\d+;$|^(\t*CURRENT_PROJECT_VERSION = )\d+;$", re.M
-)
+# A line the release script may change: a well-formed version or build number.
+VERSION_LINE = re.compile(r"^(\t*MARKETING_VERSION = )\d+\.\d+\.\d+;$|^(\t*CURRENT_PROJECT_VERSION = )\d+;$")
 NO_COMMIT = re.compile(r"^0+$")
 # The job in ci.yml a release push may skip.
 LATENCY_JOB = "Interaction latency (Release)"
@@ -57,13 +53,24 @@ def changed_files(before, after):
     return [(parts[i], parts[i + 1]) for i in range(0, len(parts) - 1, 2)]
 
 
-def without_versions(text):
-    return VERSION_VALUE.sub(lambda m: (m.group(1) or m.group(2)) + "#;", text)
-
-
 def project_change_is_version_only(before_text, after_text):
-    """The files differ, and are the same once each well-formed version value is blanked."""
-    return before_text != after_text and without_versions(before_text) == without_versions(after_text)
+    """The files differ only in lines that are a well-formed version or build number on both
+    sides, with the same setting at the same place, so a setting that moves, appears,
+    disappears or gets a malformed value is a project change."""
+    if before_text == after_text:
+        return False
+    before_lines, after_lines = before_text.split("\n"), after_text.split("\n")
+    if len(before_lines) != len(after_lines):
+        return False
+    for old, new in zip(before_lines, after_lines):
+        if old == new:
+            continue
+        old_match, new_match = VERSION_LINE.match(old), VERSION_LINE.match(new)
+        if not (old_match and new_match):
+            return False
+        if (old_match.group(1) or old_match.group(2)) != (new_match.group(1) or new_match.group(2)):
+            return False
+    return True
 
 
 def latency_passed(jobs_path):

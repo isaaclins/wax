@@ -295,7 +295,7 @@ class ReleasePushes(unittest.TestCase):
         self.assertEqual(self.run_script(self.merge, release), "release_only=false")
 
     def test_a_malformed_version_runs_everything(self):
-        for version, build in (("0..270", 280), ("0.8.269-beta", 280), ("0.8.269", "280a"), ("", 280)):
+        for version, build in (("0..270", 280), ("0.8.269-beta", 280), ("0.8.269", "280a"), ("", 280), ("#", 280), ("0.8.269", "#")):
             with self.subTest(version=version, build=build):
                 files = release_files()
                 files[PROJECT] = project(version, build)
@@ -340,14 +340,17 @@ class ReleasePushes(unittest.TestCase):
 
     def test_outside_a_repository_it_runs_everything(self):
         with tempfile.TemporaryDirectory() as empty:
+            jobs_file = Path(self.run_dir.name) / "before-jobs.json"
+            jobs_file.write_text(json.dumps(MERGE_1222_RUN))
             result = subprocess.run(
-                [sys.executable, str(SCRIPT), self.merge, self.start],
+                [sys.executable, str(SCRIPT), self.merge, self.start, str(jobs_file)],
                 cwd=empty,
                 capture_output=True,
                 text=True,
             )
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout.strip(), "release_only=false")
+        self.assertIn("can't read", result.stderr)
 
     def test_wrong_arguments_run_everything(self):
         self.assertEqual(self.run_script(self.merge, "").splitlines()[-1], "release_only=false")
@@ -409,6 +412,14 @@ class RealHistory(unittest.TestCase):
                 before, bumped.replace("MARKETING_VERSION = 0.8.270;", "MARKETING_VERSION = 0..270;", 1)
             )
         )
+        # A value set to the placeholder an earlier version of this check blanked values to.
+        for setting, value in (("MARKETING_VERSION", "0.8.270"), ("CURRENT_PROJECT_VERSION", "281")):
+            with self.subTest(setting=setting):
+                self.assertFalse(
+                    ci_release_only.project_change_is_version_only(
+                        before, bumped.replace(f"{setting} = {value};", f"{setting} = #;", 1)
+                    )
+                )
 
 
 def job_block(text, job):
