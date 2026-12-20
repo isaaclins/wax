@@ -27,6 +27,9 @@ actor AppleMusicWaitingRemovals {
     static let maxWait: Duration = .seconds(10 * 60)
     /// Posted on the main queue; `userInfo[countKey]` is how many songs stayed in the library.
     static let musicNeverGotThem = Notification.Name("AppleMusicWaitingRemovals.musicNeverGotThem")
+    /// Posted on the main queue when Music removed waiting songs: it takes them out of every
+    /// playlist too, so playlist counts and track lists are read again.
+    static let musicRemovedThem = Notification.Name("AppleMusicWaitingRemovals.musicRemovedThem")
     static let countKey = "count"
 
     private struct Entry {
@@ -40,6 +43,8 @@ actor AppleMusicWaitingRemovals {
     private var task: Task<Void, Never>?
     /// Saves on their way (`pause()`): Music isn't asked while there are any.
     private var pauses = 0
+    /// How many times Music removed waiting songs; playlist caches compare it (`musicRemovedThem`).
+    private(set) var musicRemovals = 0
     private var asking = false
     private var askEnded: [CheckedContinuation<Void, Never>] = []
 
@@ -106,17 +111,24 @@ actor AppleMusicWaitingRemovals {
                 .browsing, "Removing songs Music didn't have yet failed — \(SpotiglassLog.describe(error))")
         }
         let now = clock.now
-        let gaveUp = asked.indices.filter {
+        // The account may have been forgotten while Music was asked (a like waits for the ask,
+        // `pause()`): what no longer stands is nobody's now, so it brings nothing back.
+        let stands = asked.indices.filter { pending.isRemoved(asked[$0].song.keys) }
+        let gaveUp = stands.filter {
             left.ambiguous.contains($0) || (left.missing.contains($0) && asked[$0].until <= now)
         }
-        let done = Set(asked.indices.filter { !left.left.contains($0) }.map { asked[$0].id })
-        let ended = done.union(gaveUp.map { asked[$0].id })
-        waiting.removeAll { ended.contains($0.id) }
-        for index in asked.indices where done.contains(asked[index].id) {
+        let done = asked.indices.filter { !left.left.contains($0) }
+        let ended = Set((done + gaveUp).map { asked[$0].id })
+        waiting.removeAll { ended.contains($0.id) || !pending.isRemoved($0.song.keys) }
+        for index in done {
             pending.musicRemovedSong(asked[index].song.keys)
         }
         if !done.isEmpty {
+            musicRemovals += 1
             SpotiglassLog.info(.browsing, "Music had \(done.count) removed songs now and removed them")
+            await MainActor.run {
+                NotificationCenter.default.post(name: Self.musicRemovedThem, object: nil)
+            }
         }
         guard !gaveUp.isEmpty else { return }
         for index in gaveUp {

@@ -194,6 +194,7 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
         // playlists back as the new account's (#712).
         let mark = editor.pending.playlistsReadMark
         let playlists = try await readLibraryPlaylists(pageSize: max(1, limit))
+        await forgetCountsAfterLateRemovals()
         let counts = await trackCountCache.counts(
             forVersions: Dictionary(
                 playlists.map { ($0.id.rawValue, $0.lastModifiedDate) }, uniquingKeysWith: { first, _ in first })
@@ -212,6 +213,12 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
             },
             readSince: mark
         )
+    }
+
+    /// A song removed while Music on this Mac didn't have it yet is deleted later
+    /// (`AppleMusicWaitingRemovals`, #1270), and leaves its playlists then.
+    private func forgetCountsAfterLateRemovals() async {
+        await trackCountCache.forgetAll(ifMusicRemovals: editor.waitingRemovals.musicRemovals)
     }
 
     private func readLibraryPlaylists(pageSize: Int) async throws -> [Playlist] {
@@ -390,6 +397,7 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
             return try await source.playlistTracks(playlistID: playlistID, limit: limit).map { ($0, false) }
         }
         let version = (try? await source.libraryPlaylist(id: playlistID))?.lastModifiedDate
+        await forgetCountsAfterLateRemovals()
         if let version, let kept = await trackCountCache.tracks(playlistID: playlistID, version: version),
             kept.count <= limit
         {
@@ -409,6 +417,7 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     /// shows these at once and replaces them with `playlistTracks` when that differs. Ratings
     /// are only the ones already looked up, so this stays instant; `playlistTracks` adds the rest.
     func lastReadPlaylistTracks(playlistID: String) async -> [MusicPlaylistTrackItem]? {
+        await forgetCountsAfterLateRemovals()
         guard let tracks = await trackCountCache.lastReadTracks(playlistID: playlistID), !tracks.isEmpty else {
             return nil
         }
@@ -1474,6 +1483,7 @@ actor AppleMusicPlaylistTrackCountCache {
     private var edits: [String: Int] = [:]
     /// How often songs were removed from the library, for `store(_:from:)`.
     private var libraryRemovals = 0
+    private var seenMusicRemovals = 0
     /// Goes up by one on every store of a count and every store and read of a track list.
     private var useCount: UInt64 = 0
     private let now: @Sendable () -> Date
@@ -1565,6 +1575,14 @@ actor AppleMusicPlaylistTrackCountCache {
             trackLists[id] = nil
             edits[id, default: 0] += 1
         }
+    }
+
+    /// Drops every count once Music removed songs that waited for it (#1270): `count` is
+    /// `AppleMusicWaitingRemovals.musicRemovals`, which only goes up.
+    func forgetAll(ifMusicRemovals count: Int) {
+        guard count != seenMusicRemovals else { return }
+        seenMusicRemovals = count
+        forgetAll()
     }
 
     /// Drops every count after songs were removed from the library: they leave each playlist

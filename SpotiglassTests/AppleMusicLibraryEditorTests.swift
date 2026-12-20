@@ -278,6 +278,11 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         XCTAssertEqual(musicApp.matches.last?.map(Self.name), ["STORM I", "STORM II"])
         XCTAssertTrue(pending.isRemoved([justAddedIDs[0]]))
         XCTAssertTrue(pending.isRemoved([justAddedIDs[1]]))
+        // Once that look is done, playlists know Music removed songs.
+        await editor.waitingRemovals.pause()
+        await editor.waitingRemovals.resume()
+        let removals = await editor.waitingRemovals.musicRemovals
+        XCTAssertEqual(removals, 1)
     }
 
     /// The reload right after the removal doesn't list the two songs (the library on this Mac
@@ -383,6 +388,39 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         try await like.value
         XCTAssertEqual(saves().count, 1, "then it goes out")
         XCTAssertFalse(pending.isRemoved([justAddedIDs[0]]))
+    }
+
+    /// The account is forgotten while Music is asked one last time: the songs are nobody's now,
+    /// so giving up brings nothing back into the new account's Liked Songs and says nothing.
+    func testAnAccountForgottenDuringTheLastLookBringsNothingBack() async throws {
+        try await setUpTheReportedSelection()
+        let told = NotificationCount(AppleMusicWaitingRemovals.musicNeverGotThem)
+        try await editor.removeSongs(ids: justAddedIDs)
+        var waited: Duration = .zero
+        while waited < AppleMusicWaitingRemovals.maxWait - AppleMusicWaitingRemovals.retryInterval {
+            let armed = await waitClock.waitForSleepers(1)
+            XCTAssertTrue(armed)
+            waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
+            waited += AppleMusicWaitingRemovals.retryInterval
+        }
+        let armed = await waitClock.waitForSleepers(1)
+        XCTAssertTrue(armed)
+        let (opened, open) = AsyncStream<Void>.makeStream()
+        musicApp.removePresentGate = {
+            for await _ in opened { break }
+        }
+        let asking = expectation(description: "Music is asked one last time")
+        musicApp.onRemovePresent = { _ in asking.fulfill() }
+        waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
+        await fulfillment(of: [asking], timeout: 10)
+
+        pending.forgetAccount()
+        open.yield()
+        await editor.waitingRemovals.pause()
+        await editor.waitingRemovals.resume()
+
+        XCTAssertEqual(pending.applied(toLibrarySongs: [], isComplete: true).map(\.id), [])
+        XCTAssertEqual(told.count, 0)
     }
 
     /// Removed, liked again and removed again before Music was asked: Music is asked once.
@@ -4345,4 +4383,20 @@ final class AppleMusicCrossingPlaylistEditsTests: XCTestCase {
         try await expectShown(["A", "E", "F"], "the library has caught up")
     }
 
+}
+
+/// Counts a notification while it lives.
+final class NotificationCount: @unchecked Sendable {
+    private(set) var count = 0
+    private var observer: NSObjectProtocol?
+
+    init(_ name: Notification.Name) {
+        observer = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+            self?.count += 1
+        }
+    }
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
 }

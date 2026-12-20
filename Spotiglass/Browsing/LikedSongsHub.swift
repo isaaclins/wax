@@ -80,8 +80,10 @@ final class LikedSongsHub: ObservableObject {
         self.makeProvider = makeProvider
         // Apple Music songs whose removal never reached the library are back (#1270): every
         // heart and every window's Liked Songs asks again, also with no main window open.
+        // Songs Music removed later left their playlists too: the windows read those again.
         waitingRemovalsObservation = NotificationCenter.default
             .publisher(for: AppleMusicWaitingRemovals.musicNeverGotThem)
+            .merge(with: NotificationCenter.default.publisher(for: AppleMusicWaitingRemovals.musicRemovedThem))
             .sink { [weak self] _ in
                 Task { @MainActor in
                     self?.record(LikedSongsChange(service: .appleMusic, ids: [], isSaved: nil, origin: nil))

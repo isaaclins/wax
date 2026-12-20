@@ -679,6 +679,23 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         XCTAssertNil(afterEdit)
     }
 
+    /// A song removed while Music didn't have it yet is deleted later and leaves its playlists
+    /// then (#1270): the kept songs go once, when that count goes up, not on every read.
+    func testKeptSongsAreDroppedOnceMusicRemovesAWaitingSong() async throws {
+        let version = Date(timeIntervalSince1970: 1_000)
+        let cache = AppleMusicPlaylistTrackCountCache(maxTracks: 5)
+        _ = await cache.counts(forVersions: ["a": version])
+        await cache.storeTracks(try songs(0..<2), playlistID: "a", version: version, from: cache.startLookup(["a"]))
+
+        await cache.forgetAll(ifMusicRemovals: 0)
+        let unchanged = await cache.tracks(playlistID: "a", version: version)
+        XCTAssertNotNil(unchanged, "nothing removed since")
+
+        await cache.forgetAll(ifMusicRemovals: 1)
+        let afterRemoval = await cache.tracks(playlistID: "a", version: version)
+        XCTAssertNil(afterRemoval)
+    }
+
     /// A clock that steps back (or stands still) must not reorder uses (#565): "a" is opened
     /// last, at an earlier clock reading than "b" was stored, and still has to be the one kept.
     func testKeptSongsStayInUseOrderWhenTheClockStepsBack() async throws {
