@@ -36,11 +36,13 @@ DEVELOPER_ID_KEYCHAIN = '/Users/someone/.config/apple-developer-id/developer-id.
 ON_MACOS = sys.platform == 'darwin'
 
 
-def fake_security(folder, with_identity=True):
+def fake_security(folder, with_identity=True, more_identities=0):
     """A `security` that lists a Developer ID identity, held by the second keychain in the search
-    list (as on a Mac that keeps it in a keychain of its own), or no identity at all."""
+    list (as on a Mac that keeps it in a keychain of its own), or no identity at all.
+    `more_identities` adds that many others after it."""
     listing = (f'  1) {IDENTITY} "Developer ID Application: Someone (TEAM123456)"\n'
-               '     1 valid identities found' if with_identity else '     0 valid identities found')
+               + ''.join(f'  {n}) DEF{n} "Apple Development: Someone ({n})"\n' for n in range(2, more_identities + 2))
+               + f'     {more_identities + 1} valid identities found' if with_identity else '     0 valid identities found')
     tool = folder / 'security'
     tool.write_text(f'''#!/bin/sh
 case "$1" in
@@ -127,6 +129,15 @@ class SigningScript(Scratch):
     def test_xcode_flags_without_an_identity_build_without_a_certificate(self):
         self.assertEqual(self.run_script('xcode-flags', with_identity=False).stdout.splitlines(),
                          ['CODE_SIGNING_ALLOWED=NO'])
+
+    def test_the_keychain_is_found_when_the_listing_outgrows_a_pipe(self):
+        # `security find-identity ... | grep -q` under pipefail: grep stopped at the match, the rest
+        # of the listing hit a closed pipe, and the keychain that holds the identity read as one
+        # that doesn't. Screenshot mode's test with a 1 MB listing then hung on it.
+        fake_security(self.bin, more_identities=20000)
+        result = subprocess.run([str(REPO / 'scripts/signing.sh'), 'keychain'], capture_output=True, text=True,
+                                env=self.env(), timeout=30)
+        self.assertEqual(result.stdout.strip(), DEVELOPER_ID_KEYCHAIN, result.stderr)
 
     def test_a_locked_keychain_stops_the_build_and_says_how_to_go_on(self):
         (self.bin / 'codesign').write_text('#!/bin/sh\necho "errSecInternalComponent" >&2\nexit 1\n')

@@ -52,14 +52,20 @@ keychain() {
         printf '%s\n' "$LOCAL_SIGN_KEYCHAIN"
         return
     fi
+    # Each listing is read whole before it is searched. `security ... | grep -q` under pipefail
+    # fails whenever grep stops at its match while `security` is still writing (SIGPIPE, as in
+    # #1023), so the keychain that holds the identity read as one that doesn't.
+    local keychains listing
+    keychains="$(security list-keychains -d user 2>/dev/null || true)"
     while IFS= read -r kc; do
         kc="$(printf '%s' "$kc" | sed -e 's/^[[:space:]]*"//' -e 's/"[[:space:]]*$//')"
         [ -n "$kc" ] || continue
-        if security find-identity -p codesigning "$kc" 2>/dev/null | grep -qF -- "$id"; then
+        listing="$(security find-identity -p codesigning "$kc" 2>/dev/null || true)"
+        if [[ "$listing" == *"$id"* ]]; then
             printf '%s\n' "$kc"
             return
         fi
-    done < <(security list-keychains -d user 2>/dev/null || true)
+    done <<<"$keychains"
 }
 
 # Signs with the identity, or says why it can't. A locked keychain still lists its identities, so
