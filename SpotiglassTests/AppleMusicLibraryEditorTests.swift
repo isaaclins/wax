@@ -3842,8 +3842,11 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         XCTAssertFalse(relaunched.isAlbumRemovalAwaitingMusic("6812476961"), "not before the account is known")
         relaunched.belong(toAccount: "account-a")
         XCTAssertEqual(relaunched.albumRemovalsDueForATry, [removal])
+        XCTAssertFalse(relaunched.isAlbumRemovalStuck("6812476961"), "just removed")
         clock.now += 13 * 60 * 60
         XCTAssertTrue(relaunched.isAlbumRemovalAwaitingMusic("6812476961"))
+        // #1284: kept because Music didn't have the songs, it says so while Music stays closed.
+        XCTAssertTrue(relaunched.isAlbumRemovalStuck("6812476961"), "stuck without a try since the launch")
         XCTAssertTrue(relaunched.isRemoved(["41"]), "its songs stay removed")
         XCTAssertTrue(relaunched.isRemovedAlbum("6812476961"), "and the album")
 
@@ -3998,6 +4001,31 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "1830"))
         let statuses = try await editor.albumStatuses(ids: ["1830"])
         XCTAssertEqual(statuses, [false])
+    }
+
+    /// #1284: adding a stuck album back fails. It stays removed, still says it's stuck, and keeps
+    /// its wait for the next try instead of asking Music again at once.
+    func testAFailedAddKeepsAStuckRemovalStuckAndItsWait() async throws {
+        lookup.catalogAlbumTracksByID["1830"] = [AppleMusicLibraryEditorTests.track(id: "31", name: "STORM")]
+        try await editor.saveAlbums(ids: ["1830"])
+        musicApp.error = AppleMusicLibraryEditError.notInMusicYet
+        try await editor.removeAlbums(ids: ["1830"])
+        for _ in 0..<(70 * 6) {
+            clock.now += 10
+            await editor.finishAlbumRemovals()
+        }
+        XCTAssertTrue(editor.albumRemovalIsStuck(id: "1830"))
+        let tries = musicApp.removeFromLibraryTries
+        cloud.addError = AppleMusicLibraryEditError.requestFailed
+
+        await assertThrowsEditError(.requestFailed) {
+            try await self.editor.saveAlbums(ids: ["1830"])
+        }
+
+        XCTAssertTrue(editor.albumRemovalIsStuck(id: "1830"), "still stuck")
+        clock.now += 10
+        await editor.finishAlbumRemovals()
+        XCTAssertEqual(musicApp.removeFromLibraryTries, tries, "no try before its wait is over")
     }
 
     /// The same failed add after the removal waited more than 12 hours, with this Mac's library

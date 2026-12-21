@@ -38,7 +38,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     static let albumRemovalStuckAfter: TimeInterval = 60 * 60
 
     /// Music's tries for a waiting album removal's songs (#1284).
-    private struct AlbumRemovalTries {
+    fileprivate struct AlbumRemovalTries {
         var count: Int
         var next: Date
         /// The last try that got an answer found Music doesn't have the songs (not some other
@@ -503,6 +503,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         locked {
             removedAlbums[id] = nil
             if albumsAwaitingRemoval.removeValue(forKey: id) != nil { storeAlbumRemovals() }
+            albumRemovalTries[id] = nil
             savedAlbums[id] = requestedAt ?? now()
             savedAlbumRequests[id] = requestedAt
             trim(&savedAlbums)
@@ -647,9 +648,12 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             let outcome: (waited: Bool, removal: CancelledAlbumRemoval?) = locked {
                 guard albumRemovalInFlight != id else { return (true, nil) }
                 guard let removal = albumsAwaitingRemoval.removeValue(forKey: id) else { return (false, nil) }
-                albumRemovalTries[id] = nil
+                let tries = albumRemovalTries.removeValue(forKey: id)
                 storeAlbumRemovals()
-                return (false, CancelledAlbumRemoval(removal: removal, forgottenAccounts: forgottenAccounts))
+                return (
+                    false,
+                    CancelledAlbumRemoval(removal: removal, tries: tries, forgottenAccounts: forgottenAccounts)
+                )
             }
             if !outcome.waited { return outcome.removal }
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -672,6 +676,8 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             guard cancelled.forgottenAccounts == forgottenAccounts, albumsAwaitingRemoval[removal.albumID] == nil
             else { return }
             albumsAwaitingRemoval[removal.albumID] = removal
+            // Its tries too: it keeps its wait for the next one, and says it's stuck if it was (#1284).
+            albumRemovalTries[removal.albumID] = cancelled.tries
             savedAlbums[removal.albumID] = nil
             savedAlbumRequests[removal.albumID] = nil
             removedAlbums[removal.albumID] = now()
@@ -716,6 +722,10 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         }
         for removal in kept.removals where albumsAwaitingRemoval[removal.albumID] == nil {
             albumsAwaitingRemoval[removal.albumID] = removal
+            // Kept because Music didn't have the album's songs: it still says it's stuck while Music
+            // stays closed, and Music is asked again as soon as it is open (#1284).
+            albumRemovalTries[removal.albumID] = AlbumRemovalTries(
+                count: 0, next: .distantPast, musicLacksSongs: true)
             removedAlbums[removal.albumID] = removedAlbums[removal.albumID] ?? removal.at
             for keys in removal.keys where removedSongs[keys] == nil { removedSongs[keys] = removal.at }
         }
@@ -1729,6 +1739,8 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
 /// An album removal a save ended, with the account it belongs to (#1269).
 struct CancelledAlbumRemoval {
     let removal: AlbumAwaitingRemoval
+    /// Music's tries for the album's songs so far (#1284).
+    fileprivate let tries: AppleMusicPendingLibraryEdits.AlbumRemovalTries?
     /// ``AppleMusicPendingLibraryEdits`` forgot this many accounts' edits when it was cancelled.
     fileprivate let forgottenAccounts: Int
 }
