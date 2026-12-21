@@ -440,7 +440,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         locked {
             savedSongs.removeAll { !$0.keys.isDisjoint(with: keys) }
             removedSongs[keys] = now()
-            trim(&removedSongs)
+            trim(&removedSongs, keeping: songKeysAwaitingRemoval)
             // A playlist with no record: the last read that lists the song knows where it was.
             for (id, var read) in lastReads {
                 for index in read.ids.indices
@@ -554,7 +554,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             albumRemovalInFlight = nil
             if removed, let album = albumsAwaitingRemoval.removeValue(forKey: id) {
                 for keys in album.keys { removedSongs[keys] = now() }
-                trim(&removedSongs)
+                trim(&removedSongs, keeping: songKeysAwaitingRemoval)
                 removedAlbums[id] = now()
                 storeAlbumRemovals()
             }
@@ -600,9 +600,9 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             savedAlbums[removal.albumID] = nil
             savedAlbumRequests[removal.albumID] = nil
             removedAlbums[removal.albumID] = now()
-            trim(&removedAlbums)
+            trim(&removedAlbums, keeping: Set(albumsAwaitingRemoval.keys))
             for keys in removal.keys { removedSongs[keys] = now() }
-            trim(&removedSongs)
+            trim(&removedSongs, keeping: songKeysAwaitingRemoval)
             storeAlbumRemovals()
         }
     }
@@ -653,7 +653,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             savedAlbums[id] = nil
             savedAlbumRequests[id] = nil
             removedAlbums[id] = now()
-            trim(&removedAlbums)
+            trim(&removedAlbums, keeping: Set(albumsAwaitingRemoval.keys))
         }
     }
 
@@ -1631,9 +1631,13 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         lastReads = lastReads.filter { $0.value.at >= cutoff }
     }
 
-    private func trim<Key>(_ entries: inout [Key: Date]) {
+    /// Drops the oldest entries over `maxEntries`, never one in `kept`: the songs and albums of a
+    /// removal waiting for Music stay removed until Music carries it out, however many other edits
+    /// come after them (#1282). Those are bounded by the waiting removals' own `maxEntries`.
+    private func trim<Key>(_ entries: inout [Key: Date], keeping kept: Set<Key> = []) {
         guard entries.count > Self.maxEntries else { return }
-        for (key, _) in entries.sorted(by: { $0.value < $1.value }).prefix(entries.count - Self.maxEntries) {
+        let droppable = entries.filter { !kept.contains($0.key) }.sorted(by: { $0.value < $1.value })
+        for (key, _) in droppable.prefix(entries.count - Self.maxEntries) {
             entries[key] = nil
         }
     }
