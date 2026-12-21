@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 // MARK: - Opening and closing
@@ -74,27 +75,33 @@ struct LookEditorLayer: View {
         ZStack(alignment: .topLeading) {
             Color.clear.allowsHitTesting(false)
             if isBuilt || isOpen {
-                LookEditorPanel(settingsStore: settingsStore, close: { presentation.close() })
-                    // In a short window the field gives up height, so the sliders under it stay in
-                    // view above the player bar instead of running under it.
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .scaleEffect(isOpen || reduceMotion ? 1 : 0.9, anchor: .topLeading)
-                    .opacity(isOpen ? 1 : 0)
-                    .allowsHitTesting(isOpen)
-                    .accessibilityHidden(!isOpen)
-                    // Out of the keyboard's way too: Tab never lands on a handle nobody sees.
-                    .disabled(!takesInput)
-                    .padding(.leading, SpotiglassDesign.spacingS)
-                    .padding(.vertical, SpotiglassDesign.spacingS)
-                    .padding(.bottom, playerBarInset)
-                    // The first opening, which builds it.
-                    .transition(
-                        reduceMotion
-                            ? .opacity
-                            : .scale(scale: 0.9, anchor: .topLeading).combined(with: .opacity)
-                    )
-                    .onAppear { isBuilt = true }
+                LookEditorPanel(
+                    settingsStore: settingsStore, close: { presentation.close() },
+                    isShown: { [presentation] in presentation.isOpen }
+                )
+                // This layer runs on every write to the settings; the panel follows what it shows of
+                // them itself, so a closed one isn't run again for another setting (#1289).
+                .equatable()
+                // In a short window the field gives up height, so the sliders under it stay in
+                // view above the player bar instead of running under it.
+                .frame(maxHeight: .infinity, alignment: .top)
+                .fixedSize(horizontal: true, vertical: false)
+                .scaleEffect(isOpen || reduceMotion ? 1 : 0.9, anchor: .topLeading)
+                .opacity(isOpen ? 1 : 0)
+                .allowsHitTesting(isOpen)
+                .accessibilityHidden(!isOpen)
+                // Out of the keyboard's way too: Tab never lands on a handle nobody sees.
+                .disabled(!takesInput)
+                .padding(.leading, SpotiglassDesign.spacingS)
+                .padding(.vertical, SpotiglassDesign.spacingS)
+                .padding(.bottom, playerBarInset)
+                // The first opening, which builds it.
+                .transition(
+                    reduceMotion
+                        ? .opacity
+                        : .scale(scale: 0.9, anchor: .topLeading).combined(with: .opacity)
+                )
+                .onAppear { isBuilt = true }
             }
         }
         .animation(reduceMotion ? .easeOut(duration: 0.12) : LookEditorMotion.panel, value: isOpen)
@@ -152,11 +159,23 @@ enum LookEditorMotion {
 /// Edit Look…: the field of dots with Automatic, Light and Dark over its top, the ready-made looks
 /// under it, then the transparency's wave and the grain. Everything changes the whole app at once:
 /// a drag only stages the setting in memory and writes the file when it ends.
-struct LookEditorPanel: View {
-    @ObservedObject var settingsStore: SpotiglassSettingsStore
+struct LookEditorPanel: View, Equatable {
+    /// Not observed (#1289): the panel stays built while closed, and a write to any other setting
+    /// (each step of an equalizer slider) ran it again. It follows only the appearance.
+    let settingsStore: SpotiglassSettingsStore
     let close: () -> Void
     /// The windows' look while a drag moves it; the app's one, a test's own.
     @ObservedObject var drag = LookDrag.shared
+    /// Whether the panel is open now, read when a control acts. Closed, it stays built and its
+    /// controls keep the keyboard until it has faded out (``LookEditorLayer``); a key, a VoiceOver
+    /// adjustment or a drag still held after Esc changes nothing then.
+    var isShown: () -> Bool = { true }
+
+    /// The same panel for the same settings: its closures act on the layer's presentation, which
+    /// stays the same for the life of the window.
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.settingsStore === rhs.settingsStore
+    }
 
     static let width: CGFloat = 288
     static let inner: CGFloat = width - 2 * SpotiglassDesign.spacingS
@@ -167,46 +186,16 @@ struct LookEditorPanel: View {
     /// False while the panel is closed: it stays built then (``LookEditorLayer``).
     @Environment(\.isEnabled) private var isOpen
 
-    private var stored: AppLook? { settingsStore.settings.appearance.look }
     /// What the controls show: the look under the hand, your look, or the Wax look's peach to
     /// start from.
     private var look: AppLook { drag.effective(in: settingsStore) ?? .waxStart }
 
     var body: some View {
-        VStack(spacing: SpotiglassDesign.spacingS) {
-            LookColorField(
-                colors: look.colors,
-                chosen: $chosen,
-                move: { index, color in stage { $0 = Self.moving($0, color: index, to: color) } },
-                ended: persist,
-                add: addColor,
-                remove: removeColor
-            )
-            .frame(minHeight: LookMetrics.fieldMinHeight, maxHeight: LookMetrics.fieldHeight)
-            .layoutPriority(-1)
-            .overlay(alignment: .top) {
-                LookModeSwitch(settingsStore: settingsStore).padding(.top, SpotiglassDesign.spacingXXS)
-            }
-            .overlay(alignment: .topTrailing) {
-                LookCornerButtons(canReset: stored != nil, reset: reset, close: close)
-                    .padding(SpotiglassDesign.spacingXXS)
-            }
-
-            LookPresetRow(pick: pick)
-
-            VStack(spacing: SpotiglassDesign.spacingXXS) {
-                LookSlider(
-                    kind: .transparency,
-                    value: look.transparency,
-                    change: { value in stage { $0.transparency = value } },
-                    ended: persist)
-                LookSlider(
-                    kind: .grain,
-                    value: look.grain,
-                    change: { value in stage { $0.grain = value } },
-                    ended: persist)
-            }
-        }
+        PlaybackValueReader(
+            value: { [settingsStore] in settingsStore.settings.appearance },
+            changes: settingsStore.$settings.map(\.appearance).eraseToAnyPublisher(),
+            content: panel
+        )
         .padding(SpotiglassDesign.spacingS)
         .frame(width: Self.width)
         .background { LookPanelBackground() }
@@ -227,6 +216,47 @@ struct LookEditorPanel: View {
         .accessibilityLabel(SpotiglassL10n.string("look.panel.label"))
     }
 
+    private func panel(_ appearance: AppearanceSettings) -> some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("LookEditorPanel.body:\(ObjectIdentifier(settingsStore).hashValue)")
+        #endif
+        return VStack(spacing: SpotiglassDesign.spacingS) {
+            LookColorField(
+                colors: look.colors,
+                chosen: $chosen,
+                move: { index, color in stage { $0 = Self.moving($0, color: index, to: color) } },
+                ended: persist,
+                add: addColor,
+                remove: removeColor
+            )
+            .frame(minHeight: LookMetrics.fieldMinHeight, maxHeight: LookMetrics.fieldHeight)
+            .layoutPriority(-1)
+            .overlay(alignment: .top) {
+                LookModeSwitch(colorScheme: appearance.colorScheme, choose: choose)
+                    .padding(.top, SpotiglassDesign.spacingXXS)
+            }
+            .overlay(alignment: .topTrailing) {
+                LookCornerButtons(canReset: appearance.look != nil, reset: reset, close: close)
+                    .padding(SpotiglassDesign.spacingXXS)
+            }
+
+            LookPresetRow(pick: pick)
+
+            VStack(spacing: SpotiglassDesign.spacingXXS) {
+                LookSlider(
+                    kind: .transparency,
+                    value: look.transparency,
+                    change: { value in stage { $0.transparency = value } },
+                    ended: persist)
+                LookSlider(
+                    kind: .grain,
+                    value: look.grain,
+                    change: { value in stage { $0.grain = value } },
+                    ended: persist)
+            }
+        }
+    }
+
     // MARK: Changing the look
 
     /// `look` with its color at `index` moved to `color`; unchanged when that color is gone (a drag
@@ -241,6 +271,7 @@ struct LookEditorPanel: View {
     /// A change made while dragging: only the windows' look follows it, so every frame can keep up
     /// with the hand (``LookDrag``).
     func stage(_ change: (inout AppLook) -> Void) {
+        guard isShown() else { return }
         var next = look
         change(&next)
         drag.move(to: next)
@@ -248,6 +279,7 @@ struct LookEditorPanel: View {
 
     /// A change made by a click: written at once.
     private func commit(animated: Bool = false, _ change: (inout AppLook) -> Void) {
+        guard isShown() else { return }
         var next = look
         change(&next)
         if animated {
@@ -257,6 +289,11 @@ struct LookEditorPanel: View {
         } else {
             drag.commit(next, in: settingsStore)
         }
+    }
+
+    func choose(_ scheme: AppearanceColorScheme) {
+        guard isShown() else { return }
+        settingsStore.update { $0.appearance.colorScheme = scheme }
     }
 
     /// The end of a drag: the look goes into the settings and the file.
@@ -272,6 +309,7 @@ struct LookEditorPanel: View {
     }
 
     func reset() {
+        guard isShown() else { return }
         chosen = nil
         withAnimation(LookEditorMotion.respecting(reduceMotion, LookEditorMotion.settle)) {
             drag.commit(nil, in: settingsStore)
@@ -281,7 +319,7 @@ struct LookEditorPanel: View {
     /// A color more: it comes out a third of the way round the wheel from the main one (the
     /// second opposite it while there are two), as color harmonies go.
     func addColor() {
-        guard look.colors.count < AppLook.maxColors else { return }
+        guard isShown(), look.colors.count < AppLook.maxColors else { return }
         commit(animated: true) { next in
             let main = next.main
             if next.colors.count == 1 {
@@ -295,7 +333,7 @@ struct LookEditorPanel: View {
 
     /// A color fewer: the one last touched, or the last. The main color always stays.
     func removeColor() {
-        guard look.colors.count > 1 else { return }
+        guard isShown(), look.colors.count > 1 else { return }
         let index = chosen.flatMap { $0 > 0 && $0 < look.colors.count ? $0 : nil } ?? look.colors.count - 1
         chosen = nil
         commit(animated: true) { next in next.colors.remove(at: index) }
@@ -333,14 +371,15 @@ private struct LookPanelBackground: View {
 
 /// Over the top of the field: the app's own Appearance setting, the same one Settings shows.
 private struct LookModeSwitch: View {
-    @ObservedObject var settingsStore: SpotiglassSettingsStore
+    let colorScheme: AppearanceColorScheme
+    let choose: (AppearanceColorScheme) -> Void
 
     var body: some View {
         HStack(spacing: SpotiglassDesign.spacingHalf) {
             ForEach(AppearanceColorScheme.allCases, id: \.self) { scheme in
-                let isOn = settingsStore.settings.appearance.colorScheme == scheme
+                let isOn = colorScheme == scheme
                 Button {
-                    settingsStore.update { $0.appearance.colorScheme = scheme }
+                    choose(scheme)
                 } label: {
                     Label(scheme.displayName, systemImage: Self.symbol(scheme))
                         .font(.system(size: 12, weight: .semibold))

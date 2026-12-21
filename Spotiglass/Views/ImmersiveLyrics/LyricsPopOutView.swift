@@ -1068,7 +1068,6 @@ private struct LyricsPopOutEmptyState: View {
     }
 }
 
-/// What the window has to show for the player's state.
 /// What the pop-out's glass, header and lyrics show of the player (#1289): what plays, without
 /// its position or whether it plays, and a refused play/pause. Only a change of this builds them
 /// again; Play/Pause, the waveform and the progress bar follow the player themselves.
@@ -1106,6 +1105,7 @@ struct LyricsPopOutShell: Equatable {
     }
 }
 
+/// What the window has to show for the player's state.
 enum LyricsPopOutContent: Equatable {
     /// No player to follow: no service is signed in.
     case nothingPlaying

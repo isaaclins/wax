@@ -573,6 +573,58 @@ final class LookEditorRenderingTests: XCTestCase {
         XCTAssertEqual(ViewBodyTally.counts?[builtKey], 1, "opening again built the panel again")
     }
 
+    /// #1289: the closed panel stays built, and its controls keep the keyboard until it has faded
+    /// out. A key, a VoiceOver adjustment or a drag still held after Esc changes nothing then.
+    func testAClosedPanelChangesNothing() {
+        let store = tempStore()
+        let drag = LookDrag()
+        var shown = false
+        let panel = LookEditorPanel(settingsStore: store, close: {}, drag: drag, isShown: { shown })
+
+        panel.stage { $0.grain = 0.9 }
+        XCTAssertNil(drag.look, "a move on the closed panel changed the windows' look")
+        panel.addColor()
+        panel.pick(LookPresets.all[0])
+        panel.reset()
+        panel.choose(.dark)
+        XCTAssertNil(store.settings.appearance.look, "the closed panel saved a look")
+        XCTAssertNotEqual(store.settings.appearance.colorScheme, .dark, "the closed panel changed the appearance")
+
+        shown = true
+        panel.stage { $0.grain = 0.9 }
+        XCTAssertEqual(drag.look?.grain, 0.9, "the open panel's controls still work")
+    }
+
+    /// #1289: kept built while closed, the panel follows only the appearance. A write to any other
+    /// setting, such as each step of an equalizer slider, leaves it alone.
+    func testASettingOutsideTheAppearanceLeavesTheClosedPanelAlone() {
+        let store = tempStore()
+        let presentation = LookEditorPresentation()
+        let bodyKey = "LookEditorPanel.body:\(ObjectIdentifier(store).hashValue)"
+        ViewBodyTally.counts = [:]
+        defer {
+            ViewBodyTally.counts = nil
+            ViewTestHost.tearDownAll()
+        }
+        _ = ViewTestHost.host(
+            LookEditorLayer(presentation: presentation).environmentObject(store), size: CGSize(width: 400, height: 520))
+        presentation.open()
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { ViewBodyTally.counts?[bodyKey] != nil }), "the panel never opened")
+        presentation.close()
+        AppKitTestSupport.settle()
+
+        ViewBodyTally.counts = [:]
+        store.update { $0.commandPalette.backdropBlur.toggle() }
+        AppKitTestSupport.settle()
+        XCTAssertNil(ViewBodyTally.counts?[bodyKey], "another setting ran the closed panel again")
+
+        store.update { $0.appearance.colorScheme = .dark }
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { ViewBodyTally.counts?[bodyKey] != nil }),
+            "the panel no longer follows the appearance")
+    }
+
     // MARK: What the panel does
 
     func testAReadyMadeLookChangesTheColorsAndKeepsTransparencyAndGrain() {
