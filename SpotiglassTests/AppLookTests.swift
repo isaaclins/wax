@@ -187,6 +187,44 @@ final class AppLookTests: XCTestCase {
         }
     }
 
+    /// A selected pill in a background window is tinted with the look's greyed accent, and its
+    /// title is picked for that grey. This is where #469 happened with the system accent: a white
+    /// title on an accent that turned white. The same colors of the field, the same appearances
+    /// and the same bar as the label on the live accent, read the way the pill paints them.
+    func testThePillTitleStaysReadableOnTheGreyedAccentOfABackgroundWindow() throws {
+        let appearances: [NSAppearance.Name] = [
+            .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
+        ]
+        for hueStep in 0..<36 {
+            for reach in stride(from: 0.0, through: 1.0, by: 0.25) {
+                let look = AppLook(colors: [LookColor(hue: Double(hueStep) / 36, reach: reach)])
+                for name in appearances {
+                    let place = "hue \(hueStep * 10)°, reach \(reach), \(name.rawValue)"
+                    let appearance = try XCTUnwrap(NSAppearance(named: name))
+                    var tint: NSColor?
+                    var title: NSColor?
+                    var liveTint: NSColor?
+                    appearance.performAsCurrentDrawingAppearance {
+                        tint = NSColor(SpotiglassGlassButtonStyle.selectedTint(appearsActive: false, look: look))
+                            .usingColorSpace(.sRGB)
+                        title = NSColor(SpotiglassGlassButtonStyle.selectedTitle(appearsActive: false, look: look))
+                            .usingColorSpace(.sRGB)
+                        liveTint = NSColor(SpotiglassGlassButtonStyle.selectedTint(appearsActive: true, look: look))
+                            .usingColorSpace(.sRGB)
+                    }
+                    let greyed = try XCTUnwrap(tint, place)
+                    // The greyed accent is really the one painted here, not the live one again.
+                    if reach > 0 {
+                        XCTAssertNotEqual(greyed, try XCTUnwrap(liveTint, place), "greyed accent, \(place)")
+                    }
+                    XCTAssertGreaterThanOrEqual(
+                        try XCTUnwrap(title, place).contrastRatio(with: greyed), 4.5,
+                        "title on the greyed accent, \(place)")
+                }
+            }
+        }
+    }
+
     /// The icon tiles (sidebar, Settings, Liked Songs) take the accent, which is light in dark
     /// mode. Their glyph was always white, about 1.6:1 on a gray look's tile there; it is picked
     /// like a label on an accent fill, and reads at 3:1 (the bar for icons) on the tile's lighter
