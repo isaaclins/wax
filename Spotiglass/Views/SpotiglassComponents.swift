@@ -53,14 +53,15 @@ struct SpotiglassGlassButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         SpotiglassGlassButtonBody(
-            configuration: configuration, isSelected: isSelected, isIconOnly: isIconOnly, isCompact: isCompact)
+            label: configuration.label, isSelected: isSelected, isIconOnly: isIconOnly, isCompact: isCompact)
     }
 }
 
 /// Reads what the face needs from the environment and hands it in, so the face itself draws
 /// only from what it is given and a test can set a background window and a look on it (#1250).
-private struct SpotiglassGlassButtonBody: View {
-    let configuration: ButtonStyleConfiguration
+/// Generic over its label, so a test can build it with a window state and look of its own too.
+struct SpotiglassGlassButtonBody<Label: View>: View {
+    let label: Label
     let isSelected: Bool
     let isIconOnly: Bool
     let isCompact: Bool
@@ -72,7 +73,7 @@ private struct SpotiglassGlassButtonBody: View {
 
     var body: some View {
         SpotiglassGlassButtonFace(
-            label: configuration.label, isSelected: isSelected, isIconOnly: isIconOnly, isCompact: isCompact,
+            label: label, isSelected: isSelected, isIconOnly: isIconOnly, isCompact: isCompact,
             isEnabled: isEnabled, appearsActive: appearsActive, look: customLook)
     }
 }
