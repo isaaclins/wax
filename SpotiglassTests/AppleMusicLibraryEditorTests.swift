@@ -3371,6 +3371,29 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         XCTAssertEqual(statuses, [false])
     }
 
+    /// A song I favourited in the Music app, listed in 18P1 under its persistent ID only. A real
+    /// read of Favourite Songs lists it by its cloud library and catalog IDs, never that one, so
+    /// the read alone must not mark the row as not liked: its other IDs are looked up, and the
+    /// row knows them afterwards.
+    func testAFavouriteListedInAPlaylistOnlyByItsMusicIDShowsLiked() async throws {
+        registry.remember([.song(try row())], playlistID: playlistID)
+        _ = pending.applied(
+            toFavourites: [
+                (
+                    track: AppleMusicLibraryEditorTests.track(id: "i.aJGod6dt36dmrrA", name: "Don't Stop The Music"),
+                    keys: Set(["i.aJGod6dt36dmrrA", "1441154439"])
+                )
+            ]
+        )
+
+        XCTAssertNil(editor.knownSongStatus(id: rowID), "the read can't tell by the Music ID alone")
+        let statuses = try await editor.songStatuses(ids: [rowID])
+
+        XCTAssertEqual(statuses, [true])
+        XCTAssertEqual(cloud.reads, [], "Favourite Songs answers once the catalog ID is known")
+        XCTAssertEqual(editor.knownSongStatus(id: rowID), true, "the row remembers its other IDs")
+    }
+
     /// The pending like ends as soon as Liked Songs shows the song, long before 18P1 is read
     /// again: the row must not fall back to what its first read said.
     func testALikedRowStaysLikedOnceThePendingLikeEnds() async throws {
@@ -3381,7 +3404,7 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
             toFavourites: [
                 (
                     track: AppleMusicLibraryEditorTests.track(id: "i.aJGod6dt36dmrrA", name: "Don't Stop The Music"),
-                    keys: Set(["i.aJGod6dt36dmrrA", "1441154439", rowID])
+                    keys: Set(["i.aJGod6dt36dmrrA", "1441154439"])
                 )
             ]
         )
@@ -3404,7 +3427,7 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
             toFavourites: [
                 (
                     track: AppleMusicLibraryEditorTests.track(id: "i.aJGod6dt36dmrrA", name: "Don't Stop The Music"),
-                    keys: Set(["i.aJGod6dt36dmrrA", "1441154439", rowID])
+                    keys: Set(["i.aJGod6dt36dmrrA", "1441154439"])
                 )
             ]
         )

@@ -1083,7 +1083,10 @@ extension PlaylistBrowserViewModel {
 
     /// The service's list with the edits from here on top. An added album shows first until the
     /// list has it (by ID, or by title and artist: Apple Music lists the library copy under
-    /// another ID); a removed one stays out while the list still has it.
+    /// another ID); a removed one stays out while the list still has it. An edit whose press is
+    /// still going out stays whatever the list says: the list is from before it (an album removed
+    /// and added again at once is listed until the removal reaches the library, then missing
+    /// until the add does).
     func showSavedAlbums() {
         let cutoff = now().addingTimeInterval(-Self.savedAlbumEditLifetime)
         let listed = listedSavedAlbums
@@ -1091,14 +1094,18 @@ extension PlaylistBrowserViewModel {
             listed.contains { $0.id == id || Self.isSameAlbum($0, as: edit) }
         }
         savedAlbumEdits = savedAlbumEdits.filter { id, edit in
-            edit.at >= cutoff && (edit.album == nil ? isListed(id, edit) : !isListed(id, edit))
+            guard edit.at >= cutoff else { return false }
+            if albumLibraryEdits[id] != nil { return true }
+            return edit.album == nil ? isListed(id, edit) : !isListed(id, edit)
         }
-        let removed = savedAlbumEdits.filter { $0.value.album == nil }
+        // An add shows on top, so the list's own copy of it (still there from before a removal
+        // that is going out) doesn't show twice.
+        let laidOver = savedAlbumEdits
         let added = savedAlbumEdits.values.filter { $0.album != nil }.sorted { $0.at > $1.at }.compactMap(\.album)
         savedAlbums =
             added
             + listed.filter { album in
-                !removed.contains { id, edit in album.id == id || Self.isSameAlbum(album, as: edit) }
+                !laidOver.contains { id, edit in album.id == id || Self.isSameAlbum(album, as: edit) }
             }
     }
 

@@ -419,14 +419,17 @@ struct AppleMusicLibraryEditor: Sendable {
     func songStatuses(ids: [String]) async throws -> [Bool] {
         var references: [AppleMusicSongReference] = []
         for reference in try await lookup.songs(ids: ids) {
-            guard pending.isLoved(reference.matchKeys) == nil else {
+            guard knownLove(of: reference) == nil else {
                 references.append(reference)
                 continue
             }
             // try?: without its other IDs the song is asked about by the ones it has.
-            references.append((try? await withLibraryIDs(reference)) ?? reference)
+            let detailed = (try? await withLibraryIDs(reference)) ?? reference
+            // The row keeps them, so the next check of it answers without a lookup.
+            rememberIDs(of: detailed)
+            references.append(detailed)
         }
-        let unknown = references.filter { pending.isLoved($0.matchKeys) == nil }
+        let unknown = references.filter { knownLove(of: $0) == nil }
         let loved =
             unknown.isEmpty
             ? []
@@ -435,14 +438,38 @@ struct AppleMusicLibraryEditor: Sendable {
                 catalogIDs: unknown.compactMap(\.catalogID)
             )
         return references.map { reference in
-            pending.isLoved(reference.matchKeys) ?? !reference.matchKeys.isDisjoint(with: loved)
+            knownLove(of: reference) ?? !reference.matchKeys.isDisjoint(with: loved)
         }
     }
 
     /// Whether a song is liked, known without asking anyone: a like or unlike from moments ago,
     /// or the last read of Favourite Songs. `nil` before that read, which only a lookup answers.
     func knownSongStatus(id: String) -> Bool? {
-        pending.isLoved(songReferences.reference(for: id)?.matchKeys ?? [id])
+        knownLove(
+            of: songReferences.reference(for: id)
+                ?? AppleMusicSongReference(
+                    itemID: id,
+                    catalogID: MusicKitLibraryLookup.isCatalogID(id) ? id : nil,
+                    cloudLibraryID: id.hasPrefix("i.") ? id : nil,
+                    isInLibrary: false
+                ))
+    }
+
+    /// The last read of Favourite Songs lists songs by their catalog and cloud library IDs. A
+    /// library playlist's row known only by its Music ID (a song with no catalog ID, or one whose
+    /// other IDs aren't looked up yet) isn't among them even when it is loved, so only a like or
+    /// unlike from moments ago answers for it; otherwise a lookup does.
+    private func knownLove(of reference: AppleMusicSongReference) -> Bool? {
+        pending.isLoved(
+            reference.matchKeys, readCanTell: reference.catalogID != nil || reference.cloudLibraryID != nil)
+    }
+
+    private func rememberIDs(of reference: AppleMusicSongReference) {
+        guard reference.catalogID != nil || reference.cloudLibraryID != nil else { return }
+        songReferences.update(matching: reference.matchKeys) { listed in
+            listed.catalogID = listed.catalogID ?? reference.catalogID
+            listed.cloudLibraryID = listed.cloudLibraryID ?? reference.cloudLibraryID
+        }
     }
 
     // MARK: - Albums

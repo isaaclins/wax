@@ -680,12 +680,15 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     }
 
     /// Whether a song with these keys is liked: a like or unlike from moments ago first, then the
-    /// last read of Favourite Songs. `nil` before the first read.
-    func isLoved(_ keys: Set<String>) -> Bool? {
+    /// last read of Favourite Songs. `nil` before the first read, and when `readCanTell` is false:
+    /// the read lists songs by their catalog and cloud library IDs, so it can't tell about keys
+    /// that hold neither.
+    func isLoved(_ keys: Set<String>, readCanTell: Bool = true) -> Bool? {
         locked {
             expire()
             if lovedSongs.contains(where: { !$0.keys.isDisjoint(with: keys) }) { return true }
             if unlovedSongs.keys.contains(where: { !$0.isDisjoint(with: keys) }) { return false }
+            guard readCanTell else { return nil }
             return favouriteKeys.map { !$0.isDisjoint(with: keys) }
         }
     }
