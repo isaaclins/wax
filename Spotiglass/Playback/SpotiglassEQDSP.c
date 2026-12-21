@@ -1,4 +1,4 @@
-// SpotiglassEQDriver / SpotiglassEQDSP.c
+// SpotiglassEQDSP.c
 //
 // The 10-band biquad cascade. NOT using vDSP_biquadm here because:
 //   - vDSP's biquad API allocates a setup struct, which we can't do on the

@@ -1,9 +1,9 @@
-// SpotiglassEQDriver / SpotiglassEQDSP.h
+// SpotiglassEQDSP.h
 //
-// The real-time DSP heart of the HAL plugin: applies a 10-band biquad cascade
-// (transposed direct-form-II) to an output buffer of interleaved stereo
-// 32-bit floats. Coefficients come from a `EQCoefficientFrame` snapshot
-// produced by `EQCoefficientReader_Snapshot`.
+// The equalizer's filter: applies a 10-band biquad cascade (transposed
+// direct-form-II) to a buffer of interleaved stereo 32-bit floats.
+// Coefficients come from the `EQCoefficientFrame` snapshot the tap renderer
+// (EQTapRenderer.c) takes each IO cycle.
 //
 // Threading: every function is called only from the CoreAudio IO callback.
 // Allocations and syscalls are forbidden here.
@@ -27,11 +27,11 @@ typedef struct {
 
 #define SPOTIGLASS_EQ_CHANNEL_COUNT 2
 
-/// All persistent DSP state the plugin keeps between IO cycles.
+/// All persistent DSP state the filter keeps between IO cycles.
 typedef struct {
     EQBiquadState bandState[SPOTIGLASS_EQ_CHANNEL_COUNT][SPOTIGLASS_EQ_BAND_COUNT];
     /// Last frame we successfully read; used as the active filter set when
-    /// the reader reports a torn read or the writer hasn't published yet.
+    /// a read was torn or no new coefficients arrived this cycle.
     EQCoefficientFrame cachedFrame;
     int hasCached;
 } EQDSPState;

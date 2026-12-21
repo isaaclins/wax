@@ -1103,7 +1103,7 @@
 		F73400000000000000000008 /* FullLogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FullLogTests.swift; sourceTree = "<group>"; };
 		TST0000000000000000010122 /* EqualizerABRMSTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerABRMSTests.swift; sourceTree = "<group>"; };
 		8C011DDFFB4B6A6FCFF2B2BC /* EqualizerAudioCapturePermission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerAudioCapturePermission.swift; sourceTree = "<group>"; };
-		TSTEQDRIVERC0000000000F1 /* SpotiglassEQDSP.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = SpotiglassEQDSP.c; path = SpotiglassEQDriver/SpotiglassEQDSP.c; sourceTree = SOURCE_ROOT; };
+		TSTEQDRIVERC0000000000F1 /* SpotiglassEQDSP.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = SpotiglassEQDSP.c; sourceTree = "<group>"; };
 		5C165BEE0386AA0707A1C925 /* EQTapRenderer.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = EQTapRenderer.c; sourceTree = "<group>"; };
 		0F5516E6A09DF0421BE8861E /* EQTapRendererTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EQTapRendererTests.swift; sourceTree = "<group>"; };
 		EQCLIENT000000000000002 /* EqualizerPrivilegedHelperClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerPrivilegedHelperClient.swift; sourceTree = "<group>"; };
@@ -1314,6 +1314,7 @@
 				DD5EE219F3014EDB1D1EA240 /* EqualizerTapRoute.swift */,
 				SRC0000000000000000080013 /* EQCoefficients.swift */,
 				5C165BEE0386AA0707A1C925 /* EQTapRenderer.c */,
+				TSTEQDRIVERC0000000000F1 /* SpotiglassEQDSP.c */,
 				8C011DDFFB4B6A6FCFF2B2BC /* EqualizerAudioCapturePermission.swift */,
 				SRC0000000000000000080012 /* AudioEqualizerEngine.swift */,
 				E50000000000000000000018 /* QueueViewModel.swift */,
@@ -1438,7 +1439,6 @@
 				F676000000000000000000B2 /* SettingsWindowControllerTests.swift */,
 				F07B276904C45D5C8DAD1670 /* ShelfScrollBehaviorTests.swift */,
 				TST0000000000000000010122 /* EqualizerABRMSTests.swift */,
-				TSTEQDRIVERC0000000000F1 /* SpotiglassEQDSP.c */,
 				F59000000000000000000004 /* PlaybackTraceTests.swift */,
 				F73400000000000000000008 /* FullLogTests.swift */,
 				EQR000000000000000000002 /* EqualizerSettingsRowTests.swift */,

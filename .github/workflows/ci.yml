@@ -135,10 +135,10 @@ jobs:
     # the queue for 11 minutes of work, and 42 of 89 runs were cancelled by the
     # next push. So they are skipped on pull requests from this repo (a skipped
     # job counts as passed for the required checks): before a pull request
-    # merges, the full tests (unit tests with the coverage gate, the driver
-    # tests, the latency probe) run on my own Mac, on its head merged with
-    # main. Here they run on every push to main, as a second look on GitHub's
-    # runner, and right away on pull requests from forks.
+    # merges, the full tests (unit tests with the coverage gate and the
+    # latency probe) run on my own Mac, on its head merged with main. Here
+    # they run on every push to main, as a second look on GitHub's runner,
+    # and right away on pull requests from forks.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     # Pinned to macos-26 (Tahoe) because Spotiglass and SpotiglassTests both
     # have a macOS 26.0 deployment target. The macos-latest label currently
@@ -229,21 +229,6 @@ jobs:
             -resultBundlePath "$GITHUB_WORKSPACE/build/ci-cov.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
             test 2>&1 | ./scripts/fail-on-late-test-requests.sh
-
-      - name: Build audio driver
-        # The HAL driver is built with clang rather than Xcode, so nothing in
-        # the Swift build covers it and CI used to accept C++ that did not
-        # compile. Ad-hoc signing is enough to prove it builds; installing it
-        # would need a Developer ID and is never done here.
-        run: ./SpotiglassEQDriver/build-driver.sh
-
-      - name: Driver unit tests
-        # Covers output-layout handling and the router lifetime guard. Both
-        # fail silently in production (collapsed stereo, or a router closed
-        # while a render callback still holds it), so they are worth testing
-        # even though the driver has no Xcode test target. Touches no audio
-        # hardware: EQRouter_Open is never called.
-        run: ./SpotiglassEQDriver/run-driver-tests.sh
 
       - name: Dead-code scan
         # `make scan` existed for a long time and CI never ran it, so dead

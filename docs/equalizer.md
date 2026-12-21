@@ -56,7 +56,7 @@ pane shows the "not allowed" line again.
   changes (Control Center, the player's device menu, another app), the aggregate is rebuilt on
   the new device. The system default output itself is never set by the equalizer.
 - **The filter** (`EQTapRenderer.c`) runs in the IO proc: it takes the tap's stereo frames,
-  applies the cascade in `SpotiglassEQDriver/SpotiglassEQDSP.c` (RBJ cookbook biquads,
+  applies the cascade in `Spotiglass/Playback/SpotiglassEQDSP.c` (RBJ cookbook biquads,
   transposed direct form II: low shelf, eight peaking bands, high shelf) and writes the first
   two output channels; any other channels stay silent. Nothing on the IO thread allocates, locks
   or makes a system call. Coefficients are computed on the main thread whenever a slider moves
