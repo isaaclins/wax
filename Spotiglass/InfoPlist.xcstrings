@@ -48,6 +48,30 @@
           }
         }
       }
+    },
+    "NSAudioCaptureUsageDescription" : {
+      "comment" : "Shown in the system prompt that asks to capture this computer's audio, the first time the equalizer is switched on.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Equalizer verändert nur die Musik, die Wax abspielt. Wax nimmt nie andere Apps oder das Mikrofon auf."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The equalizer changes only the music Wax plays. Wax never records other apps or the microphone."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El ecualizador solo cambia la música que reproduce Wax. Wax nunca graba otras apps ni el micrófono."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

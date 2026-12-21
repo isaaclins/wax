@@ -35,58 +35,6 @@ class Scratch(unittest.TestCase):
         return env
 
 
-class DriverTargets(Scratch):
-    """`make embed-driver` and `make sign-driver` run from a scratch folder against the real Makefile."""
-
-    def make(self, target, *args):
-        (self.tmp / 'build' / 'SpotiglassEQDriver.driver' / 'Contents').mkdir(parents=True, exist_ok=True)
-        # -o skips the Xcode and driver builds the targets depend on.
-        return subprocess.run(['make', '-f', str(REPO / 'Makefile'), '-C', str(self.tmp),
-                               '-o', 'build', '-o', 'build-driver', target, *args],
-                              capture_output=True, text=True, env=self.env())
-
-    def test_embed_driver_fails_when_signing_the_app_fails(self):
-        write_tool(self.bin, 'codesign', 'echo "nonexistent-identity: no identity found" >&2; exit 1')
-        result = self.make('embed-driver', f'DEBUG_APP={self.tmp}/Wax.app', 'LOCAL_SIGN_IDENTITY=nonexistent-identity')
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertNotIn('embedded', result.stdout)
-        self.assertIn('no identity found', result.stderr)
-
-    def test_embed_driver_fails_when_the_copy_fails(self):
-        self.make('embed-driver', f'DEBUG_APP={self.tmp}/Wax.app', 'UNSIGNED=1')  # creates the driver folder
-        shutil.rmtree(self.tmp / 'build')
-        result = subprocess.run(['make', '-f', str(REPO / 'Makefile'), '-C', str(self.tmp), '-o', 'build',
-                                 '-o', 'build-driver', 'embed-driver', f'DEBUG_APP={self.tmp}/Wax.app', 'UNSIGNED=1'],
-                                capture_output=True, text=True, env=self.env())
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertNotIn('embedded', result.stdout)
-
-    def test_embed_driver_still_succeeds_when_every_step_works(self):
-        result = self.make('embed-driver', f'DEBUG_APP={self.tmp}/Wax.app', 'UNSIGNED=1')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('embedded', result.stdout)
-        self.assertTrue((self.tmp / 'Wax.app/Contents/Library/Audio/Plug-Ins/HAL/SpotiglassEQDriver.driver').is_dir())
-
-    def test_sign_driver_fails_when_the_signature_cannot_be_read(self):
-        # Signing "works", but reading the signature back fails and prints no TeamIdentifier line.
-        write_tool(self.bin, 'codesign', 'case "$1" in -dv) echo "code object is not signed at all" >&2; exit 1 ;; esac')
-        result = self.make('sign-driver', 'CODESIGN_IDENTITY=Someone')
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertNotIn('OK:', result.stdout)
-
-    def test_sign_driver_fails_when_the_team_identifier_line_is_missing(self):
-        write_tool(self.bin, 'codesign', 'case "$1" in -dv) echo "Identifier=SpotiglassEQDriver" >&2 ;; esac')
-        result = self.make('sign-driver', 'CODESIGN_IDENTITY=Someone')
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn('ad-hoc', result.stderr)
-
-    def test_sign_driver_passes_with_a_team_identifier(self):
-        write_tool(self.bin, 'codesign', 'case "$1" in -dv) echo "TeamIdentifier=TEAM123456" >&2 ;; esac')
-        result = self.make('sign-driver', 'CODESIGN_IDENTITY=Someone')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('OK:', result.stdout)
-
-
 @unittest.skipUnless(ON_MACOS, 'release script uses BSD tools')
 class ReleaseTempFolders(Scratch):
     """`scripts/sparkle-release.sh` from a scratch checkout, with the build and Apple's tools stubbed.
@@ -105,9 +53,6 @@ class ReleaseTempFolders(Scratch):
         project.mkdir()
         (project / 'project.pbxproj').write_text(
             '\t\t\t\tCURRENT_PROJECT_VERSION = 5;\n\t\t\t\tMARKETING_VERSION = 1.0.0;\n')
-        driver = self.checkout / 'SpotiglassEQDriver'
-        driver.mkdir()
-        (driver / 'build-driver.sh').write_text('mkdir -p ../build/SpotiglassEQDriver.driver/Contents\n')
         tools = self.checkout / 'build/dmg-tools/bin'
         tools.mkdir(parents=True)
         write_tool(tools, 'python', 'exit 0')
@@ -150,17 +95,19 @@ class ScreenshotMode(Scratch):
     def setUp(self):
         super().setUp()
         self.checkout = self.tmp / 'checkout'
-        for script in ('scripts/screenshots.sh', 'scripts/screenshot-mode/stage-app.sh'):
+        for script in ('scripts/screenshots.sh', 'scripts/screenshot-mode/stage-app.sh', 'scripts/signing.sh'):
             (self.checkout / script).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPO / script, self.checkout / script)
         self.home = self.tmp / 'home'
         self.home.mkdir()
+        self.tmpdir = self.tmp / 'startup-disk-tmp'
+        self.tmpdir.mkdir()
         self.made = self.tmp / 'make-ran'
         self.defaults_log = self.tmp / 'defaults.log'
         write_tool(self.bin, 'make', f'touch "{self.made}"; exit 1')
 
     def run_script(self, *args, **extra):
-        env = self.env(HOME=str(self.home), SPOTIGLASS_MOCK_PORT='43979', **extra)
+        env = self.env(HOME=str(self.home), SPOTIGLASS_MOCK_PORT='43979', TMPDIR=str(self.tmpdir), **extra)
         env.pop('LOCAL_SIGN_IDENTITY', None)
         return subprocess.run([str(self.checkout / 'scripts/screenshots.sh'), *args],
                               capture_output=True, text=True, env=env)
@@ -216,8 +163,19 @@ class ScreenshotMode(Scratch):
         self.assertFalse(state.exists())
 
     def seeded_settings(self):
-        return json.loads((self.checkout / 'build/screenshot-mode/home/Library/Application Support/Spotiglass'
-                           / 'settings.json').read_text())
+        homes = list(self.tmpdir.glob('wax-screenshot-mode-*/home'))
+        self.assertEqual(len(homes), 1, homes)
+        return json.loads((homes[0] / 'Library/Application Support/Spotiglass/settings.json').read_text())
+
+    def test_the_apps_home_is_on_the_startup_disk_not_in_the_checkout(self):
+        # #1230: from a checkout on an external drive, macOS held the app's first write into the
+        # home in build/ until someone allowed access to a removable volume, for every new build.
+        self.stage_a_build()
+        self.run_script('start')
+        self.seeded_settings()
+        self.assertFalse((self.checkout / 'build/screenshot-mode/home').exists())
+        self.run_script('stop')
+        self.assertEqual(list(self.tmpdir.glob('wax-screenshot-mode-*')), [], 'stop left the home behind')
 
     def test_a_look_is_seeded_as_readable_json(self):
         # The first --look wrote `look:` without quotes, so the app found the file unreadable and
@@ -252,6 +210,60 @@ class ScreenshotMode(Scratch):
                    'echo "     1 valid identities found"')
         write_tool(self.bin, 'codesign', 'case "$*" in *-d*) echo "TeamIdentifier=TEAM123456" >&2 ;; esac; exit 0')
         write_tool(self.bin, 'open', f'touch "{self.tmp}/launched"; exit 0')
+
+    def launch_with(self, windows):
+        """`start` up to and past the launch, with a stand-in for Spotify and the app's windows.
+
+        `open` writes down each call. `windows` is what the window listing prints."""
+        self.stage_a_build()
+        mock = self.checkout / 'scripts/screenshot-mode/mock_spotify.py'
+        mock.write_text('import time\ntime.sleep(60)\n')
+        self.opens = self.tmp / 'open.log'
+        write_tool(self.bin, 'open', f'printf "%s\\n" "$*" >>"{self.opens}"')
+        # The stand-in answers once it was started; before that the port is free.
+        write_tool(self.bin, 'curl', f'[ -f "{self.checkout}/build/screenshot-mode/mock.pid" ]')
+        # Running only once it was launched: before that, `start` would stop at "already running".
+        write_tool(self.bin, 'pgrep', f'[ -f "{self.opens}" ] && echo 12345 || exit 1')
+        write_tool(self.bin, 'swift', f'printf "{windows}"')
+        self.osascripts = self.tmp / 'osascript.log'
+        write_tool(self.bin, 'osascript', f'printf "%s\\n" "$*" >>"{self.osascripts}"')
+        write_tool(self.bin, 'sleep', 'exit 0')
+        result = self.run_script('start')
+        pid = self.checkout / 'build/screenshot-mode/mock.pid'
+        if pid.exists():
+            subprocess.run(['kill', pid.read_text().strip()], capture_output=True)
+        return result, self.opens.read_text().splitlines() if self.opens.exists() else []
+
+    def test_a_launch_does_not_restore_the_windows_an_earlier_run_left(self):
+        # #1273: `stop` ends the app with a signal, and a run whose window was moved or resized
+        # leaves it saved. A launch behind another app (`open -g`) then spent its open event on
+        # restoring that window, got none back from Wax, and ran with no window at all: 0 of 33
+        # such launches showed one, against 9 of 9 with the saved state ignored.
+        result, opens = self.launch_with('7 Wax\\n')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(opens), 1, opens)
+        self.assertTrue(opens[0].endswith('--args -spotify.clientID screenshot-mode -ApplePersistenceIgnoreState YES'),
+                        opens[0])
+
+    def placed_the_window(self):
+        return self.osascripts.exists() and 'set position of window 1' in self.osascripts.read_text()
+
+    def test_a_launch_with_its_window_places_it(self):
+        result, _ = self.launch_with('7 Wax\\n')
+        self.assertTrue(self.placed_the_window(), result.stdout + result.stderr)
+
+    def test_a_launch_without_a_window_says_so_and_reopens_it_once(self):
+        # With the saved state ignored a windowless launch isn't expected any more. If one still
+        # happens, the Dock-click reopen (#1260) keeps a latency run from waiting on a window that
+        # never comes, and the line says it shouldn't have been needed.
+        result, opens = self.launch_with('')
+        self.assertIn('the app shows no window after 30 s; reopening it as a Dock click does', result.stderr)
+        self.assertIn('the app still shows no window', result.stderr)
+        self.assertEqual(len(opens), 2, opens)
+        self.assertTrue(opens[1].startswith('-a '), opens)
+        # With no window there is nothing to place, so no second, misleading Accessibility line.
+        self.assertNotIn('could not place the window', result.stderr)
+        self.assertFalse(self.placed_the_window(), 'it tried to place a window that is not there')
 
     def assert_refused_before_launch(self, result):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)

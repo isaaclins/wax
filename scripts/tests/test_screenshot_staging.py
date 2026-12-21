@@ -185,7 +185,7 @@ class StartWithAppleMusic(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp)
         self.checkout = tmp / 'checkout'
-        for script in ('scripts/screenshots.sh', 'scripts/screenshot-mode/stage-app.sh'):
+        for script in ('scripts/screenshots.sh', 'scripts/screenshot-mode/stage-app.sh', 'scripts/signing.sh'):
             (self.checkout / script).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPO / script, self.checkout / script)
         make_app(self.checkout / 'build' / 'DerivedData' / 'Build' / 'Products' / 'Debug' / 'Wax.app')

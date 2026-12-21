@@ -16,8 +16,8 @@ Please include:
 - What an attacker can do and what they need for it (another local account, a
   malicious website, a network position, a crafted file)
 - Steps to reproduce, ideally the smallest one that works
-- Whether it touches the equalizer helper or driver, the sign-in, the updater or
-  the log
+- Whether it touches the equalizer (its process tap, or the helper that removes the
+  old driver), the sign-in, the updater or the log
 
 I aim to acknowledge reports within a reasonable time and will work with you on
 a fix and coordinated disclosure when appropriate.

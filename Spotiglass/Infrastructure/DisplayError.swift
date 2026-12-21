@@ -186,6 +186,10 @@ enum ErrorReporting {
         if let action = message.action {
             line += " with \(action)"
         }
+        // A toast shows only the message, so the line names it too (#1269).
+        if !message.message.isEmpty, message.message != message.title {
+            line += " saying \(SpotiglassLog.personal(message.message))"
+        }
         if !context.isEmpty {
             line += " " + fieldsText(context)
         }

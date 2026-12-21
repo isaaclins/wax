@@ -355,7 +355,7 @@ final class LikedSongsHubTests: XCTestCase {
 
         let liking = Task { await hub.toggle(key) }
         await settle { writes.entries == ["save"] }
-        let unliking = Task { await menuWindow.unfavoriteRows([row("t1")], confirmed: true) }
+        let unliking = Task { await menuWindow.unfavoriteRows([row("t1")]) }
         await settle { hub.isLiked(key) == false }
         XCTAssertEqual(hub.isLiked(key), false, "the heart shows the menu's unlike at once")
         XCTAssertEqual(writes.entries, ["save"], "the menu's unlike waits for the heart's like")
@@ -468,7 +468,7 @@ final class LikedSongsHubTests: XCTestCase {
 
         let liking = Task { await hub.toggle(key) }
         await settle { writes.entries == ["save t1"] }
-        let unliking = Task { await window.unfavoriteRows([row("l1")], confirmed: true) }
+        let unliking = Task { await window.unfavoriteRows([row("l1")]) }
         await settle { hub.isLiked(key) == false }
         XCTAssertEqual(hub.isLiked(key), false, "the heart shows the menu's unlike at once")
         XCTAssertEqual(writes.entries, ["save t1"], "the menu's unlike waits for the heart's like")

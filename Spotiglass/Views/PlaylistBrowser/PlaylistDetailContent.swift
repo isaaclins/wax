@@ -160,19 +160,19 @@ struct PlaylistDetailContent: View {
     }
 
     /// Delete on the selected songs (#1066): the songs' menu's Remove, for the songs in list
-    /// order as the menu gets them. Albums have no Remove, so no Delete either. ⌘Delete removes
-    /// them without the question Delete asks in Liked Songs (#1092).
+    /// order as the menu gets them. Albums have no Remove, so no Delete either. ⌘Delete does the
+    /// same: neither asks (#1092, #1268).
     private func deleteSelection(in shownTracks: [TrackRowViewModel]) -> ((Set<String>, Bool) -> TrackListRowsEdit?)? {
         guard !detail.playlist.isAlbumDetail else { return nil }
         let browserViewModel = browserViewModel
         let playlistID = detail.playlist.id
-        return { ids, withoutAsking in
+        return { ids, _ in
             let rows = shownTracks.filter { ids.contains($0.id) }
             guard let removal = browserViewModel.deleteKeyRemoval(of: rows, onPage: playlistID) else { return nil }
             return TrackListRowsEdit(
                 showsAtOnce: browserViewModel.removalShowsAtOnce(removal),
                 leavingIDs: removal.rowIDs,
-                apply: { browserViewModel.start(removal, withoutAsking: withoutAsking) })
+                apply: { browserViewModel.start(removal) })
         }
     }
 
@@ -396,6 +396,15 @@ struct PlaylistDetailContent: View {
                         )
                     }
                 }
+
+                // A removal Music on this Mac still can't carry out an hour later says what stops
+                // it and what helps, under the button that shows it removed (#1284).
+                if detail.playlist.isAlbumDetail, browserViewModel.albumRemovalIsStuck(for: detail.playlist.id) {
+                    Text(SpotiglassL10n.string("browser.album.removalStuck"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             Spacer()
@@ -608,10 +617,13 @@ struct TrackOpsMenuItems: View {
     /// Starts a library continuation using the row as its seed. The browser
     /// host injects queue orchestration so this menu stays reusable.
     let onRequestLibraryContinuation: ((TrackRowViewModel) -> Void)?
-    /// Opens an artist from Go to Artist; without it the browser's ``SongNavigation`` does.
-    let openArtist: ((ArtistTapTarget) -> Void)?
-    /// Opens the album from Go to Album; without it the browser's ``SongNavigation`` does.
-    let openAlbum: ((AlbumTapTarget) -> Void)?
+    /// Opens an artist from Go to Artist, with the song it was named on; without it the
+    /// browser's ``SongNavigation`` from the environment does. Handed in, the menu takes it as
+    /// a plain value a test can see, where an offline inspection can lose an environment value.
+    let openArtist: (@MainActor (ArtistTapTarget, TrackRowViewModel) -> Void)?
+    /// Opens the album from Go to Album, with the song it was clicked on; without it the
+    /// browser's ``SongNavigation`` does.
+    let openAlbum: (@MainActor (AlbumTapTarget, TrackRowViewModel) -> Void)?
     /// On an album's own page Go to Album would lead to the page already open (#1049).
     let isOnAlbumPage: Bool
     /// Adds all playable target rows to the queue. Queue rows leave this nil
@@ -632,8 +644,8 @@ struct TrackOpsMenuItems: View {
         sourcePlaylistID: String? = nil,
         onRequestCreatePlaylist: (([TrackRowViewModel]) -> Void)? = nil,
         onRequestLibraryContinuation: ((TrackRowViewModel) -> Void)? = nil,
-        openArtist: ((ArtistTapTarget) -> Void)? = nil,
-        openAlbum: ((AlbumTapTarget) -> Void)? = nil,
+        openArtist: (@MainActor (ArtistTapTarget, TrackRowViewModel) -> Void)? = nil,
+        openAlbum: (@MainActor (AlbumTapTarget, TrackRowViewModel) -> Void)? = nil,
         isOnAlbumPage: Bool = false,
         addToQueue: ((String) async -> Void)? = nil,
         hasPlaybackDevice: Bool = false,
@@ -720,13 +732,11 @@ struct TrackOpsMenuItems: View {
     }
 
     private var goToArtist: (@MainActor (ArtistTapTarget, TrackRowViewModel) -> Void)? {
-        if let openArtist { return { target, _ in openArtist(target) } }
-        return songNavigation?.openArtist
+        openArtist ?? songNavigation?.openArtist
     }
 
     private var goToAlbum: (@MainActor (AlbumTapTarget, TrackRowViewModel) -> Void)? {
-        if let openAlbum { return { album, _ in openAlbum(album) } }
-        return songNavigation?.openAlbum
+        openAlbum ?? songNavigation?.openAlbum
     }
 
     /// The artists of the targets, each once. A song listed without its artists' IDs lists the

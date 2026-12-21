@@ -37,7 +37,7 @@
 | <img src="docs/assets/screens/palette.webp" alt="Command palette searching for night" /> | <img src="docs/assets/screens/playlist.webp" alt="The Night Drive playlist with Midnight City playing" /> |
 
 <p align="center">
-  <img src="docs/assets/screens/equalizer.webp" alt="Settings, Equalizer: output device, Electronic preset, preamp and ten bands" width="720" />
+  <img src="docs/assets/screens/equalizer.webp" alt="Settings, Equalizer: Electronic preset, preamp and ten bands" width="720" />
 </p>
 
 All screenshots are the real app, captured in [screenshot mode](docs/screenshots.md) with a sample library (no Spotify account involved).

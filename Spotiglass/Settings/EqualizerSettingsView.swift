@@ -11,7 +11,6 @@ struct EqualizerSettingsView: View {
     @State private var pendingSavePresetName: String = ""
     @State private var isPresentingSaveSheet: Bool = false
     @State private var saveSheetError: DisplayError?
-    @State private var isConfirmingDriverRemoval = false
 
     var body: some View {
         let equalizer = settingsStore.settings.equalizer
@@ -34,12 +33,9 @@ struct EqualizerSettingsView: View {
             }
 
             Section {
-                // Output routing is useful to configure before enabling the EQ,
-                // so it deliberately remains available while the editor is off.
-                forwardingTargetRow
                 presetRow
-                    .disabled(isEditorDisabled)
             }
+            .disabled(isEditorDisabled)
 
             Section(SpotiglassL10n.string("settings.eq.preamp")) {
                 preampRow
@@ -53,25 +49,15 @@ struct EqualizerSettingsView: View {
 
             Section {
                 footerActions
+            } footer: {
+                // A spacer inside the Form's document (rather than a frame on
+                // the pane) makes the trailing rows part of the scrollable range.
+                // In the footer it adds no empty row to the group box.
+                Color.clear
+                    .frame(height: SpotiglassDesign.spacingL)
+                    .accessibilityHidden(true)
             }
             .disabled(isEditorDisabled)
-
-            // Available with the equalizer on or off: removing switches it off first.
-            Section {
-                driverRemovalRow
-            } footer: {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(SpotiglassL10n.string("settings.eq.removeDriver.footer"))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    // A spacer inside the Form's document (rather than a frame on
-                    // the pane) makes the trailing rows part of the scrollable range.
-                    // In the footer it adds no empty row to the group box.
-                    Color.clear
-                        .frame(height: SpotiglassDesign.spacingL)
-                        .accessibilityHidden(true)
-                }
-            }
         }
         .formStyle(.grouped)
         .sheet(isPresented: $isPresentingSaveSheet) {
@@ -115,60 +101,54 @@ struct EqualizerSettingsView: View {
         return VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
             Toggle(SpotiglassL10n.string("settings.eq.enableToggle"), isOn: equalizerEnabledBinding)
                 .toggleStyle(.switch)
-                .disabled(engine.isRemovingDriver)
 
-            if let lastError = engine.lastError, !lastError.message.isEmpty {
-                ErrorBanner(error: lastError)
-
-                // Only the user can grant this, and only in System Settings,
-                // so the pane offers the trip there instead of naming a path.
-                if engine.requiresBackgroundApproval {
-                    Button(SpotiglassL10n.string("settings.eq.openLoginItems")) {
-                        EqualizerPrivilegedHelperClient.openBackgroundItemSettings()
-                    }
-                    .buttonStyle(.link)
-                    .font(.caption)
-                }
-            } else if equalizer.enabled, !engine.isRunning {
-                Label(SpotiglassL10n.string("settings.eq.starting"), systemImage: "hourglass")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if equalizer.enabled {
-                Label(SpotiglassL10n.string("settings.eq.live"), systemImage: "waveform")
-                    .font(.caption)
-                    .foregroundStyle(.green)
+            if equalizer.enabled {
+                statusLine
             }
         }
     }
 
-    /// Picker for the hardware device the EQ should forward processed audio to.
-    /// Refreshed on appear; the driver's background watcher (~500 ms) picks up
-    /// the new UID and atomically swaps its `AudioDeviceIOProc` so the change
-    /// is audible without toggling EQ off and on.
-    private var forwardingTargetRow: some View {
-        let equalizer = settingsStore.settings.equalizer
-        let devices = engine.availableForwardingTargets()
-        // Titled Picker rather than a hand-built HStack, so the label sits in the
-        // Form's shared leading column and the control aligns with its siblings.
-        // A saved device that is not currently connected matches no tag, and
-        // SwiftUI then draws the popup with no label at all. Offering the saved
-        // UID as an explicit entry keeps the row readable and keeps the choice,
-        // instead of silently reverting to System default (#166).
-        let unavailableSavedUID = unavailableSavedForwardingUID(equalizer: equalizer, devices: devices)
-        return Picker(
-            SpotiglassL10n.string("settings.eq.target.label"),
-            selection: forwardingTargetBinding
-        ) {
-            Text(SpotiglassL10n.string("settings.eq.target.auto")).tag(Optional<String>.none)
-            ForEach(devices, id: \.id) { device in
-                Text(device.name).tag(Optional(device.uid))
-            }
-            if let unavailableSavedUID {
-                Text(SpotiglassL10n.string("settings.eq.target.unavailable"))
-                    .tag(Optional(unavailableSavedUID))
-            }
+    /// One line under the switch for where the equalizer stands (#1223). The question itself is
+    /// macOS's; the pane only says what happens next and, after "Don't Allow", opens the page
+    /// where it can be allowed.
+    @ViewBuilder
+    private var statusLine: some View {
+        switch engine.state {
+        case .live:
+            Label(SpotiglassL10n.string("settings.eq.live"), systemImage: "waveform")
+                .font(.caption)
+                .foregroundStyle(.green)
+        case .asking:
+            Label(SpotiglassL10n.string("settings.eq.asking"), systemImage: "hourglass")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        case .needsPermission:
+            permissionLine(
+                SpotiglassL10n.string("settings.eq.needsPermission"),
+                button: SpotiglassL10n.string("settings.eq.needsPermission.continue")
+            ) { engine.askForPermission() }
+        case .denied:
+            permissionLine(
+                SpotiglassL10n.string("settings.eq.denied"),
+                button: SpotiglassL10n.string("settings.eq.openPrivacySettings")
+            ) { engine.openSystemSettings() }
+        case .failed(let error):
+            ErrorBanner(error: error)
+        case .off:
+            EmptyView()
         }
-        .help(activeForwardingDeviceName(equalizer: equalizer, devices: devices) ?? "")
+    }
+
+    private func permissionLine(_ text: String, button: String, action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(button, action: action)
+                .buttonStyle(.link)
+                .font(.caption)
+        }
     }
 
     /// A band named in full with its unit, e.g. "32 Hz" or "1 kHz", for the
@@ -214,49 +194,6 @@ struct EqualizerSettingsView: View {
             return nil
         }
         return EqualizerSettings.clampGain(value + delta)
-    }
-
-    /// The saved forwarding target when it is not among the connected devices.
-    ///
-    /// Static so the rule can be asserted without building the view.
-    static func unavailableSavedForwardingUID(
-        savedUID: String?,
-        deviceUIDs: [String]
-    ) -> String? {
-        guard let savedUID, !savedUID.isEmpty else { return nil }
-        return deviceUIDs.contains(savedUID) ? nil : savedUID
-    }
-
-    private func unavailableSavedForwardingUID(
-        equalizer: EqualizerSettings,
-        devices: [AudioDeviceEnumerator.Device]
-    ) -> String? {
-        Self.unavailableSavedForwardingUID(
-            savedUID: equalizer.forwardingTargetUID,
-            deviceUIDs: devices.map(\.uid)
-        )
-    }
-
-    private func activeForwardingDeviceName(
-        equalizer: EqualizerSettings,
-        devices: [AudioDeviceEnumerator.Device]
-    ) -> String? {
-        guard
-            let uid = equalizer.forwardingTargetUID
-                ?? engine.currentForwardingTargetUID()
-        else { return nil }
-        return devices.first { $0.uid == uid }?.name ?? uid
-    }
-
-    private var forwardingTargetBinding: Binding<String?> {
-        Binding(
-            get: { settingsStore.settings.equalizer.forwardingTargetUID },
-            set: { newValue in
-                mutateEqualizer { $0.forwardingTargetUID = newValue }
-                // nil ("Auto") leaves the file alone — next enable() will
-                // capture the current default and write a fresh fallback.
-            }
-        )
     }
 
     private var presetRow: some View {
@@ -357,41 +294,6 @@ struct EqualizerSettingsView: View {
             }
 
             Spacer()
-        }
-    }
-
-    /// "Remove Equalizer Driver…" (#606). Asks once, because Core Audio's
-    /// restart pauses every app's sound for a moment.
-    private var driverRemovalRow: some View {
-        HStack(spacing: SpotiglassDesign.spacingS) {
-            Button(SpotiglassL10n.string("settings.eq.removeDriver")) {
-                isConfirmingDriverRemoval = true
-            }
-            .disabled(engine.isRemovingDriver || !engine.isDriverPresent)
-
-            if engine.isRemovingDriver {
-                ProgressView()
-                    .controlSize(.small)
-                Text(SpotiglassL10n.string("settings.eq.removeDriver.removing"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if engine.driverWasRemoved {
-                Label(SpotiglassL10n.string("settings.eq.removeDriver.done"), systemImage: "checkmark.circle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-        }
-        .confirmationDialog(
-            SpotiglassL10n.string("settings.eq.removeDriver.confirm.title"),
-            isPresented: $isConfirmingDriverRemoval
-        ) {
-            Button(SpotiglassL10n.string("settings.eq.removeDriver.confirm.remove"), role: .destructive) {
-                engine.removeDriver(settingsStore: settingsStore)
-            }
-        } message: {
-            Text(SpotiglassL10n.string("settings.eq.removeDriver.confirm.message"))
         }
     }
 

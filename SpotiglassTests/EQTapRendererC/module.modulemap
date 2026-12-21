@@ -1,0 +1,6 @@
+// The equalizer's real-time C half (Spotiglass/Playback/EQTapRenderer.h), for the Swift tests.
+// The functions are the app's own, linked through the test host.
+module WaxEQTapRendererC {
+    header "../../Spotiglass/Playback/EQTapRenderer.h"
+    export *
+}

@@ -2,7 +2,7 @@
 
 The screenshots in the README and on the landing page are captures of the real app. They are
 taken in **screenshot mode**: the app runs against a local stand-in for Spotify that serves a
-sample library, so no Spotify account, Premium subscription, Keychain item or audio driver is
+sample library, so no Spotify account, Premium subscription, Keychain item or Mac sound is
 involved.
 
 ## What screenshot mode is
@@ -22,7 +22,7 @@ Launching the app with `SPOTIGLASS_MOCK_BASE=http://127.0.0.1:<port>` switches i
   queue (Remove and Undo work) but plays nothing. It needs no Apple Music account: its library,
   access and player never reach MusicKit, and its queue has no Autoplay (which would ask Apple's
   catalog). So the switcher lists both services and ⌃1 / ⌃2 switch between them on any Mac.
-- Sparkle does not check for updates, and the equalizer never starts the audio driver, so a seeded
+- Sparkle does not check for updates, and the equalizer never touches the Mac's sound, so a seeded
   EQ curve stays editable on screen.
 
 Without the variable none of this is active; normal builds and launches are unchanged.
@@ -61,8 +61,8 @@ another track from the library (useful for the lyrics view: View → Show Lyrics
 stand-in, in place of the Apple Music stand-in. That run uses your own Apple Music library through MusicKit and the system permission
 prompt, so it keeps the real bundle id (MusicKit issues its token for that id only); the real
 app's preferences are saved at `start` and put back at `stop`. It also needs the identity `make
-build` signs with (`LOCAL_SIGN_IDENTITY`, else Developer ID Application, else Apple Development,
-else "Spotiglass Local Dev"), unlocked: macOS keeps one Apple Music permission per bundle id, so a
+build` signs with (`scripts/signing.sh`: `LOCAL_SIGN_IDENTITY`, else Developer ID Application, else
+Apple Development, else "Spotiglass Local Dev"), unlocked: macOS keeps one Apple Music permission per bundle id, so a
 copy signed any other way under the real id would take it over from the signed app (and from `make
 test`'s test host, #520). Without it, `start --with-apple-music` stops before it builds or changes
 anything. Without the option, screenshot mode's Apple Music is the stand-in.
@@ -83,6 +83,20 @@ pointer: leave the mouse alone while it runs.
 ```sh
 scripts/screenshots.sh start
 scripts/screenshots.sh drags
+scripts/screenshots.sh stop
+```
+
+## Checking that a background launch gets its window
+
+`restore [rounds]` replays a run that ended with a signal (a crash, a force quit) after it went
+behind another app, which is when macOS saves its windows to bring back, followed by a launch that
+stays in the background, the way a login item starts. Each round prints whether that launch showed
+a window, and the check fails if one didn't. Until #1311 none did: the main window's restore gave
+back nothing. It runs only with the Spotify stand-in, and it moves the front app to Finder each round.
+
+```sh
+scripts/screenshots.sh start
+scripts/screenshots.sh restore 3
 scripts/screenshots.sh stop
 ```
 
@@ -135,8 +149,11 @@ terminal you run the script from.
 ## Where the run's data goes
 
 The script builds the Debug app, copies it to `build/screenshot-mode/Wax.app` with the
-bundle id `com.isaaclins.spotiglass.screenshots` and an ad-hoc signature, and launches it with
-`CFFIXED_USER_HOME=build/screenshot-mode/home`. Settings, caches and logs therefore land in that
-folder and preferences in their own domain, never in your real Wax data. `stop` deletes
-both. The client ID is passed as a launch argument (`-spotify.clientID screenshot-mode`) and is
-not saved.
+bundle id `com.isaaclins.spotiglass.screenshots`, signs the copy with your local signing identity
+(ad hoc only without one, so macOS remembers what you allowed it from run to run; see
+[building-and-testing.md](building-and-testing.md)), and launches it with `CFFIXED_USER_HOME` set
+to a folder of its own in `$TMPDIR` (on the startup disk, so a checkout on an external drive
+doesn't make macOS ask the app for access to a removable volume). Settings, caches and logs
+therefore land in that folder and preferences in their own domain, never in your real Wax data.
+`stop` deletes both. The client ID is passed as a launch argument
+(`-spotify.clientID screenshot-mode`) and is not saved.

@@ -11,6 +11,7 @@ enum PlaylistMutationOperation: Equatable {
     case removeFromPlaylist
     case deletePlaylist
     case saveAlbum
+    case removeAlbum
     case reorderPlaylist
 }
 
@@ -1022,16 +1023,12 @@ extension PlaylistBrowserViewModel {
         }
     }
 
-    /// `confirmed` is false from the menu; a provider whose removal also empties playlists
-    /// (`MusicLibraryEdits.confirmLibraryRemoval`) then asks first and calls back with true.
-    func unfavoriteRows(_ rows: [TrackRowViewModel], confirmed: Bool = false) async {
+    /// An unlike only takes the songs out of Liked Songs, in both services, so it never asks
+    /// (#1268): in Apple Music it clears the love and the songs stay in the library.
+    func unfavoriteRows(_ rows: [TrackRowViewModel]) async {
         let ids = catalogTrackIDs(for: rows)
         guard !ids.isEmpty else {
             trackMutationToast = .done(LocalizedText(SpotiglassL10n.string("playlist.mutation.noEligibleTracks")))
-            return
-        }
-        if !confirmed, supportedLibraryEdits.contains(.confirmLibraryRemoval) {
-            pendingLibraryRemoval = .songs(rows)
             return
         }
         // Still selected while the last removal of these songs waits for the service: Delete or
@@ -1039,9 +1036,9 @@ extension PlaylistBrowserViewModel {
         guard let inFlight = startSongRemoval(ids.map { "liked/\($0)" }) else { return }
         defer { songRemovalsInFlight.subtract(inFlight) }
         guard await ensureEditAllowed(.removeFromLikedSongs) else { return }
-        let marks = markOpenAlbumRows(Set(ids), inLibrary: false)
+        // The songs stay in the library, so the album page keeps their marks.
         do {
-            try await editLikedSongsInOrder(ids, isSaved: false, marks: marks) { [api] in
+            try await editLikedSongsInOrder(ids, isSaved: false, marks: nil) { [api] in
                 try await api.removeSavedTracks(ids: ids)
             }
             // Albums whose songs these are may have changed too (Apple Music); they load again.
@@ -1162,35 +1159,45 @@ extension PlaylistBrowserViewModel {
             setSavedTrackStateFromEdit(id, isSaved)
         }
         // A heart click or an earlier menu edit of these songs that came back while this one
-        // waited may have moved the album page's checks since this edit moved them.
-        markOpenAlbumRows(Set(ids), inLibrary: isSaved)
+        // waited may have moved the album page's checks since this edit moved them. Only a like
+        // moves them: an unlike leaves the songs in the library (#1268).
+        if isSaved {
+            markOpenAlbumRows(Set(ids), inLibrary: true)
+        }
         shareLikedSongsEdit(ids: ids, isSaved: isSaved)
     }
 
-    /// The songs sent before the failure changed, the rest are asked again. Batches go in the
-    /// order of `ids` with repeats left out, so the first `completed` of those are the ones that
-    /// changed. The album page's marks, moved before the request, go back on the rest.
+    /// The songs that changed keep their new state, the rest are asked again. Unless the error
+    /// names the ones that didn't change (`unchangedIDs`), batches went in the order of `ids` with
+    /// repeats left out, so the first `completed` of those are the ones that changed. The album
+    /// page's marks, moved before the request, go back on the rest.
     private func recordPartialLikedSongsEdit(
         _ partial: MusicLibraryPartialEditError, ids: [String], isSaved: Bool, marks: OpenAlbumMarks?
     ) {
         var seen: Set<String> = []
         let unique = ids.filter { seen.insert($0).inserted }
+        let changed =
+            partial.unchangedIDs.map { unchanged in unique.filter { !unchanged.contains($0) } }
+            ?? Array(unique.prefix(partial.completed))
+        let changedSet = Set(changed)
+        let unchanged = unique.filter { !changedSet.contains($0) }
         dropSavedTrackStatesTheProviderNowAnswers()
-        for id in unique.prefix(partial.completed) {
+        for id in changed {
             setSavedTrackStateFromEdit(id, isSaved)
         }
-        undoOpenAlbumMarks(marks, kept: Set(unique.prefix(partial.completed)))
-        if partial.completed > 0 {
-            markOpenAlbumRows(Set(unique.prefix(partial.completed)), inLibrary: isSaved)
+        undoOpenAlbumMarks(marks, kept: changedSet)
+        // An unlike leaves the songs in the library (#1268), so only a like checks them.
+        if isSaved, !changed.isEmpty {
+            markOpenAlbumRows(changedSet, inLibrary: true)
         }
-        for id in unique.dropFirst(partial.completed) {
+        for id in unchanged {
             setSavedTrackStateFromEdit(id, nil)
         }
-        if partial.completed > 0 {
-            shareLikedSongsEdit(ids: Array(unique.prefix(partial.completed)), isSaved: isSaved)
+        if !changed.isEmpty {
+            shareLikedSongsEdit(ids: changed, isSaved: isSaved)
         }
-        if unique.count > partial.completed {
-            shareLikedSongsEdit(ids: Array(unique.dropFirst(partial.completed)), isSaved: nil)
+        if !unchanged.isEmpty {
+            shareLikedSongsEdit(ids: unchanged, isSaved: nil)
         }
     }
 
@@ -1380,7 +1387,7 @@ extension PlaylistBrowserViewModel {
                 case .addToLikedSongs, .removeFromLikedSongs:
                     return SpotiglassL10n.string("playlist.mutation.likedSongsRequiresReconnect")
                 case .addToPlaylist, .moveBetweenPlaylists, .createPlaylist, .renamePlaylist,
-                    .removeFromPlaylist, .deletePlaylist, .saveAlbum, .reorderPlaylist:
+                    .removeFromPlaylist, .deletePlaylist, .saveAlbum, .removeAlbum, .reorderPlaylist:
                     return SpotiglassL10n.string("playlist.mutation.playlistRequiresReconnect")
                 case .generic:
                     break

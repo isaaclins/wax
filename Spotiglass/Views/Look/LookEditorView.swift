@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 // MARK: - Opening and closing
@@ -55,26 +56,70 @@ struct LookEditorLayer: View {
     @EnvironmentObject private var settingsStore: SpotiglassSettingsStore
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Built the first time it opens, then kept (#1289): building the panel, its field, the
+    /// ready-made looks and the sliders, was about 30 ms of work before the first frame of every
+    /// opening on a busy Mac. Closed, it only fades and shrinks away, as the lyrics do (#674), and
+    /// takes no clicks, keys or VoiceOver.
+    @State private var isBuilt = false
+    /// Whether the panel's controls take the keyboard. Turning them on or off runs every control
+    /// in the panel again, so it happens outside the frames that open and close it: right after
+    /// the first one when it opens, once it has faded out when it closes (as the lyrics start
+    /// following the song after their first frame, #870). Clicks follow `isOpen` at once.
+    @State private var takesInput = false
+
+    /// Longer than the panel's spring takes to fade it out.
+    private static let fadeOutSeconds = 0.4
 
     var body: some View {
+        let isOpen = presentation.isOpen
         ZStack(alignment: .topLeading) {
             Color.clear.allowsHitTesting(false)
-            if presentation.isOpen {
-                LookEditorPanel(settingsStore: settingsStore, close: { presentation.close() })
-                    // In a short window the field gives up height, so the sliders under it stay in
-                    // view above the player bar instead of running under it.
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.leading, SpotiglassDesign.spacingS)
-                    .padding(.vertical, SpotiglassDesign.spacingS)
-                    .padding(.bottom, playerBarInset)
-                    .transition(
-                        reduceMotion
-                            ? .opacity
-                            : .scale(scale: 0.9, anchor: .topLeading).combined(with: .opacity))
+            if isBuilt || isOpen {
+                LookEditorPanel(
+                    settingsStore: settingsStore, close: { presentation.close() },
+                    isShown: { [presentation] in presentation.isOpen },
+                    shownChanges: presentation.$isOpen.dropFirst().eraseToAnyPublisher()
+                )
+                // This layer runs on every write to the settings; the panel follows what it shows of
+                // them itself, so a closed one isn't run again for another setting (#1289).
+                .equatable()
+                // In a short window the field gives up height, so the sliders under it stay in
+                // view above the player bar instead of running under it.
+                .frame(maxHeight: .infinity, alignment: .top)
+                .fixedSize(horizontal: true, vertical: false)
+                .scaleEffect(isOpen || reduceMotion ? 1 : 0.9, anchor: .topLeading)
+                .opacity(isOpen ? 1 : 0)
+                .allowsHitTesting(isOpen)
+                .accessibilityHidden(!isOpen)
+                // Out of the keyboard's way too: Tab never lands on a handle nobody sees.
+                .disabled(!takesInput)
+                .padding(.leading, SpotiglassDesign.spacingS)
+                .padding(.vertical, SpotiglassDesign.spacingS)
+                .padding(.bottom, playerBarInset)
+                // The first opening, which builds it.
+                .transition(
+                    reduceMotion
+                        ? .opacity
+                        : .scale(scale: 0.9, anchor: .topLeading).combined(with: .opacity)
+                )
+                .onAppear { isBuilt = true }
             }
         }
-        .animation(reduceMotion ? .easeOut(duration: 0.12) : LookEditorMotion.panel, value: presentation.isOpen)
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : LookEditorMotion.panel, value: isOpen)
+        .onChange(of: isOpen) { _, open in
+            if open {
+                MainRunLoop.afterThisFrame { if presentation.isOpen { takesInput = true } }
+            } else {
+                // A drag still under the hand when it closes (Esc, the menu, the palette) is kept,
+                // as letting go would have, before the panel is reopened or its window goes.
+                LookDrag.shared.end(in: settingsStore)
+                Task { @MainActor in
+                    // try?: it only throws when cancelled, because the layer left the window.
+                    try? await Task.sleep(for: .seconds(Self.fadeOutSeconds))
+                    if !presentation.isOpen { takesInput = false }
+                }
+            }
+        }
     }
 }
 
@@ -115,11 +160,27 @@ enum LookEditorMotion {
 /// Edit Look…: the field of dots with Automatic, Light and Dark over its top, the ready-made looks
 /// under it, then the transparency's wave and the grain. Everything changes the whole app at once:
 /// a drag only stages the setting in memory and writes the file when it ends.
-struct LookEditorPanel: View {
-    @ObservedObject var settingsStore: SpotiglassSettingsStore
+struct LookEditorPanel: View, Equatable {
+    /// Not observed (#1289): the panel stays built while closed, and a write to any other setting
+    /// (each step of an equalizer slider) ran it again. It follows only the appearance.
+    let settingsStore: SpotiglassSettingsStore
     let close: () -> Void
     /// The windows' look while a drag moves it; the app's one, a test's own.
     @ObservedObject var drag = LookDrag.shared
+    /// Whether the panel is open now, read when a control acts. Closed, it stays built and its
+    /// controls keep the keyboard until it has faded out (``LookEditorLayer``); a key, a VoiceOver
+    /// adjustment or a drag still held after Esc changes nothing then.
+    var isShown: () -> Bool = { true }
+    /// Each opening and closing, as it happens. The controls keep the keyboard until the closed
+    /// panel has faded out, so they let go of its focus here, at once; and a panel reopened before
+    /// that starts fresh too.
+    var shownChanges: AnyPublisher<Bool, Never> = Empty().eraseToAnyPublisher()
+
+    /// The same panel for the same settings: its closures act on the layer's presentation, which
+    /// stays the same for the life of the window.
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.settingsStore === rhs.settingsStore
+    }
 
     static let width: CGFloat = 288
     static let inner: CGFloat = width - 2 * SpotiglassDesign.spacingS
@@ -128,28 +189,58 @@ struct LookEditorPanel: View {
     @State private var chosen: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var stored: AppLook? { settingsStore.settings.appearance.look }
     /// What the controls show: the look under the hand, your look, or the Wax look's peach to
     /// start from.
     private var look: AppLook { drag.effective(in: settingsStore) ?? .waxStart }
 
     var body: some View {
-        VStack(spacing: SpotiglassDesign.spacingS) {
+        PlaybackValueReader(
+            value: { [settingsStore] in settingsStore.settings.appearance },
+            changes: settingsStore.$settings.map(\.appearance).eraseToAnyPublisher(),
+            content: panel
+        )
+        .padding(SpotiglassDesign.spacingS)
+        .frame(width: Self.width)
+        .background { LookPanelBackground() }
+        .onExitCommand(perform: close)
+        // Closed (and kept built, ``LookEditorLayer``): opened again, it starts as a fresh panel
+        // would.
+        .onReceive(shownChanges) { open in
+            if !open { chosen = nil }
+        }
+        // Closed in the middle of a drag (Esc, the menu, the palette): the look under the hand is
+        // kept, as letting go would have.
+        .onDisappear(perform: persist)
+        #if DEBUG
+            // Counted per settings store: windows other tests left open have their own.
+            .onAppear { ViewBodyTally.record("LookEditorPanel.built:\(ObjectIdentifier(settingsStore).hashValue)") }
+        #endif
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(SpotiglassL10n.string("look.panel.label"))
+    }
+
+    private func panel(_ appearance: AppearanceSettings) -> some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("LookEditorPanel.body:\(ObjectIdentifier(settingsStore).hashValue)")
+        #endif
+        return VStack(spacing: SpotiglassDesign.spacingS) {
             LookColorField(
                 colors: look.colors,
                 chosen: $chosen,
                 move: { index, color in stage { $0 = Self.moving($0, color: index, to: color) } },
                 ended: persist,
                 add: addColor,
-                remove: removeColor
+                remove: removeColor,
+                shownChanges: shownChanges
             )
             .frame(minHeight: LookMetrics.fieldMinHeight, maxHeight: LookMetrics.fieldHeight)
             .layoutPriority(-1)
             .overlay(alignment: .top) {
-                LookModeSwitch(settingsStore: settingsStore).padding(.top, SpotiglassDesign.spacingXXS)
+                LookModeSwitch(colorScheme: appearance.colorScheme, choose: choose)
+                    .padding(.top, SpotiglassDesign.spacingXXS)
             }
             .overlay(alignment: .topTrailing) {
-                LookCornerButtons(canReset: stored != nil, reset: reset, close: close)
+                LookCornerButtons(canReset: appearance.look != nil, reset: reset, close: close)
                     .padding(SpotiglassDesign.spacingXXS)
             }
 
@@ -160,23 +251,16 @@ struct LookEditorPanel: View {
                     kind: .transparency,
                     value: look.transparency,
                     change: { value in stage { $0.transparency = value } },
-                    ended: persist)
+                    ended: persist,
+                    shownChanges: shownChanges)
                 LookSlider(
                     kind: .grain,
                     value: look.grain,
                     change: { value in stage { $0.grain = value } },
-                    ended: persist)
+                    ended: persist,
+                    shownChanges: shownChanges)
             }
         }
-        .padding(SpotiglassDesign.spacingS)
-        .frame(width: Self.width)
-        .background { LookPanelBackground() }
-        .onExitCommand(perform: close)
-        // Closed in the middle of a drag (Esc, the menu, the palette): the look under the hand is
-        // kept, as letting go would have.
-        .onDisappear(perform: persist)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(SpotiglassL10n.string("look.panel.label"))
     }
 
     // MARK: Changing the look
@@ -193,6 +277,7 @@ struct LookEditorPanel: View {
     /// A change made while dragging: only the windows' look follows it, so every frame can keep up
     /// with the hand (``LookDrag``).
     func stage(_ change: (inout AppLook) -> Void) {
+        guard isShown() else { return }
         var next = look
         change(&next)
         drag.move(to: next)
@@ -200,6 +285,7 @@ struct LookEditorPanel: View {
 
     /// A change made by a click: written at once.
     private func commit(animated: Bool = false, _ change: (inout AppLook) -> Void) {
+        guard isShown() else { return }
         var next = look
         change(&next)
         if animated {
@@ -209,6 +295,11 @@ struct LookEditorPanel: View {
         } else {
             drag.commit(next, in: settingsStore)
         }
+    }
+
+    func choose(_ scheme: AppearanceColorScheme) {
+        guard isShown() else { return }
+        settingsStore.update { $0.appearance.colorScheme = scheme }
     }
 
     /// The end of a drag: the look goes into the settings and the file.
@@ -224,6 +315,7 @@ struct LookEditorPanel: View {
     }
 
     func reset() {
+        guard isShown() else { return }
         chosen = nil
         withAnimation(LookEditorMotion.respecting(reduceMotion, LookEditorMotion.settle)) {
             drag.commit(nil, in: settingsStore)
@@ -233,7 +325,7 @@ struct LookEditorPanel: View {
     /// A color more: it comes out a third of the way round the wheel from the main one (the
     /// second opposite it while there are two), as color harmonies go.
     func addColor() {
-        guard look.colors.count < AppLook.maxColors else { return }
+        guard isShown(), look.colors.count < AppLook.maxColors else { return }
         commit(animated: true) { next in
             let main = next.main
             if next.colors.count == 1 {
@@ -247,7 +339,7 @@ struct LookEditorPanel: View {
 
     /// A color fewer: the one last touched, or the last. The main color always stays.
     func removeColor() {
-        guard look.colors.count > 1 else { return }
+        guard isShown(), look.colors.count > 1 else { return }
         let index = chosen.flatMap { $0 > 0 && $0 < look.colors.count ? $0 : nil } ?? look.colors.count - 1
         chosen = nil
         commit(animated: true) { next in next.colors.remove(at: index) }
@@ -285,14 +377,15 @@ private struct LookPanelBackground: View {
 
 /// Over the top of the field: the app's own Appearance setting, the same one Settings shows.
 private struct LookModeSwitch: View {
-    @ObservedObject var settingsStore: SpotiglassSettingsStore
+    let colorScheme: AppearanceColorScheme
+    let choose: (AppearanceColorScheme) -> Void
 
     var body: some View {
         HStack(spacing: SpotiglassDesign.spacingHalf) {
             ForEach(AppearanceColorScheme.allCases, id: \.self) { scheme in
-                let isOn = settingsStore.settings.appearance.colorScheme == scheme
+                let isOn = colorScheme == scheme
                 Button {
-                    settingsStore.update { $0.appearance.colorScheme = scheme }
+                    choose(scheme)
                 } label: {
                     Label(scheme.displayName, systemImage: Self.symbol(scheme))
                         .font(.system(size: 12, weight: .semibold))
@@ -357,6 +450,8 @@ struct LookColorField: View {
     let ended: () -> Void
     let add: () -> Void
     let remove: () -> Void
+    /// The panel's openings and closings (``LookEditorPanel/shownChanges``).
+    var shownChanges: AnyPublisher<Bool, Never> = Empty().eraseToAnyPublisher()
 
     @State private var grabbed: Int?
     /// True only while a drag on the field is live: it goes back by itself when the system cuts a
@@ -365,6 +460,8 @@ struct LookColorField: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The handle the keyboard moves: Tab goes from one handle to the next, the main one first.
     @FocusState private var focused: Int?
+    /// False while the panel is closed and kept built (``LookEditorLayer``).
+    @Environment(\.isEnabled) private var isEnabled
 
     static let mainDot: CGFloat = 34
     static let otherDot: CGFloat = 22
@@ -440,7 +537,26 @@ struct LookColorField: View {
         .onAppear {
             // Opened from the keyboard with Full Keyboard Access on: the main handle takes focus,
             // so the arrow keys work at once without tabbing through the window first.
-            if NSApp.isFullKeyboardAccessEnabled { focused = 0 }
+            if isEnabled, NSApp.isFullKeyboardAccessEnabled { focused = 0 }
+        }
+        // The panel stays built while closed (#1289): each opening does what the first one does,
+        // and a closing lets go of the keyboard at once, though the handles take keys until the
+        // panel has faded out.
+        .onReceive(shownChanges) { open in
+            if !open {
+                focused = nil
+                grabbed = nil
+            } else if isEnabled, NSApp.isFullKeyboardAccessEnabled {
+                focused = 0
+            }
+        }
+        .onChange(of: isEnabled) { _, open in
+            if !open {
+                focused = nil
+                grabbed = nil
+            } else if NSApp.isFullKeyboardAccessEnabled {
+                focused = 0
+            }
         }
     }
 
@@ -712,6 +828,8 @@ struct LookSlider: View {
     let value: Double
     let change: (Double) -> Void
     let ended: () -> Void
+    /// The panel's openings and closings (``LookEditorPanel/shownChanges``).
+    var shownChanges: AnyPublisher<Bool, Never> = Empty().eraseToAnyPublisher()
 
     /// True only while the pill is held: it goes back by itself when the system cuts the drag off
     /// without ending it, so the value label doesn't stay up.
@@ -783,6 +901,10 @@ struct LookSlider: View {
         .focusable()
         .focused($isFocused)
         .focusEffectDisabled()
+        // Closed: the keyboard leaves it at once (#1289).
+        .onReceive(shownChanges) { open in
+            if !open { isFocused = false }
+        }
         .onMoveCommand { direction in
             switch direction {
             case .left, .down: change(max(0, value - 0.05))
