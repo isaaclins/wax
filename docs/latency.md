@@ -677,7 +677,7 @@ the ranges with and without it overlap, or the look's are lower (`playback.toggl
 some runs either way, and so did `popOut.toggle.click` (checked 49-52 and 43-62); `lyrics.toggle`
 went over in one run with the look (52), `look.open` in one with it (50.2) and `palette.type` in
 one without (50.4). In #1271 ⌥⌘P after a click, `look.open` and `palette.type` stayed within
-50 ms in six more runs each, two of them with the look above saved (⌥⌘P checked 45.5 and 49.0),
+50 ms in eight more runs each, two of them with the look above saved (⌥⌘P checked 45.5 and 49.0),
 at a load of 3-28. The pop-out's Play/Pause and ⌥⌘L still went over in some. The Mac was never
 quiet in #1271, and with checked times of 40-49 the other three have little room left on a busy
 one, so all five are listed under `known` with #1289, which cuts their work.
