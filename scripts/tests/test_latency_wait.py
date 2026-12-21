@@ -1,5 +1,6 @@
 """scripts/latency-wait.sh: how long scripts/latency-test.sh waits for the probe's report (#680)."""
 import os
+import signal
 import shutil
 import subprocess
 import tempfile
@@ -30,10 +31,16 @@ class LatencyWaitTests(unittest.TestCase):
             [str(SCRIPT), str(self.report), str(self.app.pid)], env=env, capture_output=True, text=True, timeout=60
         )
 
+    def write_progress(self, text):
+        # Whole, as the app writes it (atomically): the wait never reads half a file.
+        part = self.progress.with_name(self.progress.name + ".part")
+        part.write_text(text)
+        os.replace(part, self.progress)
+
     def run_steps(self, steps, seconds_each, then_report=True):
         def app():
             for step in steps:
-                self.progress.write_text(step)
+                self.write_progress(step)
                 time.sleep(seconds_each)
             if then_report:
                 self.report.write_text("{}")
@@ -107,6 +114,78 @@ class LatencyWaitTests(unittest.TestCase):
         thread.join()
         self.assertEqual(result.returncode, 1)
         self.assertIn("the launch (waiting for: window) took over 2 s", result.stderr)
+
+    def test_steps_that_keep_starting_while_no_try_gets_through_fail_at_the_step_limit(self):
+        # #1305: the app stopped pressing anything at 07:48, yet steps kept starting, each under the
+        # 300 s step limit, and the wait sat silent until the whole test run was killed at 40
+        # minutes. Here a new step starts every 0.5 s for 60 s while the tries through stay at 40:
+        # the wait has to stop it on its own while steps still come, not after the last one. Steps
+        # far inside the 3 s limit keep a slow turn of the wait from ending it on the step limit.
+        problem = "list.scroll: couldn't get ready (key window main, player not playing)"
+        steps = [f"step.{n}\ntries through: 40\nlast problem: {problem}" for n in range(120)]
+        steps.append("step.last\ntries through: 40")
+        stop = threading.Event()
+
+        def app():
+            for step in steps:
+                if stop.is_set():
+                    return
+                self.write_progress(step)
+                time.sleep(0.5)
+
+        thread = threading.Thread(target=app)
+        thread.start()
+        result = self.wait(limit=3)
+        stop.set()
+        thread.join()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertRegex(result.stderr, r"no try got through in 3 s, now on step\.[0-9]+")
+        self.assertIn("last problem: " + problem, result.stderr)
+
+    def test_steps_whose_tries_keep_getting_through_run_past_the_limit(self):
+        steps = [f"step.{n}\ntries through: {n * 8}" for n in range(6)]
+        thread = self.run_steps(steps, 1.5)
+        result = self.wait(limit=3)
+        thread.join()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_slow_machine_does_not_stretch_the_limit(self):
+        # Counting turns of the loop as seconds, a turn that takes 5 s made a 5 s limit 25 s.
+        tools = Path(self.dir.name) / "bin"
+        tools.mkdir()
+        (tools / "sleep").write_text("#!/bin/sh\nexec /bin/sleep 5\n")
+        (tools / "sleep").chmod(0o755)
+        # Where the main thread is takes `sample` a second at rest and far longer on a loaded Mac:
+        # only the wait's own clock is timed here.
+        (tools / "sample").write_text("#!/bin/sh\nexit 0\n")
+        (tools / "sample").chmod(0o755)
+        self.progress.write_text("menu.song\ntries through: 3")
+        env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}", LATENCY_STEP_LIMIT="5")
+        started = time.monotonic()
+        result = subprocess.run(
+            [str(SCRIPT), str(self.report), str(self.app.pid)], env=env, capture_output=True, text=True, timeout=60
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("menu.song took over 5 s", result.stderr)
+        self.assertLess(time.monotonic() - started, 18)
+
+    def test_stopped_from_outside_it_says_where_the_run_was(self):
+        # The test run's own time limit ended it with nothing after "measuring".
+        self.progress.write_text("page.sidebarClick\ntries through: 12\nlast problem: page.sidebarClick: not shown after 3 s")
+        env = dict(os.environ, LATENCY_STEP_LIMIT="60")
+        wait = subprocess.Popen(
+            [str(SCRIPT), str(self.report), str(self.app.pid)], env=env, stderr=subprocess.PIPE, text=True
+        )
+        # Its loop has begun (the trap is set before it) once it sleeps between looks.
+        deadline = time.monotonic() + 30
+        while subprocess.run(["pgrep", "-P", str(wait.pid), "sleep"], capture_output=True).returncode != 0:
+            self.assertLess(time.monotonic(), deadline, "the wait never reached its loop")
+            time.sleep(0.05)
+        wait.send_signal(signal.SIGTERM)
+        _, stderr = wait.communicate(timeout=10)
+        self.assertNotEqual(wait.returncode, 0)
+        self.assertRegex(stderr, r"stopped from outside during page\.sidebarClick \([0-9]+ s on it, [0-9]+ s since a try")
+        self.assertIn("last problem: page.sidebarClick: not shown after 3 s", stderr)
 
 
 if __name__ == "__main__":

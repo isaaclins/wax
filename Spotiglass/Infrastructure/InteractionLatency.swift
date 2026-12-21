@@ -46,6 +46,19 @@ enum InteractionLatency {
         return measured.filter { $0.setupProblem != nil || $0.timedOut > 0 }
     }
 
+    /// What the probe writes to the progress file `scripts/latency-wait.sh` reads, once a step
+    /// runs: the step on the first line, how many tries of the run got through (their result
+    /// showed), and what last kept a try from getting through, on one line. The wait stops a run
+    /// whose tries stop getting through, however many steps still start: steps of 8 tries that
+    /// each fail just under the step limit ran on silently for half an hour (#1305).
+    static func progressText(step: String, triesThrough: Int, lastProblem: String?) -> String {
+        var lines = [step, "tries through: \(triesThrough)"]
+        if let lastProblem {
+            lines.append("last problem: " + lastProblem.split(whereSeparator: \.isNewline).joined(separator: " "))
+        }
+        return lines.joined(separator: "\n")
+    }
+
     /// What the probe waits for before its first interaction: the main window, the sample library
     /// and the player (#1230). A launch that never got there said only "never became ready"; this
     /// names what was missing, in the progress file while it waits and in the report after.

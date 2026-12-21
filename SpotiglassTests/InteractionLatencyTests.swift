@@ -210,6 +210,23 @@ final class InteractionLatencyTests: XCTestCase {
             "the launch never got ready, waiting for the player (connecting) (window key: yes, app active: yes)")
     }
 
+    /// `scripts/latency-wait.sh` reads the step from the first line, the tries through from
+    /// "tries through: ", and the last problem from one line (#1305).
+    func testTheProgressFileGivesTheWaitTheStepTheTriesThroughAndTheLastProblemOnItsOwnLines() {
+        XCTAssertEqual(
+            InteractionLatency.progressText(step: "list.scroll", triesThrough: 0, lastProblem: nil),
+            "list.scroll\ntries through: 0")
+        let text = InteractionLatency.progressText(
+            step: "list.scroll", triesThrough: 412,
+            lastProblem: "list.scroll: couldn't get ready (page playlist(\"a\nb\"),\r\nplayer not playing)")
+        XCTAssertEqual(
+            text.components(separatedBy: "\n"),
+            [
+                "list.scroll", "tries through: 412",
+                "last problem: list.scroll: couldn't get ready (page playlist(\"a b\"), player not playing)",
+            ])
+    }
+
     func testMedianOfAnEvenCount() {
         XCTAssertEqual(Measurement(id: "a", title: "a", milliseconds: [10, 40, 20, 30], timedOut: 0).median, 25)
     }

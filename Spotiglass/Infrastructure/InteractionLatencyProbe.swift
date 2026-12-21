@@ -85,6 +85,11 @@ final class InteractionLatencyProbe {
 
     /// Takes the launch's times (#1236) while they count.
     private var launchObserver: InteractionLatency.LaunchObserver?
+    /// Tries in this run whose result showed, and what last kept a try from getting through: both
+    /// go into the progress file, so `scripts/latency-wait.sh` stops a run whose steps keep
+    /// starting while none of their tries gets through, and says why (#1305).
+    private var triesThrough = 0
+    private var lastProblem: String?
 
     private init(
         reportURL: URL,
@@ -1422,7 +1427,6 @@ final class InteractionLatencyProbe {
             for step in Self.steps where step.available(self) {
                 let inRun = InteractionLatency.stepInRun(step.id, once: step.once, only: only)
                 guard inRun != .skipped else { continue }
-                reportProgress(step.id)
                 measurements += InteractionLatency.reported(
                     await measure(step, frameMilliseconds: frame), inRun)
             }
@@ -1471,6 +1475,17 @@ final class InteractionLatencyProbe {
     private func reportProgress(_ stepID: String) {
         let url = reportURL.appendingPathExtension("progress")
         try? Data(stepID.utf8).write(to: url, options: .atomic)  // try?: only the script's wait reads it
+    }
+
+    /// The step, with how many tries got through so far and what last went wrong (#1305).
+    private func reportStep(_ stepID: String) {
+        reportProgress(
+            InteractionLatency.progressText(step: stepID, triesThrough: triesThrough, lastProblem: lastProblem))
+    }
+
+    /// What kept a try from getting through, for the progress file.
+    private func noteProblem(_ problem: String, of stepID: String) {
+        lastProblem = "\(stepID): \(problem)"
     }
 
     /// What the app shows now, for a try that went wrong.
@@ -1556,17 +1571,22 @@ final class InteractionLatencyProbe {
                     + "(\(stateDescription))"
                 break
             }
+            // Before the pause ahead of the input, so the write never lands in a timed frame.
+            reportStep(step.id)
             try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
             await resetBetweenSteps(keepPalette: step.id == "palette.type" || step.id == "palette.close")
             guard NSApp.keyWindow != nil else {
                 redone += 1
+                noteProblem("no key window (\(stateDescription))", of: step.id)
                 continue
             }
             guard await step.prepare(self) else {
                 if NSApp.keyWindow == nil {
                     redone += 1
+                    noteProblem("no key window (\(stateDescription))", of: step.id)
                 } else {
                     problems.append("couldn't get ready (\(stateDescription))")
+                    noteProblem(problems[problems.count - 1], of: step.id)
                 }
                 continue
             }
@@ -1575,6 +1595,7 @@ final class InteractionLatencyProbe {
             menuOpenedAt = nil
             guard let shown = step.start(self), let started = inputSentAt else {
                 problems.append("nothing to press (\(stateDescription))")
+                noteProblem(problems[problems.count - 1], of: step.id)
                 continue
             }
             let followUp = step.followUp?(self)
@@ -1582,6 +1603,7 @@ final class InteractionLatencyProbe {
                 // A menu reaches the screen in its own loop, so its try ends where it opened.
                 let end = menuOpenedAt.map { min($0, committed) } ?? committed
                 times.append((end - started) * 1000 + frameMilliseconds)
+                triesThrough += 1
                 if let followUp {
                     // The frames that start while the animation runs, up to the first one after it,
                     // however long the last of them stalls.
@@ -1598,8 +1620,10 @@ final class InteractionLatencyProbe {
                 }
             } else if NSApp.keyWindow == nil {
                 redone += 1
+                noteProblem("no key window (\(stateDescription))", of: step.id)
             } else {
                 problems.append("not shown after \(Int(Self.timeoutSeconds)) s (\(stateDescription))")
+                noteProblem(problems[problems.count - 1], of: step.id)
             }
             await step.finish(self)
         }
