@@ -109,6 +109,11 @@ class MacGateTests(unittest.TestCase):
         failed, fixed = verdict("mac", m("palette.open", [30, 31, 29, 32, 30, 31, 30, 33]))
         self.assertEqual((failed, fixed), ([], ["palette.open (#671)"]))
 
+    def test_one_listed_for_a_busy_mac_is_not_called_fixed_by_a_quick_run(self):
+        # ⌥⌘P after a click was listed at 49 ms while within 50 (#1271): a run at 36-40 is how it
+        # looks on a quiet Mac, not its fix, so the gate doesn't tell the reader to drop it.
+        self.assertEqual(verdict("mac", m("menu.pinAfterClick", [36, 37, 38, 36, 40, 37, 36, 38])), ([], []))
+
     def test_the_median_matches_the_apps_report_for_an_even_count(self):
         self.assertEqual(latency_gate.median([10, 40, 20, 30]), 25)
 

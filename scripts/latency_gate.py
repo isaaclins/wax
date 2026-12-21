@@ -107,8 +107,10 @@ def judge(report, baseline, mode):
             if bad:
                 over = f", over {ceiling:.0f}" if entry.get("failsAboveMs") else ""
                 failed.append(m["id"] + (f" (listed at {was:.0f} ms{over} for #{issue})" if issue else own_budget))
-            # The same room under a follow-up frame's own budget: 40 of 50 ms, 13.3 of 16.7.
-            if issue and chk is not None and chk <= FIXED_BELOW * budget / BUDGET:
+            # The same room under a follow-up frame's own budget: 40 of 50 ms, 13.3 of 16.7. One
+            # listed for a busy Mac was within 50 ms when listed, so a quick run at 40 says
+            # nothing about its fix (#1271): it leaves the list when #1289 cuts its work.
+            if issue and not entry.get("failsAboveMs") and chk is not None and chk <= FIXED_BELOW * budget / BUDGET:
                 fixed.append(f"{m['id']} (#{issue})")
         problems = sorted(set(m.get("problems", [])))
         never = f"  ({m['timedOut']} never showed: {'; '.join(problems)})" if m["timedOut"] else ""

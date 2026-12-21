@@ -124,7 +124,8 @@ close that a busy Mac takes them over (#1271), are listed under `known` in
 each one and its time when it was listed. They're reported but don't fail the run, unless one gets
 more than twice as slow as that time or stops showing. One listed while still within 50 ms has a
 ceiling of its own instead (`failsAboveMs`, 65 ms for the three from #1271): twice 49 ms would let
-a real slowdown through. Anything else over 50 ms fails it. When a fix lands, its entry goes.
+a real slowdown through, and a quick run under 40 ms doesn't call it fixed: it was within 50 when
+listed. Anything else over 50 ms fails it. When a fix lands, its entry goes.
 
 ## Long lists
 
