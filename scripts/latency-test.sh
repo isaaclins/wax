@@ -37,6 +37,23 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+# A screenshot session already open in this checkout is someone else's: refuse before the cleanup
+# below could stop it (#1274). A mock.pid whose process is gone is a leftover, not a session.
+if { [ -f build/screenshot-mode/mock.pid ] && kill -0 "$(cat build/screenshot-mode/mock.pid)" 2>/dev/null; } \
+    || pgrep -f "$PWD/build/screenshot-mode/Wax.app/Contents/MacOS/Wax" >/dev/null; then
+    echo "latency-test: screenshot mode is running in this checkout; run 'scripts/screenshots.sh stop' first" >&2
+    rm -rf "$RUN_DIR"
+    exit 1
+fi
+
+# The mock gets a free port of its own unless one is given: screenshot mode in another checkout
+# holds the default 43900, and the run stopped at that port check for a reason that had nothing to
+# do with the change under test (#1274).
+if [ -z "${SPOTIGLASS_MOCK_PORT:-}" ]; then
+    SPOTIGLASS_MOCK_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+fi
+export SPOTIGLASS_MOCK_PORT
+
 cleanup() {
     scripts/screenshots.sh stop >/dev/null 2>&1 || true
     rm -rf "$RUN_DIR"
