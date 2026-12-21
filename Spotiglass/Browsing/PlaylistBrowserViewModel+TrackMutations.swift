@@ -11,6 +11,7 @@ enum PlaylistMutationOperation: Equatable {
     case removeFromPlaylist
     case deletePlaylist
     case saveAlbum
+    case removeAlbum
     case reorderPlaylist
 }
 
@@ -1380,7 +1381,7 @@ extension PlaylistBrowserViewModel {
                 case .addToLikedSongs, .removeFromLikedSongs:
                     return SpotiglassL10n.string("playlist.mutation.likedSongsRequiresReconnect")
                 case .addToPlaylist, .moveBetweenPlaylists, .createPlaylist, .renamePlaylist,
-                    .removeFromPlaylist, .deletePlaylist, .saveAlbum, .reorderPlaylist:
+                    .removeFromPlaylist, .deletePlaylist, .saveAlbum, .removeAlbum, .reorderPlaylist:
                     return SpotiglassL10n.string("playlist.mutation.playlistRequiresReconnect")
                 case .generic:
                     break
