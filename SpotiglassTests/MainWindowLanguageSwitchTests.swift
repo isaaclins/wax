@@ -741,6 +741,7 @@ final class MainWindowLanguageSwitchTests: XCTestCase {
         try store.mutate { $0.appearance.language = .spanish }
         let spanish = Locale(identifier: AppLanguage.spanish.rawValue)
         for (target, kind) in [(album, UnnamedMusicItem.album), (.artist("a"), .artist)] {
+            defer { ViewTestHost.tearDownAll() }
             browser.backNavigationStack = [target]
             let expected = SpotiglassL10n.format(
                 "tooltip.breadcrumb.jump", locale: spanish, kind.placeholder(locale: spanish))
@@ -757,7 +758,6 @@ final class MainWindowLanguageSwitchTests: XCTestCase {
             let back = try XCTUnwrap(buttons.first, "the back button isn't drawn")
             XCTAssertEqual(back.label, expected, "The back button named the old language: \(kind)")
             XCTAssertEqual(back.help, expected, "The back button's tooltip named the old language: \(kind)")
-            ViewTestHost.tearDownAll()
         }
     }
 
