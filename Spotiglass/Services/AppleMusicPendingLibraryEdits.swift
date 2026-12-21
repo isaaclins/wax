@@ -12,7 +12,14 @@ import Foundation
 /// album removals that wait for Music on this Mac: those are kept on disk for their account, so
 /// quitting Wax doesn't undo a removal it already showed as done (#1269).
 final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
-    static let shared = AppleMusicPendingLibraryEdits(defaults: .standard)
+    static let shared = AppleMusicPendingLibraryEdits(defaults: sharedDefaults())
+    /// Where the shared instance keeps album removals that wait for Music. The unit tests run
+    /// inside Wax as their host, so `.standard` is the user's own Wax defaults there: a test that
+    /// signs out or switches accounts on the shared instance would drop a removal the real app is
+    /// still waiting to finish (#1281). Under the test host it keeps nothing on disk.
+    static func sharedDefaults(runningUnitTests: Bool = AppMetadata.isRunningUnitTests) -> UserDefaults? {
+        runningUnitTests ? nil : .standard
+    }
     /// The library on this Mac took more than half an hour to show a playlist created through
     /// the API in testing (macOS 27), so entries live for a working day.
     static let maxAge: TimeInterval = 12 * 60 * 60
