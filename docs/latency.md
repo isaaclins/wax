@@ -53,9 +53,11 @@ The script waits as long as the steps keep coming: the app writes the step it st
 tries got through (their result showed) and what last kept one from it, and 5 minutes with no try
 through stop the run too, with the step it is on and that problem. Steps whose tries all failed,
 each just under 5 minutes, once ran on silently until the whole test run was killed (#1305). The
-limits are wall-clock time, and a run stopped from outside says the step it was on. While it launches the app writes what it still waits for (the window,
-the library, the player), and a launch that never got ready says which in the report. An app that
-shows no window within 2 minutes stops the run with where its main thread is stuck. Under load a
+limits are wall-clock time, and a run stopped from outside says the step it was on.
+
+While it launches the app writes what it still waits for (the window, the library, the player),
+and a launch that never got ready says which in the report. An app that shows no window within 2
+minutes stops the run with where its main thread is stuck. Under load a
 launch now and then leaves the app running without a window (its launch's open event never reached
 it); `scripts/screenshots.sh start` then sends the reopen a Dock click sends and says so. Launched
 behind another app, the probe takes the keyboard while it waits, the way it takes it back between
