@@ -187,6 +187,7 @@
     "dock.toggle": null,
     "dock.next": null,
     "service.switch": null,
+    "playback.toggle.mediaKey.appleMusic": null,
     "queue.remove": null
   }
 }

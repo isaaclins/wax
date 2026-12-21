@@ -446,6 +446,9 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     ) async throws -> MusicSavedTracksResult {
         let pageSize = max(limit, Self.librarySongsPageSize)
         let cap = maxPages.map { min(Self.maxLibrarySongs, max(1, $0) * max(1, limit)) } ?? Self.maxLibrarySongs
+        // Albums removed before Music on this Mac had their songs are finished once it has them
+        // (#1269); the read doesn't wait for it.
+        editor.finishAlbumRemovalsAlongside()
         // Songs of an album saved moments ago that couldn't be read then (#760), read alongside
         // the library. The list waits for them at most as long as for its ratings; a slower read
         // carries on and the next read of Liked Songs has them.

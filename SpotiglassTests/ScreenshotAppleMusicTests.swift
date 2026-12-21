@@ -280,7 +280,44 @@ final class ScreenshotAppleMusicTests: XCTestCase {
         XCTAssertNotEqual(player.readState().current?.uri, first.uri)
     }
 
+    /// The latency probe's Apple Music media key (#1259): the stand-in pauses and resumes by
+    /// itself and only tells the app through its change notice, a turn of the main queue later as
+    /// MusicKit does. The session's clock never moves, so no scheduled read can show the change:
+    /// without the notice the bar never flips and each wait fails.
+    func testTheMediaKeyReachesTheBarThroughTheChangeNoticeAlone() async throws {
+        let player = ScreenshotAppleMusicPlayer()
+        XCTAssertTrue(ScreenshotAppleMusicPlayer.running === player, "the probe finds the stand-in it presses")
+        let provider = AppleMusicPlaybackProvider(player: player)
+        let clock = ManualPlaybackClock()
+        let session = PlaybackSessionViewModel(provider: provider, clock: clock)
+        try await provider.connectPlayer(generation: session.playbackHostGeneration)
+        session.setActivePlaybackDeviceID(deviceID)
+        let uri = "\(AppleMusicItemMapping.uriScheme):playlist:\(ScreenshotAppleMusic.radioPlaylistID)"
+        try await provider.play(.context(uri: uri), deviceID: deviceID)
+        await session.syncTransportFromSpotify()
+        XCTAssertTrue(Self.isPlaying(session))
+        let armed = await clock.waitForSleepers()
+        XCTAssertTrue(armed, "the session's next read is scheduled on its clock")
+        defer { session.transportPollTask?.cancel() }
+        let song = player.readState().current?.uri
+
+        for (expectPlaying, what) in [(false, "a pause"), (true, "a play")] {
+            player.pressMediaKey()
+            XCTAssertEqual(player.readState().status == .playing, expectPlaying, "the player changed by itself")
+            XCTAssertNotEqual(Self.isPlaying(session), expectPlaying, "the notice comes a turn later, as MusicKit's")
+            await waitUntil("\(what) from the media key shown", changes: session.objectWillChange) {
+                Self.isPlaying(session) == expectPlaying
+            }
+        }
+        XCTAssertEqual(player.readState().current?.uri, song, "the key pauses and resumes the same song")
+    }
+
     // MARK: - Helpers
+
+    private static func isPlaying(_ session: PlaybackSessionViewModel) -> Bool {
+        if case .playing = session.connectionState { return true }
+        return false
+    }
 
     private struct Harness {
         let player: ScreenshotAppleMusicPlayer

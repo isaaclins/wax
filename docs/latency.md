@@ -269,6 +269,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `queue.playNow` | Play Now on a song in the queue (the bar shows it starting) | 29 | 33-36 | |
 | `switcher.open` | Click the service switcher (its list opens) | 21-22 | 26-27 | |
 | `service.switch` | ⌃1 / ⌃2 switches to the other service (it shows with its sidebar's playlists) | 81-95 | 92-102 | #939 |
+| `playback.toggle.mediaKey.appleMusic` | A media key pauses or resumes Apple Music: screenshot mode's stand-in player pauses itself and sends the change notice MusicKit sends | 23 | 24-26 | new in #1259 |
 | `queue.remove` | Remove on a song in Apple Music's queue (its row has left the panel) | 39-40 | 41-45 | |
 | `palette.pick` | Return on a highlighted palette result (palette closed, the playlist selected in the sidebar) | 48-50 → 32-42 | 50-60 → 38-45 | #799° |
 | `palette.pin` | ⌘↩ on a highlighted palette result (the pin is there) | 67-76 → 23-38 | 74-79 → 33-41 | #797 § |
@@ -303,6 +304,13 @@ the probe switches to Apple Music, plays the stand-in's 18-song playlist and ope
 (untimed), then picks Remove from the first song's menu under Up Next. Up Next lists at most 20
 songs, so the playlist fits in it and each removal leaves a row less; with more, a removal would
 bring the 21st song up and the list's length wouldn't change.
+
+`playback.toggle.mediaKey.appleMusic` (#1259) runs between them, on the same playlist: Apple
+Music's player takes a media key by itself, and the app only hears of it through MusicKit's change
+notice, after which the session reads the player and the bar changes (#645). The stand-in pauses
+or resumes itself and sends that notice a turn of the main queue later, as MusicKit's does, and
+the time runs until the bar shows it. Its times are from two Release runs of 0.8.269 with only the
+Apple Music steps and the Spotify media key on 2026-12-20, on the Mac mini under load 11-15.
 
 The six timing hold rows (#640, #858) are from five Release runs of 0.8.130 on 2026-12-02 with
 only those steps, on the Mac mini under load 9-70 (the first run's strip times left out: a setup
@@ -835,7 +843,8 @@ the scrubber before each click, as a real pointer does (#936).
 ## What isn't measured yet
 
 - **Apple Music's screens.** The probe runs on screenshot mode's Spotify stand-in, because CI has
-  no Apple Music account; only `service.switch` and `queue.remove` use its Apple Music stand-in
+  no Apple Music account; only `service.switch`, `playback.toggle.mediaKey.appleMusic` and
+  `queue.remove` use its Apple Music stand-in
   (#805), a small sample library in memory. The views are the same for both services; the data
   behind them isn't.
 - **What the probe can't press** (#800) is in the next section, with how each is checked instead.
@@ -867,6 +876,10 @@ instead.
   Spotify's own player takes from the key to that report isn't measured. The playback log has it
   on a real account: `player state playing -> paused` when the report comes in, then
   `bar updated to paused … after the player reported it` (#651).
+- **A media key on Apple Music.** It goes to MusicKit's player, which pauses by itself, so
+  `playback.toggle.mediaKey.appleMusic` starts where MusicKit has paused: the stand-in pauses
+  itself and sends the change notice, and the time runs until the bar shows it (#1259). How long
+  MusicKit takes from the key to its notice isn't measured.
 - **Double-clicking a song in the queue.** The double-click runs the same action as Play Now in
   the row's menu, so `queue.playNow` times it, without the moment macOS takes to tell a
   double-click from a single one. Since #1218 the queue watches its list's mouse-downs for the

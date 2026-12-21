@@ -113,10 +113,7 @@ final class InteractionLatencyProbe {
         scene ?? windows.first { SpotiglassMainWindows.contains($0) }
     }
 
-    private var isPlaying: Bool {
-        if case .playing = playback.connectionState { return true }
-        return false
-    }
+    private var isPlaying: Bool { Self.isPlaying(playback) }
 
     /// The album page's Add / In Library button's state, when an album page is shown (#1069).
     private var shownAlbumLibraryState: TrackSelectionLikedState? {
@@ -1270,6 +1267,27 @@ final class InteractionLatencyProbe {
                     return { probe.showsLoadedSpace(of: target) }
                 }
             ),
+            // A media key, Control Center or AirPods pause MusicKit's player by itself; its change
+            // notice reaches the session, which reads the player before the bar changes (#645).
+            // Here screenshot mode's stand-in player pauses or resumes itself and sends that notice
+            // the same way: the time runs from the player until the bar shows it (#1259).
+            Step(
+                id: "playback.toggle.mediaKey.appleMusic",
+                title: "A media key pauses or resumes (Apple Music)",
+                prepare: { await $0.showAppleMusicPlaying() },
+                start: { probe in
+                    guard let player = ScreenshotAppleMusicPlayer.running else { return nil }
+                    let appleMusic = probe.playbackHosts.appleMusic.playbackViewModel
+                    let wasPlaying = Self.isPlaying(appleMusic)
+                    probe.inputSentAt = CACurrentMediaTime()
+                    player.pressMediaKey()
+                    return { Self.isPlaying(appleMusic) != wasPlaying }
+                },
+                done: { probe in
+                    _ = probe.serviceStore.activate(.spotify)
+                    _ = await probe.waitUntil(timeout: 5) { $0.showsLoadedSpace(of: .spotify) }
+                }
+            ),
             Step(
                 id: "queue.remove",
                 title: "Remove a song in the queue (Apple Music)",
@@ -1306,6 +1324,13 @@ final class InteractionLatencyProbe {
 
     /// Untimed: Apple Music on screen, playing the stand-in's radio playlist, and the queue open.
     private func showAppleMusicQueue() async -> Bool {
+        guard await showAppleMusicPlaying() else { return false }
+        if !StoredFlag.queuePanelVisible.isOn { press(.q, [.command, .option]) }
+        return await waitUntil { _ in StoredFlag.queuePanelVisible.isOn }
+    }
+
+    /// Untimed: Apple Music on screen, with the stand-in's radio playlist in its player.
+    private func showAppleMusicPlaying() async -> Bool {
         if serviceStore.active != .appleMusic { _ = serviceStore.activate(.appleMusic) }
         guard await waitUntil(timeout: 5, { $0.showsLoadedSpace(of: .appleMusic) }) else { return false }
         let appleMusic = playbackHosts.appleMusic.playbackViewModel
@@ -1323,8 +1348,12 @@ final class InteractionLatencyProbe {
             await appleMusic.play(contextURI: "\(AppleMusicItemMapping.uriScheme):playlist:\(id)", playlistID: id)
             guard await waitUntil(timeout: 5, { _ in !appleMusic.hasNothingLoaded }) else { return false }
         }
-        if !StoredFlag.queuePanelVisible.isOn { press(.q, [.command, .option]) }
-        return await waitUntil { _ in StoredFlag.queuePanelVisible.isOn }
+        return true
+    }
+
+    private static func isPlaying(_ session: PlaybackSessionViewModel) -> Bool {
+        if case .playing = session.connectionState { return true }
+        return false
     }
 
     /// The menu of the first song under Up Next that offers Remove, and where Remove is in it.
