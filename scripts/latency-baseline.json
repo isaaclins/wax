@@ -37,9 +37,17 @@
       "issue": 1244,
       "measuredMs": 66
     },
+    "look.open": {
+      "issue": 1289,
+      "measuredMs": 49
+    },
     "lyrics.toggle": {
       "issue": 1289,
       "measuredMs": 53
+    },
+    "menu.pinAfterClick": {
+      "issue": 1289,
+      "measuredMs": 49
     },
     "page.artistFromSong": {
       "issue": 798,
@@ -56,6 +64,10 @@
     "palette.pick": {
       "issue": 799,
       "measuredMs": 45
+    },
+    "palette.type": {
+      "issue": 1289,
+      "measuredMs": 49
     },
     "popOut.holdLine": {
       "issue": 879,
