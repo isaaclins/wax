@@ -677,8 +677,11 @@ the ranges with and without it overlap, or the look's are lower (`playback.toggl
 some runs either way, and so did `popOut.toggle.click` (checked 49-52 and 43-62); `lyrics.toggle`
 went over in one run with the look (52), `look.open` in one with it (50.2) and `palette.type` in
 one without (50.4). In #1271 ⌥⌘P after a click, `look.open` and `palette.type` stayed within
-50 ms in six more runs each, two of them with the look above saved (⌥⌘P checked 45.5 and 49.0,
-load 3-6); the pop-out's Play/Pause and ⌥⌘L still went over in some and are listed with #1289.
+50 ms in six more runs each, two of them with the look above saved (⌥⌘P checked 45.5 and 49.0),
+at a load of 3-28. The Mac was never quiet in #1271, but load only adds the efficiency-core start
+described above, so a run under load that stays within 50 ms says at least as much as a quiet one.
+⌥⌘P's margin is thin (checked 40-49), so cutting its work is part of #1289 too.
+The pop-out's Play/Pause and ⌥⌘L still went over in some and are listed with #1289.
 `queue.clickPlaying` and `queue.upToPlaying` were over 50 ms in every run, with and without the
 look (#1261). The others over 50 ms are over it both ways and listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json).
