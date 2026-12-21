@@ -1631,13 +1631,15 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         lastReads = lastReads.filter { $0.value.at >= cutoff }
     }
 
-    /// Drops the oldest entries over `maxEntries`, never one in `kept`: the songs and albums of a
-    /// removal waiting for Music stay removed until Music carries it out, however many other edits
-    /// come after them (#1282). Those are bounded by the waiting removals' own `maxEntries`.
+    /// Keeps at most `maxEntries` entries besides the ones in `kept`, dropping the oldest: the songs
+    /// and albums of a removal waiting for Music stay removed until Music carries it out, however
+    /// many other edits come after them, and don't take the room of newer edits either (#1282).
+    /// The kept ones are bounded by the waiting removals' own `maxEntries`.
     private func trim<Key>(_ entries: inout [Key: Date], keeping kept: Set<Key> = []) {
         guard entries.count > Self.maxEntries else { return }
-        let droppable = entries.filter { !kept.contains($0.key) }.sorted(by: { $0.value < $1.value })
-        for (key, _) in droppable.prefix(entries.count - Self.maxEntries) {
+        let droppable = entries.filter { !kept.contains($0.key) }
+        guard droppable.count > Self.maxEntries else { return }
+        for (key, _) in droppable.sorted(by: { $0.value < $1.value }).prefix(droppable.count - Self.maxEntries) {
             entries[key] = nil
         }
     }

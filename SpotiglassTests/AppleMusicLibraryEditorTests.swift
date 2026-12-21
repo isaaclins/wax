@@ -3769,6 +3769,34 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "6812476961"))
     }
 
+    /// Waiting removals that already hold more songs than the limit don't take the room of newer
+    /// ones: another album that waits for Music, and a song removed after it, still show removed
+    /// (#1282).
+    func testWaitingRemovalsOverTheLimitLeaveRoomForNewerRemovals() async throws {
+        lookup.catalogAlbumTracksByID["big-album"] = (0...AppleMusicPendingLibraryEdits.maxEntries).map {
+            AppleMusicLibraryEditorTests.track(id: "big-\($0)", name: "Track \($0)", album: "Big Album")
+        }
+        lookup.catalogAlbumTracksByID["6812476961"] = [
+            AppleMusicLibraryEditorTests.track(
+                id: "41", name: "Flower In A Hurricane", artist: "Justice", album: "Grand Theft Auto VI: The Album"),
+            AppleMusicLibraryEditorTests.track(
+                id: "42", name: "RHYNO", artist: "Travis Scott", album: "Grand Theft Auto VI: The Album"),
+        ]
+        try await editor.saveAlbums(ids: ["big-album", "6812476961"])
+        musicApp.error = AppleMusicLibraryEditError.notInMusicYet
+        try await editor.removeAlbums(ids: ["big-album"])
+        try await editor.removeAlbums(ids: ["6812476961"])
+        pending.recordRemovedSong(["other-song"])
+
+        XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "big-album"))
+        XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "6812476961"))
+        XCTAssertTrue(pending.isRemoved(["big-0"]), "the first waiting album's songs stay removed")
+        XCTAssertTrue(pending.isRemoved(["41"]) && pending.isRemoved(["42"]), "the newer waiting album's too")
+        XCTAssertTrue(pending.isRemoved(["other-song"]), "and a song removed after them")
+        let songStatuses = try await editor.songStatuses(ids: ["41", "42"])
+        XCTAssertEqual(songStatuses, [false, false])
+    }
+
     /// A removal shown as done stays done: it is kept when Wax quits, read back for the same
     /// Apple Account (never for another), and outlasts the 12 hours other edits wait.
     func testAWaitingRemovalIsKeptAcrossLaunchesForItsAccount() throws {

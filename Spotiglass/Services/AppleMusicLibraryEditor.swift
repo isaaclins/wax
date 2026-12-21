@@ -589,14 +589,16 @@ struct AppleMusicLibraryEditor: Sendable {
         for song in songs {
             rememberLibraryState(of: song, isInLibrary: false)
         }
+        // The waiting ones first: their songs and albums are then never what makes room for the
+        // removals recorded next, however many those are (#1282).
+        for removal in waitingForMusic {
+            pending.recordAlbumAwaitingRemoval(removal)
+        }
         for keys in removals.flatMap(\.keys) {
             pending.recordRemovedSong(keys)
         }
         for reference in references {
             pending.recordRemovedAlbum(reference.itemID)
-        }
-        for removal in waitingForMusic {
-            pending.recordAlbumAwaitingRemoval(removal)
         }
     }
 
