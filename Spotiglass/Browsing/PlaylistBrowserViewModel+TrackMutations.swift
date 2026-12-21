@@ -1159,8 +1159,11 @@ extension PlaylistBrowserViewModel {
             setSavedTrackStateFromEdit(id, isSaved)
         }
         // A heart click or an earlier menu edit of these songs that came back while this one
-        // waited may have moved the album page's checks since this edit moved them.
-        markOpenAlbumRows(Set(ids), inLibrary: isSaved)
+        // waited may have moved the album page's checks since this edit moved them. Only a like
+        // moves them: an unlike leaves the songs in the library (#1268).
+        if isSaved {
+            markOpenAlbumRows(Set(ids), inLibrary: true)
+        }
         shareLikedSongsEdit(ids: ids, isSaved: isSaved)
     }
 
@@ -1183,8 +1186,9 @@ extension PlaylistBrowserViewModel {
             setSavedTrackStateFromEdit(id, isSaved)
         }
         undoOpenAlbumMarks(marks, kept: changedSet)
-        if !changed.isEmpty {
-            markOpenAlbumRows(changedSet, inLibrary: isSaved)
+        // An unlike leaves the songs in the library (#1268), so only a like checks them.
+        if isSaved, !changed.isEmpty {
+            markOpenAlbumRows(changedSet, inLibrary: true)
         }
         for id in unchanged {
             setSavedTrackStateFromEdit(id, nil)

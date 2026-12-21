@@ -594,9 +594,10 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         try XCTUnwrap(PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).first { $0.title == title })
     }
 
-    /// Right-click a song on the open album page, Save to Library, then Remove: the check
-    /// follows each at once, where it stayed as loaded until the album opened again.
-    func testSavingAndRemovingASongOnAnAlbumPageMovesItsCheckAtOnce() async throws {
+    /// Right-click a song on the open album page and like it: its check shows at once, where it
+    /// stayed as loaded until the album opened again. An unlike leaves the song in the library
+    /// (#1268), so its check stays.
+    func testALikeOnAnAlbumPageChecksTheSongAtOnceAndAnUnlikeKeepsTheCheck() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         let viewModel = await openAlbum(api, saved: ["101"])
         XCTAssertEqual(markedSongs(viewModel), ["Song 101"])
@@ -609,13 +610,14 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         await viewModel.unfavoriteRows([try albumRow(viewModel, "Song 101")])
 
         XCTAssertEqual(api.calls.last, "removeSavedTracks(101)")
-        XCTAssertEqual(markedSongs(viewModel), ["Song 102"])
+        XCTAssertEqual(markedSongs(viewModel), ["Song 101", "Song 102"])
+        XCTAssertEqual(viewModel.savedTrackState(for: "101"), false, "the heart shows the unlike")
     }
 
-    /// The heart likes a song while its album page is open, and that page's song menu removes it
-    /// before the like came back (#989): the removal goes out last, and the page's check ends
-    /// off, though the like's news reached the page after the menu had moved the check.
-    func testAHeartLikeThenASongMenuRemovalOnTheAlbumPageLeavesTheCheckOff() async throws {
+    /// The heart likes a song while its album page is open, and that page's song menu unlikes it
+    /// before the like came back (#989): the unlike goes out last and wins. The like put the song
+    /// in the library and the unlike leaves it there (#1268), so the page's check stays on.
+    func testAHeartLikeThenASongMenuUnlikeOnTheAlbumPageEndsUnlikedAndChecked() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         let viewModel = await openAlbum(api, saved: [])
         api.knownStatuses["102"] = false
@@ -636,7 +638,8 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         await settle { false }
 
         XCTAssertEqual(api.calls, ["saveTracks(102)", "removeSavedTracks(102)"])
-        XCTAssertEqual(markedSongs(viewModel), [])
+        XCTAssertEqual(hub.isLiked(key), false)
+        XCTAssertEqual(markedSongs(viewModel), ["Song 102"])
     }
 
     /// Add to Liked Songs twice on an album page's unchecked song, the second while the first
@@ -716,8 +719,9 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
     }
 
     /// Apple Music unlikes each song on its own, so the one that stayed liked can be any of them
-    /// (#1270): exactly that one keeps its check, and the toast says how many went.
-    func testAnUnlikeThatLeftSomeSongsKeepsExactlyThoseChecked() async throws {
+    /// (#1270): exactly that one is asked again, the others show unliked, and the toast says how
+    /// many went. Every song stays in the library (#1268), so every check stays.
+    func testAnUnlikeThatLeftSomeSongsShowsExactlyTheOthersUnliked() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         let viewModel = await openAlbum(api, saved: ["101", "102", "103"])
         api.error = MusicLibraryPartialEditError(
@@ -728,7 +732,10 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
             try albumRow(viewModel, "Song 103"),
         ])
 
-        XCTAssertEqual(markedSongs(viewModel), ["Song 101"])
+        XCTAssertEqual(markedSongs(viewModel), ["Song 101", "Song 102", "Song 103"])
+        XCTAssertEqual(viewModel.savedTrackState(for: "102"), false)
+        XCTAssertEqual(viewModel.savedTrackState(for: "103"), false)
+        XCTAssertNotEqual(viewModel.savedTrackState(for: "101"), false, "the one that stayed is asked again")
         let toast = try XCTUnwrap(viewModel.trackMutationToast?.text)
         XCTAssertTrue(toast.contains("2") && toast.contains("3"), toast)
     }
