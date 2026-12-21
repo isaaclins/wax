@@ -1771,10 +1771,10 @@ final class InteractionLatencyProbe {
         }
         guard await waitUntil({ $0.browser?.sidebarSelection == selection }) else { return false }
         // Opening Home loads its sections again, and they land and redraw Home a moment later.
-        // A try that started before then timed that redraw too: on GitHub's runner ⌘F to Search
-        // took 125-280 ms in every try after the first, which found Home already open, instead
-        // of about 45. The try starts once Home has its sections, also when Home was already
-        // open but still reloading (⌘[ from Search lands on Home and reloads it).
+        // A try that started before then timed that redraw too: on GitHub's slower runner every
+        // ⌘F try after the first (which found Home already open) measured it (#1315). The try
+        // starts once Home has its sections, also when Home was already open but still reloading
+        // (⌘[ from Search lands on Home and reloads it).
         guard selection == .home else { return true }
         return await waitUntil {
             guard let browser = $0.browser else { return false }
