@@ -576,9 +576,10 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
 
     /// Whether the album's removal has waited ``albumRemovalStuckAfter`` and Music still didn't
     /// have its songs the last time it was asked (#1284).
+    /// The album page reads this while it draws; waiting album removals never expire, so it
+    /// doesn't run `expire()`.
     func isAlbumRemovalStuck(_ id: String) -> Bool {
         locked {
-            expire()
             guard let album = albumsAwaitingRemoval[id], albumRemovalTries[id]?.musicLacksSongs == true else {
                 return false
             }
