@@ -2144,9 +2144,8 @@ final class InteractionLatencyProbe {
     /// The sidebar's list and the row of its second-to-last playlist. The sidebar's rows aren't in
     /// the in-app accessibility tree, so the row is found by place: playlists are its last rows
     /// apart from the Albums section after them (#1268), and the last playlist is the long one the
-    /// scroll step opens. `nil` while the sidebar is
-    /// hidden: the list at the window's left edge is then the page's, and a click there picks a
-    /// song instead of opening a playlist (#688).
+    /// scroll step opens. `nil` while the sidebar is hidden: the list at the window's left edge is
+    /// then the page's, and a click there picks a song instead of opening a playlist (#688).
     private func sidebarPlaylistRow() -> (list: NSTableView, index: Int)? {
         guard browser?.isSidebarShown == true, let window else { return nil }
         let windowWidth = window.contentLayoutRect.width
