@@ -235,13 +235,14 @@ JSON
         "$APP" --args -spotify.clientID screenshot-mode -ApplePersistenceIgnoreState YES
     if ! wait_for_window; then
         echo "screenshots: the app shows no window after 30 s" >&2
+    else
+        osascript -e "tell application \"System Events\" to tell (first process whose unix id is $(app_pid))
+            set frontmost to true
+            set {x, y, w, h} to {$WINDOW_FRAME}
+            set position of window 1 to {x, y}
+            set size of window 1 to {w, h}
+        end tell" >/dev/null || echo "screenshots: could not place the window (no Accessibility access?); it keeps its size" >&2
     fi
-    osascript -e "tell application \"System Events\" to tell (first process whose unix id is $(app_pid))
-        set frontmost to true
-        set {x, y, w, h} to {$WINDOW_FRAME}
-        set position of window 1 to {x, y}
-        set size of window 1 to {w, h}
-    end tell" >/dev/null || echo "screenshots: could not place the window (no Accessibility access?); it keeps its size" >&2
     sleep 4   # let the library, artwork and player bar settle
     echo "running. capture with: $0 shot <name>"
 }

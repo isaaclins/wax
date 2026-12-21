@@ -249,6 +249,8 @@ class ScreenshotMode(Scratch):
         # come is a new failure to look at, so it is reported, not covered up.
         result, opens = self.launch_with('')
         self.assertIn('the app shows no window after 30 s', result.stderr)
+        # With no window there is nothing to place, so no second, misleading Accessibility line.
+        self.assertNotIn('could not place the window', result.stderr)
         self.assertEqual(len(opens), 1, opens)
 
     def assert_refused_before_launch(self, result):
