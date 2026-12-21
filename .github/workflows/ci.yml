@@ -302,7 +302,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
         # No run or an API error leaves no file, and the script says `false`.
         run: |
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$BEFORE&event=push" \
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$BEFORE&event=push&branch=main" \
             -q '.workflow_runs[0].id // empty') || run=
           if [ -n "$run" ]; then
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" > "$RUNNER_TEMP/before-jobs.json" \
