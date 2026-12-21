@@ -225,7 +225,8 @@ class ScreenshotMode(Scratch):
         # Running only once it was launched: before that, `start` would stop at "already running".
         write_tool(self.bin, 'pgrep', f'[ -f "{self.opens}" ] && echo 12345 || exit 1')
         write_tool(self.bin, 'swift', f'printf "{windows}"')
-        write_tool(self.bin, 'osascript', 'exit 0')
+        self.osascripts = self.tmp / 'osascript.log'
+        write_tool(self.bin, 'osascript', f'printf "%s\\n" "$*" >>"{self.osascripts}"')
         write_tool(self.bin, 'sleep', 'exit 0')
         result = self.run_script('start')
         pid = self.checkout / 'build/screenshot-mode/mock.pid'
@@ -244,14 +245,25 @@ class ScreenshotMode(Scratch):
         self.assertTrue(opens[0].endswith('--args -spotify.clientID screenshot-mode -ApplePersistenceIgnoreState YES'),
                         opens[0])
 
-    def test_a_launch_without_a_window_says_so_and_sends_no_reopen(self):
-        # The reopen that stood in for the restore (#1260) is gone: a window that still doesn't
-        # come is a new failure to look at, so it is reported, not covered up.
+    def placed_the_window(self):
+        return self.osascripts.exists() and 'set position of window 1' in self.osascripts.read_text()
+
+    def test_a_launch_with_its_window_places_it(self):
+        result, _ = self.launch_with('7 Wax\\n')
+        self.assertTrue(self.placed_the_window(), result.stdout + result.stderr)
+
+    def test_a_launch_without_a_window_says_so_and_reopens_it_once(self):
+        # With the saved state ignored a windowless launch isn't expected any more. If one still
+        # happens, the Dock-click reopen (#1260) keeps a latency run from waiting on a window that
+        # never comes, and the line says it shouldn't have been needed.
         result, opens = self.launch_with('')
-        self.assertIn('the app shows no window after 30 s', result.stderr)
+        self.assertIn('the app shows no window after 30 s; reopening it as a Dock click does', result.stderr)
+        self.assertIn('the app still shows no window', result.stderr)
+        self.assertEqual(len(opens), 2, opens)
+        self.assertTrue(opens[1].startswith('-a '), opens)
         # With no window there is nothing to place, so no second, misleading Accessibility line.
         self.assertNotIn('could not place the window', result.stderr)
-        self.assertEqual(len(opens), 1, opens)
+        self.assertFalse(self.placed_the_window(), 'it tried to place a window that is not there')
 
     def assert_refused_before_launch(self, result):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)

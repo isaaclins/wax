@@ -223,18 +223,25 @@ JSON
     # -ApplePersistenceIgnoreState YES (argument domain too; what Xcode's "Launch application without
     # state restoration" passes) starts the app without the windows an earlier run left for macOS to
     # restore (#1273). `stop` ends the app with a signal, so a run whose window was moved or resized
-    # (as below) leaves its windows saved. The next launch's open event then goes to restoring them
-    # instead of opening a new main window, and Wax's restore gives back no window. A launch macOS
-    # brings to the front still gets one; a launch that stays behind (`open -g`) ran with no window
-    # at all until a Dock click's reopen opened one. The open event was never lost: macOS's log
+    # (below, where System Events access is allowed) can leave its windows saved. The next launch's
+    # open event then goes to restoring them instead of opening a new main window, and Wax's restore
+    # gives back no window (#1311). A launch macOS brings to the front still gets one; a launch that
+    # stays behind (`open -g`) ran with no window at all. The open event was never lost: macOS's log
     # shows the app handling it by restoring the saved windows.
     open -n --env "SPOTIGLASS_MOCK_BASE=http://127.0.0.1:$PORT" --env "CFFIXED_USER_HOME=$FAKE_HOME" \
         --env "SPOTIGLASS_SCREENSHOT_APPLE_MUSIC=$apple_music" \
         ${WAX_LATENCY_PROBE:+--env "WAX_LATENCY_PROBE=$WAX_LATENCY_PROBE"} \
         ${WAX_LATENCY_ONLY:+--env "WAX_LATENCY_ONLY=$WAX_LATENCY_ONLY"} \
         "$APP" --args -spotify.clientID screenshot-mode -ApplePersistenceIgnoreState YES
-    if ! wait_for_window; then
-        echo "screenshots: the app shows no window after 30 s" >&2
+    # Should a launch still come up without a window, the reopen a Dock click sends brings one
+    # (#1260). With the saved state ignored that isn't expected any more, so it says so loudly.
+    if ! wait_for_window && [ -n "$(app_pid)" ]; then
+        echo "screenshots: the app shows no window after 30 s; reopening it as a Dock click does (not expected since #1273)" >&2
+        open -a "$APP"
+        wait_for_window || true
+    fi
+    if [ -z "$(app_pid)" ] || [ -z "$(windows 2>/dev/null)" ]; then
+        echo "screenshots: the app still shows no window" >&2
     else
         osascript -e "tell application \"System Events\" to tell (first process whose unix id is $(app_pid))
             set frontmost to true
