@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.272] - 2026-12-21
+
+### Fixed
+
+- Clicking the playing song in the queue, or pressing ↑ onto it from Up next, took 42 to 60 milliseconds, so the queue felt slow to respond. The target is 50 milliseconds. Both actions show within 50 milliseconds again, and the queue looks and behaves as before. ([#1261](https://github.com/isaaclins/wax/issues/1261), [#1285](https://github.com/isaaclins/wax/pull/1285))
+
+### Behind the scenes
+
+- The album column tests could pass without checking anything, and one failed on GitHub's build machines because the test row read the wrong settings, which turned main red. The test row was also a stand-in that the app never draws. The tests now show the row in a real window and check what SwiftUI actually publishes for it. ([#1283](https://github.com/isaaclins/wax/pull/1283))
+
 ## [0.8.271] - 2026-12-21
 
 ### Fixed
