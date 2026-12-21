@@ -3,9 +3,9 @@
 #
 #   scripts/latency-wait.sh <report.json> <app pid>
 #
-# The app writes the id of each step it starts into <report.json>.progress, and while it launches
-# what it still waits for ("the launch (waiting for: window, player)"). There's no limit for the
-# whole run, which grows with every step added: it waits as long as each step starts within
+# Before every try the app writes the id of the step it is on into <report.json>.progress (with
+# the lines below), and while it launches what it still waits for ("the launch (waiting for:
+# window, player)"). There's no limit for the whole run, which grows with every step added: it waits as long as each step starts within
 # LATENCY_STEP_LIMIT seconds (default 300) of the last one, the launch counting as the first. A
 # step is 8 tries of at most a 10 s setup, a 3 s timeout and a few seconds of putting the app back,
 # about 3 minutes at worst. Fails with the step that got stuck, or when the app quit without a report.
@@ -59,7 +59,14 @@ stuck() {
 }
 
 step="" step_at=$SECONDS through="" through_at=$SECONDS last_problem=""
-trap 'echo "latency: stopped from outside during $(where)" >&2; problem; exit 143' TERM INT HUP
+stopped() {
+    echo "latency: stopped from outside during $(where)" >&2
+    problem
+    exit "$1"
+}
+trap 'stopped 143' TERM
+trap 'stopped 130' INT
+trap 'stopped 129' HUP
 while [ ! -f "$report" ]; do
     content="$(cat "$progress" 2>/dev/null || true)"
     current="${content%%$'\n'*}"
