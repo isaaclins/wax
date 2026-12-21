@@ -1556,18 +1556,20 @@ final class InteractionLatencyProbe {
         if step.followUp != nil, let window { refreshClock.start(on: window) }
         defer { refreshClock.stop() }
         var times: [Double] = []
-        var problems: [String] = []
         var frameTimes: [Double] = []
         var frameProblems: [String] = []
-        let wanted = step.once ? 1 : Self.tries
-        var redone = 0
+        var missed = InteractionLatency.MissedTries(wanted: step.once ? 1 : Self.tries)
         var setupProblem: String?
-        // A try the app had no key window for proves nothing about the app: the input went to
-        // another app's window. It is done again, up to as many times as there are tries (at least three) (#1195).
-        while times.count + problems.count < wanted {
-            guard redone < max(wanted, 3) else {
+        // Every try that didn't get through goes to `missed`, which does it again when the app
+        // had no key window for it (#1195, #1309).
+        func miss(_ problem: String) {
+            noteProblem(
+                missed.miss(problem, hadKeyWindow: NSApp.keyWindow != nil, state: stateDescription), of: step.id)
+        }
+        while times.count + missed.problems.count < missed.wanted {
+            guard missed.mayRedo else {
                 setupProblem =
-                    "the app had no key window in \(redone) tries: another app kept the keyboard "
+                    "the app had no key window in \(missed.redone) tries: another app kept the keyboard "
                     + "(\(stateDescription))"
                 break
             }
@@ -1576,26 +1578,19 @@ final class InteractionLatencyProbe {
             try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
             await resetBetweenSteps(keepPalette: step.id == "palette.type" || step.id == "palette.close")
             guard NSApp.keyWindow != nil else {
-                redone += 1
-                noteProblem("no key window (\(stateDescription))", of: step.id)
+                miss("no key window")
                 continue
             }
             guard await step.prepare(self) else {
-                if NSApp.keyWindow == nil {
-                    redone += 1
-                    noteProblem("no key window (\(stateDescription))", of: step.id)
-                } else {
-                    problems.append("couldn't get ready (\(stateDescription))")
-                    noteProblem(problems[problems.count - 1], of: step.id)
-                }
+                miss("couldn't get ready")
                 continue
             }
             try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
             inputSentAt = nil
             menuOpenedAt = nil
+            // The window can go in the pause above too: then there is nothing to press (#1309).
             guard let shown = step.start(self), let started = inputSentAt else {
-                problems.append("nothing to press (\(stateDescription))")
-                noteProblem(problems[problems.count - 1], of: step.id)
+                miss("nothing to press")
                 continue
             }
             let followUp = step.followUp?(self)
@@ -1618,12 +1613,8 @@ final class InteractionLatencyProbe {
                         frameProblems.append("not settled after its animation (\(stateDescription))")
                     }
                 }
-            } else if NSApp.keyWindow == nil {
-                redone += 1
-                noteProblem("no key window (\(stateDescription))", of: step.id)
             } else {
-                problems.append("not shown after \(Int(Self.timeoutSeconds)) s (\(stateDescription))")
-                noteProblem(problems[problems.count - 1], of: step.id)
+                miss("not shown after \(Int(Self.timeoutSeconds)) s")
             }
             await step.finish(self)
         }
@@ -1638,10 +1629,10 @@ final class InteractionLatencyProbe {
             title: step.title
                 + (selectedByTheTable ? " (the table made the selection: plain clicks don't select here)" : ""),
             milliseconds: times,
-            timedOut: problems.count,
-            problems: problems,
+            timedOut: missed.problems.count,
+            problems: missed.problems,
             setupProblem: setupProblem,
-            triesRedone: redone
+            triesRedone: missed.redone
         )
         guard step.followUp != nil else { return [first] }
         return [
