@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.276] - 2026-12-21
+
+### Fixed
+
+- After more than 500 other songs or albums were removed in one session, an album whose removal was still waiting for Music came back. Its songs reappeared in the library lists and in playlists, and the album showed as added again. A waiting album stays removed no matter how many other removals happen, and its songs stay out of your lists and playlists. ([#1282](https://github.com/isaaclins/wax/issues/1282), [#1307](https://github.com/isaaclins/wax/pull/1307))
+
 ## [0.8.275] - 2026-12-21
 
 ### Fixed
