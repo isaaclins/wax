@@ -386,6 +386,53 @@ final class AudioEqualizerEngineTests: XCTestCase {
         XCTAssertFalse(hardware.isRendering)
     }
 
+    func testADeviceMadeBeforeCoreAudioIsBackIsStartedOverByTheNextCheck() async throws {
+        // On a real Mac the tap and device made right at the restart notice were created and started
+        // without an error, and never played: Apple Music came back unfiltered.
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+
+        hardware.startsThatNeverPlay = 1
+        hardware.restartSoundService()
+        await settle(engine)
+        XCTAssertEqual(hardware.tapsCreated, 2)
+        XCTAssertFalse(hardware.isPlaying, "made too early: started, and silent")
+
+        engine.checkTheEqualizerPlays()
+        await settle(engine)
+        XCTAssertEqual(hardware.tapsCreated, 2, "the first look only counts")
+        engine.checkTheEqualizerPlays()
+        await settle(engine)
+        XCTAssertEqual(engine.state, .live)
+        XCTAssertEqual(hardware.tapsCreated, 3, "no cycle since the last look: a new tap and device")
+        XCTAssertTrue(hardware.isPlaying, "filtering again")
+        XCTAssertEqual(hardware.liveTaps, 1)
+        XCTAssertEqual(hardware.liveAggregates, 1)
+        XCTAssertEqual(hardware.callsOnGoneObjects, 0)
+
+        engine.checkTheEqualizerPlays()
+        engine.checkTheEqualizerPlays()
+        await settle(engine)
+        XCTAssertEqual(hardware.tapsCreated, 3, "a playing device is left alone")
+    }
+
+    func testAPlayingEqualizerIsNeverStartedOverByTheCheck() async throws {
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+        for _ in 0..<4 {
+            engine.checkTheEqualizerPlays()
+            await settle(engine)
+        }
+        XCTAssertEqual(hardware.tapsCreated, 1)
+        XCTAssertTrue(hardware.isPlaying)
+    }
+
     func testASoundServiceRestartWhileTheEqualizerIsOffChangesNothing() async throws {
         try setSwitch(true)
         permission.current = .allowed
@@ -592,6 +639,9 @@ final class FakeEqualizerHardware: EqualizerAudioHardware, @unchecked Sendable {
         var lastTapWasMuted = false
         var aggregates: Set<AudioObjectID> = []
         var uids: [AudioObjectID: String] = [:]
+        var cycles: UInt64 = 0
+        var silent: Set<AudioObjectID> = []
+        var startsThatNeverPlay = 0
         var aggregateOutputs: [String] = []
         var rendering: Set<AudioObjectID> = []
         var tapFails = false
@@ -683,6 +733,14 @@ final class FakeEqualizerHardware: EqualizerAudioHardware, @unchecked Sendable {
     var liveAggregates: Int { with { $0.aggregates.count } }
     var aggregateOutputs: [String] { with { $0.aggregateOutputs } }
     var isRendering: Bool { with { !$0.rendering.isEmpty } }
+    /// Started devices that really play: a started device can stay silent (see `startsThatNeverPlay`).
+    var isPlaying: Bool { with { !$0.rendering.subtracting($0.silent).isEmpty } }
+    /// The next `n` devices start without an error and never play, as devices made while the sound
+    /// service is still coming back after a restart do.
+    var startsThatNeverPlay: Int {
+        get { with { $0.startsThatNeverPlay } }
+        set { with { $0.startsThatNeverPlay = newValue } }
+    }
 
     func processes() -> [WaxAudioProcesses.Process] { processList }
     func responsiblePID(for pid: pid_t) -> pid_t { with { $0.responsible[pid] ?? pid } }
@@ -760,8 +818,22 @@ final class FakeEqualizerHardware: EqualizerAudioHardware, @unchecked Sendable {
     func nominalSampleRate(of device: AudioObjectID) -> Double? { with { $0.sampleRate } }
 
     func startRendering(on device: AudioObjectID, renderer: OpaquePointer) throws -> AudioDeviceIOProcID {
-        with { _ = $0.rendering.insert(device) }
+        with { state in
+            state.rendering.insert(device)
+            if state.startsThatNeverPlay > 0 {
+                state.startsThatNeverPlay -= 1
+                state.silent.insert(device)
+            }
+        }
         return EQTapRenderer_IOProc
+    }
+
+    /// A playing device has played more cycles every time someone looks.
+    func renderedCycles(of renderer: OpaquePointer) -> UInt64 {
+        with { state in
+            if !state.rendering.subtracting(state.silent).isEmpty { state.cycles += 1 }
+            return state.cycles
+        }
     }
 
     func stopRendering(on device: AudioObjectID, proc: AudioDeviceIOProcID) {

@@ -198,6 +198,10 @@ final class LiveEqualizerAudioHardware: EqualizerAudioHardware {
         }
     }
 
+    func renderedCycles(of renderer: OpaquePointer) -> UInt64 {
+        EQTapRenderer_RenderedCycles(renderer)
+    }
+
     private func objectList(_ selector: AudioObjectPropertySelector) -> [AudioObjectID] {
         var address = Self.address(selector)
         var size: UInt32 = 0

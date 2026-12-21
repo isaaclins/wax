@@ -50,6 +50,8 @@ protocol EqualizerAudioHardware: AnyObject {
     /// Starts `renderer` on the device, using only the tap's input stream.
     func startRendering(on device: AudioObjectID, renderer: OpaquePointer) throws -> AudioDeviceIOProcID
     func stopRendering(on device: AudioObjectID, proc: AudioDeviceIOProcID)
+    /// How many IO cycles `renderer` has played so far.
+    func renderedCycles(of renderer: OpaquePointer) -> UInt64
     /// Calls `changed` on the main queue whenever the process list, the default output or the
     /// default output's sample rate changes, and `serviceRestarted` when the Mac's sound service
     /// (`coreaudiod`) has restarted: every tap, device and process ID from before is gone then.
@@ -77,6 +79,8 @@ final class EqualizerTapRoute: @unchecked Sendable {
     }
 
     var isRunning: Bool { proc != nil }
+    /// The renderer's IO cycles at the last ``playedSinceLastLook()``, nil until the first look.
+    private var cyclesAtLastLook: UInt64?
 
     private var deviceUID: String { "com.isaaclins.spotiglass.equalizer.\(tapUUID.uuidString)" }
 
@@ -121,6 +125,18 @@ final class EqualizerTapRoute: @unchecked Sendable {
         self.processes = processes
     }
 
+    /// Whether the device played any IO cycle since the last look. A tap and device made while the
+    /// sound service is still coming back after a restart can be created and started without
+    /// errors and never play (#1237); only the renderer's own cycles show it. The first look after
+    /// a start only takes the count, so a device always gets a whole interval between looks.
+    func playedSinceLastLook() -> Bool {
+        guard isRunning else { return true }
+        let cycles = hardware.renderedCycles(of: renderer)
+        defer { cyclesAtLastLook = cycles }
+        guard let before = cyclesAtLastLook else { return true }
+        return cycles != before
+    }
+
     func stop() {
         if let device, let proc { hardware.stopRendering(on: device, proc: proc) }
         if let device { hardware.destroyAggregateDevice(device) }
@@ -139,6 +155,7 @@ final class EqualizerTapRoute: @unchecked Sendable {
     }
 
     private func forget() {
+        cyclesAtLastLook = nil
         proc = nil
         device = nil
         tap = nil

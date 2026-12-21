@@ -179,7 +179,9 @@ final class AudioEqualizerEngine: ObservableObject {
 
     /// The Mac's sound service restarted (removing the old equalizer driver after an update does
     /// that, #1237): the tap and Wax's output device went with it, and the players' sound plays
-    /// unfiltered. Nothing else may change afterwards, so the route is built again right here.
+    /// unfiltered. Nothing else may change afterwards, so the route is built again right here. If
+    /// Core Audio isn't ready yet, that device never plays, and ``checkTheEqualizerPlays()``
+    /// builds it once more a few seconds later.
     private func soundServiceRestarted() {
         guard state == .live else { return }
         SpotiglassLog.info(.playback, "The Mac's sound service restarted; the equalizer starts over")
@@ -193,8 +195,9 @@ final class AudioEqualizerEngine: ObservableObject {
     /// starts or ends, when the Mac's output or its sample rate changes, and after the Mac's sound
     /// service restarted. `rightAfterRestart`: Core Audio may still be coming back, so a failure
     /// waits for its process and output notices (they follow a restart within seconds, #1237)
-    /// instead of switching the equalizer off.
-    private func followWaxSound(rightAfterRestart: Bool = false) {
+    /// instead of switching the equalizer off. `startOver`: a new tap and device even when the
+    /// route runs on the current output (its device stopped playing).
+    private func followWaxSound(rightAfterRestart: Bool = false, startOver: Bool = false) {
         guard state == .live else { return }
         let hardware = hardware
         let ownPID = ownPID
@@ -204,7 +207,7 @@ final class AudioEqualizerEngine: ObservableObject {
             let processes = WaxAudioProcesses.objects(
                 in: hardware.processes(), ownPID: ownPID, responsiblePID: hardware.responsiblePID(for:))
             let output = hardware.defaultOutputDeviceUID()
-            if route.isRunning, route.outputDeviceUID == output {
+            if !startOver, route.isRunning, route.outputDeviceUID == output {
                 do {
                     try route.update(processes: processes)
                     return route.sampleRate
@@ -263,7 +266,10 @@ final class AudioEqualizerEngine: ObservableObject {
         guard watching != (permissionTimer != nil) else { return }
         if watching {
             let timer = Timer(timeInterval: permissionRecheckInterval, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.recheckPermission() }
+                MainActor.assumeIsolated {
+                    self?.recheckPermission()
+                    self?.checkTheEqualizerPlays()
+                }
             }
             RunLoop.main.add(timer, forMode: .common)
             permissionTimer = timer
@@ -291,6 +297,22 @@ final class AudioEqualizerEngine: ObservableObject {
             state = access == .denied ? .denied : .needsPermission
         default:
             break
+        }
+    }
+
+    /// Every few seconds while live (with the permission check's timer): a device that played no
+    /// IO cycle since the last check is started over. After the Mac's sound service restarts, a
+    /// device made too early is created and started without an error and never plays, and the
+    /// players' sound then goes out unfiltered (#1237).
+    func checkTheEqualizerPlays() {
+        guard state == .live else { return }
+        let startedBy = activation
+        onRouteQueue { route in
+            route.playedSinceLastLook()
+        } done: { [weak self] result in
+            guard let self, state == .live, activation == startedBy, case .success(false) = result else { return }
+            SpotiglassLog.info(.playback, "The equalizer's device stopped playing; the equalizer starts over")
+            followWaxSound(startOver: true)
         }
     }
 
