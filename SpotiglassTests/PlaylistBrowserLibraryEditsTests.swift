@@ -1895,6 +1895,41 @@ final class SavedAlbumsSidebarTests: XCTestCase {
         XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "l1"], "it stays until the library lists it")
     }
 
+    /// The same, with the removal answered before the add: this Mac's library still lists the
+    /// album from before the removal, which must not end the add either.
+    func testAnAlbumAddedAgainRightAfterItsRemovalStaysWhileTheLibraryCatchesUp() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.albumSaved = true
+        api.savedAlbumsList = [album("1440", "Computer World"), album("l1", "Trans-Europe Express")]
+        let viewModel = await makeViewModel(api)
+        await openComputerWorld(viewModel, api)
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World", confirmed: true)
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"], "the list from before still has it")
+
+        let gate = LibraryEditsGate()
+        api.albumGate = gate
+        let save = Task { await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World") }
+        await settle { api.startedAlbumCalls.last == "saveAlbums(1440)" }
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "l1"], "the add shows at once")
+
+        // Music's removal reaches the library; the add doesn't for minutes.
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "l1"])
+        gate.open()
+        await save.value
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "l1"])
+
+        api.savedAlbumsList = [album("-77", "Computer World"), album("l1", "Trans-Europe Express")]
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["-77", "l1"])
+        XCTAssertTrue(viewModel.savedAlbumEdits.isEmpty, "the add reached the library")
+    }
+
     /// Removing an album from its page leaves another artist's album of the same title listed.
     func testRemovingAnAlbumKeepsAnotherArtistsAlbumOfTheSameTitle() async {
         let api = LibraryEditsMockAPI(edits: .all)

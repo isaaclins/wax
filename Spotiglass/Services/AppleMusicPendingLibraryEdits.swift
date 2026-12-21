@@ -702,7 +702,10 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     }
 
     var lastFavouritesCloudID: String? {
-        locked { favouritesCloudID }
+        locked {
+            expire()
+            return favouritesCloudID
+        }
     }
 
     func recordFavouritesCloudID(_ cloudID: String?) {
@@ -1629,6 +1632,10 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         savedAlbums = savedAlbums.filter { $0.value >= cutoff }
         savedAlbumRequests = savedAlbumRequests.filter { savedAlbums[$0.key] != nil }
         removedAlbums = removedAlbums.filter { $0.value >= cutoff || albumsAwaitingRemoval[$0.key] != nil }
+        // A like Favourite Songs never listed: the playlist remembered as Favourite Songs may be
+        // another read-only playlist of loved songs only that tied with it when it was found, so
+        // the next read looks among all of them again (#1268). Likes it lists end before this.
+        if lovedSongs.contains(where: { $0.at < cutoff }) { favouritesCloudID = nil }
         lovedSongs.removeAll { $0.at < cutoff }
         unlovedSongs = unlovedSongs.filter { $0.value >= cutoff }
         createdPlaylists.removeAll { $0.at < cutoff }

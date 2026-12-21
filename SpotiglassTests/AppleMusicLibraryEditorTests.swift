@@ -267,6 +267,58 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         XCTAssertEqual(cloud.reads.filter { $0 == "playlistTracks(p.old)" }.count, 1, "not read twice")
     }
 
+    /// A smart playlist of loved songs only that held exactly the favourites when Favourite Songs
+    /// was looked for can be the one remembered. A song I like later that it doesn't take shows
+    /// from the like for a while; once that like ends without the remembered playlist ever listing
+    /// the song, Favourite Songs is looked for again, and the longer one wins.
+    func testALikeTheRememberedPlaylistNeverListsMakesItLookAgain() async throws {
+        final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_800_000_000) }
+        let clock = Clock()
+        pending = AppleMusicPendingLibraryEdits(now: { clock.now })
+        editor = AppleMusicLibraryEditor(
+            lookup: lookup, cloud: cloud, musicApp: musicApp, pending: pending,
+            songReferences: AppleMusicSongReferenceRegistry())
+        let first = [
+            try AppleMusicFixtures.song(id: "i.fav0", title: "Favourite 0"),
+            try AppleMusicFixtures.song(id: "i.fav1", title: "Favourite 1"),
+        ]
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.smart"] = first
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = first
+        cloud.lovedIDs = ["i.fav0", "i.fav1"]
+        // The tie went to the smart playlist.
+        pending.recordFavouritesCloudID("p.smart")
+
+        // Liked here; Favourite Songs takes it, the smart playlist doesn't.
+        pending.recordLovedSong(Self.track(id: "i.fav2", name: "Favourite 2"), keys: ["i.fav2"])
+        cloud.songsByPlaylist["p.xYUMXrPzza"] =
+            first + [try AppleMusicFixtures.song(id: "i.fav2", title: "Favourite 2")]
+        cloud.lovedIDs.insert("i.fav2")
+        let meanwhile = try await editor.favouriteSongs()
+        XCTAssertEqual(meanwhile.count, 2, "the remembered playlist still passes its check")
+
+        clock.now += AppleMusicPendingLibraryEdits.maxAge + 60
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.map(\.id.rawValue), ["i.fav0", "i.fav1", "i.fav2"])
+        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+    }
+
+    /// A like Favourite Songs lists ends there, and the remembered playlist stays.
+    func testALikeFavouriteSongsListsKeepsTheRememberedPlaylist() async throws {
+        final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_800_000_000) }
+        let clock = Clock()
+        pending = AppleMusicPendingLibraryEdits(now: { clock.now })
+        pending.recordFavouritesCloudID("p.xYUMXrPzza")
+        pending.recordLovedSong(Self.track(id: "i.fav2", name: "Favourite 2"), keys: ["i.fav2"])
+        _ = pending.applied(toFavourites: [(Self.track(id: "i.fav2", name: "Favourite 2"), Set(["i.fav2"]))])
+
+        clock.now += AppleMusicPendingLibraryEdits.maxAge + 60
+
+        XCTAssertEqual(pending.isLoved(["i.fav2"]), true)
+        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+    }
+
     /// Unliking the newest favourite, then Liked Songs reads again at once (what the browser does
     /// after an unlike): Favourite Songs still lists the song though its love is gone. That is the
     /// lag, not another playlist: Liked Songs keeps the other favourites instead of turning empty.

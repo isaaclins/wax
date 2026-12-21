@@ -976,7 +976,14 @@ extension PlaylistBrowserViewModel {
         albumID: String, albumName: String, isSaved: Bool, press: Int, marks: OpenAlbumMarks?,
         sidebarBefore: SavedAlbumEdit?
     ) async {
-        guard let confirmed = albumLibraryEdits[albumID]?.confirmed, confirmed == isSaved else { return }
+        guard let confirmed = albumLibraryEdits[albumID]?.confirmed, confirmed == isSaved else {
+            // Nothing goes out: the service already has what this press shows.
+            if albumLibraryEdits[albumID]?.presses == press {
+                savedAlbumEdits[albumID]?.answered = true
+                showSavedAlbums()
+            }
+            return
+        }
         do {
             if isSaved {
                 try await api.removeSavedAlbums(ids: [albumID])
@@ -985,7 +992,11 @@ extension PlaylistBrowserViewModel {
             }
             albumLibraryEdits[albumID]?.confirmed = !isSaved
             // A check that answered while this was on its way may have put the old state back.
-            if albumLibraryEdits[albumID]?.presses == press { savedAlbumStates[albumID] = !isSaved }
+            if albumLibraryEdits[albumID]?.presses == press {
+                savedAlbumStates[albumID] = !isSaved
+                // From here a read of the service's list can show the edit arrived.
+                savedAlbumEdits[albumID]?.answered = true
+            }
             // The Albums section showed it at the press; the service's list is read again.
             refreshSavedAlbums()
             // Removing an album takes its songs out of the library (Apple Music), so playlists and
@@ -1014,7 +1025,12 @@ extension PlaylistBrowserViewModel {
             if albumLibraryEdits[albumID]?.presses == press {
                 savedAlbumStates[albumID] = isSaved
                 undoOpenAlbumMarks(marks)
-                savedAlbumEdits[albumID] = sidebarBefore
+                // The press before this one, if any, was answered before this one went out.
+                savedAlbumEdits[albumID] = sidebarBefore.map { edit in
+                    var answered = edit
+                    answered.answered = true
+                    return answered
+                }
                 showSavedAlbums()
             }
             trackMutationToast = Self.failureToast(error, operation: isSaved ? .removeAlbum : .saveAlbum)
@@ -1083,10 +1099,9 @@ extension PlaylistBrowserViewModel {
 
     /// The service's list with the edits from here on top. An added album shows first until the
     /// list has it (by ID, or by title and artist: Apple Music lists the library copy under
-    /// another ID); a removed one stays out while the list still has it. An edit whose press is
-    /// still going out stays whatever the list says: the list is from before it (an album removed
-    /// and added again at once is listed until the removal reaches the library, then missing
-    /// until the add does).
+    /// another ID); a removed one stays out while the list still has it. Only a list read after
+    /// the service answered the press can end its edit: one from before (an album removed moments
+    /// ago, still listed) says nothing about it.
     func showSavedAlbums() {
         let cutoff = now().addingTimeInterval(-Self.savedAlbumEditLifetime)
         let listed = listedSavedAlbums
@@ -1095,11 +1110,11 @@ extension PlaylistBrowserViewModel {
         }
         savedAlbumEdits = savedAlbumEdits.filter { id, edit in
             guard edit.at >= cutoff else { return false }
-            if albumLibraryEdits[id] != nil { return true }
+            guard edit.answered else { return true }
             return edit.album == nil ? isListed(id, edit) : !isListed(id, edit)
         }
-        // An add shows on top, so the list's own copy of it (still there from before a removal
-        // that is going out) doesn't show twice.
+        // An add shows on top, so the list's own copy of it (from before a removal that is going
+        // out) doesn't show twice.
         let laidOver = savedAlbumEdits
         let added = savedAlbumEdits.values.filter { $0.album != nil }.sorted { $0.at > $1.at }.compactMap(\.album)
         savedAlbums =
@@ -1140,6 +1155,8 @@ struct SavedAlbumEdit {
     /// so another artist's album of the same title stays.
     var artist: String? = nil
     let at: Date
+    /// Whether the service answered the press: only then can its list show the edit arrived.
+    var answered = false
 }
 
 /// One album's saves and removals still going out (#1069): the last one sent, which the next
