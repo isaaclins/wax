@@ -533,6 +533,46 @@ final class LookEditorRenderingTests: XCTestCase {
             LookEditorLayer(presentation: presentation).environmentObject(store), CGSize(width: 400, height: 460))
     }
 
+    /// #1289: every View › Edit Look… built the whole panel again, its field, ready-made looks and
+    /// sliders, about 30 ms of work before the first frame on a busy Mac. Opened, closed and opened
+    /// again in a window, the panel is built once, and a drag still under the hand when it closes is
+    /// kept, as before.
+    func testReopeningEditLookKeepsThePanelAndClosingKeepsTheLookUnderTheHand() throws {
+        let store = tempStore()
+        let presentation = LookEditorPresentation()
+        let builtKey = "LookEditorPanel.built:\(ObjectIdentifier(store).hashValue)"
+        ViewBodyTally.counts = [:]
+        defer {
+            ViewBodyTally.counts = nil
+            LookDrag.shared.end(in: store)
+            ViewTestHost.tearDownAll()
+        }
+        _ = ViewTestHost.host(
+            LookEditorLayer(presentation: presentation).environmentObject(store), size: CGSize(width: 400, height: 520))
+        AppKitTestSupport.settle()
+        XCTAssertNil(ViewBodyTally.counts?[builtKey], "nothing is built before Edit Look… opens")
+
+        presentation.open()
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { ViewBodyTally.counts?[builtKey] != nil }), "the panel never opened")
+
+        // A drag on the field, still under the hand, when Esc closes the panel.
+        LookDrag.shared.move(to: AppLook(colors: [LookColor(hue: 0.3, reach: 0.6)]))
+        presentation.close()
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { LookDrag.shared.look == nil }),
+            "closing didn't keep the look under the hand")
+        XCTAssertEqual(store.settings.appearance.look?.colors, [LookColor(hue: 0.3, reach: 0.6)])
+
+        presentation.open()
+        AppKitTestSupport.settle()
+        presentation.close()
+        AppKitTestSupport.settle()
+        presentation.open()
+        AppKitTestSupport.settle()
+        XCTAssertEqual(ViewBodyTally.counts?[builtKey], 1, "opening again built the panel again")
+    }
+
     // MARK: What the panel does
 
     func testAReadyMadeLookChangesTheColorsAndKeepsTransparencyAndGrain() {

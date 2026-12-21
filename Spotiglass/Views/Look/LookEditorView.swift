@@ -55,26 +55,63 @@ struct LookEditorLayer: View {
     @EnvironmentObject private var settingsStore: SpotiglassSettingsStore
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Built the first time it opens, then kept (#1289): building the panel, its field, the
+    /// ready-made looks and the sliders, was about 30 ms of work before the first frame of every
+    /// opening on a busy Mac. Closed, it only fades and shrinks away, as the lyrics do (#674), and
+    /// takes no clicks, keys or VoiceOver.
+    @State private var isBuilt = false
+    /// Whether the panel's controls take the keyboard. Turning them on or off runs every control
+    /// in the panel again, so it happens outside the frames that open and close it: right after
+    /// the first one when it opens, once it has faded out when it closes (as the lyrics start
+    /// following the song after their first frame, #870). Clicks follow `isOpen` at once.
+    @State private var takesInput = false
+
+    /// Longer than the panel's spring takes to fade it out.
+    private static let fadeOutSeconds = 0.4
 
     var body: some View {
+        let isOpen = presentation.isOpen
         ZStack(alignment: .topLeading) {
             Color.clear.allowsHitTesting(false)
-            if presentation.isOpen {
+            if isBuilt || isOpen {
                 LookEditorPanel(settingsStore: settingsStore, close: { presentation.close() })
                     // In a short window the field gives up height, so the sliders under it stay in
                     // view above the player bar instead of running under it.
                     .frame(maxHeight: .infinity, alignment: .top)
                     .fixedSize(horizontal: true, vertical: false)
+                    .scaleEffect(isOpen || reduceMotion ? 1 : 0.9, anchor: .topLeading)
+                    .opacity(isOpen ? 1 : 0)
+                    .allowsHitTesting(isOpen)
+                    .accessibilityHidden(!isOpen)
+                    // Out of the keyboard's way too: Tab never lands on a handle nobody sees.
+                    .disabled(!takesInput)
                     .padding(.leading, SpotiglassDesign.spacingS)
                     .padding(.vertical, SpotiglassDesign.spacingS)
                     .padding(.bottom, playerBarInset)
+                    // The first opening, which builds it.
                     .transition(
                         reduceMotion
                             ? .opacity
-                            : .scale(scale: 0.9, anchor: .topLeading).combined(with: .opacity))
+                            : .scale(scale: 0.9, anchor: .topLeading).combined(with: .opacity)
+                    )
+                    .onAppear { isBuilt = true }
             }
         }
-        .animation(reduceMotion ? .easeOut(duration: 0.12) : LookEditorMotion.panel, value: presentation.isOpen)
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : LookEditorMotion.panel, value: isOpen)
+        .onChange(of: isOpen) { _, open in
+            if open {
+                MainRunLoop.afterThisFrame { if presentation.isOpen { takesInput = true } }
+            } else {
+                // A drag still under the hand when it closes (Esc, the menu, the palette) is kept,
+                // as letting go would have, before the panel is reopened or its window goes.
+                LookDrag.shared.end(in: settingsStore)
+                Task { @MainActor in
+                    // try?: it only throws when cancelled, because the layer left the window.
+                    try? await Task.sleep(for: .seconds(Self.fadeOutSeconds))
+                    if !presentation.isOpen { takesInput = false }
+                }
+            }
+        }
     }
 }
 
@@ -127,6 +164,8 @@ struct LookEditorPanel: View {
     /// The color the − button takes away: the one last touched, or the last.
     @State private var chosen: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// False while the panel is closed: it stays built then (``LookEditorLayer``).
+    @Environment(\.isEnabled) private var isOpen
 
     private var stored: AppLook? { settingsStore.settings.appearance.look }
     /// What the controls show: the look under the hand, your look, or the Wax look's peach to
@@ -172,9 +211,18 @@ struct LookEditorPanel: View {
         .frame(width: Self.width)
         .background { LookPanelBackground() }
         .onExitCommand(perform: close)
+        // Closed (and kept built, ``LookEditorLayer``): opened again, it starts as a fresh panel
+        // would.
+        .onChange(of: isOpen) { _, open in
+            if !open { chosen = nil }
+        }
         // Closed in the middle of a drag (Esc, the menu, the palette): the look under the hand is
         // kept, as letting go would have.
         .onDisappear(perform: persist)
+        #if DEBUG
+            // Counted per settings store: windows other tests left open have their own.
+            .onAppear { ViewBodyTally.record("LookEditorPanel.built:\(ObjectIdentifier(settingsStore).hashValue)") }
+        #endif
         .accessibilityElement(children: .contain)
         .accessibilityLabel(SpotiglassL10n.string("look.panel.label"))
     }
@@ -365,6 +413,8 @@ struct LookColorField: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The handle the keyboard moves: Tab goes from one handle to the next, the main one first.
     @FocusState private var focused: Int?
+    /// False while the panel is closed and kept built (``LookEditorLayer``).
+    @Environment(\.isEnabled) private var isEnabled
 
     static let mainDot: CGFloat = 34
     static let otherDot: CGFloat = 22
@@ -440,7 +490,17 @@ struct LookColorField: View {
         .onAppear {
             // Opened from the keyboard with Full Keyboard Access on: the main handle takes focus,
             // so the arrow keys work at once without tabbing through the window first.
-            if NSApp.isFullKeyboardAccessEnabled { focused = 0 }
+            if isEnabled, NSApp.isFullKeyboardAccessEnabled { focused = 0 }
+        }
+        // The panel stays built while closed (#1289): each opening does what the first one does,
+        // and a closing lets go of the keyboard.
+        .onChange(of: isEnabled) { _, open in
+            if !open {
+                focused = nil
+                grabbed = nil
+            } else if NSApp.isFullKeyboardAccessEnabled {
+                focused = 0
+            }
         }
     }
 
