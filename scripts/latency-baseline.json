@@ -37,11 +37,6 @@
       "issue": 1244,
       "measuredMs": 66
     },
-    "look.open": {
-      "failsAboveMs": 65,
-      "issue": 1289,
-      "measuredMs": 49
-    },
     "lyrics.toggle": {
       "issue": 1289,
       "measuredMs": 53

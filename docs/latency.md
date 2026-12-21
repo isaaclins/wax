@@ -104,6 +104,20 @@ ran on a performance core the whole way needed 12 ms of work (28.9 ms with the f
 which is why its checked time goes over 50 ms in some runs and not in others; less work is what
 fixes it.
 
+What #1289 cut, from Time Profiler runs of the five (Release, 8 tries each). Edit Look… built its
+whole panel on every opening, about 30 ms of work on an efficiency core; the panel is now built the
+first time and then only fades and shrinks in and out, its controls switched on right after the
+opening frame and off once it has faded out (turning them on or off runs every control again, which
+put the closing at 20 ms of work when it happened in the closing frame). Checked 24-25 ms on a quiet
+Mac, 33 at a load of 25. The pop-out's Play/Pause ran the whole pop-out again, its glass, header and
+lyrics, on every change of the player; they now follow only what plays (`LyricsPopOutShell`). What
+is left of that click is the main window's share of a play or pause (the player bar, the rows' marks,
+the closed lyrics stepping out of the window, #704), the same as Space's, so it still lands at 40-52
+checked. ⌥⌘L (about 18 ms of work, spread over SwiftUI's layout, preferences and focus), a letter in
+the palette (about 13 ms, mostly laying out the results) and ⌥⌘P after a click (the sidebar's list
+setting up every visible row again when the pin's row arrives, and the menu bar updating Pin to Unpin)
+stay listed with #1289.
+
 `--only` still runs `menu.firstShortcut` first, as a full run does, and leaves it out of the report
 unless it is one of the ids or didn't get through (no key window, or it never showed). Without it,
 the first menu shortcut's one-time cost landed on the first try of whatever came first: the menu
@@ -123,7 +137,7 @@ close that a busy Mac takes them over (#1271), are listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json), with the issue that fixes
 each one and its time when it was listed. They're reported but don't fail the run, unless one gets
 more than twice as slow as that time or stops showing. One listed while still within 50 ms has a
-ceiling of its own instead (`failsAboveMs`, 65 ms for the three from #1271): twice 49 ms would let
+ceiling of its own instead (`failsAboveMs`, 65 ms for those from #1271): twice 49 ms would let
 a real slowdown through, and a quick run under 40 ms doesn't call it fixed: it was within 50 when
 listed. Anything else over 50 ms fails it. When a fix lands, its entry goes.
 
@@ -259,7 +273,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `palette.close` | Esc closes the palette | 72 → 37 → 29-43 | 78 → 46 → 37-45 | #671, #949 (12 runs, load 4-200) |
 | `sidebar.toggle` | ⌘S hides or shows the sidebar | 81 → 43 → 40-51 | 83 → 43 → 51-54 | #672, now #873 (at full window size) |
 | `queue.toggle` | ⌥⌘Q opens or closes the queue | 72 → 52† | 77 → 61† | #673 |
-| `look.open` | View › Edit Look… opens or closes the look panel | 29-30 → 29-31 | 39-40 → 41-49 | new in #1205; listed with #1289 (#1271) |
+| `look.open` | View › Edit Look… opens or closes the look panel | 29-30 → 29-31 → 23-24 | 39-40 → 41-49 → 24-25 | new in #1205; fixed in #1289 (33 at load 25) |
 | `look.color` | A color moved on Edit Look's field with the panel open: the whole app takes it, frame by frame while dragging (a drag changes no setting until it ends) | 51 → 45 (load 26, panel closed); 45 (load 8-11, panel open); 48-54, the same with a look of my own saved (six runs, after merging main) | 53 → 45; 47; 50-70 | new in #1205, listed for #1244 |
 | `look.grain` | Edit Look's grain slider moved with the panel open: the grain changes on the whole app | 52 → 44 (load 26, panel closed); 44 (load 8-11, panel open); 48-56, the same with a look of my own saved (six runs, after merging main) | 55 → 45; 46; 50-66 | new in #1205, listed for #1244 |
 | `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 → 39-47 | 40 → 38 → 44-53 | fixed in #674 (was 114 / 123)‡, #870; listed with #1289 (#1271) |
@@ -297,7 +311,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `settings.shortcut` | Press a new shortcut in Settings' Keyboard page (the field shows it) | 94-96 → 21-29 | 102 → 36 | fixed in #815 |
 | `lyrics.holdLine` | Holding the lyrics, drag one line further (the next line is held) | 42-44 | 45-47 | |
 | `lyrics.holdRelease` | Let go of the held lyrics (the hold ends, the timing is saved) | 41-43 | 42-45 | |
-| `popOut.toggle.click` | Click Play/Pause in the pop-out (in front, as after a first click on it) | 35-43 → 40-51 | 36-47 → 43-58 | #977; listed with #1289 (#1271) |
+| `popOut.toggle.click` | Click Play/Pause in the pop-out (in front, as after a first click on it) | 35-43 → 40-51 → 37-47 | 36-47 → 43-58 → 40-52 | #977; listed with #1289 (#1271), the pop-out's own share cut in #1289 |
 | `popOut.resize` | A two-finger swipe grows or shrinks the pop-out, until the glass starts to move | 25-33 | 29-35 | #977 |
 | `popOut.resize.frames` | The slowest frame of that resize, every step both ways since #993 (held to 16.7 ms) | 9-19 → 15-18 | 19-28 → 22-26 | #977, listed for #993 ‡ |
 | `popOut.widen` | Drag the glass's right edge 160 pt wider or narrower over 0.4 s, a move every 8 ms (the glass's width changes) | 36 → 39-45 | 50 → 45-52 | new in #1131, listed for #1148 (Release runs, load 4-9) |
