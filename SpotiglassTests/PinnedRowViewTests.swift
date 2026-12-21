@@ -57,6 +57,34 @@ final class PinnedRowViewTests: XCTestCase {
         XCTAssertFalse(pin.isStale)
     }
 
+    /// An album of the sidebar's Albums section (#1268) isn't a pin: no ✕, and VoiceOver reads
+    /// its title and artist, not "Pinned album".
+    func testAnAlbumOfTheAlbumsSectionIsNoPin() throws {
+        let item = PinnedItem.album(
+            MusicAlbum(
+                id: "l1", name: "Computer World", artists: ["Kraftwerk"], imageURL: nil, uri: "applemusic:album:l1"))
+        let view = PinnedRowView(item: item, onUnpin: nil)
+        ViewTestHost.host(view)
+        XCTAssertNoThrow(try view.inspect().find(text: "Computer World"))
+        let plainLabel: (InspectableView<ViewType.ClassifiedView>) -> Bool = {
+            (try? $0.accessibilityLabel().string()) == "Computer World, Kraftwerk"
+        }
+        XCTAssertNoThrow(try view.inspect().find(where: plainLabel))
+
+        let pinned = PinnedRowView(item: item, onUnpin: {})
+        ViewTestHost.host(pinned)
+        XCTAssertThrowsError(try pinned.inspect().find(where: plainLabel), "a pin says it is one")
+    }
+
+    /// The album page's button says where the album goes, so nobody reads it as liking its songs
+    /// (#1268).
+    func testTheAlbumButtonSaysAddToLibrary() throws {
+        let add = AlbumLibraryHeaderButton(state: .add, toggle: {})
+        XCTAssertNoThrow(try add.inspect().find(text: "Add to Library"))
+        let saved = AlbumLibraryHeaderButton(state: .remove, toggle: {})
+        XCTAssertNoThrow(try saved.inspect().find(text: "In Library"))
+    }
+
     func testLikedSongsAndArtistRows() throws {
         let liked = PinnedRowView(item: .likedSongs(ownerDisplay: "You", artworkURL: nil), onUnpin: {})
         ViewTestHost.host(liked)

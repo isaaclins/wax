@@ -23,7 +23,7 @@ struct SpotifyLibraryEditPermissions: MusicLibraryEditPermissions {
         switch operation {
         case .addToPlaylist, .moveBetweenPlaylists, .renamePlaylist, .reorderPlaylist, .removeFromPlaylist:
             SpotifyScopeRequirement(anyOf: SpotifyAuthConfiguration.requiredPlaylistModifyScopes)
-        case .addToLikedSongs, .removeFromLikedSongs, .saveAlbum:
+        case .addToLikedSongs, .removeFromLikedSongs, .saveAlbum, .removeAlbum:
             SpotifyScopeRequirement(allOf: SpotifyAuthConfiguration.requiredSavedTracksModifyScopes)
         case .createPlaylist:
             SpotifyScopeRequirement(allOf: [SpotifyAuthConfiguration.requiredPlaylistModifyScopes[0]])

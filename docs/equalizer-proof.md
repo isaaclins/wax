@@ -1,7 +1,7 @@
 # Wax EQ — proof bundle
 
 What the unit tests prove about the equalizer (#1223), what was checked on a real Mac, and what
-still needs one.
+was left out on purpose.
 
 ## Automatically verified (XCTest)
 
@@ -40,11 +40,45 @@ process tap outside the equalizer, or a missing `NSAudioCaptureUsageDescription`
   `/Library/Audio/Plug-Ins/HAL` and the Mac's output on "Wax EQ", launch moved the output back to
   the built-in speakers by itself. The old helper wasn't approved on this Mac, so Wax left the
   driver, as it should, and logged `helperNotApproved`.
+- The full update with the helper approved, on 2026-12-19 (macOS 27.0.1). Starting point: the
+  notarized 0.8.262 from the release page in `/Applications`, its helper approved in Login Items
+  (enabled in launchd), 0.8.262's own `SpotiglassEQDriver.driver` in `/Library/Audio/Plug-Ins/HAL`,
+  the output on "Wax EQ" and the saved output being the built-in speakers. Sparkle then updated
+  the app to 0.8.269 when it quit.
+  - First launch of 0.8.269: the output moved back to "Mac mini Speakers" at once. The driver
+    stayed, with `helperUnavailable` in the log: the helper process 0.8.262 had started was still
+    running from before the update, and an old helper keeps running until the Mac restarts. That
+    old helper refuses every caller on macOS 27 ("this helper is not inside an app bundle", the
+    path bug fixed in #1222), so it can't delete anything. Nothing else changed; the next launch
+    tries again.
+  - After that old helper process ended (what a restart does; launchd then starts the helper from
+    the updated app on demand), the next launch logged `Removing the old equalizer driver: removed`.
+    "Wax EQ" was gone from the outputs, `SpotiglassEQDriver.driver` was gone from
+    `/Library/Audio/Plug-Ins/HAL`, the helper was no longer in launchd and its Login Items record
+    was disabled, and the saved-output, version and coefficient files were deleted. The sound
+    stayed on "Mac mini Speakers".
+  - One leftover: `/tmp/com.isaaclins.spotiglass.eq.router.status` is owned by `_coreaudiod`, so
+    Wax can't delete it ("permission denied" in the log). It is a 27-byte file in `/tmp`, which
+    macOS empties on restart.
+  - 0.8.262 itself could not install the driver on macOS 27 for the same reason (its helper
+    refuses it), so the driver was copied in place the way the helper installs it (owned by root,
+    then Core Audio restarted). An older Wax only left a driver on Macs where its helper worked.
 
-## Still needs a real Mac
+## Checked with a Bluetooth headset (MacBook Pro, macOS 27.0, Wax 0.8.269, 2026-12-19)
 
-- A headset (AirPods) as the output, to confirm macOS keeps it out of call-quality mode.
-- The helper deleting the driver on that update. It needs the old helper approved, and macOS's
-  "allow background activity for all users" admin prompt drops typed characters from automation,
-  so it couldn't be approved on this Mac. The deletion itself is the helper's `removeDriver` call,
-  which is unchanged; what this change adds around it is covered by `LegacyEqualizerDriverTests`.
+- AirPods Max as the output, equalizer on and live, Apple Music playing with a custom curve and
+  +10.5 dB preamp: the music stayed at full quality, the Sound menu kept showing the AirPods in
+  Stereo, no orange microphone dot appeared and macOS asked nothing about the microphone.
+- coreaudiod's log for the same run: when the equalizer started, the AirPods started IO on their
+  music profile (`Starting IO on profile tacl`) and no switch to the call profile (`tsco`) was
+  requested. Only the tap's input stream runs (`EQTapRenderer_UseOnlyLastInputStream`), so the
+  headset's microphone side is never opened.
+- To check again: `log show --last 10m --predicate 'process == "coreaudiod" AND eventMessage
+  CONTAINS "profile"'` after turning the equalizer on with a headset as the output. `tacl` is
+  full quality; a `reqDeviceType: tsco` line means it went to call quality.
+
+## Not checked, on purpose
+
+- A real Spotify song through the equalizer. The Web Playback SDK needs Spotify Premium, and I'm
+  not paying for it just for this check (#1239). The tap caught a tone played in Wax's web view,
+  and Spotify's songs play in that same process.

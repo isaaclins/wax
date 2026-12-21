@@ -13,6 +13,7 @@ and after in its description.
 ```sh
 scripts/latency-test.sh                                # every interaction, Release build
 scripts/latency-test.sh --only palette.open,list.scroll # just these
+scripts/latency-test.sh --look '{"colors":[{"hue":0.05,"reach":0.8}],"grain":0.45}' # with a look of my own saved
 ```
 
 The script builds the Release app and starts it in [screenshot mode](screenshots.md) on the sample
@@ -46,10 +47,29 @@ changed (the player says paused, the palette is open, the list has moved). One d
 the input delays that frame, so it counts in full. This rests on SwiftUI updating the views from
 that state before the same commit, which is how it draws; the probe doesn't read pixels back.
 
-The script waits as long as the steps keep coming: the app writes the step it starts to
-`build/latency/report.json.progress`, and a step that runs over 5 minutes stops the run with its
-name (`scripts/latency-wait.sh`). There's no limit for the whole run, so more steps never turn a
-slow run into "no report".
+The script waits as long as the steps keep coming: the app writes the step it starts to a
+`.progress` file next to its report, and a step that runs over 5 minutes stops the run with its name
+(`scripts/latency-wait.sh`). Steps that keep starting aren't enough: the app also writes how many
+tries got through (their result showed) and what last kept one from it, and 5 minutes with no try
+through stop the run too, with the step it is on and that problem. Steps whose tries all failed,
+each just under 5 minutes, once ran on silently until the whole test run was killed (#1305). The
+limits are wall-clock time, and a run stopped from outside says the step it was on.
+
+While it launches the app writes what it still waits for (the window, the library, the player),
+and a launch that never got ready says which in the report. An app that shows no window within 2
+minutes stops the run with where its main thread is stuck. The app starts without the windows an
+earlier run left for macOS to restore. A launch behind another app restored those and showed no
+window at all (#1273). Should a launch still come up without one, `scripts/screenshots.sh start`
+sends the reopen a Dock click sends and says it wasn't expected. Launched
+behind another app, the probe takes the keyboard while it waits, the way it takes it back between
+tries (below): macOS turns the app's own activate() down then. The report and that file are written
+in `$TMPDIR` and the report copied to `build/latency/` after: from a checkout on an external drive,
+macOS would hold the app's writes there until someone allowed access to a removable volume (#1230).
+There's no limit for the whole run, so more steps never turn a slow run into "no report".
+
+The run's sample-library mock takes a free port of its own unless `SPOTIGLASS_MOCK_PORT` gives
+one, so screenshot mode open in another checkout on 43900 doesn't stop it (#1274). With screenshot
+mode open in this checkout, the run refuses to start: its cleanup would stop that session.
 
 `menu.firstShortcut` runs before every other step and has one try: the first menu bar shortcut
 after launch, which no later try can be again. It took 69-110 ms while later ones took 8-40 ms,
@@ -74,21 +94,63 @@ about one per interaction that changes the menu bar, and none in a stretch where
 with nothing touched. Add to Queue shows nothing until the player has the song,
 which is the player's time and not the key's, so its try ends when the command runs.
 
+Every run also times the launch: from the moment the process started (the kernel's start time, so
+everything before `main` counts) to the first frame that shows the main window, and to the first
+frame with the library's playlists in it, one display refresh added as for every time. The report
+has it as `launch` and the script prints it as its second line; it's reported, not held to a
+budget. The probe starts when the window's root view appears, before that window's first frame.
+
 The time checked against 50 ms drops the single slowest try, since a busy machine now and then
 stalls for a frame; a try that never showed within 3 s counts as the slowest. The report lands in
 `build/latency/report.json`, with what the app showed for every try that went wrong. Run it on a
 quiet Mac: with builds or tests running next to it, times rise.
 
-Another app on the same desktop (a test run's window) can take the keyboard in the middle of a run.
-Before each try the app takes its window back; a try it had no key window for, before or when it
-timed out, is done again, since its input went to the other app. When that happens as often as
-there are tries (at least three times), the check fails as `SETUP` ("the app had no key window"), never as `SLOW` (#1195).
+Why they rise (#1271, seen in one Time Profiler run): between tries the main thread sleeps 0.35 s,
+as it does between two clicks. When the input came and the Mac's four performance cores were busy
+with other work, macOS often woke it on an efficiency core and moved it to a performance core only
+17-20 ms later. In that run, at a load average of 6-22, 13 of 16 timed tries of ⌥⌘P after a click
+and the pop-out's Play/Pause spent their first 17-20 ms on an efficiency core. The one ⌥⌘P try that
+ran on a performance core the whole way needed 12 ms of work (28.9 ms with the frame), the others
+20-28 ms. An interaction that needs 20-30 ms of work before its first frame has no room left then,
+which is why its checked time goes over 50 ms in some runs and not in others; less work is what
+fixes it.
 
-Interactions that are over 50 ms on a Mac today (a `.frames` one: over one display refresh) are listed under `known` in
+What #1289 cut, from Time Profiler runs of the five (Release, 8 tries each). Edit Look… built its
+whole panel on every opening, about 30 ms of work on an efficiency core; the panel is now built the
+first time and then only fades and shrinks in and out, its controls switched on right after the
+opening frame and off once it has faded out (turning them on or off runs every control again, which
+put the closing at 20 ms of work when it happened in the closing frame). Checked 24-25 ms on a quiet
+Mac, 33 at a load of 25. The pop-out's Play/Pause ran the whole pop-out again, its glass, header and
+lyrics, on every change of the player; they now follow only what plays (`LyricsPopOutShell`). What
+is left of that click is the main window's share of a play or pause (the player bar, the rows' marks,
+the closed lyrics stepping out of the window, #704), the same as Space's, so it still lands at 40-52
+checked. ⌥⌘L (about 18 ms of work, spread over SwiftUI's layout, preferences and focus), a letter in
+the palette (about 13 ms, mostly laying out the results) and ⌥⌘P after a click (the sidebar's list
+setting up every visible row again when the pin's row arrives, and the menu bar updating Pin to Unpin)
+stay listed with #1289.
+
+`--only` still runs `menu.firstShortcut` first, as a full run does, and leaves it out of the report
+unless it is one of the ids or didn't get through (no key window, or it never showed). Without it,
+the first menu shortcut's one-time cost landed on the first try of whatever came first: the menu
+bar's first action loads a framework for its donations (12-20 ms, most of it waiting for the disk),
+which made `--only menu.pinAfterClick`'s first try 54 ms.
+
+Another app on the same desktop (a test run's window) can take the keyboard in the middle of a run.
+Before each try the app takes its window back: it asks the app in front to pass activation on
+(`activate(from:)`), and if that doesn't take, has LaunchServices open it. In front of a system
+alert (a "would like to access" prompt), macOS turns down everything but LaunchServices (#1240).
+A try it had no key window for, before or when it timed out, is done again, since its input went
+to the other app. When that happens as often as there are tries (at least three times), the check
+fails as `SETUP` ("the app had no key window"), never as `SLOW` (#1195).
+
+Interactions that are over 50 ms on a Mac today (a `.frames` one: over one display refresh), or so
+close that a busy Mac takes them over (#1271), are listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json), with the issue that fixes
 each one and its time when it was listed. They're reported but don't fail the run, unless one gets
-more than twice as slow as that time or stops showing. Anything else over 50 ms fails it. When a
-fix lands, its entry goes.
+more than twice as slow as that time or stops showing. One listed while still within 50 ms has a
+ceiling of its own instead (`failsAboveMs`, 65 ms for those from #1271): twice 49 ms would let
+a real slowdown through, and a quick run under 40 ms doesn't call it fixed: it was within 50 when
+listed. Anything else over 50 ms fails it. When a fix lands, its entry goes.
 
 ## Long lists
 
@@ -185,7 +247,7 @@ Mac gets it under 40.
 
 ## In CI
 
-CI runs `scripts/latency-test.sh --ci` on every push to `main` and once per pull request before it merges (job "Interaction latency (Release)", see [ci-and-releases.md](ci-and-releases.md)). The one push it skips is a release commit that changes only version numbers, release notes, the changelog and the appcast, and only when the run on the merge it ships passed this job (#1264).
+CI runs `scripts/latency-test.sh --ci` on every push to `main` and right away on pull requests from forks (job "Interaction latency (Release)", see [ci-and-releases.md](ci-and-releases.md)). For a pull request from this repo it runs on my own Mac before merge, with the rest of the full tests. The one push to `main` it skips is a release commit that changes only version numbers, release notes, the changelog and the appcast, and only when the run on the merge it ships passed this job (#1264).
 GitHub's macOS runners are 2-4 times slower than a Mac: play/pause takes about 80 ms there and ⌘K
 200-290 ms, so the 50 ms line can't be checked on them. Instead every interaction has its median
 on that runner under `ci` in the baseline file, and the job fails when its median gets more than
@@ -218,14 +280,14 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `playback.like` | Click the heart in the player bar | 23-26 → 22-23 | 25-30 → 23-24 | new in #976; the heart turns at once, the service is asked after; one heart with the pop-out's since #1003 |
 | `playback.like.key` | ⌥⇧B likes the playing song: it clicks the same heart | 21 | 23 | new in #1064 |
 | `palette.open` | ⌘K opens the command palette | 79 → 26 | 88 → 36 | #671 |
-| `palette.type` | Typing a letter in the palette | 71* → 41 | never → 44 | #671 |
+| `palette.type` | Typing a letter in the palette | 71* → 41 → 37-46 | never → 44 → 42-49 | #671; listed with #1289 (#1271) |
 | `palette.close` | Esc closes the palette | 72 → 37 → 29-43 | 78 → 46 → 37-45 | #671, #949 (12 runs, load 4-200) |
 | `sidebar.toggle` | ⌘S hides or shows the sidebar | 81 → 43 → 40-51 | 83 → 43 → 51-54 | #672, now #873 (at full window size) |
 | `queue.toggle` | ⌥⌘Q opens or closes the queue | 72 → 52† | 77 → 61† | #673 |
-| `look.open` | View › Edit Look… opens or closes the look panel | 29-30 | 39-40 | new in #1205 |
+| `look.open` | View › Edit Look… opens or closes the look panel | 29-30 → 29-31 → 23-24 | 39-40 → 41-49 → 24-25 | new in #1205; fixed in #1289 (33 at load 25) |
 | `look.color` | A color moved on Edit Look's field with the panel open: the whole app takes it, frame by frame while dragging (a drag changes no setting until it ends) | 51 → 45 (load 26, panel closed); 45 (load 8-11, panel open); 48-54, the same with a look of my own saved (six runs, after merging main) | 53 → 45; 47; 50-70 | new in #1205, listed for #1244 |
 | `look.grain` | Edit Look's grain slider moved with the panel open: the grain changes on the whole app | 52 → 44 (load 26, panel closed); 44 (load 8-11, panel open); 48-56, the same with a look of my own saved (six runs, after merging main) | 55 → 45; 46; 50-66 | new in #1205, listed for #1244 |
-| `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 | 40 → 38 | fixed in #674 (was 114 / 123)‡, #870 |
+| `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 → 39-47 | 40 → 38 → 44-53 | fixed in #674 (was 114 / 123)‡, #870; listed with #1289 (#1271) |
 | `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 per refresh | #752‖, #933, #987 |
 | `page.search` | ⌘F opens Search | 86 → 25-27 | 89 → 28-30 | fixed in #701 and #799° |
 | `page.back` | ⌘[ goes back a page | 41-62 → 35-38 → 24-28 | 45-63 → 38-48 → 30-42 | #730, #799°, the rest #675 (was never) |
@@ -235,7 +297,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `playback.toggle.longList` | Space with the 1000-song playlist open | 40-52 → 30-36 → 31-35 | 44-63 → 31-48 → 32-45 | #678, #726§ |
 | `list.scroll` | Scrolling a 1000-song playlist | 30 | 37 | |
 | `settings.open` | ⌘, opens Settings (Settings on screen) | 99 → 43-53 | 113 → 46-61 | #676 |
-| `menu.pinAfterClick` | ⌥⌘P 0.35 s after a click selected a song (the pin is there) | 42-54 → 31-41 | 43-67 → 34-49 | fixed in #997 (51 once at load 14) |
+| `menu.pinAfterClick` | ⌥⌘P 0.35 s after a click selected a song (the pin is there) | 42-54 → 31-41 → 36-44 | 43-67 → 34-49 → 40-49 | fixed in #997 (51 once at load 14); listed with #1289, `--only` warms up first since #1271 |
 | `menu.enqueueAfterClick` | ⌥⌘E 0.35 s after a click selected a song (until the command runs) | 34-42 → 18-21 | 35-46 → 19-21 | fixed in #997 (30 once) |
 | `list.removeSong` | Delete on a selected song in the 1000-song playlist: the song leaves the list before the service answers; its rows are numbered anew in the frame after. Since #1127 the list hides the song's row and moves the rows under it up in the key's frame, and the page takes the song out in the next. Runs where the service can remove songs: in screenshot mode the local stand-in for Spotify (#1119). The before is against that stand-in, so Spotify's own time comes on top of it | 264 → 60-83 → 24-25 | 274 → 65-84 → 27-30 | #1121, #1127 |
 | `list.moveSong` | A drop that moves the second song on screen one place up in the 1000-song playlist (#543). Moving a row with the pointer runs only with the real mouse, so the probe hands the list the drop the table took and times the list and the page, not the drag: the list moves the row in its own frame and the page's new order lands in the next. Only where the service can reorder | 73 → 19-20 | 74 → 21-22 | new in #1127 |
@@ -246,11 +308,12 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `player.volume` | Click in the volume slider (the volume is set) | 48-55 | 55-62 | #798 |
 | `player.volumeKey` | ⌘↑ or ⌘↓ turns the volume up or down a step (the slider moves) | 23 | 24 | new in #1063 |
 | `page.artistFromSong` | Click the artist under the song in the player bar (the artist's page opens) | 52-55 | 59-64 | #798 |
-| `queue.clickPlaying` | Click the playing song in the queue (it shows selected). The list refused to select it before, and a double-click gesture on every queue row held each click back until macOS knew it wasn't the first of two | never → 382 → 41 | never → 397 → 48 | new in #1218 (#1215) |
-| `queue.upToPlaying` | ↑ from the first song of Up next in the queue (the playing song shows selected) | never → 39-41 | never → 41-53 | new in #1218 (#1215) |
+| `queue.clickPlaying` | Click the playing song in the queue (it shows selected). The list refused to select it before, and a double-click gesture on every queue row held each click back until macOS knew it wasn't the first of two. Since #1261 a selection change builds no queue row's song and menu again ※ | never → 382 → 41 → 41-44 → 39-40 | never → 397 → 48 → 46-57 → 40-43 | new in #1218 (#1215), fixed in #1261 |
+| `queue.upToPlaying` | ↑ from the first song of Up next in the queue (the playing song shows selected) ※ | never → 39-41 → 40-47 → 37-39 | never → 41-53 → 45-55 → 40-46 | new in #1218 (#1215), fixed in #1261 |
 | `queue.playNow` | Play Now on a song in the queue (the bar shows it starting) | 29 | 33-36 | |
 | `switcher.open` | Click the service switcher (its list opens) | 21-22 | 26-27 | |
 | `service.switch` | ⌃1 / ⌃2 switches to the other service (it shows with its sidebar's playlists) | 81-95 | 92-102 | #939 |
+| `playback.toggle.mediaKey.appleMusic` | A media key pauses or resumes Apple Music: screenshot mode's stand-in player pauses itself and sends the change notice MusicKit sends | 23 | 24-26 | new in #1259 |
 | `queue.remove` | Remove on a song in Apple Music's queue (its row has left the panel) | 39-40 | 41-45 | |
 | `palette.pick` | Return on a highlighted palette result (palette closed, the playlist selected in the sidebar) | 48-50 → 32-42 | 50-60 → 38-45 | #799° |
 | `palette.pin` | ⌘↩ on a highlighted palette result (the pin is there) | 67-76 → 23-38 | 74-79 → 33-41 | #797 § |
@@ -259,7 +322,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `settings.shortcut` | Press a new shortcut in Settings' Keyboard page (the field shows it) | 94-96 → 21-29 | 102 → 36 | fixed in #815 |
 | `lyrics.holdLine` | Holding the lyrics, drag one line further (the next line is held) | 42-44 | 45-47 | |
 | `lyrics.holdRelease` | Let go of the held lyrics (the hold ends, the timing is saved) | 41-43 | 42-45 | |
-| `popOut.toggle.click` | Click Play/Pause in the pop-out (in front, as after a first click on it) | 35-43 | 36-47 | #977 |
+| `popOut.toggle.click` | Click Play/Pause in the pop-out (in front, as after a first click on it) | 35-43 → 40-51 → 37-47 | 36-47 → 43-58 → 40-52 | #977; listed with #1289 (#1271), the pop-out's own share cut in #1289 |
 | `popOut.resize` | A two-finger swipe grows or shrinks the pop-out, until the glass starts to move | 25-33 | 29-35 | #977 |
 | `popOut.resize.frames` | The slowest frame of that resize, every step both ways since #993 (held to 16.7 ms) | 9-19 → 15-18 | 19-28 → 22-26 | #977, listed for #993 ‡ |
 | `popOut.widen` | Drag the glass's right edge 160 pt wider or narrower over 0.4 s, a move every 8 ms (the glass's width changes) | 36 → 39-45 | 50 → 45-52 | new in #1131, listed for #1148 (Release runs, load 4-9) |
@@ -270,6 +333,16 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `popOut.strip.holdRelease` | Letting go in the strip | 39-49 → 32-34 | 52-62 → 36-38 | fixed in #867 ¶ |
 | `dock.toggle` | Choose Play/Pause in the Dock menu, timed from building the menu (the Dock asks for it when it opens) to the bar showing the change | 24 | 24 | #1057 ◊ |
 | `dock.next` | Choose Next Track in the Dock menu (the bar names another song) | 32 | 35 | #1057 ◊ |
+
+※ Three Release runs each of 0.8.270 and of the fix, on the Mac mini on 2026-12-20 (load 4-11
+before, 12-23 after), with only these two steps. A Time Profiler trace of them showed what a selection
+change cost: the queue's list gives every row on screen its view again, and every row ran its whole
+body, menu included, because its closures are new each time the panel runs, so SwiftUI never found
+one unchanged; the panel's header ran with them. About 18 ms of main-thread work per click or arrow
+key before the frame. Now a row's song, menu and VoiceOver text are one view compared by what they
+show and act on (the songs its menu acts on included), the row's background stays outside it, and
+the header is a view of its own. In the 12-song queue of `QueuePanelTests` one ↑ ran no row's song
+and menu again; before, it ran every one of them.
 
 ◊ From one Release run of 0.8.209 on the Mac mini under load 15-24 on 2026-12-09. The Dock draws its menu and takes the click itself, out of the app's reach, so the probe builds the menu the way the Dock asks for it and runs the chosen item; the Dock's own open animation isn't timed.
 
@@ -285,6 +358,13 @@ the probe switches to Apple Music, plays the stand-in's 18-song playlist and ope
 (untimed), then picks Remove from the first song's menu under Up Next. Up Next lists at most 20
 songs, so the playlist fits in it and each removal leaves a row less; with more, a removal would
 bring the 21st song up and the list's length wouldn't change.
+
+`playback.toggle.mediaKey.appleMusic` (#1259) runs between them, on the same playlist: Apple
+Music's player takes a media key by itself, and the app only hears of it through MusicKit's change
+notice, after which the session reads the player and the bar changes (#645). The stand-in pauses
+or resumes itself and sends that notice a turn of the main queue later, as MusicKit's does, and
+the time runs until the bar shows it. Its times are from two Release runs of 0.8.269 with only the
+Apple Music steps and the Spotify media key on 2026-12-20, on the Mac mini under load 11-15.
 
 The six timing hold rows (#640, #858) are from five Release runs of 0.8.130 on 2026-12-02 with
 only those steps, on the Mac mini under load 9-70 (the first run's strip times left out: a setup
@@ -606,6 +686,121 @@ were measured under 50 on a smaller window before #801 sized it. They're listed 
   take about 3 ms (the browser's 0.7 ms, the Home cards and rows under 1 ms), and the sidebar list
   reconfiguring its rows another 2.5 ms. So there's no single piece to cut; #873 tracks it.
 
+## Launch, and everyday use with a look of my own
+
+A look of my own (View › Edit Look…, #1205) must not make Wax open or run slower than the Wax look
+(#1236). Screenshot mode takes the look with `--look` (#1210), so the same probe ran both ways, with
+the look from #1236: two colors (hue 0.05 at reach 0.8, hue 0.9 at reach 0.6), transparency 0.6,
+grain 0.45. Release build of 0.8.268, Mac mini M4, 60 Hz, 2026-12-19, other agents' work on the same
+Mac (load 2-37 in the runs below; runs taken during a spike to 80-160 are left out).
+
+**Launch**, in ms after the process started. Eight launches each way on a quieter Mac (left out: two
+that waited behind a system prompt, 30 s and 310 s, and one during a load spike), then ten pairs
+right after each other (one with the look, one without, in alternating order) while the Mac was
+busier, which made every launch slower:
+
+| | First window, Wax look | First window, my look | Library, Wax look | Library, my look |
+|---|---|---|---|---|
+| Quieter Mac, 8 each (median, range) | 859 (814-967) | 909 (825-1017) | 1155 (1087-1504) | 1225 (1117-1377) |
+| Busier Mac, 10 pairs (median, range) | 1078 (973-1660) | 1154 (818-1718) | 1739 (1283-2374) | 1736 (1221-2320) |
+
+Within a pair the look was 342 ms faster to 128 ms slower to the first window and 609 ms faster to
+314 ms slower to the library; the median of the ten differences is 29 and 11 ms faster with the
+look. The differences between the medians are run-to-run noise: launching costs the same with a
+look. That fits what the look does at launch: some color math and the grain's 128-point tile.
+
+**Every interaction**, median and checked time in ms over three full runs each way (a range where
+they differ; a fourth run with the Wax look fell into the load spike and is left out). Nothing is slower with the look beyond the noise between runs: for every interaction
+the ranges with and without it overlap, or the look's are lower (`playback.toggle.mediaKey`,
+`player.volumeKey`). The closest call is `menu.pinAfterClick`, checked 40-55 with the Wax look and
+50-61 with mine, while its medians overlap (38-43 and 40-48). It went over 50 ms in
+some runs either way, and so did `popOut.toggle.click` (checked 49-52 and 43-62); `lyrics.toggle`
+went over in one run with the look (52), `look.open` in one with it (50.2) and `palette.type` in
+one without (50.4). In #1271 ⌥⌘P after a click, `look.open` and `palette.type` stayed within
+50 ms in eight more runs each, two of them with the look above saved (⌥⌘P checked 45.5 and 49.0),
+at a load of 3-28. The pop-out's Play/Pause and ⌥⌘L still went over in some. The Mac was never
+quiet in #1271, and with checked times of 40-49 the other three have little room left on a busy
+one, so all five are listed under `known` with #1289, which cuts their work.
+`queue.clickPlaying` and `queue.upToPlaying` were over 50 ms in every run, with and without the
+look (#1261, fixed since: see ※ above). The others over 50 ms are over it both ways and listed under `known` in
+[`scripts/latency-baseline.json`](../scripts/latency-baseline.json).
+
+| Interaction | Median, Wax look | Median, my look | Checked, Wax look | Checked, my look |
+|---|---|---|---|---|
+| `menu.firstShortcut` | 30-31 | 29-42 | 30-31 | 29-42 |
+| `playback.toggle.key` | 30-34 | 30-33 | 32-40 | 33-37 |
+| `playback.toggle.click` | 32-36 | 31-33 | 32-37 | 31-38 |
+| `playback.toggle.mediaKey` | 28-29 | 24-28 | 30 | 26-29 |
+| `playback.next` | 40-43 | 32-42 | 43-48 | 33-49 |
+| `playback.previous` | 32-38 | 31-34 | 33-41 | 32-42 |
+| `playback.seek` | 22-24 | 23-24 | 23-29 | 25-37 |
+| `playback.shuffle` | 30-33 | 30-34 | 30-35 | 34-40 |
+| `playback.repeat` | 26-33 | 27-29 | 31-37 | 32-37 |
+| `playback.like` | 26-27 | 23-26 | 27-33 | 24-27 |
+| `playback.like.key` | 23-25 | 22-24 | 25-27 | 24-25 |
+| `palette.open` | 31-33 | 26-31 | 32-43 | 31-44 |
+| `palette.type` | 41-43 | 39-45 | 44-50 | 43-50 |
+| `palette.close` | 25-32 | 24-33 | 31-38 | 32-41 |
+| `sidebar.toggle` | 44-57 | 43-53 | 45-61 | 54-57 |
+| `queue.toggle` | 52-56 | 42-52 | 55-65 | 51-59 |
+| `look.open` | 32-34 | 31-32 | 42-48 | 42-50 |
+| `look.color` | 53-59 | 50-58 | 56-68 | 51-66 |
+| `look.grain` | 56-63 | 54-59 | 58-68 | 56-64 |
+| `lyrics.toggle` | 41-42 | 40-45 | 45-47 | 42-52 |
+| `lyrics.toggle.frames` | 9-13 | 8-10 | 13-15 | 12-16 |
+| `page.search` | 30-33 | 28-33 | 34-35 | 29-36 |
+| `page.back` | 29-32 | 27-31 | 32-35 | 27-34 |
+| `page.currentSong` | 17 | 17 | 17 | 17 |
+| `album.libraryButton` | 37-38 | 33-35 | 39-41 | 37-39 |
+| `page.sidebarClick` | 46-51 | 41-47 | 54-60 | 47-50 |
+| `playback.toggle.longList` | 41-43 | 33-42 | 42-47 | 38-44 |
+| `list.scroll` | 32 | 26-32 | 33-36 | 27-33 |
+| `list.flick` | 37-41 | 35-41 | 40-44 | 37-44 |
+| `list.firstClick` | 37-44 | 37-40 | 41-48 | 39-47 |
+| `list.click` | 33-40 | 36-41 | 36-46 | 38-48 |
+| `list.shiftClick` | 40-48 | 40-48 | 41-50 | 42-54 |
+| `list.shiftDown` | 34-44 | 35-42 | 38-47 | 40-46 |
+| `list.down` | 40-44 | 38-48 | 45-53 | 39-51 |
+| `list.clickAfterRange` | 39 | 38-42 | 45-48 | 42-52 |
+| `list.selectAll` | 45-56 | 42-53 | 46-62 | 44-58 |
+| `list.sort` | 44-50 | 45-57 | 45-63 | 49-61 |
+| `menu.pinAfterClick` | 38-43 | 40-48 | 40-55 | 50-61 |
+| `menu.enqueueAfterClick` | 20-22 | 18-21 | 20-23 | 19-31 |
+| `settings.open` | 56-79 | 56-77 | 61-83 | 61-80 |
+| `menu.song` | 29-32 | 27-31 | 33-37 | 29-34 |
+| `menu.playlist` | 18-19 | 18-19 | 19-20 | 19-21 |
+| `menu.album` | 18-19 | 18-19 | 19-20 | 18-20 |
+| `player.scrub` | 42-48 | 39-49 | 50-54 | 48-55 |
+| `player.volume` | 39-44 | 39-46 | 47-54 | 42-55 |
+| `player.volumeKey` | 22-25 | 22-25 | 38-39 | 34-36 |
+| `page.artistFromSong` | 63-74 | 52-70 | 67-83 | 54-76 |
+| `queue.clickPlaying` | 48-60 | 42-55 | 56-67 | 54-60 |
+| `queue.upToPlaying` | 42-52 | 42-52 | 54-58 | 55-65 |
+| `queue.playNow` | 23-26 | 23-25 | 27-32 | 24-26 |
+| `switcher.open` | 21-24 | 21-23 | 23-29 | 21-24 |
+| `palette.pick` | 34-48 | 38-41 | 45-52 | 43-45 |
+| `palette.pin` | 27-34 | 30-33 | 33-38 | 35-37 |
+| `settings.colorScheme` | 119-126 | 116-131 | 126-133 | 121-141 |
+| `settings.language` | 108-116 | 99-119 | 115-120 | 102-128 |
+| `settings.shortcut` | 22-24 | 20-31 | 23-38 | 24-38 |
+| `popOut.toggle.click` | 40-48 | 42-49 | 49-52 | 43-62 |
+| `popOut.resize` | 25-28 | 25-30 | 27-29 | 27-32 |
+| `popOut.resize.frames` | 12-19 | 13-15 | 15-28 | 16-28 |
+| `popOut.widen` | 37-44 | 35-45 | 44-48 | 41-50 |
+| `popOut.widen.frames` | 16-22 | 12-23 | 20-24 | 18-25 |
+| `dock.toggle` | 27-33 | 28-33 | 28-35 | 32-35 |
+| `dock.next` | 38-47 | 39-46 | 39-49 | 40-48 |
+| `lyrics.holdLine` | 40-44 | 37-39 | 41-46 | 41-44 |
+| `lyrics.holdRelease` | 36-39 | 36-37 | 37-40 | 38-39 |
+| `popOut.holdLine` | 34-39 | 31-36 | 34-43 | 34-38 |
+| `popOut.holdRelease` | 34-38 | 33-35 | 35-39 | 35-39 |
+| `popOut.strip.holdLine` | 27-35 | 33 | 33-36 | 35-38 |
+| `popOut.strip.holdRelease` | 33-37 | 33-38 | 35-39 | 37-40 |
+| `list.moveSong` | 19-20 | 20 | 19-21 | 20-21 |
+| `list.removeSong` | 31-37 | 32-38 | 35-41 | 38-45 |
+| `service.switch` | 106-120 | 108-120 | 127-140 | 122-136 |
+| `queue.remove` | 37-44 | 36-47 | 40-45 | 40-50 |
+
 ## The sound (Apple Music)
 
 Pause, resume and skipping should change what you hear within 50 ms too (#679). The interaction
@@ -706,7 +901,8 @@ the scrubber before each click, as a real pointer does (#936).
 ## What isn't measured yet
 
 - **Apple Music's screens.** The probe runs on screenshot mode's Spotify stand-in, because CI has
-  no Apple Music account; only `service.switch` and `queue.remove` use its Apple Music stand-in
+  no Apple Music account; only `service.switch`, `playback.toggle.mediaKey.appleMusic` and
+  `queue.remove` use its Apple Music stand-in
   (#805), a small sample library in memory. The views are the same for both services; the data
   behind them isn't.
 - **What the probe can't press** (#800) is in the next section, with how each is checked instead.
@@ -738,6 +934,10 @@ instead.
   Spotify's own player takes from the key to that report isn't measured. The playback log has it
   on a real account: `player state playing -> paused` when the report comes in, then
   `bar updated to paused … after the player reported it` (#651).
+- **A media key on Apple Music.** It goes to MusicKit's player, which pauses by itself, so
+  `playback.toggle.mediaKey.appleMusic` starts where MusicKit has paused: the stand-in pauses
+  itself and sends the change notice, and the time runs until the bar shows it (#1259). How long
+  MusicKit takes from the key to its notice isn't measured.
 - **Double-clicking a song in the queue.** The double-click runs the same action as Play Now in
   the row's menu, so `queue.playNow` times it, without the moment macOS takes to tell a
   double-click from a single one. Since #1218 the queue watches its list's mouse-downs for the

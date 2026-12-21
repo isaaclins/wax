@@ -46,8 +46,9 @@ extension PlaylistBrowserViewModel {
             savedTrackStateEdits[id, default: 0] &+= 1
         }
         forgetSavedAlbumStates()
-        if let isSaved = change.isSaved {
-            markOpenAlbumRows(Set(change.ids), inLibrary: isSaved)
+        // A like puts the songs in the library; an unlike leaves them there (#1268).
+        if change.isSaved == true {
+            markOpenAlbumRows(Set(change.ids), inLibrary: true)
         }
         invalidateLikedSongsCache()
         if change.isSaved != true {

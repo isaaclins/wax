@@ -708,22 +708,6 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         XCTAssertNil(kept, "read before the edit")
     }
 
-    /// Liked Songs (956 songs, 13 pages of MusicKit) showed nothing until every page was read.
-    func testLikedSongsHandOverTheirFirstPageWhileTheRestIsRead() async throws {
-        let source = MockAppleMusicSource()
-        source.librarySongCount = 450
-        let provider = AppleMusicBrowsingProvider(source: source)
-        let handedOver = LockedFirstPages()
-
-        let result = try await provider.currentUserSavedTracks(limit: 50, maxPages: nil) { first in
-            handedOver.append(first.tracks.count, callsSoFar: source.calls.count)
-        }
-
-        XCTAssertEqual(handedOver.pages.map(\.count), [200])
-        XCTAssertEqual(handedOver.pages.first?.callsSoFar, 1, "handed over before the second page was read")
-        XCTAssertEqual(result.tracks.count, 450)
-    }
-
     func testTrackCountCacheExpiresAndForgetsPlaylistsThatLeftTheLibrary() async {
         let clock = TrackCountTestClock()
         let cache = AppleMusicPlaylistTrackCountCache(now: { clock.now })
@@ -986,7 +970,8 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         }
     }
 
-    func testLikedSongsAreTheLibrarySongsPagedUntilTheLastShortPage() async throws {
+    /// Liked Songs are Favourite Songs, read whole from the Apple Music API (#1268).
+    func testLikedSongsAreFavouriteSongs() async throws {
         let source = MockAppleMusicSource()
         source.librarySongCount = 450
         let result = try await AppleMusicBrowsingProvider(source: source).currentUserSavedTracks(
@@ -994,27 +979,7 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
 
         XCTAssertEqual(result.tracks.count, 450)
         XCTAssertEqual(result.totalAvailable, 450)
-        XCTAssertEqual(source.calls, ["librarySongs(200,0)", "librarySongs(200,200)", "librarySongs(200,400)"])
-    }
-
-    /// On a real library MusicKit listed 2552 songs, 956 of them with an added date; the Apple
-    /// Music API counted 956 library songs. The others are only in a playlist and sort last.
-    func testLikedSongsLeaveOutSongsThatAreOnlyInAPlaylist() async throws {
-        let source = MockAppleMusicSource()
-        source.librarySongCount = 450
-        source.playlistOnlySongIDs = Set((150..<450).map { "i.\($0)" })
-        let result = try await AppleMusicBrowsingProvider(source: source).currentUserSavedTracks(
-            limit: 50, maxPages: nil)
-
-        let ids = result.tracks.compactMap { item -> String? in
-            if case .track(let track) = item.content { return track.id }
-            return nil
-        }
-        XCTAssertEqual(ids, (0..<150).map { "i.\($0)" })
-        XCTAssertEqual(result.totalAvailable, 150)
-        XCTAssertEqual(
-            source.calls, ["librarySongs(200,0)", "librarySongs(200,200)", "librarySongs(200,400)"],
-            "pages by what MusicKit listed")
+        XCTAssertTrue(source.cloud.reads.contains("playlistTracks(\(MockCloudLibrary.favouritesID))"))
     }
 
     func testLikedSongsHonourAPageCap() async throws {
@@ -1023,7 +988,6 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         let result = try await AppleMusicBrowsingProvider(source: source).currentUserSavedTracks(limit: 50, maxPages: 1)
 
         XCTAssertEqual(result.tracks.count, 50)
-        XCTAssertEqual(source.calls, ["librarySongs(50,0)"])
     }
 
     // MARK: - Home
@@ -2237,6 +2201,33 @@ final class AppleMusicCollectionDescriptionTests: XCTestCase {
         XCTAssertFalse(ids.isRecentMiss("628", name: "Road Trip 2026"))
         clock.now += AppleMusicDescriptionCloudIDs.missLifetime + 1
         XCTAssertFalse(ids.isRecentMiss("628", name: "Road Trip"))
+    }
+
+    /// The sidebar's Albums section (#1268): every page of the library's albums, newest added
+    /// first, without one removed from here moments ago that the library on this Mac still lists.
+    func testSavedAlbumsAreEveryLibraryAlbumNewestAddedFirst() async throws {
+        let source = MockAppleMusicSource()
+        let count = AppleMusicBrowsingProvider.libraryAlbumsPageSize + 1
+        source.libraryAlbumsList = try (0..<count).map {
+            try AppleMusicFixtures.album(id: "\($0)", title: "Album \($0)", catalogID: "c\($0)")
+        }
+        let pending = AppleMusicPendingLibraryEdits()
+        pending.recordRemovedAlbum("3")
+        var provider = AppleMusicBrowsingProvider(
+            source: source, editor: AppleMusicLibraryEditor(cloud: cloud, pending: pending))
+        // Added in the order of their IDs, so the last one is the newest.
+        provider.albumAddedDate = { album in Int(album.id.rawValue).map { Date(timeIntervalSince1970: Double($0)) } }
+
+        let albums = try await provider.currentUserSavedAlbums()
+
+        XCTAssertEqual(albums.count, count - 1)
+        XCTAssertEqual(albums.prefix(3).map(\.id), ["\(count - 1)", "\(count - 2)", "\(count - 3)"])
+        XCTAssertFalse(albums.contains { $0.id == "3" }, "removed moments ago")
+        XCTAssertEqual(albums.first?.name, "Album \(count - 1)")
+        XCTAssertEqual(albums.first?.artists, ["Bonobo"])
+        XCTAssertEqual(
+            source.calls.filter { $0.hasPrefix("libraryAlbums") },
+            ["libraryAlbums(200,0)", "libraryAlbums(200,200)"])
     }
 
     /// The match is only for descriptions: an edit still finds its playlist its own way, so one I
@@ -4394,8 +4385,6 @@ private final class MockAppleMusicSource: AppleMusicContentSource, @unchecked Se
     var playlists: [Playlist] = []
     var playlistTracksByID: [String: [Track]] = [:]
     var librarySongCount = 0
-    /// Library songs MusicKit lists without an added date: songs that are only in a playlist.
-    var playlistOnlySongIDs: Set<String> = []
     var recentSongs: [Song] = []
     var recommended: [Playlist] = []
     var albumsByID: [String: Album] = [:]
@@ -4466,6 +4455,30 @@ private final class MockAppleMusicSource: AppleMusicContentSource, @unchecked Se
     /// Awaited before a page of the library answers: a library read slower than the list's wait.
     var librarySongsHold: (@Sendable () async -> Void)?
 
+    /// Never the real Apple Music API. Its Favourite Songs, which are Liked Songs (#1268), are the
+    /// library songs this source lists, read page by page the way the library is.
+    lazy var cloud: MockCloudLibrary = {
+        let cloud = MockCloudLibrary()
+        cloud.favourites = { [unowned self] in
+            var songs: [Song] = []
+            while true {
+                let page = try await self.librarySongs(
+                    limit: AppleMusicBrowsingProvider.librarySongsPageSize, offset: songs.count)
+                songs += page
+                if page.count < AppleMusicBrowsingProvider.librarySongsPageSize { return songs }
+            }
+        }
+        return cloud
+    }()
+    var cloudLibrary: any AppleMusicCloudLibrary { cloud }
+
+    var libraryAlbumsList: [Album] = []
+
+    func libraryAlbums(limit: Int, offset: Int) async throws -> [Album] {
+        record("libraryAlbums(\(limit),\(offset))")
+        return Array(libraryAlbumsList.dropFirst(offset).prefix(limit))
+    }
+
     func librarySongs(limit: Int, offset: Int) async throws -> [Song] {
         record("librarySongs(\(limit),\(offset))")
         if let librarySongsHold { await librarySongsHold() }
@@ -4475,10 +4488,6 @@ private final class MockAppleMusicSource: AppleMusicContentSource, @unchecked Se
         let end = min(librarySongCount, offset + limit)
         guard offset < end else { return [] }
         return try (offset..<end).map { try AppleMusicFixtures.song(id: "i.\($0)", title: "Song \($0)") }
-    }
-
-    func isInLibrary(_ song: Song) -> Bool {
-        !playlistOnlySongIDs.contains(song.id.rawValue)
     }
 
     func recentlyPlayedSongs(limit: Int) async throws -> [Song] {
@@ -5795,13 +5804,6 @@ enum AppleMusicFixtures {
     }
 }
 
-private final class LockedFirstPages: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: [(count: Int, callsSoFar: Int)] = []
-    var pages: [(count: Int, callsSoFar: Int)] { lock.withLock { stored } }
-    func append(_ count: Int, callsSoFar: Int) { lock.withLock { stored.append((count, callsSoFar)) } }
-}
-
 /// The real MusicKit requests behind an Apple Music artist page, against the live catalog.
 ///
 /// Opening Taylor Swift (catalog ID 159260351, more than 25 albums) from Search closed the app:
@@ -6240,9 +6242,9 @@ final class AppleMusicCatalogFirstPageTests: XCTestCase {
 
             XCTAssertEqual(tracks.count, 14, albumID)
             XCTAssertEqual(tracks.filter(\.isInLibrary).map(\.name), ["Track 4", "Track 12"], albumID)
-            // The song menu knows at once that they're saved, so it offers Remove.
-            XCTAssertEqual(provider.knownSavedTrackStatus(id: "1650000004"), true, albumID)
-            XCTAssertEqual(provider.knownSavedTrackStatus(id: "1650000012"), true, albumID)
+            // In the library isn't liked (#1268): whether they are, only Favourite Songs tells.
+            XCTAssertNil(provider.knownSavedTrackStatus(id: "1650000004"), albumID)
+            XCTAssertNil(provider.knownSavedTrackStatus(id: "1650000012"), albumID)
         }
     }
 
@@ -6617,7 +6619,6 @@ final class AppleMusicCatalogFirstPageTests: XCTestCase {
         let tracks = try await provider.albumTracks(albumID: Self.catalogAlbumID, market: nil, limit: 50)
 
         XCTAssertEqual(tracks.filter(\.isInLibrary).map(\.name), ["Track 4"])
-        XCTAssertEqual(provider.knownSavedTrackStatus(id: "1650000012"), false)
     }
 
     func testASavedArtistApplesCatalogDoesntHaveKeepsTheSavedPage() async throws {

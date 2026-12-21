@@ -116,6 +116,49 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
         ViewTestHost.tearDownAll()
     }
 
+    /// Replays #1281: a session test built with the default (shared) pending edits records an
+    /// album removal that waits for Music, then Music switches accounts and Apple Music is removed.
+    /// The shared store kept that removal in, and then deleted, the real app's own list of
+    /// removals still waiting for Music.
+    @MainActor
+    func testASessionTestDoesNotTouchTheAppsKeptAlbumRemovals() async {
+        let key = AppleMusicPendingLibraryEdits.albumRemovalsDefaultsKey
+        let albumID = uniqueStringMarker()
+        let previous = UserDefaults.standard.object(forKey: key)
+        var keptForReal = false
+        var stillThereAfterSignOut = true
+
+        let authorization = AccountMusicAuthorization()
+        authorization.account = "account-a"
+        let session = AppleMusicSession(authorization: authorization)
+        await session.refresh()
+        AppleMusicPendingLibraryEdits.shared.recordAlbumAwaitingRemoval(
+            AlbumAwaitingRemoval(
+                albumID: albumID, songs: [.persistentID("000000000000000A")], keys: [["31"]], at: Date()))
+        keptForReal = String(decoding: UserDefaults.standard.data(forKey: key) ?? Data(), as: UTF8.self)
+            .contains(albumID)
+        XCTAssertTrue(
+            AppleMusicPendingLibraryEdits.shared.isAlbumRemovalAwaitingMusic(albumID),
+            "The removal must have been recorded for this to prove anything.")
+        authorization.account = "account-b"
+        await session.refresh()
+        session.forgetAccount()
+        if previous != nil { stillThereAfterSignOut = UserDefaults.standard.object(forKey: key) != nil }
+
+        // Put back what a leak changed, so a failing run leaves the real removals as they were.
+        if keptForReal || !stillThereAfterSignOut {
+            if let previous {
+                UserDefaults.standard.set(previous, forKey: key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+        XCTAssertFalse(keptForReal, "The shared store must keep nothing in the real domain under the test host.")
+        XCTAssertTrue(stillThereAfterSignOut, "Signing out in a test must not delete the real app's removals.")
+        XCTAssertNil(AppleMusicPendingLibraryEdits.sharedDefaults(runningUnitTests: true))
+        XCTAssertTrue(AppleMusicPendingLibraryEdits.sharedDefaults(runningUnitTests: false) === UserDefaults.standard)
+    }
+
     /// A hosted view that writes `marker` through `@AppStorage` once it appears.
     private struct AppStorageProbe: View {
         static let key = "wax.tests.appStorageIsolationProbe"

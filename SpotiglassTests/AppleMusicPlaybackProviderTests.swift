@@ -2845,31 +2845,35 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
     /// "playing" until the session's next read of the player, 2.2 s later; the key that started
     /// the music again showed after 2.3 s. The session reads every 2 s while playing, every 8 s
     /// while paused and every 20 s when it has nothing read yet, so the wait could be 20 s.
-    /// No poll runs here: only MusicKit's change notice can bring the change on screen.
-    func testTheMediaKeyShowsWithinFiftyMillisecondsWithoutWaitingForTheNextRead() async throws {
+    /// The session runs on a clock that never moves, so its reads every 2 s/8 s/20 s stay armed
+    /// and never fire: only MusicKit's change notice can bring the change on screen. No
+    /// stopwatch either: on a busy Mac it timed the test's own scheduling, not the app (#1258).
+    /// The 50 ms budget for this path belongs in the latency probe, in a Release build; the probe
+    /// doesn't time Apple Music's change notice yet (#1259).
+    func testTheMediaKeyShowsThroughTheChangeNoticeWithoutWaitingForTheNextRead() async throws {
         let player = ScriptedAppleMusicPlayer()
         let provider = AppleMusicPlaybackProvider(player: player)
-        let session = PlaybackSessionViewModel(provider: provider)
+        let clock = ManualPlaybackClock()
+        let session = PlaybackSessionViewModel(provider: provider, clock: clock)
         try await provider.connectPlayer(generation: session.playbackHostGeneration)
         session.setActivePlaybackDeviceID(AppleMusicPlaybackProvider.deviceID)
         try await provider.play(.items(uris: Self.uris, startURI: nil), deviceID: "x")
         player.advance(by: 1)
         await session.syncTransportFromSpotify()
         XCTAssertTrue(Self.isPlaying(session))
-        session.transportPollTask?.cancel()
+        let armed = await clock.waitForSleepers()
+        XCTAssertTrue(armed, "the session's next read is scheduled on its clock")
+        // The read loop holds the session while it sleeps, and the clock never wakes it.
+        defer { session.transportPollTask?.cancel() }
         let readsBefore = player.reads
 
+        // The clock is never moved, so no scheduled read can come due: each change below can
+        // only reach the session through MusicKit's change notice. Without it the wait fails.
         for (expectPaused, what) in [(true, "a pause"), (false, "a play")] {
-            let pressed = ContinuousClock.now
             player.pressMediaKey()
-            await waitUntil(
-                "\(what) from the media key shown", changes: session.objectWillChange, deadline: .seconds(1)
-            ) {
+            await waitUntil("\(what) from the media key shown", changes: session.objectWillChange) {
                 Self.isPaused(session) == expectPaused
             }
-            let shownAfter = pressed.duration(to: .now)
-            XCTAssertLessThanOrEqual(
-                shownAfter, .milliseconds(50), "\(what) from the media key showed after \(shownAfter)")
         }
         XCTAssertEqual(player.reads - readsBefore, 2, "one read per change, not a poll")
         XCTAssertEqual(

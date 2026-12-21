@@ -108,12 +108,6 @@ final class LikedSongsHub: ObservableObject {
         provider(for: service) != nil
     }
 
-    /// Whether removing the song also deletes it from the library and every playlist (Apple
-    /// Music), so the heart asks first, as the song menu does.
-    func removalNeedsConfirmation(_ service: MusicService) -> Bool {
-        provider(for: service)?.supportedLibraryEdits.contains(.confirmLibraryRemoval) ?? false
-    }
-
     /// Asks whether the song is liked, unless a click for it is on its way; joins the lookup
     /// already on its way, if there is one.
     func refresh(_ key: Key) async {

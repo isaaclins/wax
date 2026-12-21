@@ -3,12 +3,46 @@
     <channel>
         <title>Wax</title>
         <item>
-            <title>0.8.269</title>
-            <pubDate>Sat, 19 Dec 2026 19:21:52 +0100</pubDate>
-            <sparkle:version>280</sparkle:version>
-            <sparkle:shortVersionString>0.8.269</sparkle:shortVersionString>
+            <title>0.8.278</title>
+            <pubDate>Mon, 21 Dec 2026 23:03:05 +0100</pubDate>
+            <sparkle:version>289</sparkle:version>
+            <sparkle:shortVersionString>0.8.278</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="plain-text"><![CDATA[0.8.269
+            <description sparkle:format="plain-text"><![CDATA[0.8.278
+• Wax shows its main window when it launches in the background after a crash or force quit.
+
+0.8.277
+• Albums waiting to be removed check Music less often, so they no longer keep asking it for the same songs.
+• An album that Music on this Mac can't remove now says why and how to fix it.
+
+0.8.276
+• Albums waiting to be removed from Music stay removed, even after you remove hundreds of other songs or albums.
+
+0.8.275
+• Edit Look… opens faster.
+• Play/Pause in the pop-out window responds faster, even when the Mac is busy.
+
+0.8.274
+• Adding an album in Apple Music no longer fills Liked Songs with its songs, and Liked Songs shows only the songs you favourited.
+• Albums you add to your library now show in a new Albums section in the sidebar.
+• The album button now reads Add to Library.
+• Unliking a song no longer asks whether to remove it from your library.
+
+0.8.273
+• Removing several songs from Liked Songs works again, even when some were just added.
+• Songs you just added and removed from Liked Songs are removed once Music on this Mac catches up, and you're told if it never does.
+
+0.8.272
+• Clicking the playing song in the queue, or moving up to it from Up next, responds instantly again.
+
+0.8.271
+• Albums you just added can be removed again straight away, and the removal finishes once Music has the songs.
+• If Music on this Mac doesn't have an album's songs, the message says why and what you can do about it.
+
+0.8.270
+• With a look of your own, the selected row in the library and Settings sidebars now uses the look's color.
+
+0.8.269
 • After an update, Wax removes the old Wax EQ equalizer driver it left behind on some Macs.
 
 0.8.268
@@ -655,40 +689,9 @@
 0.8.59
 • Clicking a song's artist now opens that artist's own page, not the first search result.
 
-0.8.56
-• You can now remove songs from the queue.
-• You can select several songs at once in every list and act on them together.
-• Removed songs can be brought back with undo.
-
-0.8.55
-• Spotify sign-in stays active through brief network drops and Spotify rate limits instead of signing you out.
-• Reconnecting to Spotify no longer discards a sign-in that still works.
-
-0.8.53
-• Your settings, shortcuts and pins are no longer wiped out when one entry can't be read. Wax keeps a copy of the unreadable file first.
-
-0.8.52
-• When your queue runs out on Apple Music, it keeps playing new songs in the style of what you were just listening to.
-
-0.8.50
-• When the equalizer can't start, Wax now tells you why it's off.
-
-0.8.49
-• The app is now called Wax, and it keeps receiving updates from your existing install.
-
-0.8.48
-• Apple Music playback no longer stops, cuts out or speeds up.
-
-0.8.46
-• Apple Music no longer offers a song that can't play after you reopen the app.
-• When there's nothing to resume on Apple Music, the app now says so instead of doing nothing.
-
-0.8.45
-• Sound now goes back to your normal output device when the equalizer isn't processing anything, instead of staying routed through it.
-
 Notes for older versions: https://github.com/isaaclins/wax/releases
 ]]></description>
-            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.269/Wax-0.8.269.zip" length="22526922" type="application/octet-stream" sparkle:edSignature="lnlTe2Ci68IaxV6R46fodWEyf+Thcfy3IHYeuDlCXkNEREYdStBMEobEBR583tF290ooDHhvk9AQyGTQiftVAA=="/>
+            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.278/Wax-0.8.278.zip" length="23033244" type="application/octet-stream" sparkle:edSignature="Q0ozw5f+NFIfi959qZfAIsKOMf36JHjJsSkqRiKegk9S5mlt1wOAUqCab1whu2yb/CrjrWuOtqIyyHoI13f6Bg=="/>
         </item>
     </channel>
 </rss>

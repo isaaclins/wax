@@ -193,8 +193,8 @@ struct PlaylistDeletionConfirmation: ViewModifier {
     }
 }
 
-/// "Remove from your library?" before an unlike or album removal that also takes the songs out of
-/// every playlist (`MusicLibraryEdits.confirmLibraryRemoval`, Apple Music). Spotify never asks.
+/// "Remove from your library?" before an album removal that also takes the songs out of every
+/// playlist (`MusicLibraryEdits.confirmLibraryRemoval`, Apple Music). Spotify never asks.
 struct LibraryRemovalConfirmation: ViewModifier {
     @ObservedObject var viewModel: PlaylistBrowserViewModel
 
@@ -206,22 +206,13 @@ struct LibraryRemovalConfirmation: ViewModifier {
     }
 
     private var title: String {
-        switch viewModel.pendingLibraryRemoval {
-        case .album(_, let name):
-            SpotiglassL10n.format(
-                "libraryRemoval.confirm.album.title", UnnamedMusicItem.displayName(name, kind: .album))
-        case .songs, nil:
-            SpotiglassL10n.string("libraryRemoval.confirm.songs.title")
-        }
+        guard case .album(_, let name)? = viewModel.pendingLibraryRemoval else { return "" }
+        return SpotiglassL10n.format(
+            "libraryRemoval.confirm.album.title", UnnamedMusicItem.displayName(name, kind: .album))
     }
 
     private var message: String {
-        switch viewModel.pendingLibraryRemoval {
-        case .album:
-            SpotiglassL10n.string("libraryRemoval.confirm.album.message")
-        case .songs, nil:
-            SpotiglassL10n.string("libraryRemoval.confirm.songs.message")
-        }
+        SpotiglassL10n.string("libraryRemoval.confirm.album.message")
     }
 
     func body(content: Content) -> some View {

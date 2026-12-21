@@ -71,6 +71,38 @@ final class InteractionLatencyTests: XCTestCase {
         XCTAssertNil(InteractionLatency.reportURL(in: [:], screenshotModeActive: true))
     }
 
+    /// `--only menu.pinAfterClick` left out the first menu shortcut after launch, so that
+    /// shortcut's one-time framework load landed on ⌥⌘P's first try: 54.5 ms, with 20 ms of it in
+    /// the menu's first action (#1271). The first-time step runs first in every run, but is only
+    /// reported when it was asked for.
+    func testOnlyRunsTheFirstTimeStepsAheadWithoutReportingThem() {
+        let only = "menu.pinAfterClick,popOut.toggle.click"
+        XCTAssertEqual(InteractionLatency.stepInRun("menu.firstShortcut", once: true, only: only), .warmUp)
+        XCTAssertEqual(InteractionLatency.stepInRun("menu.pinAfterClick", once: false, only: only), .timed)
+        XCTAssertEqual(InteractionLatency.stepInRun("popOut.toggle.click", once: false, only: only), .timed)
+        XCTAssertEqual(InteractionLatency.stepInRun("playback.toggle.key", once: false, only: only), .skipped)
+        XCTAssertEqual(
+            InteractionLatency.stepInRun("menu.firstShortcut", once: true, only: "menu.firstShortcut"), .timed)
+        // A full run: everything is timed.
+        XCTAssertEqual(InteractionLatency.stepInRun("menu.firstShortcut", once: true, only: nil), .timed)
+        XCTAssertEqual(InteractionLatency.stepInRun("playback.toggle.key", once: false, only: ""), .timed)
+    }
+
+    /// A warm-up that worked stays out of the report; one that didn't get through is reported, so
+    /// an `--only` run whose first shortcut never showed says so instead of timing from a state a
+    /// full run never has.
+    func testAWarmUpIsReportedOnlyWhenItDidNotGetThrough() {
+        let worked = Measurement(id: "menu.firstShortcut", title: "⌘→", milliseconds: [31], timedOut: 0)
+        var noWindow = worked
+        noWindow.setupProblem = "the app had no key window"
+        let neverShowed = Measurement(id: "menu.firstShortcut", title: "⌘→", milliseconds: [], timedOut: 1)
+        XCTAssertEqual(InteractionLatency.reported([worked], .warmUp).map(\.id), [])
+        XCTAssertEqual(InteractionLatency.reported([noWindow], .warmUp).map(\.setupProblem), [noWindow.setupProblem])
+        XCTAssertEqual(InteractionLatency.reported([neverShowed], .warmUp).map(\.timedOut), [1])
+        XCTAssertEqual(InteractionLatency.reported([worked], .timed).map(\.id), ["menu.firstShortcut"])
+        XCTAssertEqual(InteractionLatency.reported([worked], .skipped).map(\.id), [])
+    }
+
     func testProbeWritesWhereTheScriptAsks() {
         XCTAssertEqual(
             InteractionLatency.reportURL(in: ["WAX_LATENCY_PROBE": "/tmp/wax/report.json"], screenshotModeActive: true),
@@ -128,6 +160,73 @@ final class InteractionLatencyTests: XCTestCase {
         XCTAssertTrue(InteractionLatencyProbe.listHoldsWholePlaylist(rows: 401, songs: nil))
     }
 
+    /// #1230: a merge test ended in "never became ready (window: false, ...)" with the playlists
+    /// loaded and a song playing. The window was on screen but had never become key, because the
+    /// app launched behind another one. That launch is ready: the probe brings the app forward.
+    func testALaunchBehindAnotherAppIsReadyOnceTheWindowIsShown() {
+        let behindAnotherApp = InteractionLatency.LaunchState(
+            windowShown: true, windowIsKey: false, appIsActive: false, appInFront: "Finder",
+            library: nil, player: nil)
+        XCTAssertTrue(behindAnotherApp.isReady)
+        XCTAssertEqual(behindAnotherApp.progressLine, "the launch (ready)")
+    }
+
+    /// #1230: the scene learns its window only once it becomes key, and a launch behind another
+    /// app never made it key, so the probe saw no window at all. A main window that isn't key
+    /// counts; a window that isn't a main window (Settings, the pop-out) doesn't.
+    @MainActor
+    func testTheProbeFindsAMainWindowThatNeverBecameKey() {
+        let settings = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        let main = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        settings.isReleasedWhenClosed = false
+        main.isReleasedWhenClosed = false
+        XCTAssertNil(InteractionLatencyProbe.probeWindow(scene: nil, windows: [settings, main]))
+        SpotiglassMainWindows.add(main)
+        XCTAssertFalse(main.isKeyWindow)
+        XCTAssertTrue(InteractionLatencyProbe.probeWindow(scene: nil, windows: [settings, main]) === main)
+        let sceneWindow = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        sceneWindow.isReleasedWhenClosed = false
+        XCTAssertTrue(
+            InteractionLatencyProbe.probeWindow(scene: sceneWindow, windows: [settings, main]) === sceneWindow)
+        for window in [settings, main, sceneWindow] { AppKitTestSupport.closeWindowSafely(window) }
+    }
+
+    func testALaunchThatNeverGotReadyNamesWhatItWaitedFor() {
+        let stuck = InteractionLatency.LaunchState(
+            windowShown: false, windowIsKey: false, appIsActive: false, appInFront: "Xcode",
+            library: "loading", player: nil)
+        XCTAssertFalse(stuck.isReady)
+        XCTAssertEqual(stuck.waitingFor, ["window", "library"])
+        XCTAssertEqual(stuck.progressLine, "the launch (waiting for: window, library)")
+        XCTAssertEqual(
+            stuck.failure,
+            "the launch never got ready, waiting for the window (none shown), the library (loading) "
+                + "(window key: no, app active: no, in front: Xcode)")
+        let noPlayer = InteractionLatency.LaunchState(
+            windowShown: true, windowIsKey: true, appIsActive: true, appInFront: nil,
+            library: nil, player: "connecting")
+        XCTAssertEqual(
+            noPlayer.failure,
+            "the launch never got ready, waiting for the player (connecting) (window key: yes, app active: yes)")
+    }
+
+    /// `scripts/latency-wait.sh` reads the step from the first line, the tries through from
+    /// "tries through: ", and the last problem from one line (#1305).
+    func testTheProgressFileGivesTheWaitTheStepTheTriesThroughAndTheLastProblemOnItsOwnLines() {
+        XCTAssertEqual(
+            InteractionLatency.progressText(step: "list.scroll", triesThrough: 0, lastProblem: nil),
+            "list.scroll\ntries through: 0")
+        let text = InteractionLatency.progressText(
+            step: "list.scroll", triesThrough: 412,
+            lastProblem: "list.scroll: couldn't get ready (page playlist(\"a\nb\"),\r\nplayer not playing)")
+        XCTAssertEqual(
+            text.components(separatedBy: "\n"),
+            [
+                "list.scroll", "tries through: 412",
+                "last problem: list.scroll: couldn't get ready (page playlist(\"a b\"), player not playing)",
+            ])
+    }
+
     func testMedianOfAnEvenCount() {
         XCTAssertEqual(Measurement(id: "a", title: "a", milliseconds: [10, 40, 20, 30], timedOut: 0).median, 25)
     }
@@ -170,6 +269,117 @@ final class InteractionLatencyTests: XCTestCase {
         XCTAssertTrue(lines[2].contains("1 never showed: not shown after 3 s (palette closed)"))
     }
 
+    /// The launch is timed from the process starting (#1236): the first frame with the window on
+    /// screen, then the first that also has the library. Frames before the window is on screen, or a
+    /// library loaded while no window shows it, don't count; later frames never move a time.
+    func testLaunchTimesTakeTheFirstFrameThatShowsEach() throws {
+        var launch = InteractionLatency.Launch()
+        launch.frameCommitted(afterMilliseconds: 180, windowOnScreen: false, libraryShown: true)
+        XCTAssertNil(launch.firstWindowMilliseconds)
+        XCTAssertNil(launch.libraryMilliseconds)
+        launch.frameCommitted(afterMilliseconds: 420, windowOnScreen: true, libraryShown: false)
+        launch.frameCommitted(afterMilliseconds: 437, windowOnScreen: true, libraryShown: false)
+        XCTAssertEqual(launch.firstWindowMilliseconds, 420)
+        XCTAssertFalse(launch.isComplete)
+        launch.frameCommitted(afterMilliseconds: 960, windowOnScreen: true, libraryShown: true)
+        launch.frameCommitted(afterMilliseconds: 977, windowOnScreen: true, libraryShown: true)
+        XCTAssertEqual(launch.libraryMilliseconds, 960)
+        XCTAssertEqual(launch.firstWindowMilliseconds, 420)
+        XCTAssertTrue(launch.isComplete)
+
+        // This test process started before the test ran, and not hours ago.
+        let started = try XCTUnwrap(InteractionLatency.Launch.processStartDate())
+        XCTAssertLessThan(started, Date())
+        XCTAssertLessThan(Date().timeIntervalSince(started), 3600)
+
+        let report = InteractionLatency.Report(
+            appVersion: "0.8.268", configuration: "Release", frameMilliseconds: 16.7,
+            measurements: [Measurement(id: "a", title: "a", milliseconds: [20, 21, 22], timedOut: 0)],
+            setupFailure: nil, launch: launch
+        )
+        XCTAssertEqual(
+            report.summaryLines()[1], "launch: first window 420.0 ms, library 960.0 ms after the process started")
+        XCTAssertTrue(report.passes)
+        XCTAssertEqual(
+            try JSONDecoder().decode(InteractionLatency.Report.self, from: JSONEncoder().encode(report)), report)
+        // A report written before the launch was timed still reads.
+        let old = Data(
+            #"{"appVersion":"0.8.260","configuration":"Release","frameMilliseconds":16.7,"measurements":[]}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(InteractionLatency.Report.self, from: old).launch)
+    }
+
+    /// The probe is ready once the model has the library, which can be before the frame that shows
+    /// it (#1236). That frame still counts for the launch: frames count until the probe presses its
+    /// first key, and after that nothing moves. Stopping at "ready" would leave the library's time
+    /// out of the report.
+    func testTheLibrarysFrameAfterTheProbeIsReadyStillCounts() {
+        var watch = InteractionLatency.LaunchWatch()
+        watch.frameCommitted(afterMilliseconds: 840, windowOnScreen: true, libraryShown: false)
+        // The model has the library now and the probe is ready; the frame showing it comes next.
+        XCTAssertTrue(watch.isWatching)
+        watch.frameCommitted(afterMilliseconds: 1_120, windowOnScreen: true, libraryShown: true)
+        XCTAssertEqual(watch.launch.firstWindowMilliseconds, 840)
+        XCTAssertEqual(watch.launch.libraryMilliseconds, 1_120)
+        XCTAssertFalse(watch.isWatching, "both times are in")
+
+        // A window covered at launch: nothing counts once the probe starts pressing keys.
+        var covered = InteractionLatency.LaunchWatch()
+        covered.frameCommitted(afterMilliseconds: 900, windowOnScreen: false, libraryShown: true)
+        covered.probeStartsPressing()
+        covered.frameCommitted(afterMilliseconds: 9_000, windowOnScreen: true, libraryShown: true)
+        XCTAssertFalse(covered.isWatching)
+        XCTAssertNil(covered.launch.firstWindowMilliseconds)
+        XCTAssertNil(covered.launch.libraryMilliseconds)
+    }
+
+    /// The same through the probe's observer on the main run loop (#1236): nothing about the probe
+    /// being ready stops it, so the library's frame after "ready" counts; with both times in it
+    /// looks at no frame again, and once the probe presses its first key nothing counts.
+    @MainActor
+    func testTheLaunchObserverCountsTheLibrarysFrameAfterReadyThenStopsLooking() {
+        var now = 0.0
+        var frame = (windowOnScreen: true, libraryShown: false)
+        var looks = 0
+        let observer = InteractionLatency.LaunchObserver(
+            elapsed: { now },
+            shown: {
+                looks += 1
+                return frame
+            })
+        now = 840
+        Self.runTheMainRunLoopOnce()
+        XCTAssertEqual(observer.watch.launch.firstWindowMilliseconds, 840)
+        XCTAssertNil(observer.watch.launch.libraryMilliseconds)
+        XCTAssertTrue(observer.watch.isWatching)
+        // The model has the library and the probe is ready; the frame showing it comes next.
+        now = 1_120
+        frame.libraryShown = true
+        Self.runTheMainRunLoopOnce()
+        XCTAssertEqual(observer.watch.launch.firstWindowMilliseconds, 840)
+        XCTAssertEqual(observer.watch.launch.libraryMilliseconds, 1_120)
+        let looksWithBothTimes = looks
+        Self.runTheMainRunLoopOnce()
+        XCTAssertEqual(looks, looksWithBothTimes, "both times are in: the observer is gone")
+
+        // A window covered at launch: once the probe presses its first key, nothing counts.
+        frame = (windowOnScreen: false, libraryShown: true)
+        let covered = InteractionLatency.LaunchObserver(elapsed: { now }, shown: { frame })
+        Self.runTheMainRunLoopOnce()
+        covered.probeStartsPressing()
+        frame.windowOnScreen = true
+        now = 9_000
+        Self.runTheMainRunLoopOnce()
+        XCTAssertNil(covered.watch.launch.firstWindowMilliseconds)
+        XCTAssertNil(covered.watch.launch.libraryMilliseconds)
+        XCTAssertFalse(covered.watch.isWatching)
+    }
+
+    /// Lets the main run loop go to sleep and wake once, which is where frames are committed.
+    @MainActor
+    private static func runTheMainRunLoopOnce() {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    }
+
     /// The scrubber on #1185's full run: 8 of 8 tries with "key window none", because a test
     /// run's window on the same Mac had the keyboard. Reported as a setup failure with its own
     /// words, never as a slow interaction (#1195).
@@ -193,6 +403,138 @@ final class InteractionLatencyTests: XCTestCase {
         // Tries done again once the app had its window back count like any other.
         let redone = Measurement(id: "a", title: "a", milliseconds: [20, 21, 22], timedOut: 0, triesRedone: 2)
         XCTAssertTrue(redone.isWithinBudget)
+    }
+
+    /// `lyrics.holdRelease` on #1303's full run: in 2 of its tries the app lost its key window in
+    /// the pause between getting ready and the input, so `start` found nothing to press, and the
+    /// run failed it as an interaction that never showed. Those tries are done again (#1309).
+    func testNothingToPressWithoutAKeyWindowIsRedoneNotAMiss() {
+        let lost = "key window none, page playlist, app active false, focus none"
+        var missed = InteractionLatency.MissedTries(wanted: 8)
+        var times: [Double] = []
+        // The run as it went: 2 tries lost the window after the input, 2 before `start`, the
+        // rest showed in about 47 ms.
+        var tries: [(shown: Bool, keyWindow: Bool, problem: String)] = [
+            (true, true, ""), (false, false, "not shown after 3 s"), (true, true, ""),
+            (false, false, "nothing to press"), (true, true, ""), (false, false, "not shown after 3 s"),
+            (true, true, ""), (false, false, "nothing to press"),
+        ]
+        tries += Array(repeating: (true, true, ""), count: 8)
+        var noted: [String] = []
+        for attempt in tries where times.count + missed.problems.count < missed.wanted {
+            XCTAssertTrue(missed.mayRedo)
+            if attempt.shown {
+                times.append(46.7)
+            } else {
+                noted.append(missed.miss(attempt.problem, hadKeyWindow: attempt.keyWindow, state: lost))
+            }
+        }
+        XCTAssertEqual(missed.problems, [])
+        XCTAssertEqual(missed.redone, 4)
+        XCTAssertEqual(times.count, 8)
+        XCTAssertEqual(noted, Array(repeating: "no key window (\(lost))", count: 4))
+
+        let release = Measurement(
+            id: "lyrics.holdRelease", title: "Let go of the held lyrics (lyrics view)", milliseconds: times,
+            timedOut: missed.problems.count, problems: missed.problems, triesRedone: missed.redone
+        )
+        XCTAssertTrue(release.isWithinBudget)
+        let report = InteractionLatency.Report(
+            appVersion: "0.8.275", configuration: "Release", frameMilliseconds: 16.7, measurements: [release],
+            setupFailure: nil
+        )
+        XCTAssertTrue(report.passes, report.summaryLines().joined(separator: "\n"))
+        XCTAssertFalse(report.summaryLines().joined().contains("never showed"))
+    }
+
+    /// With the key window still there, nothing to press is the app's own fault and counts.
+    func testNothingToPressWithAKeyWindowCountsAgainstTheInteraction() {
+        var missed = InteractionLatency.MissedTries(wanted: 8)
+        let noted = missed.miss("nothing to press", hadKeyWindow: true, state: "key window main")
+        XCTAssertEqual(noted, "nothing to press (key window main)")
+        XCTAssertEqual(missed.problems, ["nothing to press (key window main)"])
+        XCTAssertEqual(missed.redone, 0)
+    }
+
+    /// Redone tries stop at as many as there are tries, at least three, so a keyboard another
+    /// app keeps ends as a setup failure instead of a run that never ends (#1195).
+    func testRedoneTriesStopAtTheirLimit() {
+        var eight = InteractionLatency.MissedTries(wanted: 8)
+        for _ in 0..<8 {
+            XCTAssertTrue(eight.mayRedo)
+            _ = eight.miss("nothing to press", hadKeyWindow: false, state: "key window none")
+        }
+        XCTAssertFalse(eight.mayRedo)
+        var once = InteractionLatency.MissedTries(wanted: 1)
+        for _ in 0..<3 { _ = once.miss("couldn't get ready", hadKeyWindow: false, state: "key window none") }
+        XCTAssertFalse(once.mayRedo)
+        XCTAssertEqual(once.redone, 3)
+    }
+
+    // MARK: - Getting the keyboard back (#1240)
+
+    /// The desktop as macOS 26 treats activation, as tried on a Mac: in front of an ordinary app,
+    /// `activate(ignoringOtherApps:)`, `activate(from:)` and LaunchServices all bring the app back;
+    /// in front of a system alert (UserNotificationCenter) only LaunchServices does.
+    @MainActor
+    private final class Desktop {
+        static let alert = "UserNotificationCenter"
+        var front = "Wax"
+        var askedLaunchServices = 0
+
+        /// `oldProbe`: what the probe did before #1240, `activate(ignoringOtherApps:)` alone.
+        func reclaim(oldProbe: Bool = false) -> InteractionLatencyProbe.KeyboardReclaim {
+            InteractionLatencyProbe.KeyboardReclaim(
+                isActive: { self.front == "Wax" },
+                // The old probe's activate(ignoringOtherApps:) and the new activate(from:) alike.
+                activateFromFront: { if self.front != Self.alert { self.front = "Wax" } },
+                activateThroughLaunchServices: {
+                    guard !oldProbe else { return }
+                    self.askedLaunchServices += 1
+                    self.front = "Wax"
+                },
+                wait: { _, condition in condition() }
+            )
+        }
+    }
+
+    /// Runs 45 checks; before the 9th `thief` comes to the front and stays there, as in the run on
+    /// #1217 where every try after it said "app active false". Returns how many checks measured
+    /// and how many couldn't start.
+    @MainActor
+    private func runChecks(on desktop: Desktop, thief: String, oldProbe: Bool = false) async -> (
+        measured: Int, setup: Int
+    ) {
+        var measured = 0
+        var setup = 0
+        for check in 0..<45 {
+            if check == 8 { desktop.front = thief }
+            await desktop.reclaim(oldProbe: oldProbe).run()
+            if desktop.front == "Wax" { measured += 1 } else { setup += 1 }
+        }
+        return (measured, setup)
+    }
+
+    @MainActor
+    func testChecksAfterASystemAlertTookTheKeyboardStillMeasure() async {
+        // What #1240's run did: the old probe never got the keyboard back from the alert, and
+        // the 37 checks after it failed as setup failures.
+        let before = await runChecks(on: Desktop(), thief: Desktop.alert, oldProbe: true)
+        XCTAssertEqual(before.setup, 37)
+
+        let desktop = Desktop()
+        let after = await runChecks(on: desktop, thief: Desktop.alert)
+        XCTAssertEqual(after.measured, 45)
+        XCTAssertEqual(after.setup, 0)
+        XCTAssertEqual(desktop.askedLaunchServices, 1, "only once, when the alert took the keyboard")
+    }
+
+    @MainActor
+    func testAnOrdinaryAppPassesTheKeyboardBackWithoutLaunchServices() async {
+        let desktop = Desktop()
+        let after = await runChecks(on: desktop, thief: "Xcode test host")
+        XCTAssertEqual(after.measured, 45)
+        XCTAssertEqual(desktop.askedLaunchServices, 0, "activate(from:) is enough, no reopen event")
     }
 
     /// ⌥⌘S, ⌥⌘R, ⌘→ and ⌘[ live only in the menu bar, and SwiftUI's menu bar items ignore a key
