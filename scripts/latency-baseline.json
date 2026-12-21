@@ -1,5 +1,5 @@
 {
-  "_comment": "known: interactions over their budget on a Mac today (50 ms, or one display refresh for a `.frames` entry, #752), each with the issue that fixes it (#656) and its checked time when it was listed (measuredMs, null: never showed within 3 s); remove an entry when its fix lands. ci: every interaction's median on GitHub's macOS runner, which is 2-4 times slower than a Mac (null: never shows there, or not timed there yet: interactions added since the last CI run, #680); set it from the CI job's report when a change makes one faster, with room for the runner's swings (docs/latency.md). The rules are in scripts/latency_gate.py and docs/latency.md.",
+  "_comment": "known: interactions over their budget on a Mac today (50 ms, or one display refresh for a `.frames` entry, #752), each with the issue that fixes it (#656) and its checked time when it was listed (measuredMs, null: never showed within 3 s); one listed while still within 50 ms, because a busy Mac takes it over now and then, fails past its own failsAboveMs instead of twice its time (#1271); remove an entry when its fix lands. ci: every interaction's median on GitHub's macOS runner, which is 2-4 times slower than a Mac (null: never shows there, or not timed there yet: interactions added since the last CI run, #680); set it from the CI job's report when a change makes one faster, with room for the runner's swings (docs/latency.md). The rules are in scripts/latency_gate.py and docs/latency.md.",
   "known": {
     "list.clickAfterRange": {
       "issue": 837,
@@ -38,6 +38,7 @@
       "measuredMs": 66
     },
     "look.open": {
+      "failsAboveMs": 65,
       "issue": 1289,
       "measuredMs": 49
     },
@@ -46,6 +47,7 @@
       "measuredMs": 53
     },
     "menu.pinAfterClick": {
+      "failsAboveMs": 65,
       "issue": 1289,
       "measuredMs": 49
     },
@@ -66,6 +68,7 @@
       "measuredMs": 45
     },
     "palette.type": {
+      "failsAboveMs": 65,
       "issue": 1289,
       "measuredMs": 49
     },

@@ -29,6 +29,7 @@ BASELINE = {
     "known": {
         "palette.open": {"issue": 671, "measuredMs": 88},
         "playback.next": {"issue": 687, "measuredMs": None},
+        "menu.pinAfterClick": {"issue": 1289, "measuredMs": 49, "failsAboveMs": 65},
     },
     "ci": {"playback.toggle.key": 83, "palette.open": 291, "queue.toggle": 279, "playback.next": None},
 }
@@ -89,6 +90,13 @@ class MacGateTests(unittest.TestCase):
         self.assertEqual(verdict("mac", m("palette.open", [96, 99, 95, 97, 94, 96, 98, 99]))[0], [])
         self.assertEqual(len(verdict("mac", m("palette.open", [190, 200, 180, 185, 190, 195, 200, 210]))[0]), 1)
         self.assertEqual(len(verdict("mac", m("palette.open", [], 8))[0]), 1)
+
+    def test_one_listed_for_a_busy_mac_fails_past_its_own_ceiling(self):
+        # ⌥⌘P after a click, listed at 49 ms because a busy Mac takes it over 50 now and then
+        # (#1271): 61 ms with a look of my own passes; 80 ms, still under twice 49, fails.
+        self.assertEqual(verdict("mac", m("menu.pinAfterClick", [40, 43, 47, 45, 61, 42, 44, 61]))[0], [])
+        self.assertEqual(verdict("mac", m("menu.pinAfterClick", [78, 80, 79, 81, 80, 82, 79, 80]))[0],
+                         ["menu.pinAfterClick (listed at 49 ms, over 65 for #1289)"])
 
     def test_play_pause_is_held_to_50_ms_once_off_the_list(self):
         # My Mac mini's run: within 50 ms, one try at 50.
