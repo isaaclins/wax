@@ -1764,12 +1764,19 @@ final class InteractionLatencyProbe {
 
     private func showPage(_ selection: SidebarSelection) async -> Bool {
         guard let browser else { return false }
-        let changed = browser.sidebarSelection != selection
+        // The page itself, not only the sidebar's row: ⌘L opens the playing song's album with Home
+        // still selected, and every try after the first started on the album (#1316).
+        let changed = !browser.isShowingSidebarPage(selection)
         let homeFeed = browser.homeFeedGeneration
         if changed {
-            browser.sidebarSelection = selection
+            if browser.sidebarSelection == selection {
+                // Selected already, so the sidebar reports no change: open the page as its row's click does.
+                Task { await browser.selectSidebar(selection) }
+            } else {
+                browser.sidebarSelection = selection
+            }
         }
-        guard await waitUntil({ $0.browser?.sidebarSelection == selection }) else { return false }
+        guard await waitUntil({ $0.browser?.isShowingSidebarPage(selection) == true }) else { return false }
         // Opening Home loads its sections again, and they land and redraw Home a moment later.
         // A try that started before then timed that redraw too: on GitHub's slower runner every
         // ⌘F try after the first (which found Home already open) measured it (#1315). The try
