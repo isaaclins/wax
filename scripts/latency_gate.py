@@ -6,7 +6,8 @@ app wrote; the rules are in docs/latency.md.
     python3 scripts/latency_gate.py <report.json> <latency-baseline.json> mac|ci
 
 mac: anything over 50 ms that isn't listed under `known` fails, and so does a listed one that got
-     more than twice as slow as when it was listed, or stopped showing.
+     more than twice as slow as when it was listed (or past its own `failsAboveMs`), or stopped
+     showing.
 ci:  GitHub's runner is 2-4 times slower than a Mac, so each interaction is held to its own median
      there (`ci`): it fails when its median doubles, when its checked time is over four times that
      median, or when more than one try never showed.
@@ -96,14 +97,20 @@ def judge(report, baseline, mode):
                 failed.append(f"{m['id']} ({why})")
         else:
             was = entry.get("measuredMs")
-            regressed = issue is not None and was is not None and chk is not None and chk > 2 * was
+            # One listed while still within 50 ms, only because a busy Mac takes it over now and
+            # then, gets a ceiling of its own: twice 49 ms would let a real slowdown through (#1271).
+            ceiling = entry.get("failsAboveMs") or (2 * was if was is not None else None)
+            regressed = issue is not None and ceiling is not None and chk is not None and chk > ceiling
             bad = not ok and (issue is None or regressed)
             verdict = "ok  " if ok else ("SLOW" if bad else f"#{issue}")
             note = None
             if bad:
-                failed.append(m["id"] + (f" (listed at {was:.0f} ms for #{issue})" if issue else own_budget))
-            # The same room under a follow-up frame's own budget: 40 of 50 ms, 13.3 of 16.7.
-            if issue and chk is not None and chk <= FIXED_BELOW * budget / BUDGET:
+                over = f", over {ceiling:.0f}" if entry.get("failsAboveMs") else ""
+                failed.append(m["id"] + (f" (listed at {was:.0f} ms{over} for #{issue})" if issue else own_budget))
+            # The same room under a follow-up frame's own budget: 40 of 50 ms, 13.3 of 16.7. One
+            # listed for a busy Mac was within 50 ms when listed, so a quick run at 40 says
+            # nothing about its fix (#1271): it leaves the list when #1289 cuts its work.
+            if issue and not entry.get("failsAboveMs") and chk is not None and chk <= FIXED_BELOW * budget / BUDGET:
                 fixed.append(f"{m['id']} (#{issue})")
         problems = sorted(set(m.get("problems", [])))
         never = f"  ({m['timedOut']} never showed: {'; '.join(problems)})" if m["timedOut"] else ""
