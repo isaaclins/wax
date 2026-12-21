@@ -25,6 +25,26 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     static let maxAge: TimeInterval = 12 * 60 * 60
     static let maxEntries = 500
     static let albumRemovalsDefaultsKey = "appleMusicAlbumRemovalsWaitingForMusic"
+    /// How long Music waits before it is asked again for the songs of an album whose removal waits
+    /// for them, after the first try that didn't find them; each try that doesn't doubles it, up
+    /// to ``albumRemovalLongestRetryDelay`` (#1284). Every album check and Liked Songs read asked
+    /// Music for the same missing songs again before.
+    static let albumRemovalFirstRetryDelay: TimeInterval = 60
+    static let albumRemovalLongestRetryDelay: TimeInterval = 60 * 60
+    /// A waiting removal Music still can't carry out this long after it was asked for is stuck:
+    /// the album page says why (Music on this Mac doesn't have the album) and what helps (#1284).
+    /// The cloud usually sends the songs within minutes; half an hour of a playlist was the
+    /// longest seen (``maxAge``).
+    static let albumRemovalStuckAfter: TimeInterval = 60 * 60
+
+    /// Music's tries for a waiting album removal's songs (#1284).
+    private struct AlbumRemovalTries {
+        var count: Int
+        var next: Date
+        /// The last try that got an answer found Music doesn't have the songs (not some other
+        /// failure, like Music not answering).
+        var musicLacksSongs: Bool
+    }
 
     private struct SavedSong {
         /// `nil` when the song's details could not be loaded: it still counts as saved, it just
@@ -305,6 +325,9 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     /// removal is finished through Music once it has them (#1269). Their songs stay in
     /// `removedSongs` until then.
     private var albumsAwaitingRemoval: [String: AlbumAwaitingRemoval] = [:]
+    /// How often Music was asked for each waiting album's songs and when to ask next, by album ID
+    /// (#1284). In memory only: after a launch each one is asked for once more.
+    private var albumRemovalTries: [String: AlbumRemovalTries] = [:]
     /// Where waiting album removals are kept across launches; `nil` keeps them in memory only.
     private let defaults: UserDefaults?
     /// Whether the waiting album removals kept on disk were read back for the account.
@@ -394,6 +417,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         savedAlbumRequests = [:]
         removedAlbums = [:]
         albumsAwaitingRemoval = [:]
+        albumRemovalTries = [:]
         // Made in that account: the next one must never have them carried out in its library.
         defaults?.removeObject(forKey: Self.albumRemovalsDefaultsKey)
         forgottenAccounts += 1
@@ -497,25 +521,23 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     /// An album removed before Music on this Mac had its songs (#1269). Its songs stay out of the
     /// lists they were removed from until Music has removed them, also once the library on this
     /// Mac lists them.
+    /// Music was asked once already, when the removal was made, and didn't have the songs: it is
+    /// asked again only after ``albumRemovalFirstRetryDelay``.
     func recordAlbumAwaitingRemoval(_ album: AlbumAwaitingRemoval) {
         locked {
             albumsAwaitingRemoval[album.albumID] = album
+            albumRemovalTries[album.albumID] = AlbumRemovalTries(
+                count: 1, next: now().addingTimeInterval(Self.albumRemovalRetryDelay(afterTries: 1)),
+                musicLacksSongs: true)
             if albumsAwaitingRemoval.count > Self.maxEntries {
                 for (key, _) in albumsAwaitingRemoval.sorted(by: { $0.value.at < $1.value.at })
                     .prefix(albumsAwaitingRemoval.count - Self.maxEntries)
                 {
                     albumsAwaitingRemoval[key] = nil
+                    albumRemovalTries[key] = nil
                 }
             }
             storeAlbumRemovals()
-        }
-    }
-
-    /// The albums whose removal still waits for Music on this Mac, oldest first.
-    var albumRemovalsAwaitingMusic: [AlbumAwaitingRemoval] {
-        locked {
-            expire()
-            return albumsAwaitingRemoval.values.sorted { $0.at < $1.at }
         }
     }
 
@@ -524,6 +546,49 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             expire()
             return albumsAwaitingRemoval[id] != nil
         }
+    }
+
+    /// The waiting album removals Music is due to be asked about again, oldest first (#1284): the
+    /// ones it was never asked about since launch, and the ones whose wait after the last try is
+    /// over.
+    var albumRemovalsDueForATry: [AlbumAwaitingRemoval] {
+        locked {
+            expire()
+            let now = now()
+            return albumsAwaitingRemoval.values
+                .filter { albumRemovalTries[$0.albumID].map { $0.next <= now } ?? true }
+                .sorted { $0.at < $1.at }
+        }
+    }
+
+    /// Music was asked for a waiting album's songs and still couldn't remove them: the next try
+    /// waits twice as long as the last, up to ``albumRemovalLongestRetryDelay``.
+    /// `musicLacksSongs`: Music answered it doesn't have them; `false` for another failure.
+    func recordAlbumRemovalTry(_ id: String, musicLacksSongs: Bool) {
+        locked {
+            guard albumsAwaitingRemoval[id] != nil else { return }
+            let count = (albumRemovalTries[id]?.count ?? 0) + 1
+            albumRemovalTries[id] = AlbumRemovalTries(
+                count: count, next: now().addingTimeInterval(Self.albumRemovalRetryDelay(afterTries: count)),
+                musicLacksSongs: musicLacksSongs || albumRemovalTries[id]?.musicLacksSongs == true)
+        }
+    }
+
+    /// Whether the album's removal has waited ``albumRemovalStuckAfter`` and Music still didn't
+    /// have its songs the last time it was asked (#1284).
+    func isAlbumRemovalStuck(_ id: String) -> Bool {
+        locked {
+            expire()
+            guard let album = albumsAwaitingRemoval[id], albumRemovalTries[id]?.musicLacksSongs == true else {
+                return false
+            }
+            return now().timeIntervalSince(album.at) >= Self.albumRemovalStuckAfter
+        }
+    }
+
+    static func albumRemovalRetryDelay(afterTries tries: Int) -> TimeInterval {
+        let doublings = Double(min(max(tries - 1, 0), 16))
+        return min(albumRemovalFirstRetryDelay * pow(2, doublings), albumRemovalLongestRetryDelay)
     }
 
     /// Whether a pass that finishes these removals is running: only one at a time, so Music isn't
@@ -560,6 +625,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         let waiting = locked {
             albumRemovalInFlight = nil
             if removed, let album = albumsAwaitingRemoval.removeValue(forKey: id) {
+                albumRemovalTries[id] = nil
                 for keys in album.keys { removedSongs[keys] = now() }
                 trim(&removedSongs, keeping: songKeysAwaitingRemoval)
                 removedAlbums[id] = now()
@@ -580,6 +646,7 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
             let outcome: (waited: Bool, removal: CancelledAlbumRemoval?) = locked {
                 guard albumRemovalInFlight != id else { return (true, nil) }
                 guard let removal = albumsAwaitingRemoval.removeValue(forKey: id) else { return (false, nil) }
+                albumRemovalTries[id] = nil
                 storeAlbumRemovals()
                 return (false, CancelledAlbumRemoval(removal: removal, forgottenAccounts: forgottenAccounts))
             }

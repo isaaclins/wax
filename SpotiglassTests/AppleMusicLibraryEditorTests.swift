@@ -2036,10 +2036,13 @@ final class MockMusicApp: MusicAppLibraryControlling, @unchecked Sendable {
     /// The matches of each `removeFromLibrary`, for checks on more than their description.
     var matches: [[MusicAppTrackMatch]] = []
     var error: Error?
+    /// Every time Music was asked to remove songs from the library, also when it failed (#1284).
+    var removeFromLibraryTries = 0
     /// Runs once at the start of the next `removeFromLibrary`, for what happens meanwhile.
     var whileRemoving: (([MusicAppTrackMatch]) async throws -> Void)?
 
     func removeFromLibrary(_ tracks: [MusicAppTrackMatch]) async throws {
+        removeFromLibraryTries += 1
         if let step = whileRemoving {
             whileRemoving = nil
             try await step(tracks)
@@ -3379,6 +3382,8 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
     private var pending: AppleMusicPendingLibraryEdits!
     private var registry: AppleMusicSongReferenceRegistry!
     private var editor: AppleMusicLibraryEditor!
+    private final class Clock: @unchecked Sendable { var now = Date() }
+    private let clock = Clock()
 
     private let rowID = "-1192152853020385209"
     private let rowPersistentID = "EF749F4BE5C06047"
@@ -3389,7 +3394,9 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         lookup = MockLibraryLookup()
         cloud = MockCloudLibrary()
         musicApp = MockMusicApp()
-        pending = AppleMusicPendingLibraryEdits()
+        // In step with the editor's own `Date()`: XCTest makes every test's instance up front.
+        clock.now = Date()
+        pending = AppleMusicPendingLibraryEdits(now: { [clock] in clock.now })
         registry = AppleMusicSongReferenceRegistry(addedDate: { _ in nil })
         editor = AppleMusicLibraryEditor(
             lookup: RegistryBackedLookup(registry: registry, base: lookup),
@@ -3533,6 +3540,12 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
 
     // MARK: #1269: removing an album Music on this Mac doesn't have yet
 
+    /// Music is asked again for a waiting album's songs only once the wait after the last try is
+    /// over (#1284).
+    private func waitForTheNextTry() {
+        clock.now += AppleMusicPendingLibraryEdits.albumRemovalFirstRetryDelay
+    }
+
     /// STORM - Single on 2026-12-19: added, removed a second later. The library on this Mac didn't
     /// list the album (its lookup found nothing), so the removal failed with "doesn't have this
     /// change yet" without ever asking Music. Now Music is asked for the album's songs by title,
@@ -3594,6 +3607,7 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         XCTAssertTrue(listed.allSatisfy { pending.isRemoved([$0.id]) }, "the library's lists leave them out")
 
         musicApp.error = nil
+        waitForTheNextTry()
         await editor.finishAlbumRemovals()
 
         XCTAssertEqual(musicApp.matches.map(\.count), [2], "Music is asked once, for both songs")
@@ -3616,6 +3630,7 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
 
         XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "-24"))
         musicApp.error = nil
+        waitForTheNextTry()
         await editor.finishAlbumRemovals()
         XCTAssertEqual(musicApp.calls, ["removeFromLibrary([persistentID(\"000000000000000A\")])"])
     }
@@ -3629,6 +3644,7 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         musicApp.error = nil
         musicApp.isRunning = false
 
+        waitForTheNextTry()
         await editor.finishAlbumRemovals()
 
         XCTAssertEqual(musicApp.calls, [])
@@ -3668,6 +3684,7 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
             try await editor.saveAlbums(ids: [addedBack])
         }
 
+        waitForTheNextTry()
         await editor.finishAlbumRemovals()
 
         XCTAssertEqual(musicApp.matches.map(\.count), [1], "only the album still removed goes to Music")
@@ -3695,6 +3712,7 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
             XCTAssertEqual(cloud.calls, [], "the save waits for Music")
         }
 
+        waitForTheNextTry()
         await editor.finishAlbumRemovals()
         try await XCTUnwrap(save).value
 
@@ -3823,7 +3841,7 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         let relaunched = AppleMusicPendingLibraryEdits(now: { clock.now }, defaults: defaults)
         XCTAssertFalse(relaunched.isAlbumRemovalAwaitingMusic("6812476961"), "not before the account is known")
         relaunched.belong(toAccount: "account-a")
-        XCTAssertEqual(relaunched.albumRemovalsAwaitingMusic, [removal])
+        XCTAssertEqual(relaunched.albumRemovalsDueForATry, [removal])
         clock.now += 13 * 60 * 60
         XCTAssertTrue(relaunched.isAlbumRemovalAwaitingMusic("6812476961"))
         XCTAssertTrue(relaunched.isRemoved(["41"]), "its songs stay removed")
@@ -3831,7 +3849,7 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
 
         let otherAccount = AppleMusicPendingLibraryEdits(now: { clock.now }, defaults: defaults)
         otherAccount.belong(toAccount: "account-b")
-        XCTAssertEqual(otherAccount.albumRemovalsAwaitingMusic, [])
+        XCTAssertEqual(otherAccount.albumRemovalsDueForATry, [])
         XCTAssertNil(defaults.data(forKey: AppleMusicPendingLibraryEdits.albumRemovalsDefaultsKey))
     }
 
@@ -3850,7 +3868,7 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
 
         let relaunched = AppleMusicPendingLibraryEdits(defaults: defaults)
         relaunched.belong(toAccount: "account-a")
-        XCTAssertEqual(relaunched.albumRemovalsAwaitingMusic, [removal])
+        XCTAssertEqual(relaunched.albumRemovalsDueForATry, [removal])
     }
 
     /// Signing out of Music forgets the kept removals: another account must never have them
@@ -3912,6 +3930,57 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         cloud.calls = []
         try await editor.saveAlbums(ids: ["1830"])
         XCTAssertEqual(cloud.calls, ["addToLibrary(songs: albums:1830)"])
+    }
+
+    /// #1284: an album added and removed again while Music on this Mac doesn't have it, and Music
+    /// never gets it (Sync Library turned off after the add). Every album check and Liked Songs
+    /// read asked Music for the missing songs again, all day, and the album stayed shown as
+    /// removed with no word. Now the tries back off, and after an hour the removal says it's
+    /// stuck, until Music has the songs after all.
+    func testAWaitingRemovalMusicNeverGetsBacksOffAndSaysItIsStuck() async throws {
+        lookup.catalogAlbumTracksByID["6812476961"] = [
+            AppleMusicLibraryEditorTests.track(
+                id: "41", name: "Flower In A Hurricane", artist: "Justice", album: "Grand Theft Auto VI: The Album")
+        ]
+        try await editor.saveAlbums(ids: ["6812476961"])
+        musicApp.error = AppleMusicLibraryEditError.notInMusicYet
+        try await editor.removeAlbums(ids: ["6812476961"])
+        XCTAssertEqual(musicApp.removeFromLibraryTries, 1)
+
+        // A check every 10 seconds for the first minute: Music isn't asked again yet.
+        for _ in 0..<5 {
+            clock.now += 10
+            await editor.finishAlbumRemovals()
+        }
+        XCTAssertEqual(musicApp.removeFromLibraryTries, 1, "no try before the first wait is over")
+        XCTAssertFalse(editor.albumRemovalIsStuck(id: "6812476961"), "not stuck after a minute")
+
+        // A check every 10 seconds for the rest of the day.
+        var stuckAfter: TimeInterval?
+        let start = clock.now
+        for _ in 0..<(24 * 60 * 6) {
+            clock.now += 10
+            await editor.finishAlbumRemovals()
+            if stuckAfter == nil, editor.albumRemovalIsStuck(id: "6812476961") {
+                stuckAfter = clock.now.timeIntervalSince(start)
+            }
+        }
+        // 1, 2, 4, 8, 16 and 32 minutes, then hourly: 29 tries in a day, not 8,640.
+        XCTAssertEqual(musicApp.removeFromLibraryTries, 29)
+        XCTAssertEqual(musicApp.calls, [], "Music never had the songs")
+        XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "6812476961"))
+        XCTAssertTrue(pending.isRemovedAlbum("6812476961"), "it still shows removed")
+        XCTAssertEqual(
+            try XCTUnwrap(stuckAfter), AppleMusicPendingLibraryEdits.albumRemovalStuckAfter, accuracy: 120,
+            "stuck an hour after the removal")
+
+        // Sync Library on again: Music gets the album and the next try removes it.
+        musicApp.error = nil
+        clock.now += AppleMusicPendingLibraryEdits.albumRemovalLongestRetryDelay
+        await editor.finishAlbumRemovals()
+        XCTAssertEqual(musicApp.matches.count, 1)
+        XCTAssertFalse(editor.albumRemovalIsWaitingForMusic(id: "6812476961"))
+        XCTAssertFalse(editor.albumRemovalIsStuck(id: "6812476961"))
     }
 
     /// Adding the album back fails: it stays removed, so its removal still waits for Music.

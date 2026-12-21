@@ -822,6 +822,26 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
             SpotiglassL10n.format("playlist.mutation.removedAlbumWaitingForMusic", "Computer World"))
     }
 
+    /// #1284: a removal Music on this Mac never gets the album for showed the album removed with
+    /// no word. Once it is stuck the album page says what stops it, and not once the album is
+    /// added back.
+    func testAStuckAlbumRemovalIsSaidOnTheAlbumPageUntilTheAlbumIsAddedBack() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.albumSaved = true
+        api.albumRemovalsWaiting = ["1440"]
+        let viewModel = await makeViewModel(api)
+        await viewModel.loadSavedAlbumState(for: "1440")
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World", confirmed: true)
+        XCTAssertFalse(viewModel.albumRemovalIsStuck(for: "1440"), "waiting, not stuck yet")
+
+        api.albumRemovalsStuck = ["1440"]
+        XCTAssertTrue(viewModel.albumRemovalIsStuck(for: "1440"))
+
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .remove)
+        XCTAssertFalse(viewModel.albumRemovalIsStuck(for: "1440"), "added back: nothing to say")
+    }
+
     /// #1269: a failed removal was logged as `saveAlbum` with the generic title, while the toast
     /// said something else. The line names the removal and what the toast said.
     func testAFailedAlbumRemovalIsLoggedAsARemovalWithWhatTheToastSaid() async throws {
@@ -1597,6 +1617,13 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
 
     func albumRemovalIsWaiting(id: String) -> Bool {
         albumRemovalsWaiting.contains(id)
+    }
+
+    /// Albums whose waiting removal is stuck: the service on this Mac still lacks them (#1284).
+    var albumRemovalsStuck: Set<String> = []
+
+    func albumRemovalIsStuck(id: String) -> Bool {
+        albumRemovalsStuck.contains(id)
     }
 
     func savedAlbumStatuses(ids: [String]) async throws -> [Bool] {
