@@ -511,6 +511,20 @@ extension View {
     }
 }
 
+/// A vertical scroll view with room at its sides for the look's ring around what it holds, which
+/// stands ``LookFocusRing/outset`` out of its view: a scroll view cuts off what reaches past it, so
+/// a full-width row's ring lost its sides (#1227). The content stays where it was.
+struct LookRingRoomScrollView<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView {
+            content.padding(.horizontal, LookFocusRing<Rectangle>.outset)
+        }
+        .padding(.horizontal, -LookFocusRing<Rectangle>.outset)
+    }
+}
+
 /// Puts the look into a window's content and has its native controls take the accent. With the
 /// Wax look it sets no tint at all, so those controls stay exactly as they were. Follows a drag in
 /// Edit Look… frame by frame without the settings changing (``LookDrag``).

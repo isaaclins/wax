@@ -259,6 +259,8 @@ final class LookFocusRingTests: XCTestCase {
         let store: PinnedItemsStore
         /// Puts the row into the keyboard handling of search results' stack, as the app does.
         var inResultsStack = false
+        /// Puts the row into a scroll view as wide as the row, as search results do.
+        var inScrollView = false
         @State private var selection = TrackStackSelection()
 
         static let track = TrackRowViewModel(
@@ -275,6 +277,7 @@ final class LookFocusRingTests: XCTestCase {
             .onChange(of: model.focused, initial: true) { _, focused in hasKeyboard = focused == 1 }
             .onChange(of: hasKeyboard) { _, has in model.rowHasKeyboard = has }
             .modifier(ResultsStack(isOn: inResultsStack, selection: $selection))
+            .modifier(ResultsScroll(isOn: inScrollView))
             .frame(width: Self.width)
             .padding(Self.margin)
             .background(Color.black)
@@ -302,7 +305,21 @@ final class LookFocusRingTests: XCTestCase {
         }
     }
 
-    private func showRow(_ model: Model, appearance: NSAppearance.Name, inResultsStack: Bool = false) -> NSView {
+    private struct ResultsScroll: ViewModifier {
+        let isOn: Bool
+
+        func body(content: Content) -> some View {
+            if isOn {
+                LookRingRoomScrollView { content }
+            } else {
+                content
+            }
+        }
+    }
+
+    private func showRow(
+        _ model: Model, appearance: NSAppearance.Name, inResultsStack: Bool = false, inScrollView: Bool = false
+    ) -> NSView {
         let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
         store.bind(userID: "look-focus-ring-tests")
         let window = NSWindow(
@@ -310,7 +327,8 @@ final class LookFocusRingTests: XCTestCase {
             styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: appearance)
-        let host = NSHostingView(rootView: SearchRow(model: model, store: store, inResultsStack: inResultsStack))
+        let host = NSHostingView(
+            rootView: SearchRow(model: model, store: store, inResultsStack: inResultsStack, inScrollView: inScrollView))
         window.contentView = host
         window.orderFront(nil)
         self.window = window
@@ -394,6 +412,19 @@ final class LookFocusRingTests: XCTestCase {
         try waitUntil("the ring back when the row gets the keyboard again") { !isBlack(try rowRingPixel(in: view)) }
         model.appearsActive = false
         try waitUntil("the ring gone in the background") { isBlack(try rowRingPixel(in: view)) }
+    }
+
+    func testASongRowRingInSearchResultsKeepsItsSidesInTheScrollView() throws {
+        // The ring stands out of the row, and search results' scroll view is as wide as the row:
+        // without room at its sides it cut the ring's left and right edges off (#1227).
+        let model = Model()
+        model.look = sunset
+        model.focused = 1
+        model.reference = expectedRing(sunset)
+        let view = showRow(model, appearance: .darkAqua, inResultsStack: true, inScrollView: true)
+        try waitUntil("the ring's left edge beside the row") { !isBlack(try rowRingPixel(in: view)) }
+        assertSame(
+            try rowRingPixel(in: view), try referencePixel(in: view), "the ring's left edge in the look's accent")
     }
 
     /// A focusable row inside search results' real keyboard handling; reports whether focus effects
