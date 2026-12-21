@@ -126,6 +126,33 @@ enum InteractionLatency {
         }
     }
 
+    /// The probe's limit for the launch (#1229). On a busy Mac the window, the library and the
+    /// player can each take a while, and one limit for all three stopped launches that kept
+    /// moving. Each time one more of them is ready the limit starts over; a launch that sits on
+    /// the same thing for `limit` seconds ends. Something that was ready and went again (the
+    /// window closed) starts nothing over, so a launch going back and forth still ends.
+    struct LaunchClock {
+        let limit: Double
+        private(set) var deadline: Double
+        private var fewestWaitedFor: Int
+
+        init(limit: Double, now: Double) {
+            self.limit = limit
+            deadline = now + limit
+            fewestWaitedFor = .max
+        }
+
+        /// True once the launch has sat on the same stage for the whole limit.
+        mutating func ranOut(_ state: LaunchState, now: Double) -> Bool {
+            let waiting = state.waitingFor.count
+            if waiting < fewestWaitedFor {
+                if fewestWaitedFor != .max { deadline = now + limit }
+                fewestWaitedFor = waiting
+            }
+            return now >= deadline
+        }
+    }
+
     /// The main thread's work during an animation, added up per display refresh (#937). Core
     /// Animation commits once per run loop pass, and a pass isn't a refresh: two short passes can
     /// share one refresh and together miss it. Each pass counts towards the refresh it started in,
