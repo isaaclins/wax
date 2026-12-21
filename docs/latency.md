@@ -67,6 +67,10 @@ in `$TMPDIR` and the report copied to `build/latency/` after: from a checkout on
 macOS would hold the app's writes there until someone allowed access to a removable volume (#1230).
 There's no limit for the whole run, so more steps never turn a slow run into "no report".
 
+The run's sample-library mock takes a free port of its own unless `SPOTIGLASS_MOCK_PORT` gives
+one, so screenshot mode open in another checkout on 43900 doesn't stop it (#1274). With screenshot
+mode open in this checkout, the run refuses to start: its cleanup would stop that session.
+
 `menu.firstShortcut` runs before every other step and has one try: the first menu bar shortcut
 after launch, which no later try can be again. It took 69-110 ms while later ones took 8-40 ms,
 and dropping each step's slowest try hid it (#862). The step presses Seek Forward (⌘→): no keymap
