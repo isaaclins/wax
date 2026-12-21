@@ -77,7 +77,8 @@ struct LookEditorLayer: View {
             if isBuilt || isOpen {
                 LookEditorPanel(
                     settingsStore: settingsStore, close: { presentation.close() },
-                    isShown: { [presentation] in presentation.isOpen }
+                    isShown: { [presentation] in presentation.isOpen },
+                    shownChanges: presentation.$isOpen.dropFirst().eraseToAnyPublisher()
                 )
                 // This layer runs on every write to the settings; the panel follows what it shows of
                 // them itself, so a closed one isn't run again for another setting (#1289).
@@ -170,6 +171,10 @@ struct LookEditorPanel: View, Equatable {
     /// controls keep the keyboard until it has faded out (``LookEditorLayer``); a key, a VoiceOver
     /// adjustment or a drag still held after Esc changes nothing then.
     var isShown: () -> Bool = { true }
+    /// Each opening and closing, as it happens. The controls keep the keyboard until the closed
+    /// panel has faded out, so they let go of its focus here, at once; and a panel reopened before
+    /// that starts fresh too.
+    var shownChanges: AnyPublisher<Bool, Never> = Empty().eraseToAnyPublisher()
 
     /// The same panel for the same settings: its closures act on the layer's presentation, which
     /// stays the same for the life of the window.
@@ -183,8 +188,6 @@ struct LookEditorPanel: View, Equatable {
     /// The color the − button takes away: the one last touched, or the last.
     @State private var chosen: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// False while the panel is closed: it stays built then (``LookEditorLayer``).
-    @Environment(\.isEnabled) private var isOpen
 
     /// What the controls show: the look under the hand, your look, or the Wax look's peach to
     /// start from.
@@ -202,7 +205,7 @@ struct LookEditorPanel: View, Equatable {
         .onExitCommand(perform: close)
         // Closed (and kept built, ``LookEditorLayer``): opened again, it starts as a fresh panel
         // would.
-        .onChange(of: isOpen) { _, open in
+        .onReceive(shownChanges) { open in
             if !open { chosen = nil }
         }
         // Closed in the middle of a drag (Esc, the menu, the palette): the look under the hand is
@@ -227,7 +230,8 @@ struct LookEditorPanel: View, Equatable {
                 move: { index, color in stage { $0 = Self.moving($0, color: index, to: color) } },
                 ended: persist,
                 add: addColor,
-                remove: removeColor
+                remove: removeColor,
+                shownChanges: shownChanges
             )
             .frame(minHeight: LookMetrics.fieldMinHeight, maxHeight: LookMetrics.fieldHeight)
             .layoutPriority(-1)
@@ -247,12 +251,14 @@ struct LookEditorPanel: View, Equatable {
                     kind: .transparency,
                     value: look.transparency,
                     change: { value in stage { $0.transparency = value } },
-                    ended: persist)
+                    ended: persist,
+                    shownChanges: shownChanges)
                 LookSlider(
                     kind: .grain,
                     value: look.grain,
                     change: { value in stage { $0.grain = value } },
-                    ended: persist)
+                    ended: persist,
+                    shownChanges: shownChanges)
             }
         }
     }
@@ -444,6 +450,8 @@ struct LookColorField: View {
     let ended: () -> Void
     let add: () -> Void
     let remove: () -> Void
+    /// The panel's openings and closings (``LookEditorPanel/shownChanges``).
+    var shownChanges: AnyPublisher<Bool, Never> = Empty().eraseToAnyPublisher()
 
     @State private var grabbed: Int?
     /// True only while a drag on the field is live: it goes back by itself when the system cuts a
@@ -532,7 +540,16 @@ struct LookColorField: View {
             if isEnabled, NSApp.isFullKeyboardAccessEnabled { focused = 0 }
         }
         // The panel stays built while closed (#1289): each opening does what the first one does,
-        // and a closing lets go of the keyboard.
+        // and a closing lets go of the keyboard at once, though the handles take keys until the
+        // panel has faded out.
+        .onReceive(shownChanges) { open in
+            if !open {
+                focused = nil
+                grabbed = nil
+            } else if isEnabled, NSApp.isFullKeyboardAccessEnabled {
+                focused = 0
+            }
+        }
         .onChange(of: isEnabled) { _, open in
             if !open {
                 focused = nil
@@ -811,6 +828,8 @@ struct LookSlider: View {
     let value: Double
     let change: (Double) -> Void
     let ended: () -> Void
+    /// The panel's openings and closings (``LookEditorPanel/shownChanges``).
+    var shownChanges: AnyPublisher<Bool, Never> = Empty().eraseToAnyPublisher()
 
     /// True only while the pill is held: it goes back by itself when the system cuts the drag off
     /// without ending it, so the value label doesn't stay up.
@@ -882,6 +901,10 @@ struct LookSlider: View {
         .focusable()
         .focused($isFocused)
         .focusEffectDisabled()
+        // Closed: the keyboard leaves it at once (#1289).
+        .onReceive(shownChanges) { open in
+            if !open { isFocused = false }
+        }
         .onMoveCommand { direction in
             switch direction {
             case .left, .down: change(max(0, value - 0.05))
