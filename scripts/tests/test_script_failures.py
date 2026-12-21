@@ -211,6 +211,46 @@ class ScreenshotMode(Scratch):
         write_tool(self.bin, 'codesign', 'case "$*" in *-d*) echo "TeamIdentifier=TEAM123456" >&2 ;; esac; exit 0')
         write_tool(self.bin, 'open', f'touch "{self.tmp}/launched"; exit 0')
 
+    def launch_with(self, windows):
+        """`start` up to and past the launch, with a stand-in for Spotify and the app's windows.
+
+        `open` writes down each call. `windows` is what the window listing prints."""
+        self.stage_a_build()
+        mock = self.checkout / 'scripts/screenshot-mode/mock_spotify.py'
+        mock.write_text('import time\ntime.sleep(60)\n')
+        self.opens = self.tmp / 'open.log'
+        write_tool(self.bin, 'open', f'printf "%s\\n" "$*" >>"{self.opens}"')
+        # The stand-in answers once it was started; before that the port is free.
+        write_tool(self.bin, 'curl', f'[ -f "{self.checkout}/build/screenshot-mode/mock.pid" ]')
+        # Running only once it was launched: before that, `start` would stop at "already running".
+        write_tool(self.bin, 'pgrep', f'[ -f "{self.opens}" ] && echo 12345 || exit 1')
+        write_tool(self.bin, 'swift', f'printf "{windows}"')
+        write_tool(self.bin, 'osascript', 'exit 0')
+        write_tool(self.bin, 'sleep', 'exit 0')
+        result = self.run_script('start')
+        pid = self.checkout / 'build/screenshot-mode/mock.pid'
+        if pid.exists():
+            subprocess.run(['kill', pid.read_text().strip()], capture_output=True)
+        return result, self.opens.read_text().splitlines() if self.opens.exists() else []
+
+    def test_a_launch_does_not_restore_the_windows_an_earlier_run_left(self):
+        # #1273: `stop` ends the app with a signal, and a run whose window was moved or resized
+        # leaves it saved. A launch behind another app (`open -g`) then spent its open event on
+        # restoring that window, got none back from Wax, and ran with no window at all: 0 of 25
+        # such launches showed one, against 5 of 5 with the saved state ignored.
+        result, opens = self.launch_with('7 Wax\\n')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(opens), 1, opens)
+        self.assertTrue(opens[0].endswith('--args -spotify.clientID screenshot-mode -ApplePersistenceIgnoreState YES'),
+                        opens[0])
+
+    def test_a_launch_without_a_window_says_so_and_sends_no_reopen(self):
+        # The reopen that stood in for the restore (#1260) is gone: a window that still doesn't
+        # come is a new failure to look at, so it is reported, not covered up.
+        result, opens = self.launch_with('')
+        self.assertIn('the app shows no window after 30 s', result.stderr)
+        self.assertEqual(len(opens), 1, opens)
+
     def assert_refused_before_launch(self, result):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('could not back up', result.stderr)

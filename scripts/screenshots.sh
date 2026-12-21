@@ -220,21 +220,21 @@ JSON
     # -spotify.clientID goes to the argument domain: read by the app, never persisted.
     # --with-apple-music: the service switcher may add the real Apple Music (MusicKit, the system
     # permission prompt and your own library) next to the Spotify stand-in.
+    # -ApplePersistenceIgnoreState YES (argument domain too; what Xcode's "Launch application without
+    # state restoration" passes) starts the app without the windows an earlier run left for macOS to
+    # restore (#1273). `stop` ends the app with a signal, so a run whose window was moved or resized
+    # (as below) leaves its windows saved. The next launch's open event then goes to restoring them
+    # instead of opening a new main window, and Wax's restore gives back no window. A launch macOS
+    # brings to the front still gets one; a launch that stays behind (`open -g`) ran with no window
+    # at all until a Dock click's reopen opened one. The open event was never lost: macOS's log
+    # shows the app handling it by restoring the saved windows.
     open -n --env "SPOTIGLASS_MOCK_BASE=http://127.0.0.1:$PORT" --env "CFFIXED_USER_HOME=$FAKE_HOME" \
         --env "SPOTIGLASS_SCREENSHOT_APPLE_MUSIC=$apple_music" \
         ${WAX_LATENCY_PROBE:+--env "WAX_LATENCY_PROBE=$WAX_LATENCY_PROBE"} \
         ${WAX_LATENCY_ONLY:+--env "WAX_LATENCY_ONLY=$WAX_LATENCY_ONLY"} \
-        "$APP" --args -spotify.clientID screenshot-mode
-    wait_for_window
-    # Under load a launch now and then leaves the app running with no window at all: the open
-    # event macOS sends a launching app never reached it, and SwiftUI opens the main window for
-    # that event. The app then sat with no window until a click on its Dock icon, and the latency
-    # test waited 5 minutes for a probe that never started (#1230). That click's reopen request
-    # brings the window; with a window already there it does nothing.
-    if [ -n "$(app_pid)" ] && [ -z "$(windows 2>/dev/null)" ]; then
-        echo "screenshots: the app shows no window (its launch's open event got lost); reopening it as a Dock click does" >&2
-        open -a "$APP"
-        wait_for_window
+        "$APP" --args -spotify.clientID screenshot-mode -ApplePersistenceIgnoreState YES
+    if ! wait_for_window; then
+        echo "screenshots: the app shows no window after 30 s" >&2
     fi
     osascript -e "tell application \"System Events\" to tell (first process whose unix id is $(app_pid))
         set frontmost to true
@@ -252,6 +252,7 @@ wait_for_window() {
         [ -n "$(app_pid)" ] && [ -n "$(windows 2>/dev/null)" ] && return 0
         sleep 0.5
     done
+    return 1
 }
 
 # Captures the largest app window, or the first one whose title contains $2.
