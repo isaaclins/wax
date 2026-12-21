@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.273] - 2026-12-21
+
+### Fixed
+
+- Removing several songs from Liked Songs failed for all of them if any had been added a moment earlier, and the toast said Music on this Mac doesn't have this change yet. The other songs could have been removed on their own. Every song that can be removed is removed, and songs you just added can be removed right away, alone or in a selection. ([#1270](https://github.com/isaaclins/wax/issues/1270), [#1280](https://github.com/isaaclins/wax/issues/1280), [#1279](https://github.com/isaaclins/wax/pull/1279))
+
+### New
+
+- Songs you removed from Liked Songs right after adding them had no way to finish while Music on this Mac was still catching up, and nothing told you if they never got there. Wax keeps trying for up to 10 minutes, and if Music still doesn't have the song, it goes back into Liked Songs and a message says so, shown once in the window you're using. ([#1270](https://github.com/isaaclins/wax/issues/1270), [#1280](https://github.com/isaaclins/wax/issues/1280), [#1279](https://github.com/isaaclins/wax/pull/1279))
+
 ## [0.8.272] - 2026-12-21
 
 ### Fixed
