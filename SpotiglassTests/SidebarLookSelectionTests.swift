@@ -16,7 +16,17 @@ final class SidebarLookSelectionTests: XCTestCase {
         @Published var selection: String? = "b"
         @Published var look: AppLook?
         @Published var showsSidebar = true
-        let highlight = SidebarLookHighlight()
+        let highlight: SidebarLookHighlight
+
+        /// `highlight`: another sidebar's, for one shown in its place.
+        init(highlight: SidebarLookHighlight? = nil) {
+            self.highlight = highlight ?? SidebarLookHighlight()
+        }
+    }
+
+    /// Stands in for the key window: a test window is never key.
+    private final class KeyWindow: NSWindow {
+        override var isKeyWindow: Bool { true }
     }
 
     private struct Sidebar: View {
@@ -36,23 +46,25 @@ final class SidebarLookSelectionTests: XCTestCase {
         }
     }
 
-    private var window: NSWindow?
+    private var windows: [NSWindow] = []
 
     override func tearDown() {
-        window?.orderOut(nil)
-        window = nil
+        for window in windows { window.orderOut(nil) }
+        windows = []
         super.tearDown()
     }
 
-    private func show(_ model: Model, appearance: NSAppearance.Name = .aqua) -> NSWindow {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 240, height: 200), styleMask: [.titled], backing: .buffered,
-            defer: false)
+    private func show(_ model: Model, appearance: NSAppearance.Name = .aqua, key: Bool = false) -> NSWindow {
+        let frame = NSRect(x: 0, y: 0, width: 240, height: 200)
+        let window =
+            key
+            ? KeyWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+            : NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: appearance)
         window.contentView = NSHostingView(rootView: Sidebar(model: model))
         window.orderFront(nil)
-        self.window = window
+        windows.append(window)
         waitUntil("the list shows its selected row") {
             (try? self.table(in: window)).map {
                 $0.selectedRow >= 0 && $0.rowView(atRow: $0.selectedRow, makeIfNecessary: false) != nil
@@ -273,5 +285,31 @@ final class SidebarLookSelectionTests: XCTestCase {
         waitUntil("the rows' highlight is cleared") { model.highlight.row == nil }
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         XCTAssertEqual(published, 1, "the highlight is cleared once")
+    }
+
+    /// A sidebar shown in the place of one going away, sharing its rows' highlight, says which row
+    /// is on the full accent before the one going away clears it, even the same row: it keeps it.
+    func testASidebarGoingAwayLeavesTheHighlightASidebarInItsPlaceSet() throws {
+        let model = Model()
+        model.look = sunset
+        let window = show(model)
+        let table = try table(in: window)
+        waitUntil("the look's highlight is in the selected row") { self.highlight(in: table) != nil }
+
+        let replacement = Model(highlight: model.highlight)
+        replacement.look = sunset
+        let other = show(replacement, key: true)
+        let otherTable = try self.table(in: other)
+        other.makeFirstResponder(otherTable)
+        waitUntil("the sidebar in its place puts its selected row on the full accent") {
+            model.highlight.row == AnyHashable("b")
+        }
+
+        model.showsSidebar = false
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        XCTAssertNil(table.window, "the first sidebar is gone")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertEqual(model.highlight.row, AnyHashable("b"), "the sidebar in its place keeps its row")
     }
 }

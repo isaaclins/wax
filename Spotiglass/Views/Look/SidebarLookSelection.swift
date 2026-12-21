@@ -66,6 +66,9 @@ extension EnvironmentValues {
 @MainActor
 final class SidebarLookHighlight: ObservableObject {
     @Published var row: AnyHashable?
+    /// The sidebar that last said which row it is, so one going away clears `row` only while no
+    /// sidebar in its place has said so since, even the same row (#1249).
+    weak var setBy: AnyObject?
 
     init() {}
 
@@ -274,7 +277,9 @@ final class SidebarLookSelectionAnchor: NSView {
     }
 
     private func setHighlightedRow(_ row: AnyHashable?) {
-        guard !holdsRowHighlight, let rowHighlight, rowHighlight.row != row else { return }
+        guard !holdsRowHighlight, let rowHighlight else { return }
+        rowHighlight.setBy = self
+        guard rowHighlight.row != row else { return }
         rowHighlight.row = row
     }
 
@@ -352,11 +357,12 @@ final class SidebarLookSelectionAnchor: NSView {
         let rows = rowHighlight
         rowHighlight = nil
         detach()
-        guard let rows, let stale = rows.row else { return }
-        DispatchQueue.main.async {
+        guard let rows, rows.row != nil else { return }
+        DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
-                // Unless a sidebar shown in its place has set it since.
-                if rows.row == stale { rows.row = nil }
+                // Unless a sidebar shown in its place has said which row it is since.
+                guard rows.row != nil, rows.setBy == nil || rows.setBy === self else { return }
+                rows.row = nil
             }
         }
     }
