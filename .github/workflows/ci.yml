@@ -2,8 +2,8 @@ name: CI
 
 # Runs the checks that guard `main` on every pull request and every push to
 # `main` (on this repo's pull requests the macOS jobs are skipped, see the
-# test job). Until
-# this existed, nothing ran the test suite automatically: the only workflow was "Release artifact", which is `workflow_dispatch`-only.
+# test job). Until this existed, nothing ran the test suite automatically:
+# the only workflow was "Release artifact", which is `workflow_dispatch`-only.
 # Two tests rotted unnoticed on `main` as a result (#73, #74), and both were
 # found by hand rather than by CI.
 #
