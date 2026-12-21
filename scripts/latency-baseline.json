@@ -54,6 +54,10 @@
       "issue": 675,
       "measuredMs": 42
     },
+    "page.currentSong": {
+      "issue": 1325,
+      "measuredMs": 80
+    },
     "page.sidebarClick": {
       "issue": 675,
       "measuredMs": 54
@@ -156,7 +160,7 @@
     "lyrics.toggle.frames": null,
     "page.search": 78,
     "page.back": 43,
-    "page.currentSong": 17,
+    "page.currentSong": null,
     "album.libraryButton": null,
     "page.sidebarClick": 93,
     "list.scroll": 37,
