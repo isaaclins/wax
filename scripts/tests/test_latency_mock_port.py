@@ -119,8 +119,11 @@ class LatencyMockPortTests(unittest.TestCase):
         # The session's app, found the way screenshots.sh finds it: by its path in this checkout.
         app = self.checkout / 'build' / 'screenshot-mode' / 'Wax.app' / 'Contents' / 'MacOS' / 'Wax'
         app.parent.mkdir(parents=True)
-        shutil.copy2(shutil.which('sleep'), app)
-        session = subprocess.Popen([str(app), '60'])
+        # A script, not a copy of sleep: on Linux sleep is coreutils' multi-call program, which
+        # exits at once under any other name.
+        app.write_text('#!/usr/bin/env python3\nimport time\ntime.sleep(60)\n')
+        app.chmod(0o755)
+        session = subprocess.Popen([str(app)])
         self.addCleanup(session.wait)
         self.addCleanup(session.send_signal, signal.SIGTERM)
 
