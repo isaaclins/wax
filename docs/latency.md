@@ -250,11 +250,11 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `playback.like` | Click the heart in the player bar | 23-26 → 22-23 | 25-30 → 23-24 | new in #976; the heart turns at once, the service is asked after; one heart with the pop-out's since #1003 |
 | `playback.like.key` | ⌥⇧B likes the playing song: it clicks the same heart | 21 | 23 | new in #1064 |
 | `palette.open` | ⌘K opens the command palette | 79 → 26 | 88 → 36 | #671 |
-| `palette.type` | Typing a letter in the palette | 71* → 41 → 42-46 | never → 44 → 44-47 | #671; under load in #1271 |
+| `palette.type` | Typing a letter in the palette | 71* → 41 → 37-46 | never → 44 → 42-49 | #671; under load in #1271 |
 | `palette.close` | Esc closes the palette | 72 → 37 → 29-43 | 78 → 46 → 37-45 | #671, #949 (12 runs, load 4-200) |
 | `sidebar.toggle` | ⌘S hides or shows the sidebar | 81 → 43 → 40-51 | 83 → 43 → 51-54 | #672, now #873 (at full window size) |
 | `queue.toggle` | ⌥⌘Q opens or closes the queue | 72 → 52† | 77 → 61† | #673 |
-| `look.open` | View › Edit Look… opens or closes the look panel | 29-30 → 30-31 | 39-40 → 41-49 | new in #1205; under load in #1271 |
+| `look.open` | View › Edit Look… opens or closes the look panel | 29-30 → 29-31 | 39-40 → 41-49 | new in #1205; under load in #1271 |
 | `look.color` | A color moved on Edit Look's field with the panel open: the whole app takes it, frame by frame while dragging (a drag changes no setting until it ends) | 51 → 45 (load 26, panel closed); 45 (load 8-11, panel open); 48-54, the same with a look of my own saved (six runs, after merging main) | 53 → 45; 47; 50-70 | new in #1205, listed for #1244 |
 | `look.grain` | Edit Look's grain slider moved with the panel open: the grain changes on the whole app | 52 → 44 (load 26, panel closed); 44 (load 8-11, panel open); 48-56, the same with a look of my own saved (six runs, after merging main) | 55 → 45; 46; 50-66 | new in #1205, listed for #1244 |
 | `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 → 39-47 | 40 → 38 → 44-53 | fixed in #674 (was 114 / 123)‡, #870; listed with #1289 (#1271) |
@@ -267,7 +267,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `playback.toggle.longList` | Space with the 1000-song playlist open | 40-52 → 30-36 → 31-35 | 44-63 → 31-48 → 32-45 | #678, #726§ |
 | `list.scroll` | Scrolling a 1000-song playlist | 30 | 37 | |
 | `settings.open` | ⌘, opens Settings (Settings on screen) | 99 → 43-53 | 113 → 46-61 | #676 |
-| `menu.pinAfterClick` | ⌥⌘P 0.35 s after a click selected a song (the pin is there) | 42-54 → 31-41 → 36-44 | 43-67 → 34-49 → 40-48 | fixed in #997 (51 once at load 14); `--only` fixed in #1271 |
+| `menu.pinAfterClick` | ⌥⌘P 0.35 s after a click selected a song (the pin is there) | 42-54 → 31-41 → 36-44 | 43-67 → 34-49 → 40-49 | fixed in #997 (51 once at load 14); `--only` warms up first since #1271 |
 | `menu.enqueueAfterClick` | ⌥⌘E 0.35 s after a click selected a song (until the command runs) | 34-42 → 18-21 | 35-46 → 19-21 | fixed in #997 (30 once) |
 | `list.removeSong` | Delete on a selected song in the 1000-song playlist: the song leaves the list before the service answers; its rows are numbered anew in the frame after. Since #1127 the list hides the song's row and moves the rows under it up in the key's frame, and the page takes the song out in the next. Runs where the service can remove songs: in screenshot mode the local stand-in for Spotify (#1119). The before is against that stand-in, so Spotify's own time comes on top of it | 264 → 60-83 → 24-25 | 274 → 65-84 → 27-30 | #1121, #1127 |
 | `list.moveSong` | A drop that moves the second song on screen one place up in the 1000-song playlist (#543). Moving a row with the pointer runs only with the real mouse, so the probe hands the list the drop the table took and times the list and the page, not the drag: the list moves the row in its own frame and the page's new order lands in the next. Only where the service can reorder | 73 → 19-20 | 74 → 21-22 | new in #1127 |
@@ -292,7 +292,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `settings.shortcut` | Press a new shortcut in Settings' Keyboard page (the field shows it) | 94-96 → 21-29 | 102 → 36 | fixed in #815 |
 | `lyrics.holdLine` | Holding the lyrics, drag one line further (the next line is held) | 42-44 | 45-47 | |
 | `lyrics.holdRelease` | Let go of the held lyrics (the hold ends, the timing is saved) | 41-43 | 42-45 | |
-| `popOut.toggle.click` | Click Play/Pause in the pop-out (in front, as after a first click on it) | 35-43 → 41-51 | 36-47 → 47-58 | #977; listed with #1289 (#1271) |
+| `popOut.toggle.click` | Click Play/Pause in the pop-out (in front, as after a first click on it) | 35-43 → 40-51 | 36-47 → 43-58 | #977; listed with #1289 (#1271) |
 | `popOut.resize` | A two-finger swipe grows or shrinks the pop-out, until the glass starts to move | 25-33 | 29-35 | #977 |
 | `popOut.resize.frames` | The slowest frame of that resize, every step both ways since #993 (held to 16.7 ms) | 9-19 → 15-18 | 19-28 → 22-26 | #977, listed for #993 ‡ |
 | `popOut.widen` | Drag the glass's right edge 160 pt wider or narrower over 0.4 s, a move every 8 ms (the glass's width changes) | 36 → 39-45 | 50 → 45-52 | new in #1131, listed for #1148 (Release runs, load 4-9) |
@@ -677,10 +677,10 @@ the ranges with and without it overlap, or the look's are lower (`playback.toggl
 some runs either way, and so did `popOut.toggle.click` (checked 49-52 and 43-62); `lyrics.toggle`
 went over in one run with the look (52), `look.open` in one with it (50.2) and `palette.type` in
 one without (50.4). In #1271 ⌥⌘P after a click, `look.open` and `palette.type` stayed within
-50 ms in four more runs each; the pop-out's Play/Pause and ⌥⌘L still went over in some and are
-listed with #1289. `queue.clickPlaying` and
-`queue.upToPlaying` were over 50 ms in every run, with and without the look (#1261). The others over
-50 ms are over it both ways and listed under `known` in
+50 ms in six more runs each, two of them with the look above saved (⌥⌘P checked 45.5 and 49.0,
+load 3-6); the pop-out's Play/Pause and ⌥⌘L still went over in some and are listed with #1289.
+`queue.clickPlaying` and `queue.upToPlaying` were over 50 ms in every run, with and without the
+look (#1261). The others over 50 ms are over it both ways and listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json).
 
 | Interaction | Median, Wax look | Median, my look | Checked, Wax look | Checked, my look |
