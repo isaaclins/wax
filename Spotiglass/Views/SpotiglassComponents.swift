@@ -53,12 +53,15 @@ struct SpotiglassGlassButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         SpotiglassGlassButtonBody(
-            configuration: configuration, isSelected: isSelected, isIconOnly: isIconOnly, isCompact: isCompact)
+            label: configuration.label, isSelected: isSelected, isIconOnly: isIconOnly, isCompact: isCompact)
     }
 }
 
-private struct SpotiglassGlassButtonBody: View {
-    let configuration: ButtonStyleConfiguration
+/// Reads what the face needs from the environment and hands it in, so the face itself draws
+/// only from what it is given and a test can set a background window and a look on it (#1250).
+/// Generic over its label, so a test can build it with a window state and look of its own too.
+struct SpotiglassGlassButtonBody<Label: View>: View {
+    let label: Label
     let isSelected: Bool
     let isIconOnly: Bool
     let isCompact: Bool
@@ -67,6 +70,23 @@ private struct SpotiglassGlassButtonBody: View {
     @Environment(\.appearsActive) private var appearsActive
     /// A look of your own sets the accent (#1205).
     @Environment(\.waxCustomLook) private var customLook
+
+    var body: some View {
+        SpotiglassGlassButtonFace(
+            label: label, isSelected: isSelected, isIconOnly: isIconOnly, isCompact: isCompact,
+            isEnabled: isEnabled, appearsActive: appearsActive, look: customLook)
+    }
+}
+
+/// What ``SpotiglassGlassButtonStyle`` draws: the label in its glass capsule.
+struct SpotiglassGlassButtonFace<Label: View>: View {
+    let label: Label
+    let isSelected: Bool
+    let isIconOnly: Bool
+    let isCompact: Bool
+    let isEnabled: Bool
+    let appearsActive: Bool
+    let look: AppLook?
 
     var body: some View {
         sized
@@ -78,11 +98,11 @@ private struct SpotiglassGlassButtonBody: View {
         let height =
             isCompact ? SpotiglassDesign.Layout.compactGlassButtonHeight : SpotiglassDesign.Layout.glassButtonHeight
         if isIconOnly {
-            label
+            title
                 .labelStyle(.iconOnly)
                 .frame(width: height, height: height)
         } else {
-            label
+            title
                 .lineLimit(1)
                 .padding(
                     .horizontal, isCompact ? SpotiglassDesign.spacingS : SpotiglassDesign.Layout.glassButtonPadding
@@ -96,23 +116,38 @@ private struct SpotiglassGlassButtonBody: View {
     /// disabled. The selected pill's title is the color that reads on the accent, which turns
     /// white in a background window. A color the call site sets on its label still wins
     /// (Shuffle's glyph when it is on, the lyrics' white).
-    private var label: some View {
-        configuration.label
-            .foregroundStyle(
-                isSelected
-                    ? AnyShapeStyle(
-                        SpotiglassGlassButtonStyle.selectedTitle(appearsActive: appearsActive, look: customLook))
-                    : AnyShapeStyle(.primary)
-            )
+    private var title: some View {
+        label
+            .foregroundStyle(titleStyle)
             .opacity(isEnabled ? 1 : SpotiglassDesign.Layout.glassButtonDisabledOpacity)
+    }
+
+    var titleStyle: SpotiglassGlassTitleStyle {
+        SpotiglassGlassTitleStyle(
+            selected: isSelected
+                ? SpotiglassGlassButtonStyle.selectedTitle(appearsActive: appearsActive, look: look) : nil)
     }
 
     private var glass: Glass {
         let base: Glass =
             isSelected
-            ? .regular.tint(SpotiglassGlassButtonStyle.selectedTint(appearsActive: appearsActive, look: customLook))
+            ? .regular.tint(SpotiglassGlassButtonStyle.selectedTint(appearsActive: appearsActive, look: look))
             : .regular
         return isEnabled ? base.interactive() : base
+    }
+}
+
+/// A glass button's title color: `selected` on a tinted pill, otherwise the primary style. Its
+/// own type rather than an `AnyShapeStyle`, so a test can read the color the face paints the
+/// title with (#1250).
+struct SpotiglassGlassTitleStyle: ShapeStyle {
+    let selected: Color?
+
+    func resolve(in environment: EnvironmentValues) -> some ShapeStyle {
+        if let selected {
+            return AnyShapeStyle(selected)
+        }
+        return AnyShapeStyle(.primary)
     }
 }
 
