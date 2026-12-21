@@ -442,8 +442,10 @@ final class SpotiglassApplicationDelegate: NSObject, NSApplicationDelegate {
         // By now the launch has restored its saved windows or opened a new one. One turn later,
         // so a window it just made is counted too.
         DispatchQueue.main.async {
+            // `_ =` keeps this closure Void: Xcode 26's type checker can't infer the
+            // discarded Bool through assumeIsolated's generic result and gives up.
             MainActor.assumeIsolated {
-                Self.openMainWindowIfTheLaunchLeftNone(windows: NSApp.windows, mainMenu: NSApp.mainMenu)
+                _ = Self.openMainWindowIfTheLaunchLeftNone(windows: NSApp.windows, mainMenu: NSApp.mainMenu)
             }
         }
     }
