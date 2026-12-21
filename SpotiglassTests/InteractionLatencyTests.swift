@@ -88,6 +88,21 @@ final class InteractionLatencyTests: XCTestCase {
         XCTAssertEqual(InteractionLatency.stepInRun("playback.toggle.key", once: false, only: ""), .timed)
     }
 
+    /// A warm-up that worked stays out of the report; one that didn't get through is reported, so
+    /// an `--only` run whose first shortcut never showed says so instead of timing from a state a
+    /// full run never has.
+    func testAWarmUpIsReportedOnlyWhenItDidNotGetThrough() {
+        let worked = Measurement(id: "menu.firstShortcut", title: "⌘→", milliseconds: [31], timedOut: 0)
+        var noWindow = worked
+        noWindow.setupProblem = "the app had no key window"
+        let neverShowed = Measurement(id: "menu.firstShortcut", title: "⌘→", milliseconds: [], timedOut: 1)
+        XCTAssertEqual(InteractionLatency.reported([worked], .warmUp).map(\.id), [])
+        XCTAssertEqual(InteractionLatency.reported([noWindow], .warmUp).map(\.setupProblem), [noWindow.setupProblem])
+        XCTAssertEqual(InteractionLatency.reported([neverShowed], .warmUp).map(\.timedOut), [1])
+        XCTAssertEqual(InteractionLatency.reported([worked], .timed).map(\.id), ["menu.firstShortcut"])
+        XCTAssertEqual(InteractionLatency.reported([worked], .skipped).map(\.id), [])
+    }
+
     func testProbeWritesWhereTheScriptAsks() {
         XCTAssertEqual(
             InteractionLatency.reportURL(in: ["WAX_LATENCY_PROBE": "/tmp/wax/report.json"], screenshotModeActive: true),

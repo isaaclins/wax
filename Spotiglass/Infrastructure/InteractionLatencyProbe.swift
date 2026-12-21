@@ -1423,8 +1423,8 @@ final class InteractionLatencyProbe {
                 let inRun = InteractionLatency.stepInRun(step.id, once: step.once, only: only)
                 guard inRun != .skipped else { continue }
                 reportProgress(step.id)
-                let measured = await measure(step, frameMilliseconds: frame)
-                if inRun == .timed { measurements += measured }
+                measurements += InteractionLatency.reported(
+                    await measure(step, frameMilliseconds: frame), inRun)
             }
         } else {
             setupFailure = launch.failure

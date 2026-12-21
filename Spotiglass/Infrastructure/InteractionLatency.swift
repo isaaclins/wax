@@ -38,6 +38,14 @@ enum InteractionLatency {
         return once ? .warmUp : .skipped
     }
 
+    /// What goes into the report from a step that ran: all of it when timed; from a warm-up only a
+    /// measurement that didn't get through (no key window, or a try that never showed), since the
+    /// tries after it then didn't start from where a full run would.
+    static func reported(_ measured: [Measurement], _ inRun: StepInRun) -> [Measurement] {
+        guard inRun == .warmUp else { return inRun == .timed ? measured : [] }
+        return measured.filter { $0.setupProblem != nil || $0.timedOut > 0 }
+    }
+
     /// What the probe waits for before its first interaction: the main window, the sample library
     /// and the player (#1230). A launch that never got there said only "never became ready"; this
     /// names what was missing, in the progress file while it waits and in the report after.

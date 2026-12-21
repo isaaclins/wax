@@ -104,7 +104,7 @@ An interaction that needs 20-30 ms of work before its first frame has no room le
 why its checked time goes over 50 ms in some runs and not in others; less work is what fixes it.
 
 `--only` still runs `menu.firstShortcut` first, as a full run does, and leaves it out of the report
-unless it is one of the ids. Without it, the first menu shortcut's one-time cost landed on the first
+unless it is one of the ids or didn't get through (no key window, or it never showed). Without it, the first menu shortcut's one-time cost landed on the first
 try of whatever came first: the menu bar's first action loads a framework for its donations
 (12-20 ms, most of it waiting for the disk), which made `--only menu.pinAfterClick`'s first try 54 ms.
 
@@ -116,7 +116,8 @@ A try it had no key window for, before or when it timed out, is done again, sinc
 to the other app. When that happens as often as there are tries (at least three times), the check
 fails as `SETUP` ("the app had no key window"), never as `SLOW` (#1195).
 
-Interactions that are over 50 ms on a Mac today (a `.frames` one: over one display refresh) are listed under `known` in
+Interactions that are over 50 ms on a Mac today (a `.frames` one: over one display refresh), or so
+close that a busy Mac takes them over (#1271), are listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json), with the issue that fixes
 each one and its time when it was listed. They're reported but don't fail the run, unless one gets
 more than twice as slow as that time or stops showing. Anything else over 50 ms fails it. When a
