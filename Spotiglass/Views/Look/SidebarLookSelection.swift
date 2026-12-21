@@ -147,9 +147,7 @@ struct SidebarLookSelection: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ nsView: SidebarLookSelectionAnchor, coordinator: ()) {
-        // Inside SwiftUI's update: the rows' highlight isn't told, since publishing here is not
-        // allowed, and the sidebar is going away with it.
-        nsView.withoutTellingRows { nsView.detach() }
+        nsView.dismantle()
     }
 }
 
@@ -345,6 +343,22 @@ final class SidebarLookSelectionAnchor: NSView {
         restore()
         stopObserving()
         table = nil
+    }
+
+    /// The sidebar is going away (#1249). This runs inside SwiftUI's update, where the rows'
+    /// highlight may not change, and so does the move out of the window that follows: the anchor
+    /// lets go of the rows' highlight, so neither tells them, and clears it once, just after.
+    func dismantle() {
+        let rows = rowHighlight
+        rowHighlight = nil
+        detach()
+        guard let rows, let stale = rows.row else { return }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                // Unless a sidebar shown in its place has set it since.
+                if rows.row == stale { rows.row = nil }
+            }
+        }
     }
 }
 

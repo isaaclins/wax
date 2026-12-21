@@ -15,6 +15,7 @@ final class SidebarLookSelectionTests: XCTestCase {
     private final class Model: ObservableObject {
         @Published var selection: String? = "b"
         @Published var look: AppLook?
+        @Published var showsSidebar = true
         let highlight = SidebarLookHighlight()
     }
 
@@ -22,11 +23,16 @@ final class SidebarLookSelectionTests: XCTestCase {
         @ObservedObject var model: Model
 
         var body: some View {
-            List(selection: $model.selection) {
-                ForEach(["a", "b", "c"], id: \.self) { Text($0).tag($0) }
+            if model.showsSidebar {
+                List(selection: $model.selection) {
+                    ForEach(["a", "b", "c"], id: \.self) { Text($0).tag($0) }
+                }
+                .listStyle(.sidebar)
+                .background(
+                    SidebarLookSelection(look: model.look, selection: model.selection, highlight: model.highlight))
+            } else {
+                Color.clear
             }
-            .listStyle(.sidebar)
-            .background(SidebarLookSelection(look: model.look, selection: model.selection, highlight: model.highlight))
         }
     }
 
@@ -230,5 +236,42 @@ final class SidebarLookSelectionTests: XCTestCase {
         let table = try table(in: window)
         waitUntil("the look's highlight is in the selected row") { self.highlight(in: table) != nil }
         XCTAssertNil(model.highlight.row)
+    }
+
+    // MARK: #1249: a sidebar going away clears its rows' highlight once, after SwiftUI's update
+
+    func testDismantlingASidebarClearsTheRowsHighlightOnceOutsideTheUpdate() throws {
+        let model = Model()
+        model.look = sunset
+        let window = show(model)
+        let table = try table(in: window)
+        waitUntil("the look's highlight is in the selected row") { self.highlight(in: table) != nil }
+        // Let the scheduled refreshes run, then stand in for the key window, where the selected
+        // row sits on the full accent (a test window is never key).
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        model.highlight.row = "b"
+
+        var insideUpdate = false
+        var publishedInsideUpdate = 0
+        var published = 0
+        let watch = model.highlight.objectWillChange.sink {
+            published += 1
+            if insideUpdate { publishedInsideUpdate += 1 }
+        }
+        defer { watch.cancel() }
+
+        // The sidebar goes away, as when Settings closes: SwiftUI dismantles the anchor and takes
+        // it out of the window in this one update.
+        insideUpdate = true
+        model.showsSidebar = false
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        insideUpdate = false
+        XCTAssertNil(table.window, "the sidebar is gone")
+        XCTAssertEqual(publishedInsideUpdate, 0, "nothing is published inside SwiftUI's update")
+
+        waitUntil("the rows' highlight is cleared") { model.highlight.row == nil }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertEqual(published, 1, "the highlight is cleared once")
     }
 }
