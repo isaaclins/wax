@@ -1484,6 +1484,60 @@ final class LyricsPopOutTests: XCTestCase {
             counts["LyricsPopOutChrome:\(songID)"], "letting go built the window's header and controls again")
     }
 
+    /// #1289: a click on the pop-out's Play/Pause ran the whole window again, its glass, header,
+    /// lyrics and controls, though only the button's icon and the waveform change: 20-30 ms of work
+    /// before the first frame on a busy Mac. Paused and played again, at every size, the window
+    /// keeps its header and glass and only Play/Pause turns; a new song still names itself.
+    func testPlayAndPauseLeaveThePopOutsGlassAndHeaderAlone() throws {
+        let (_, keymap) = makeManager()
+        defer {
+            ViewBodyTally.counts = nil
+            ViewTestHost.tearDownAll()
+        }
+        for size in LyricsPopOutSize.allCases {
+            let (playback, _, _, lyrics) = playingWithLyrics()
+            let track = try XCTUnwrap(playback.connectionState.currentTrack)
+            let songID = try XCTUnwrap(track.uri)
+            let window = try hostPopOut(
+                LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
+                size: size.glassSize
+            )
+            waitUntilReady(lyrics)
+            func shows(_ label: String) -> Bool {
+                !InteractionLatencyProbe.accessibilityFrames(under: window.contentView, labelledAnyOf: [label]).isEmpty
+            }
+            XCTAssertTrue(shows(SpotiglassL10n.string("playback.pause")), "\(size): playing shows Pause")
+
+            // As the player reports a pause: the song where it stopped, then playing on from there.
+            ViewBodyTally.counts = [:]
+            playback.setConnectionState(.paused(track.with(positionMilliseconds: 61_000)))
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: { shows(SpotiglassL10n.string("playback.play")) }),
+                "\(size): Play/Pause never turned to Play")
+            playback.setConnectionState(.playing(track.with(positionMilliseconds: 61_000)))
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: { shows(SpotiglassL10n.string("playback.pause")) }),
+                "\(size): Play/Pause never turned back to Pause")
+            AppKitTestSupport.settle()
+            // Counted per song: windows earlier tests left open record into the same tally.
+            XCTAssertNil(
+                ViewBodyTally.counts?["LyricsPopOutChrome:\(songID)"],
+                "\(size): play/pause built the glass and header again")
+
+            let next = PlaybackNowPlaying(
+                name: "Wait", artists: ["M83"], albumName: nil, albumID: nil, albumArtURL: nil,
+                durationMilliseconds: 200_000, positionMilliseconds: 0, uri: "spotify:track:popout-\(UUID().uuidString)"
+            )
+            playback.setConnectionState(.playing(next))
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: {
+                    ViewBodyTally.counts?["LyricsPopOutChrome:\(next.uri ?? "")"] != nil
+                }),
+                "\(size): the next song never reached the header")
+            ViewTestHost.tearDownAll()
+        }
+    }
+
     /// #879: holding the lyrics in the full pop-out, each line step moved the timing highlight from
     /// one line to the next, and the highlight wrapped the held line in an `if`. That made both
     /// lines new views on every step, built again with their button, hover region and text, which
