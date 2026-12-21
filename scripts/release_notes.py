@@ -49,7 +49,6 @@ REPO = "isaaclins/wax"
 # anything for them.
 APP_PATHS = (
     "Spotiglass/",
-    "SpotiglassEQDriver/",
     "SpotiglassEQPrivilegedHelper/",
 )
 

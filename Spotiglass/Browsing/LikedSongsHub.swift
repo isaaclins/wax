@@ -74,58 +74,9 @@ final class LikedSongsHub: ObservableObject {
     /// Per service, how many times its account left or changed (``forget(_:)``).
     private var accounts: [MusicService: Int] = [:]
     private var accountObservations: [AnyCancellable] = []
-    private var waitingRemovalsObservation: AnyCancellable?
-    /// Apple Music songs whose removal never reached the library (#1270) that no window has said
-    /// so for yet: the window in use takes them (``takeRemovalsStayed()``), or the next one
-    /// that is, so the message shows once, also after every main window was closed.
-    private(set) var removalsStayed = 0
-    /// ``AppleMusicPendingLibraryEdits/accountMark`` when ``removalsStayed`` was counted: the
-    /// account can change in Music itself with no window open, so the count only holds while it
-    /// is the same account.
-    private var removalsStayedAccount: Int?
-    private let appleMusicEdits: AppleMusicPendingLibraryEdits
-    /// Sent after ``removalsStayed`` went up.
-    let removalsStayedChanged = PassthroughSubject<Void, Never>()
 
-    init(
-        appleMusicEdits: AppleMusicPendingLibraryEdits = .shared,
-        makeProvider: @escaping (MusicService) -> (any MusicBrowsingProvider)?
-    ) {
-        self.appleMusicEdits = appleMusicEdits
+    init(makeProvider: @escaping (MusicService) -> (any MusicBrowsingProvider)?) {
         self.makeProvider = makeProvider
-        // Apple Music songs whose removal never reached the library are back (#1270): every
-        // heart and every window's Liked Songs asks again, also with no main window open.
-        // Songs Music removed later left their playlists too: the windows read those again.
-        waitingRemovalsObservation = NotificationCenter.default
-            .publisher(for: AppleMusicWaitingRemovals.musicNeverGotThem)
-            .merge(with: NotificationCenter.default.publisher(for: AppleMusicWaitingRemovals.musicRemovedThem))
-            .sink { [weak self] note in
-                let neverGot = note.name == AppleMusicWaitingRemovals.musicNeverGotThem
-                let stayed = neverGot ? note.userInfo?[AppleMusicWaitingRemovals.countKey] as? Int ?? 0 : 0
-                let ids = neverGot ? note.userInfo?[AppleMusicWaitingRemovals.idsKey] as? [String] ?? [] : []
-                // Posted on the main actor: taken in right there, so an account forgotten after
-                // it can't be told about the old account's songs.
-                MainActor.assumeIsolated { self?.appleMusicLibraryChangedLater(stayed: stayed, ids: ids) }
-            }
-    }
-
-    /// `ids`: songs whose removal never went through, in the library again, so their hearts and
-    /// album-page checks show it; without them every heart and window asks again.
-    private func appleMusicLibraryChangedLater(stayed: Int, ids: [String]) {
-        record(LikedSongsChange(service: .appleMusic, ids: ids, isSaved: ids.isEmpty ? nil : true, origin: nil))
-        guard stayed > 0 else { return }
-        let account = appleMusicEdits.accountMark
-        if removalsStayedAccount != account { removalsStayed = 0 }
-        removalsStayedAccount = account
-        removalsStayed += stayed
-        removalsStayedChanged.send()
-    }
-
-    /// How many songs to tell about, once: the count starts over.
-    /// Nothing once the account changed since, also when only Music itself switched accounts.
-    func takeRemovalsStayed() -> Int {
-        defer { removalsStayed = 0 }
-        return removalsStayedAccount == appleMusicEdits.accountMark ? removalsStayed : 0
     }
 
     private func provider(for service: MusicService) -> (any MusicBrowsingProvider)? {
@@ -155,12 +106,6 @@ final class LikedSongsHub: ObservableObject {
     /// Whether this service's songs can be liked from here at all.
     func supports(_ service: MusicService) -> Bool {
         provider(for: service) != nil
-    }
-
-    /// Whether removing the song also deletes it from the library and every playlist (Apple
-    /// Music), so the heart asks first, as the song menu does.
-    func removalNeedsConfirmation(_ service: MusicService) -> Bool {
-        provider(for: service)?.supportedLibraryEdits.contains(.confirmLibraryRemoval) ?? false
     }
 
     /// Asks whether the song is liked, unless a click for it is on its way; joins the lookup
@@ -444,7 +389,6 @@ final class LikedSongsHub: ObservableObject {
         }
         providers[service] = nil
         if failure?.key.service == service { failure = nil }
-        if service == .appleMusic { removalsStayed = 0 }
         generation &+= 1
     }
 

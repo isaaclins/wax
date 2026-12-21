@@ -390,6 +390,63 @@ extension AppKitTestSupport {
         }
     }
 
+    /// Presses the first button in `window` whose title or label is `title`, through the
+    /// Accessibility API as VoiceOver does, once SwiftUI has published it. Returns whether one
+    /// was pressed. For a view that reads what its button does through the environment, which
+    /// an offline inspection can lose (#1286).
+    static func pressAccessibilityButton(titled title: String, in window: NSWindow) throws -> Bool {
+        func button(in element: AXUIElement, depth: Int) -> AXUIElement? {
+            guard depth < 80 else { return nil }
+            let names = [kAXTitleAttribute, kAXDescriptionAttribute].compactMap {
+                axAttribute(element, $0) as? String
+            }
+            if axAttribute(element, kAXRoleAttribute) as? String == kAXButtonRole, names.contains(title) {
+                return element
+            }
+            for child in axAttribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+                if let found = button(in: child, depth: depth + 1) { return found }
+            }
+            return nil
+        }
+        let deadline = Date().addingTimeInterval(mustHappenTimeout)
+        while true {
+            if let element = button(in: try hostedWindowElement(window), depth: 0) {
+                return AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
+            }
+            guard Date() < deadline else { return false }
+            settle(passes: 1)
+        }
+    }
+
+    /// Every button in `window` with what VoiceOver reads for it (its title, else its
+    /// description) and its tooltip, read through the Accessibility API once `done` holds. For a
+    /// button whose words come from an environment value such as the app's language (#1286).
+    static func settledAccessibilityButtons(
+        in window: NSWindow, until done: ([(label: String, help: String?)]) -> Bool
+    ) throws -> [(label: String, help: String?)] {
+        func buttons(in element: AXUIElement, depth: Int) -> [(label: String, help: String?)] {
+            guard depth < 80 else { return [] }
+            var found: [(label: String, help: String?)] = []
+            if axAttribute(element, kAXRoleAttribute) as? String == kAXButtonRole {
+                let label = [kAXTitleAttribute, kAXDescriptionAttribute]
+                    .compactMap { axAttribute(element, $0) as? String }
+                    .first { !$0.isEmpty }
+                found.append((label ?? "", axAttribute(element, kAXHelpAttribute) as? String))
+            }
+            for child in axAttribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+                found += buttons(in: child, depth: depth + 1)
+            }
+            return found
+        }
+        let deadline = Date().addingTimeInterval(mustHappenTimeout)
+        var found = buttons(in: try hostedWindowElement(window), depth: 0)
+        while !done(found), Date() < deadline {
+            settle(passes: 1)
+            found = buttons(in: try hostedWindowElement(window), depth: 0)
+        }
+        return found
+    }
+
     static func hostedWindowElement(_ window: NSWindow) throws -> AXUIElement {
         let app = AXUIElementCreateApplication(getpid())
         let windows = try XCTUnwrap(axAttribute(app, kAXWindowsAttribute) as? [AXUIElement])

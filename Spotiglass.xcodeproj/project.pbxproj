@@ -82,7 +82,6 @@
 		F61300000000000000000002 /* AppleMusicAutoplaySource.swift in Sources */ = {isa = PBXBuildFile; fileRef = F61300000000000000000102 /* AppleMusicAutoplaySource.swift */; };
 		F61700000000000000000001 /* SpotifyAutoplaySource.swift in Sources */ = {isa = PBXBuildFile; fileRef = F61700000000000000000101 /* SpotifyAutoplaySource.swift */; };
 		SRC00000000000000000000B0 /* AppleMusicLibraryEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC00000000000000000800B0 /* AppleMusicLibraryEditor.swift */; };
-		F12700000000000000000001 /* AppleMusicWaitingRemovals.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12700000000000000000002 /* AppleMusicWaitingRemovals.swift */; };
 		C30000000000000000000003 /* SpotifyAPIError.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000013 /* SpotifyAPIError.swift */; };
 		C30000000000000000000004 /* SpotifyDTOs+Paging.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000014 /* SpotifyDTOs+Paging.swift */; };
 		C30000000000000000000005 /* SpotifyLocalCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000015 /* SpotifyLocalCache.swift */; };
@@ -665,7 +664,6 @@
 		F61300000000000000000102 /* AppleMusicAutoplaySource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicAutoplaySource.swift; sourceTree = "<group>"; };
 		F61700000000000000000101 /* SpotifyAutoplaySource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyAutoplaySource.swift; sourceTree = "<group>"; };
 		SRC00000000000000000800B0 /* AppleMusicLibraryEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicLibraryEditor.swift; sourceTree = "<group>"; };
-		F12700000000000000000002 /* AppleMusicWaitingRemovals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicWaitingRemovals.swift; sourceTree = "<group>"; };
 		C30000000000000000000013 /* SpotifyAPIError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyAPIError.swift; sourceTree = "<group>"; };
 		C30000000000000000000014 /* SpotifyDTOs+Paging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SpotifyDTOs+Paging.swift"; sourceTree = "<group>"; };
 		C30000000000000000000015 /* SpotifyLocalCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyLocalCache.swift; sourceTree = "<group>"; };
@@ -1105,7 +1103,7 @@
 		F73400000000000000000008 /* FullLogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FullLogTests.swift; sourceTree = "<group>"; };
 		TST0000000000000000010122 /* EqualizerABRMSTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerABRMSTests.swift; sourceTree = "<group>"; };
 		8C011DDFFB4B6A6FCFF2B2BC /* EqualizerAudioCapturePermission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerAudioCapturePermission.swift; sourceTree = "<group>"; };
-		TSTEQDRIVERC0000000000F1 /* SpotiglassEQDSP.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = SpotiglassEQDSP.c; path = SpotiglassEQDriver/SpotiglassEQDSP.c; sourceTree = SOURCE_ROOT; };
+		TSTEQDRIVERC0000000000F1 /* SpotiglassEQDSP.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = SpotiglassEQDSP.c; sourceTree = "<group>"; };
 		5C165BEE0386AA0707A1C925 /* EQTapRenderer.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = EQTapRenderer.c; sourceTree = "<group>"; };
 		0F5516E6A09DF0421BE8861E /* EQTapRendererTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EQTapRendererTests.swift; sourceTree = "<group>"; };
 		EQCLIENT000000000000002 /* EqualizerPrivilegedHelperClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerPrivilegedHelperClient.swift; sourceTree = "<group>"; };
@@ -1276,7 +1274,6 @@
 				F61300000000000000000102 /* AppleMusicAutoplaySource.swift */,
 				F61700000000000000000101 /* SpotifyAutoplaySource.swift */,
 				SRC00000000000000000800B0 /* AppleMusicLibraryEditor.swift */,
-				F12700000000000000000002 /* AppleMusicWaitingRemovals.swift */,
 				C30000000000000000000019 /* SpotifyAPIClient+CurrentUser.swift */,
 				C3000000000000000000001a /* SpotifyAPIClient+Playlists.swift */,
 				C3000000000000000000001e /* SpotifyAPIClient+Library.swift */,
@@ -1317,6 +1314,7 @@
 				DD5EE219F3014EDB1D1EA240 /* EqualizerTapRoute.swift */,
 				SRC0000000000000000080013 /* EQCoefficients.swift */,
 				5C165BEE0386AA0707A1C925 /* EQTapRenderer.c */,
+				TSTEQDRIVERC0000000000F1 /* SpotiglassEQDSP.c */,
 				8C011DDFFB4B6A6FCFF2B2BC /* EqualizerAudioCapturePermission.swift */,
 				SRC0000000000000000080012 /* AudioEqualizerEngine.swift */,
 				E50000000000000000000018 /* QueueViewModel.swift */,
@@ -1441,7 +1439,6 @@
 				F676000000000000000000B2 /* SettingsWindowControllerTests.swift */,
 				F07B276904C45D5C8DAD1670 /* ShelfScrollBehaviorTests.swift */,
 				TST0000000000000000010122 /* EqualizerABRMSTests.swift */,
-				TSTEQDRIVERC0000000000F1 /* SpotiglassEQDSP.c */,
 				F59000000000000000000004 /* PlaybackTraceTests.swift */,
 				F73400000000000000000008 /* FullLogTests.swift */,
 				EQR000000000000000000002 /* EqualizerSettingsRowTests.swift */,
@@ -2126,7 +2123,6 @@
 				F61300000000000000000002 /* AppleMusicAutoplaySource.swift in Sources */,
 				F61700000000000000000001 /* SpotifyAutoplaySource.swift in Sources */,
 				SRC00000000000000000000B0 /* AppleMusicLibraryEditor.swift in Sources */,
-				F12700000000000000000001 /* AppleMusicWaitingRemovals.swift in Sources */,
 				C30000000000000000000009 /* SpotifyAPIClient+CurrentUser.swift in Sources */,
 				C3000000000000000000000a /* SpotifyAPIClient+Playlists.swift in Sources */,
 				C3000000000000000000000e /* SpotifyAPIClient+Library.swift in Sources */,
@@ -2595,7 +2591,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
-				CURRENT_PROJECT_VERSION = 284;
+				CURRENT_PROJECT_VERSION = 289;
 				DEVELOPMENT_TEAM = BHAF4L4726;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -2616,7 +2612,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
-				CURRENT_PROJECT_VERSION = 284;
+				CURRENT_PROJECT_VERSION = 289;
 				DEVELOPMENT_TEAM = BHAF4L4726;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -2763,7 +2759,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 284;
+				CURRENT_PROJECT_VERSION = 289;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = BHAF4L4726;
@@ -2782,7 +2778,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.8.273;
+				MARKETING_VERSION = 0.8.278;
 				PRODUCT_BUNDLE_IDENTIFIER = com.isaaclins.spotiglass;
 				PRODUCT_NAME = Wax;
 				PRODUCT_MODULE_NAME = Spotiglass;
@@ -2801,7 +2797,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 284;
+				CURRENT_PROJECT_VERSION = 289;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = BHAF4L4726;
@@ -2820,7 +2816,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.8.273;
+				MARKETING_VERSION = 0.8.278;
 				PRODUCT_BUNDLE_IDENTIFIER = com.isaaclins.spotiglass;
 				PRODUCT_NAME = Wax;
 				PRODUCT_MODULE_NAME = Spotiglass;
@@ -2835,7 +2831,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 284;
+				CURRENT_PROJECT_VERSION = 289;
 				DEAD_CODE_STRIPPING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSPrincipalClass = SpotiglassTestsPrincipal;
@@ -2845,7 +2841,7 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.8.273;
+				MARKETING_VERSION = 0.8.278;
 				PRODUCT_BUNDLE_IDENTIFIER = com.isaaclins.spotiglass.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/SpotiglassTests/EQTapRendererC";
@@ -2859,7 +2855,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 284;
+				CURRENT_PROJECT_VERSION = 289;
 				DEAD_CODE_STRIPPING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSPrincipalClass = SpotiglassTestsPrincipal;
@@ -2869,7 +2865,7 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.8.273;
+				MARKETING_VERSION = 0.8.278;
 				PRODUCT_BUNDLE_IDENTIFIER = com.isaaclins.spotiglass.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/SpotiglassTests/EQTapRendererC";

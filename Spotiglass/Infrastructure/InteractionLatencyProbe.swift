@@ -85,6 +85,11 @@ final class InteractionLatencyProbe {
 
     /// Takes the launch's times (#1236) while they count.
     private var launchObserver: InteractionLatency.LaunchObserver?
+    /// Tries in this run whose result showed, and what last kept a try from getting through: both
+    /// go into the progress file, so `scripts/latency-wait.sh` stops a run whose steps keep
+    /// starting while none of their tries gets through, and says why (#1305).
+    private var triesThrough = 0
+    private var lastProblem: String?
 
     private init(
         reportURL: URL,
@@ -1422,7 +1427,6 @@ final class InteractionLatencyProbe {
             for step in Self.steps where step.available(self) {
                 let inRun = InteractionLatency.stepInRun(step.id, once: step.once, only: only)
                 guard inRun != .skipped else { continue }
-                reportProgress(step.id)
                 measurements += InteractionLatency.reported(
                     await measure(step, frameMilliseconds: frame), inRun)
             }
@@ -1471,6 +1475,17 @@ final class InteractionLatencyProbe {
     private func reportProgress(_ stepID: String) {
         let url = reportURL.appendingPathExtension("progress")
         try? Data(stepID.utf8).write(to: url, options: .atomic)  // try?: only the script's wait reads it
+    }
+
+    /// The step, with how many tries got through so far and what last went wrong (#1305).
+    private func reportStep(_ stepID: String) {
+        reportProgress(
+            InteractionLatency.progressText(step: stepID, triesThrough: triesThrough, lastProblem: lastProblem))
+    }
+
+    /// What kept a try from getting through, for the progress file.
+    private func noteProblem(_ problem: String, of stepID: String) {
+        lastProblem = "\(stepID): \(problem)"
     }
 
     /// What the app shows now, for a try that went wrong.
@@ -1541,40 +1556,41 @@ final class InteractionLatencyProbe {
         if step.followUp != nil, let window { refreshClock.start(on: window) }
         defer { refreshClock.stop() }
         var times: [Double] = []
-        var problems: [String] = []
         var frameTimes: [Double] = []
         var frameProblems: [String] = []
-        let wanted = step.once ? 1 : Self.tries
-        var redone = 0
+        var missed = InteractionLatency.MissedTries(wanted: step.once ? 1 : Self.tries)
         var setupProblem: String?
-        // A try the app had no key window for proves nothing about the app: the input went to
-        // another app's window. It is done again, up to as many times as there are tries (at least three) (#1195).
-        while times.count + problems.count < wanted {
-            guard redone < max(wanted, 3) else {
+        // Every try that didn't get through goes to `missed`, which does it again when the app
+        // had no key window for it (#1195, #1309).
+        func miss(_ problem: String) {
+            noteProblem(
+                missed.miss(problem, hadKeyWindow: NSApp.keyWindow != nil, state: stateDescription), of: step.id)
+        }
+        while times.count + missed.problems.count < missed.wanted {
+            guard missed.mayRedo else {
                 setupProblem =
-                    "the app had no key window in \(redone) tries: another app kept the keyboard "
+                    "the app had no key window in \(missed.redone) tries: another app kept the keyboard "
                     + "(\(stateDescription))"
                 break
             }
+            // Before the pause ahead of the input, so the write never lands in a timed frame.
+            reportStep(step.id)
             try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
             await resetBetweenSteps(keepPalette: step.id == "palette.type" || step.id == "palette.close")
             guard NSApp.keyWindow != nil else {
-                redone += 1
+                miss("no key window")
                 continue
             }
             guard await step.prepare(self) else {
-                if NSApp.keyWindow == nil {
-                    redone += 1
-                } else {
-                    problems.append("couldn't get ready (\(stateDescription))")
-                }
+                miss("couldn't get ready")
                 continue
             }
             try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
             inputSentAt = nil
             menuOpenedAt = nil
+            // The window can go in the pause above too: then there is nothing to press (#1309).
             guard let shown = step.start(self), let started = inputSentAt else {
-                problems.append("nothing to press (\(stateDescription))")
+                miss("nothing to press")
                 continue
             }
             let followUp = step.followUp?(self)
@@ -1582,6 +1598,7 @@ final class InteractionLatencyProbe {
                 // A menu reaches the screen in its own loop, so its try ends where it opened.
                 let end = menuOpenedAt.map { min($0, committed) } ?? committed
                 times.append((end - started) * 1000 + frameMilliseconds)
+                triesThrough += 1
                 if let followUp {
                     // The frames that start while the animation runs, up to the first one after it,
                     // however long the last of them stalls.
@@ -1596,10 +1613,8 @@ final class InteractionLatencyProbe {
                         frameProblems.append("not settled after its animation (\(stateDescription))")
                     }
                 }
-            } else if NSApp.keyWindow == nil {
-                redone += 1
             } else {
-                problems.append("not shown after \(Int(Self.timeoutSeconds)) s (\(stateDescription))")
+                miss("not shown after \(Int(Self.timeoutSeconds)) s")
             }
             await step.finish(self)
         }
@@ -1614,10 +1629,10 @@ final class InteractionLatencyProbe {
             title: step.title
                 + (selectedByTheTable ? " (the table made the selection: plain clicks don't select here)" : ""),
             milliseconds: times,
-            timedOut: problems.count,
-            problems: problems,
+            timedOut: missed.problems.count,
+            problems: missed.problems,
             setupProblem: setupProblem,
-            triesRedone: redone
+            triesRedone: missed.redone
         )
         guard step.followUp != nil else { return [first] }
         return [
@@ -1749,10 +1764,23 @@ final class InteractionLatencyProbe {
 
     private func showPage(_ selection: SidebarSelection) async -> Bool {
         guard let browser else { return false }
-        if browser.sidebarSelection != selection {
+        let changed = browser.sidebarSelection != selection
+        let homeFeed = browser.homeFeedGeneration
+        if changed {
             browser.sidebarSelection = selection
         }
-        return await waitUntil { $0.browser?.sidebarSelection == selection }
+        guard await waitUntil({ $0.browser?.sidebarSelection == selection }) else { return false }
+        // Opening Home loads its sections again, and they land and redraw Home a moment later.
+        // A try that started before then timed that redraw too: on GitHub's slower runner every
+        // ⌘F try after the first (which found Home already open) measured it (#1315). The try
+        // starts once Home has its sections, also when Home was already open but still reloading
+        // (⌘[ from Search lands on Home and reloads it).
+        guard selection == .home else { return true }
+        return await waitUntil {
+            guard let browser = $0.browser else { return false }
+            return (!changed || browser.homeFeedGeneration > homeFeed) && browser.detailLoadTask == nil
+                && browser.homeRecentlyPlayed != .loading && browser.homeTopTracks != .loading
+        }
     }
 
     // MARK: - Frames
@@ -2143,10 +2171,10 @@ final class InteractionLatencyProbe {
     }
 
     /// The sidebar's list and the row of its second-to-last playlist. The sidebar's rows aren't in
-    /// the in-app accessibility tree, so the row is found by place: playlists are its last rows,
-    /// and the last one is the long playlist the scroll step opens. `nil` while the sidebar is
-    /// hidden: the list at the window's left edge is then the page's, and a click there picks a
-    /// song instead of opening a playlist (#688).
+    /// the in-app accessibility tree, so the row is found by place: playlists are its last rows
+    /// apart from the Albums section after them (#1268), and the last playlist is the long one the
+    /// scroll step opens. `nil` while the sidebar is hidden: the list at the window's left edge is
+    /// then the page's, and a click there picks a song instead of opening a playlist (#688).
     private func sidebarPlaylistRow() -> (list: NSTableView, index: Int)? {
         guard browser?.isSidebarShown == true, let window else { return nil }
         let windowWidth = window.contentLayoutRect.width
@@ -2160,7 +2188,12 @@ final class InteractionLatencyProbe {
                 case let frame = list.convert(list.bounds, to: nil),
                 frame.minX < 20, frame.width < windowWidth * 0.5
             {
-                return (list, list.numberOfRows - 2)
+                // The second-to-last playlist: the Albums section (#1268) comes after Playlists, its
+                // header a row of its own, and a click there opens an album, not a playlist.
+                let albums = SavedAlbumsSidebarSectionContent.unpinned(
+                    browser?.savedAlbums ?? [], isPinned: pinnedStore.isPinned(id:))
+                let albumRows = albums.isEmpty ? 0 : albums.count + 1
+                return (list, list.numberOfRows - 2 - albumRows)
             }
             queue.append(contentsOf: view.subviews)
         }

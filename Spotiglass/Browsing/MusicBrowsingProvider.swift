@@ -27,9 +27,10 @@ struct MusicLibraryEdits: OptionSet {
     static let deletePlaylist = MusicLibraryEdits(rawValue: 1 << 1)
     /// "Add Album to Library" / "Remove Album from Library" on an album.
     static let saveAlbums = MusicLibraryEdits(rawValue: 1 << 2)
-    /// Removing a song from Liked Songs or an album from the library deletes it from the library,
-    /// which also takes it out of every playlist on every device (Apple Music), so the browser
-    /// asks first. Spotify's unlike only leaves Liked Songs and goes through at once.
+    /// Removing an album from the library deletes its songs from the library, which also takes
+    /// them out of every playlist on every device (Apple Music), so the browser asks first.
+    /// Spotify's removal only leaves the library and goes through at once. An unlike never asks:
+    /// in both services it only leaves Liked Songs (#1268).
     static let confirmLibraryRemoval = MusicLibraryEdits(rawValue: 1 << 3)
     /// Dragging rows to a new spot in a playlist the user may edit (#543).
     static let reorderPlaylistTracks = MusicLibraryEdits(rawValue: 1 << 4)
@@ -148,6 +149,9 @@ protocol MusicBrowsingProvider {
         maxPages: Int?,
         firstPage: @escaping @Sendable (MusicSavedTracksResult) async -> Void
     ) async throws -> MusicSavedTracksResult
+    /// The albums in the user's library, newest added first, for the sidebar's Albums section
+    /// (#1268). Empty for a provider that has none.
+    func currentUserSavedAlbums() async throws -> [MusicAlbum]
     func currentUserProfile() async throws -> MusicUserProfile
     func artist(id: String, cacheMode: MusicRequestCacheMode) async throws -> MusicArtistDetail
     func artistCached(id: String, cacheMode: MusicRequestCacheMode) async throws -> MusicCachedResponse<
@@ -268,6 +272,9 @@ protocol MusicBrowsingProvider {
     /// Whether a removal of this album the provider accepted still waits for the service on this
     /// Mac to carry it out (Apple Music: Music doesn't have the album's songs yet, #1269).
     func albumRemovalIsWaiting(id: String) -> Bool
+    /// Whether such a waiting removal has made no progress for long: Apple Music's Music on this
+    /// Mac still doesn't have the album's songs an hour later (#1284).
+    func albumRemovalIsStuck(id: String) -> Bool
 }
 
 extension MusicBrowsingProvider {
@@ -395,6 +402,8 @@ extension MusicBrowsingProvider {
 
     func lastReadPlaylistTracks(playlistID: String) async -> [MusicPlaylistTrackItem]? { nil }
 
+    func currentUserSavedAlbums() async throws -> [MusicAlbum] { [] }
+
     func playlistTracks(
         playlistID: String,
         limit: Int,
@@ -430,6 +439,7 @@ extension MusicBrowsingProvider {
         throw MusicBrowsingError(unsupportedOperation: "Saved-album status lookup")
     }
     func albumRemovalIsWaiting(id: String) -> Bool { false }
+    func albumRemovalIsStuck(id: String) -> Bool { false }
 }
 
 /// A song's own artists and album, as ``MusicBrowsingProvider/songLinks(uris:)`` reads them (#1049).

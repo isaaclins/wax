@@ -1023,16 +1023,12 @@ extension PlaylistBrowserViewModel {
         }
     }
 
-    /// `confirmed` is false from the menu; a provider whose removal also empties playlists
-    /// (`MusicLibraryEdits.confirmLibraryRemoval`) then asks first and calls back with true.
-    func unfavoriteRows(_ rows: [TrackRowViewModel], confirmed: Bool = false) async {
+    /// An unlike only takes the songs out of Liked Songs, in both services, so it never asks
+    /// (#1268): in Apple Music it clears the love and the songs stay in the library.
+    func unfavoriteRows(_ rows: [TrackRowViewModel]) async {
         let ids = catalogTrackIDs(for: rows)
         guard !ids.isEmpty else {
             trackMutationToast = .done(LocalizedText(SpotiglassL10n.string("playlist.mutation.noEligibleTracks")))
-            return
-        }
-        if !confirmed, supportedLibraryEdits.contains(.confirmLibraryRemoval) {
-            pendingLibraryRemoval = .songs(rows)
             return
         }
         // Still selected while the last removal of these songs waits for the service: Delete or
@@ -1040,9 +1036,9 @@ extension PlaylistBrowserViewModel {
         guard let inFlight = startSongRemoval(ids.map { "liked/\($0)" }) else { return }
         defer { songRemovalsInFlight.subtract(inFlight) }
         guard await ensureEditAllowed(.removeFromLikedSongs) else { return }
-        let marks = markOpenAlbumRows(Set(ids), inLibrary: false)
+        // The songs stay in the library, so the album page keeps their marks.
         do {
-            try await editLikedSongsInOrder(ids, isSaved: false, marks: marks) { [api] in
+            try await editLikedSongsInOrder(ids, isSaved: false, marks: nil) { [api] in
                 try await api.removeSavedTracks(ids: ids)
             }
             // Albums whose songs these are may have changed too (Apple Music); they load again.
@@ -1163,8 +1159,11 @@ extension PlaylistBrowserViewModel {
             setSavedTrackStateFromEdit(id, isSaved)
         }
         // A heart click or an earlier menu edit of these songs that came back while this one
-        // waited may have moved the album page's checks since this edit moved them.
-        markOpenAlbumRows(Set(ids), inLibrary: isSaved)
+        // waited may have moved the album page's checks since this edit moved them. Only a like
+        // moves them: an unlike leaves the songs in the library (#1268).
+        if isSaved {
+            markOpenAlbumRows(Set(ids), inLibrary: true)
+        }
         shareLikedSongsEdit(ids: ids, isSaved: isSaved)
     }
 
@@ -1187,8 +1186,9 @@ extension PlaylistBrowserViewModel {
             setSavedTrackStateFromEdit(id, isSaved)
         }
         undoOpenAlbumMarks(marks, kept: changedSet)
-        if !changed.isEmpty {
-            markOpenAlbumRows(changedSet, inLibrary: isSaved)
+        // An unlike leaves the songs in the library (#1268), so only a like checks them.
+        if isSaved, !changed.isEmpty {
+            markOpenAlbumRows(changedSet, inLibrary: true)
         }
         for id in unchanged {
             setSavedTrackStateFromEdit(id, nil)
@@ -1199,24 +1199,6 @@ extension PlaylistBrowserViewModel {
         if !unchanged.isEmpty {
             shareLikedSongsEdit(ids: unchanged, isSaved: nil)
         }
-    }
-
-    /// Songs removed from Liked Songs moments after they were saved, which Music on this Mac never
-    /// got, stayed in the library (`AppleMusicWaitingRemovals`, #1270). `LikedSongsHub` brings
-    /// their rows and hearts back in every window; the window in use says how many.
-    /// Called when the count goes up, when the window becomes the one in use, and when it opens:
-    /// only the window in use takes the count (#1280), so the message shows once.
-    func tellRemovalsStayed(isActiveWindow: Bool) {
-        guard isActiveWindow, likedSongsService == .appleMusic, let hub = likedSongsHub, hub.removalsStayed > 0
-        else { return }
-        removalsStayedInLibrary(count: hub.takeRemovalsStayed())
-    }
-
-    private func removalsStayedInLibrary(count: Int) {
-        guard count > 0 else { return }
-        trackMutationToast = Self.failureToast(
-            nil, while: "removing songs Music on this Mac never got",
-            SpotiglassL10n.format("appleMusic.edit.error.removalsStayedInLibrary", Int64(count)))
     }
 
     /// A like or unlike that stopped part way (``recordPartialLikedSongsEdit(_:ids:isSaved:marks:)``

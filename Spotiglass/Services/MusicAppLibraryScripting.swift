@@ -28,25 +28,12 @@ struct MusicAppPlaylistRemoval: Equatable, Sendable {
     let positions: [Int]
 }
 
-/// What a removal of songs one by one left in the library: zero-based positions in the list it was
-/// given of the songs Music doesn't have (`missing`) and of those it has more than once
-/// (`ambiguous`). Every other song is gone.
-struct MusicAppLibraryRemoval: Equatable, Sendable {
-    var missing: Set<Int> = []
-    var ambiguous: Set<Int> = []
-
-    var left: Set<Int> { missing.union(ambiguous) }
-}
-
 /// The library edits only the Music app can make. `MusicAppLibraryScripting` is the live one.
 protocol MusicAppLibraryControlling: Sendable {
     /// Whether the Music app is open. An edit opens it; a check that only finishes earlier
     /// edits doesn't (#1269).
     var isRunning: Bool { get }
-    /// All or nothing: a song Music can't find stops the whole edit.
     func removeFromLibrary(_ tracks: [MusicAppTrackMatch]) async throws
-    /// Each song on its own: removes every song Music has once and says which it left (#1270).
-    func removeFromLibrary(present tracks: [MusicAppTrackMatch]) async throws -> MusicAppLibraryRemoval
     func removeFromPlaylist(_ playlist: MusicAppPlaylistMatch, removals: [MusicAppPlaylistRemoval]) async throws
     func renamePlaylist(_ playlist: MusicAppPlaylistMatch, to name: String) async throws
     func deletePlaylist(_ playlist: MusicAppPlaylistMatch) async throws
@@ -110,18 +97,6 @@ struct MusicAppLibraryScripting: MusicAppLibraryControlling {
         try await run(MusicAppScripts.removeFromLibrary(tracks)) { _ in
             .finish(MusicAppScripts.finishRemovingFromLibrary(tracks))
         }
-    }
-
-    func removeFromLibrary(present tracks: [MusicAppTrackMatch]) async throws -> MusicAppLibraryRemoval {
-        guard !tracks.isEmpty else { return MusicAppLibraryRemoval() }
-        var left = MusicAppLibraryRemoval()
-        let result = try await run(MusicAppScripts.removeFromLibrary(present: tracks)) { progress in
-            // Finished with the songs the first run found; the ones it left stay left.
-            left = MusicAppScripts.libraryRemoval(progress)
-            let found = tracks.indices.filter { !left.left.contains($0) }.map { tracks[$0] }
-            return .finish(MusicAppScripts.finishRemovingFromLibrary(found))
-        }
-        return result.map(MusicAppScripts.libraryRemoval) ?? left
     }
 
     func removeFromPlaylist(_ playlist: MusicAppPlaylistMatch, removals: [MusicAppPlaylistRemoval]) async throws {
@@ -252,47 +227,6 @@ enum MusicAppScripts {
         lines += changes(["repeat with target in targets", "delete target", "end repeat"], progress: "\"\"")
         lines.append("end tell")
         return lines.joined(separator: "\n")
-    }
-
-    /// Finds every song first, then deletes the ones Music has exactly once. Unlike
-    /// `removeFromLibrary`, a song Music doesn't have (or has twice) stops none of the others
-    /// (#1270): the script returns their one-based places, `missing|ambiguous`, and the same text
-    /// is its progress when a delete answers late.
-    static func removeFromLibrary(present tracks: [MusicAppTrackMatch], now: Date = Date()) -> String {
-        var lines = [
-            scriptNowLine, "tell application \"Music\"", "set lib to library playlist 1", "set targets to {}",
-            "set notFound to {}", "set doubled to {}",
-        ]
-        for (index, track) in tracks.enumerated() {
-            lines +=
-                cutoffLines(track, now: now) + [
-                    "set found to (every track of lib whose \(condition(track)))",
-                    "if (count of found) is 0 then",
-                    "set end of notFound to \(index + 1)",
-                    "else if (count of found) is greater than 1 then",
-                    "set end of doubled to \(index + 1)",
-                    "else",
-                    "set end of targets to item 1 of found",
-                    "end if",
-                ]
-        }
-        lines += [
-            "set AppleScript's text item delimiters to \",\"",
-            "set outcome to (notFound as text) & \"|\" & (doubled as text)",
-        ]
-        lines += changes(["repeat with target in targets", "delete target", "end repeat"], progress: "outcome")
-        lines += ["end tell", "return outcome"]
-        return lines.joined(separator: "\n")
-    }
-
-    /// The outcome of `removeFromLibrary(present:)`, back to zero-based places.
-    static func libraryRemoval(_ text: String) -> MusicAppLibraryRemoval {
-        let parts = text.components(separatedBy: "|")
-        let places: (Int) -> Set<Int> = { part in
-            guard parts.indices.contains(part) else { return [] }
-            return Set(list(parts[part]).compactMap { Int($0).map { $0 - 1 } })
-        }
-        return MusicAppLibraryRemoval(missing: places(0), ambiguous: places(1))
     }
 
     /// After a late change in `removeFromLibrary`: removes what is still there. The first run

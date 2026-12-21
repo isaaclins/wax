@@ -2,6 +2,74 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.278] - 2026-12-21
+
+### Fixed
+
+- After Wax was ended by a crash, force quit or forced restart with its window moved, a launch that stayed in the background showed no window until its Dock icon was clicked. Opening it from a login item or the command line had the same problem. The main window comes back on a background launch, and a new one opens if the saved window can't be restored. ([#1311](https://github.com/isaaclins/wax/issues/1311), [#1322](https://github.com/isaaclins/wax/pull/1322))
+
+### Behind the scenes
+
+- Nothing repeatable checked that a background launch after a killed run shows a window, so the bug could come back unnoticed. A script replays the killed-run and background-launch sequence on the real app and fails if no window appears. ([#1311](https://github.com/isaaclins/wax/issues/1311), [#1322](https://github.com/isaaclins/wax/pull/1322))
+- The latency check for opening Search (⌘F) failed on GitHub's slower runner because Home was still reloading when the timed action ran. The check waits until Home has finished loading before it starts each timed action, so the numbers measure only the action. ([#1315](https://github.com/isaaclins/wax/pull/1315))
+- No test checked that the title on a selected button stays readable against a background window's greyed accent for custom looks. A test checks every hue and brightness setting for custom looks in a background window, and every look passes. ([#1248](https://github.com/isaaclins/wax/issues/1248), [#1318](https://github.com/isaaclins/wax/pull/1318))
+- Continuous checks still built and tested an equalizer driver that Wax no longer ships, which slowed down every pre-merge test run. The leftover driver code, build steps and tests are removed, and the equalizer filter now lives with the code that uses it. ([#1233](https://github.com/isaaclins/wax/issues/1233), [#1317](https://github.com/isaaclins/wax/pull/1317))
+- The CI comments and docs said pull requests run the macOS tests on GitHub right before merging, which stopped being true in December. The comments and docs describe the real flow: the full tests run on the maintainer's Mac before merge, and GitHub runs them after each push to the main branch. ([#1288](https://github.com/isaaclins/wax/issues/1288), [#1314](https://github.com/isaaclins/wax/pull/1314))
+
+## [0.8.277] - 2026-12-21
+
+### Fixed
+
+- A removal that Music on this Mac never finished stayed marked as removed indefinitely. Wax kept asking Music for that album's songs on every check while the app was open. Those retries now back off over time, so Music is asked about the album about 29 times a day instead of every few seconds. ([#1284](https://github.com/isaaclins/wax/issues/1284), [#1313](https://github.com/isaaclins/wax/pull/1313))
+
+### New
+
+- When an album removal could not finish because Music on this Mac never got the album, the album page gave no reason. After an hour, the album page says that Music on this Mac doesn't have the album, and says what to do about it. ([#1284](https://github.com/isaaclins/wax/issues/1284), [#1313](https://github.com/isaaclins/wax/pull/1313))
+
+### Behind the scenes
+
+- Screenshot-mode launches sometimes got no window at all when started in the background, because window state saved by an earlier killed run was restored empty. Screenshot mode launches without restoring saved window state, so a background launch gets its window. ([#1273](https://github.com/isaaclins/wax/issues/1273), [#1310](https://github.com/isaaclins/wax/pull/1310))
+- The latency probe counted a try as a failure when another app took the keyboard just before the input, which failed a full latency run on the lyrics hold-and-release check. A try that loses the keyboard at that moment is redone, as other lost-focus tries already were. ([#1309](https://github.com/isaaclins/wax/issues/1309), [#1312](https://github.com/isaaclins/wax/pull/1312))
+- A full test run could sit silently on the latency step for about 20 minutes until its 40-minute limit killed it. The latency step now fails within its time limits when no try gets through, names the step it was stuck on, and says where it was if it is stopped from outside. ([#1305](https://github.com/isaaclins/wax/issues/1305), [#1308](https://github.com/isaaclins/wax/pull/1308))
+
+## [0.8.276] - 2026-12-21
+
+### Fixed
+
+- After more than 500 other songs or albums were removed in one session, an album whose removal was still waiting for Music came back. Its songs reappeared in the library lists and in playlists, and the album showed as added again. A waiting album stays removed no matter how many other removals happen, and its songs stay out of your lists and playlists. ([#1282](https://github.com/isaaclins/wax/issues/1282), [#1307](https://github.com/isaaclins/wax/pull/1307))
+
+## [0.8.275] - 2026-12-21
+
+### Fixed
+
+- Edit Look… took a noticeable moment to open, because the whole panel with its field, ready-made looks and sliders was rebuilt on every opening. The panel is built the first time it opens and only fades in and out after that, so it opens faster. ([#1289](https://github.com/isaaclins/wax/issues/1289), [#1303](https://github.com/isaaclins/wax/pull/1303))
+- Pressing Play/Pause in the pop-out window could feel slow on a busy Mac, because the whole pop-out was redrawn on every change to the player. Play/Pause, the waveform and the progress bar update by themselves, and the rest of the pop-out stays as it is. ([#1289](https://github.com/isaaclins/wax/issues/1289), [#1303](https://github.com/isaaclins/wax/pull/1303))
+
+### Behind the scenes
+
+- Running the tests on a Mac could delete an Apple Music album removal that the real app was still waiting to finish, because the tests wrote to the app's saved settings. The tests use a temporary store that is kept only in memory, so the app's saved removals are never touched. ([#1281](https://github.com/isaaclins/wax/issues/1281), [#1306](https://github.com/isaaclins/wax/pull/1306))
+
+## [0.8.274] - 2026-12-21
+
+### Fixed
+
+- In Apple Music, adding an album put every song of the album into Liked Songs, because Liked Songs listed the whole library. Liked Songs shows the songs you favourited, the same list the Music app's star fills, and adding an album leaves it alone. ([#1268](https://github.com/isaaclins/wax/issues/1268), [#1287](https://github.com/isaaclins/wax/pull/1287))
+
+### New
+
+- Albums had no place of their own. The sidebar listed only playlists, so an album added from its page could not be found again. Albums you add to your library get their own Albums section under Playlists in the sidebar, newest first, in both Spotify and Apple Music. A saved album you pin shows once, under Library. ([#1268](https://github.com/isaaclins/wax/issues/1268), [#1287](https://github.com/isaaclins/wax/pull/1287))
+
+### Improved
+
+- The album button just said Add, so it was unclear what it would do. The button says Add to Library, and the right-click menu uses the same words. ([#1268](https://github.com/isaaclins/wax/issues/1268), [#1287](https://github.com/isaaclins/wax/pull/1287))
+- Unliking a song asked whether to remove it from your library, whether you unliked it from the heart, the menu, Delete or ⌘Delete. Unliking only takes the love off, and the song stays in your library and its playlists. ([#1268](https://github.com/isaaclins/wax/issues/1268), [#1287](https://github.com/isaaclins/wax/pull/1287))
+
+### Behind the scenes
+
+- A test could not see the title color the selected glass pill paints, so a fixed white title could come back without any test failing. The glass button is split so a test can read that title color and fail if it is painted some other way. ([#1250](https://github.com/isaaclins/wax/issues/1250), [#1302](https://github.com/isaaclins/wax/pull/1302))
+- Some tests read environment values that ViewInspector can skip on GitHub's runner, so they could pass or fail for the wrong reason and turned main red. Those tests now read the values from the view SwiftUI actually draws, in a hosted window. ([#1286](https://github.com/isaaclins/wax/issues/1286), [#1298](https://github.com/isaaclins/wax/pull/1298))
+- The latency probe's --only option skipped the first menu shortcut, so that shortcut's first try after launch ran about 12 to 20 ms slower and looked like a regression. --only runs the first menu shortcut as a warm-up, and the slow interactions are listed as known with their own, higher ceiling. ([#1271](https://github.com/isaaclins/wax/issues/1271), [#1290](https://github.com/isaaclins/wax/pull/1290))
+
 ## [0.8.273] - 2026-12-21
 
 ### Fixed

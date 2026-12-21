@@ -50,120 +50,6 @@ final class LikedSongsHubTests: XCTestCase {
         }
     }
 
-    /// Apple Music songs whose removal never reached the library came back (#1270): every heart
-    /// and window asks again, also with no main window open.
-    func testSongsWhoseRemovalNeverWentThroughAreAskedAgain() async {
-        let hub = makeHub(makeAPI())
-        var heard: [LikedSongsChange] = []
-        let subscription = hub.changes.sink { heard.append($0) }
-        defer { subscription.cancel() }
-
-        NotificationCenter.default.post(
-            name: AppleMusicWaitingRemovals.musicNeverGotThem, object: nil,
-            userInfo: [AppleMusicWaitingRemovals.countKey: 2])
-        await settle { !heard.isEmpty }
-
-        XCTAssertEqual(heard, [LikedSongsChange(service: .appleMusic, ids: [], isSaved: nil, origin: nil)])
-        // Kept until a window takes it, and taken once: one message, also when no window was open.
-        XCTAssertEqual(hub.removalsStayed, 2)
-        XCTAssertEqual(hub.takeRemovalsStayed(), 2)
-        XCTAssertEqual(hub.takeRemovalsStayed(), 0, "a second window says nothing")
-    }
-
-    /// With the songs' IDs: those are in the library again, so their hearts and album-page
-    /// checks say so instead of every heart asking again.
-    func testSongsWhoseRemovalNeverWentThroughAreBackInTheLibrary() async {
-        let hub = makeHub(makeAPI())
-        var heard: [LikedSongsChange] = []
-        let subscription = hub.changes.sink { heard.append($0) }
-        defer { subscription.cancel() }
-
-        NotificationCenter.default.post(
-            name: AppleMusicWaitingRemovals.musicNeverGotThem, object: nil,
-            userInfo: [AppleMusicWaitingRemovals.countKey: 2, AppleMusicWaitingRemovals.idsKey: ["s1", "s2"]])
-        await settle { !heard.isEmpty }
-
-        XCTAssertEqual(heard, [LikedSongsChange(service: .appleMusic, ids: ["s1", "s2"], isSaved: true, origin: nil)])
-        XCTAssertEqual(hub.isLiked(LikedSongsHub.Key(service: .appleMusic, id: "s1")), true)
-        XCTAssertEqual(hub.takeRemovalsStayed(), 2)
-    }
-
-    /// Two Apple Music windows (#1280): only the one in use says how many songs stayed, once;
-    /// the other says nothing when it's used later.
-    func testOnlyTheWindowInUseSaysSongsStayedAndOnlyOnce() async {
-        let api = makeAPI()
-        let hub = makeHub(api)
-        let inUse = appleMusicWindow(api, hub: hub)
-        let other = appleMusicWindow(api, hub: hub)
-
-        NotificationCenter.default.post(
-            name: AppleMusicWaitingRemovals.musicNeverGotThem, object: nil,
-            userInfo: [AppleMusicWaitingRemovals.countKey: 2])
-        other.tellRemovalsStayed(isActiveWindow: false)
-        inUse.tellRemovalsStayed(isActiveWindow: true)
-        other.tellRemovalsStayed(isActiveWindow: true)
-
-        XCTAssertNotNil(inUse.trackMutationToast)
-        XCTAssertNil(other.trackMutationToast)
-    }
-
-    /// Every main window was closed when it happened: the next window opened says so.
-    func testAWindowOpenedLaterSaysSongsStayed() async {
-        let api = makeAPI()
-        let hub = makeHub(api)
-
-        NotificationCenter.default.post(
-            name: AppleMusicWaitingRemovals.musicNeverGotThem, object: nil,
-            userInfo: [AppleMusicWaitingRemovals.countKey: 1])
-        let opened = appleMusicWindow(api, hub: hub)
-        opened.tellRemovalsStayed(isActiveWindow: true)
-
-        XCTAssertNotNil(opened.trackMutationToast)
-        XCTAssertEqual(hub.removalsStayed, 0)
-    }
-
-    private func appleMusicWindow(_ api: MockBrowsingAPI, hub: LikedSongsHub) -> PlaylistBrowserViewModel {
-        let browser = PlaylistBrowserViewModel(api: api, cache: DisabledBrowsingCache())
-        browser.followLikedSongs(hub, service: .appleMusic)
-        return browser
-    }
-
-    /// The account left before any window said so: the new account hears nothing about it.
-    func testSongsWhoseRemovalNeverWentThroughAreForgottenWithTheAccount() async {
-        let hub = makeHub(makeAPI())
-        var told = 0
-        let subscription = hub.removalsStayedChanged.sink { told += 1 }
-        defer { subscription.cancel() }
-
-        NotificationCenter.default.post(
-            name: AppleMusicWaitingRemovals.musicNeverGotThem, object: nil,
-            userInfo: [AppleMusicWaitingRemovals.countKey: 1])
-        await settle { told > 0 }
-        hub.forget(.appleMusic)
-
-        XCTAssertEqual(hub.takeRemovalsStayed(), 0)
-    }
-
-    /// Music itself switched to another Apple Account with no main window open (the pending
-    /// edits forget the old one, the hub isn't told): the next window says nothing about the old
-    /// account's songs.
-    func testSongsWhoseRemovalNeverWentThroughAreForgottenWhenMusicSwitchesAccounts() async {
-        let edits = AppleMusicPendingLibraryEdits()
-        let hub = LikedSongsHub(appleMusicEdits: edits) { _ in nil }
-        var told = 0
-        let subscription = hub.removalsStayedChanged.sink { told += 1 }
-        defer { subscription.cancel() }
-
-        NotificationCenter.default.post(
-            name: AppleMusicWaitingRemovals.musicNeverGotThem, object: nil,
-            userInfo: [AppleMusicWaitingRemovals.countKey: 1])
-        await settle { told > 0 }
-        edits.belong(toAccount: "first")
-        edits.belong(toAccount: "second")
-
-        XCTAssertEqual(hub.takeRemovalsStayed(), 0)
-    }
-
     func testOnlySongsCanBeLiked() {
         XCTAssertNil(LikedSongsHub.Key(service: .spotify, uri: "spotify:episode:e1"))
         XCTAssertNil(LikedSongsHub.Key(service: .spotify, uri: "spotify:local:a:b:c:1"))
@@ -469,7 +355,7 @@ final class LikedSongsHubTests: XCTestCase {
 
         let liking = Task { await hub.toggle(key) }
         await settle { writes.entries == ["save"] }
-        let unliking = Task { await menuWindow.unfavoriteRows([row("t1")], confirmed: true) }
+        let unliking = Task { await menuWindow.unfavoriteRows([row("t1")]) }
         await settle { hub.isLiked(key) == false }
         XCTAssertEqual(hub.isLiked(key), false, "the heart shows the menu's unlike at once")
         XCTAssertEqual(writes.entries, ["save"], "the menu's unlike waits for the heart's like")
@@ -582,7 +468,7 @@ final class LikedSongsHubTests: XCTestCase {
 
         let liking = Task { await hub.toggle(key) }
         await settle { writes.entries == ["save t1"] }
-        let unliking = Task { await window.unfavoriteRows([row("l1")], confirmed: true) }
+        let unliking = Task { await window.unfavoriteRows([row("l1")]) }
         await settle { hub.isLiked(key) == false }
         XCTAssertEqual(hub.isLiked(key), false, "the heart shows the menu's unlike at once")
         XCTAssertEqual(writes.entries, ["save t1"], "the menu's unlike waits for the heart's like")

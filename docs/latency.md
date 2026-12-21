@@ -49,16 +49,27 @@ that state before the same commit, which is how it draws; the probe doesn't read
 
 The script waits as long as the steps keep coming: the app writes the step it starts to a
 `.progress` file next to its report, and a step that runs over 5 minutes stops the run with its name
-(`scripts/latency-wait.sh`). While it launches the app writes what it still waits for (the window,
-the library, the player), and a launch that never got ready says which in the report. An app that
-shows no window within 2 minutes stops the run with where its main thread is stuck. Under load a
-launch now and then leaves the app running without a window (its launch's open event never reached
-it); `scripts/screenshots.sh start` then sends the reopen a Dock click sends and says so. Launched
+(`scripts/latency-wait.sh`). Steps that keep starting aren't enough: the app also writes how many
+tries got through (their result showed) and what last kept one from it, and 5 minutes with no try
+through stop the run too, with the step it is on and that problem. Steps whose tries all failed,
+each just under 5 minutes, once ran on silently until the whole test run was killed (#1305). The
+limits are wall-clock time, and a run stopped from outside says the step it was on.
+
+While it launches the app writes what it still waits for (the window, the library, the player),
+and a launch that never got ready says which in the report. An app that shows no window within 2
+minutes stops the run with where its main thread is stuck. The app starts without the windows an
+earlier run left for macOS to restore. A launch behind another app restored those and showed no
+window at all (#1273). Should a launch still come up without one, `scripts/screenshots.sh start`
+sends the reopen a Dock click sends and says it wasn't expected. Launched
 behind another app, the probe takes the keyboard while it waits, the way it takes it back between
 tries (below): macOS turns the app's own activate() down then. The report and that file are written
 in `$TMPDIR` and the report copied to `build/latency/` after: from a checkout on an external drive,
 macOS would hold the app's writes there until someone allowed access to a removable volume (#1230).
 There's no limit for the whole run, so more steps never turn a slow run into "no report".
+
+The run's sample-library mock takes a free port of its own unless `SPOTIGLASS_MOCK_PORT` gives
+one, so screenshot mode open in another checkout on 43900 doesn't stop it (#1274). With screenshot
+mode open in this checkout, the run refuses to start: its cleanup would stop that session.
 
 `menu.firstShortcut` runs before every other step and has one try: the first menu bar shortcut
 after launch, which no later try can be again. It took 69-110 ms while later ones took 8-40 ms,
@@ -104,6 +115,20 @@ ran on a performance core the whole way needed 12 ms of work (28.9 ms with the f
 which is why its checked time goes over 50 ms in some runs and not in others; less work is what
 fixes it.
 
+What #1289 cut, from Time Profiler runs of the five (Release, 8 tries each). Edit Look… built its
+whole panel on every opening, about 30 ms of work on an efficiency core; the panel is now built the
+first time and then only fades and shrinks in and out, its controls switched on right after the
+opening frame and off once it has faded out (turning them on or off runs every control again, which
+put the closing at 20 ms of work when it happened in the closing frame). Checked 24-25 ms on a quiet
+Mac, 33 at a load of 25. The pop-out's Play/Pause ran the whole pop-out again, its glass, header and
+lyrics, on every change of the player; they now follow only what plays (`LyricsPopOutShell`). What
+is left of that click is the main window's share of a play or pause (the player bar, the rows' marks,
+the closed lyrics stepping out of the window, #704), the same as Space's, so it still lands at 40-52
+checked. ⌥⌘L (about 18 ms of work, spread over SwiftUI's layout, preferences and focus), a letter in
+the palette (about 13 ms, mostly laying out the results) and ⌥⌘P after a click (the sidebar's list
+setting up every visible row again when the pin's row arrives, and the menu bar updating Pin to Unpin)
+stay listed with #1289.
+
 `--only` still runs `menu.firstShortcut` first, as a full run does, and leaves it out of the report
 unless it is one of the ids or didn't get through (no key window, or it never showed). Without it,
 the first menu shortcut's one-time cost landed on the first try of whatever came first: the menu
@@ -123,7 +148,7 @@ close that a busy Mac takes them over (#1271), are listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json), with the issue that fixes
 each one and its time when it was listed. They're reported but don't fail the run, unless one gets
 more than twice as slow as that time or stops showing. One listed while still within 50 ms has a
-ceiling of its own instead (`failsAboveMs`, 65 ms for the three from #1271): twice 49 ms would let
+ceiling of its own instead (`failsAboveMs`, 65 ms for those from #1271): twice 49 ms would let
 a real slowdown through, and a quick run under 40 ms doesn't call it fixed: it was within 50 when
 listed. Anything else over 50 ms fails it. When a fix lands, its entry goes.
 
@@ -222,7 +247,7 @@ Mac gets it under 40.
 
 ## In CI
 
-CI runs `scripts/latency-test.sh --ci` on every push to `main` and once per pull request before it merges (job "Interaction latency (Release)", see [ci-and-releases.md](ci-and-releases.md)).
+CI runs `scripts/latency-test.sh --ci` on every push to `main` and right away on pull requests from forks (job "Interaction latency (Release)", see [ci-and-releases.md](ci-and-releases.md)). For a pull request from this repo it runs on my own Mac before merge, with the rest of the full tests.
 GitHub's macOS runners are 2-4 times slower than a Mac: play/pause takes about 80 ms there and ⌘K
 200-290 ms, so the 50 ms line can't be checked on them. Instead every interaction has its median
 on that runner under `ci` in the baseline file, and the job fails when its median gets more than
@@ -259,7 +284,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `palette.close` | Esc closes the palette | 72 → 37 → 29-43 | 78 → 46 → 37-45 | #671, #949 (12 runs, load 4-200) |
 | `sidebar.toggle` | ⌘S hides or shows the sidebar | 81 → 43 → 40-51 | 83 → 43 → 51-54 | #672, now #873 (at full window size) |
 | `queue.toggle` | ⌥⌘Q opens or closes the queue | 72 → 52† | 77 → 61† | #673 |
-| `look.open` | View › Edit Look… opens or closes the look panel | 29-30 → 29-31 | 39-40 → 41-49 | new in #1205; listed with #1289 (#1271) |
+| `look.open` | View › Edit Look… opens or closes the look panel | 29-30 → 29-31 → 23-24 | 39-40 → 41-49 → 24-25 | new in #1205; fixed in #1289 (33 at load 25) |
 | `look.color` | A color moved on Edit Look's field with the panel open: the whole app takes it, frame by frame while dragging (a drag changes no setting until it ends) | 51 → 45 (load 26, panel closed); 45 (load 8-11, panel open); 48-54, the same with a look of my own saved (six runs, after merging main) | 53 → 45; 47; 50-70 | new in #1205, listed for #1244 |
 | `look.grain` | Edit Look's grain slider moved with the panel open: the grain changes on the whole app | 52 → 44 (load 26, panel closed); 44 (load 8-11, panel open); 48-56, the same with a look of my own saved (six runs, after merging main) | 55 → 45; 46; 50-66 | new in #1205, listed for #1244 |
 | `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 → 39-47 | 40 → 38 → 44-53 | fixed in #674 (was 114 / 123)‡, #870; listed with #1289 (#1271) |
@@ -297,7 +322,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `settings.shortcut` | Press a new shortcut in Settings' Keyboard page (the field shows it) | 94-96 → 21-29 | 102 → 36 | fixed in #815 |
 | `lyrics.holdLine` | Holding the lyrics, drag one line further (the next line is held) | 42-44 | 45-47 | |
 | `lyrics.holdRelease` | Let go of the held lyrics (the hold ends, the timing is saved) | 41-43 | 42-45 | |
-| `popOut.toggle.click` | Click Play/Pause in the pop-out (in front, as after a first click on it) | 35-43 → 40-51 | 36-47 → 43-58 | #977; listed with #1289 (#1271) |
+| `popOut.toggle.click` | Click Play/Pause in the pop-out (in front, as after a first click on it) | 35-43 → 40-51 → 37-47 | 36-47 → 43-58 → 40-52 | #977; listed with #1289 (#1271), the pop-out's own share cut in #1289 |
 | `popOut.resize` | A two-finger swipe grows or shrinks the pop-out, until the glass starts to move | 25-33 | 29-35 | #977 |
 | `popOut.resize.frames` | The slowest frame of that resize, every step both ways since #993 (held to 16.7 ms) | 9-19 → 15-18 | 19-28 → 22-26 | #977, listed for #993 ‡ |
 | `popOut.widen` | Drag the glass's right edge 160 pt wider or narrower over 0.4 s, a move every 8 ms (the glass's width changes) | 36 → 39-45 | 50 → 45-52 | new in #1131, listed for #1148 (Release runs, load 4-9) |

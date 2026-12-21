@@ -4,8 +4,8 @@ import MusicKit
 /// Library edits for the Apple Music provider. `AppleMusicLibraryEditor` decides the route for
 /// each one; this maps the browser's calls onto it.
 ///
-/// Liked Songs are the songs in the library (see `AppleMusicBrowsingProvider`), so a like saves a
-/// song to the library and an unlike removes it from there.
+/// Liked Songs are Favourite Songs (see `AppleMusicLibraryEditor.favouriteSongs()`, #1268): a like
+/// loves a song (saving it to the library first when needed), an unlike takes the love off.
 extension AppleMusicBrowsingProvider {
     var supportedLibraryEdits: MusicLibraryEdits { .all }
 
@@ -17,17 +17,9 @@ extension AppleMusicBrowsingProvider {
         try await editor.saveSongs(ids: ids, shownTracks: shown)
     }
 
+    /// The songs stay in the library and in their playlists (#1268), so no count changes.
     func removeSavedTracks(ids: [String]) async throws {
-        do {
-            try await editor.removeSongs(ids: ids)
-        } catch let partial as MusicLibraryPartialEditError {
-            // Some went (#1270): their playlists changed too.
-            await trackCountCache.forgetAll()
-            throw partial
-        }
-        // Music takes the songs out of every playlist they were in, and which ones that are is
-        // not known here.
-        await trackCountCache.forgetAll()
+        try await editor.removeSongs(ids: ids)
     }
 
     func savedTrackStatuses(ids: [String]) async throws -> [Bool] {
@@ -49,6 +41,10 @@ extension AppleMusicBrowsingProvider {
 
     func albumRemovalIsWaiting(id: String) -> Bool {
         editor.albumRemovalIsWaitingForMusic(id: id)
+    }
+
+    func albumRemovalIsStuck(id: String) -> Bool {
+        editor.albumRemovalIsStuck(id: id)
     }
 
     /// Apple Music playlists have no owner to pass and are always private to the library.
@@ -188,12 +184,21 @@ extension AppleMusicBrowsingProvider {
 
     // MARK: - Pending edits over reads
 
-    func applyingPendingEdits(toLibrarySongs songs: [Song], isComplete: Bool) -> [MusicTrack] {
-        guard editor.pending.hasPendingSongs else { return songs.map(AppleMusicItemMapping.track) }
+    /// Liked Songs as read from Favourite Songs, with likes and unlikes from moments ago laid over
+    /// it. Each song is remembered with its IDs, so an unlike from its row names it to Apple Music.
+    func applyingPendingEdits(toFavourites songs: [Song]) -> [MusicTrack] {
         let identified = songs.map { song in
-            Self.identified(song)
+            let identity = AppleMusicSongIdentity(encoding: song)
+            editor.songReferences.remember(
+                AppleMusicSongReference(
+                    itemID: song.id.rawValue,
+                    catalogID: identity.catalogID,
+                    cloudLibraryID: identity.cloudLibraryID ?? song.id.rawValue,
+                    isInLibrary: true
+                ))
+            return Self.identified(song)
         }
-        return editor.pending.applied(toLibrarySongs: identified, isComplete: isComplete)
+        return editor.pending.applied(toFavourites: identified)
     }
 
     /// `isComplete` is false when the read stopped at its limit; `startedAt` is when it began,

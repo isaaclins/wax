@@ -210,6 +210,23 @@ final class InteractionLatencyTests: XCTestCase {
             "the launch never got ready, waiting for the player (connecting) (window key: yes, app active: yes)")
     }
 
+    /// `scripts/latency-wait.sh` reads the step from the first line, the tries through from
+    /// "tries through: ", and the last problem from one line (#1305).
+    func testTheProgressFileGivesTheWaitTheStepTheTriesThroughAndTheLastProblemOnItsOwnLines() {
+        XCTAssertEqual(
+            InteractionLatency.progressText(step: "list.scroll", triesThrough: 0, lastProblem: nil),
+            "list.scroll\ntries through: 0")
+        let text = InteractionLatency.progressText(
+            step: "list.scroll", triesThrough: 412,
+            lastProblem: "list.scroll: couldn't get ready (page playlist(\"a\nb\"),\r\nplayer not playing)")
+        XCTAssertEqual(
+            text.components(separatedBy: "\n"),
+            [
+                "list.scroll", "tries through: 412",
+                "last problem: list.scroll: couldn't get ready (page playlist(\"a b\"), player not playing)",
+            ])
+    }
+
     func testMedianOfAnEvenCount() {
         XCTAssertEqual(Measurement(id: "a", title: "a", milliseconds: [10, 40, 20, 30], timedOut: 0).median, 25)
     }
@@ -386,6 +403,72 @@ final class InteractionLatencyTests: XCTestCase {
         // Tries done again once the app had its window back count like any other.
         let redone = Measurement(id: "a", title: "a", milliseconds: [20, 21, 22], timedOut: 0, triesRedone: 2)
         XCTAssertTrue(redone.isWithinBudget)
+    }
+
+    /// `lyrics.holdRelease` on #1303's full run: in 2 of its tries the app lost its key window in
+    /// the pause between getting ready and the input, so `start` found nothing to press, and the
+    /// run failed it as an interaction that never showed. Those tries are done again (#1309).
+    func testNothingToPressWithoutAKeyWindowIsRedoneNotAMiss() {
+        let lost = "key window none, page playlist, app active false, focus none"
+        var missed = InteractionLatency.MissedTries(wanted: 8)
+        var times: [Double] = []
+        // The run as it went: 2 tries lost the window after the input, 2 before `start`, the
+        // rest showed in about 47 ms.
+        var tries: [(shown: Bool, keyWindow: Bool, problem: String)] = [
+            (true, true, ""), (false, false, "not shown after 3 s"), (true, true, ""),
+            (false, false, "nothing to press"), (true, true, ""), (false, false, "not shown after 3 s"),
+            (true, true, ""), (false, false, "nothing to press"),
+        ]
+        tries += Array(repeating: (true, true, ""), count: 8)
+        var noted: [String] = []
+        for attempt in tries where times.count + missed.problems.count < missed.wanted {
+            XCTAssertTrue(missed.mayRedo)
+            if attempt.shown {
+                times.append(46.7)
+            } else {
+                noted.append(missed.miss(attempt.problem, hadKeyWindow: attempt.keyWindow, state: lost))
+            }
+        }
+        XCTAssertEqual(missed.problems, [])
+        XCTAssertEqual(missed.redone, 4)
+        XCTAssertEqual(times.count, 8)
+        XCTAssertEqual(noted, Array(repeating: "no key window (\(lost))", count: 4))
+
+        let release = Measurement(
+            id: "lyrics.holdRelease", title: "Let go of the held lyrics (lyrics view)", milliseconds: times,
+            timedOut: missed.problems.count, problems: missed.problems, triesRedone: missed.redone
+        )
+        XCTAssertTrue(release.isWithinBudget)
+        let report = InteractionLatency.Report(
+            appVersion: "0.8.275", configuration: "Release", frameMilliseconds: 16.7, measurements: [release],
+            setupFailure: nil
+        )
+        XCTAssertTrue(report.passes, report.summaryLines().joined(separator: "\n"))
+        XCTAssertFalse(report.summaryLines().joined().contains("never showed"))
+    }
+
+    /// With the key window still there, nothing to press is the app's own fault and counts.
+    func testNothingToPressWithAKeyWindowCountsAgainstTheInteraction() {
+        var missed = InteractionLatency.MissedTries(wanted: 8)
+        let noted = missed.miss("nothing to press", hadKeyWindow: true, state: "key window main")
+        XCTAssertEqual(noted, "nothing to press (key window main)")
+        XCTAssertEqual(missed.problems, ["nothing to press (key window main)"])
+        XCTAssertEqual(missed.redone, 0)
+    }
+
+    /// Redone tries stop at as many as there are tries, at least three, so a keyboard another
+    /// app keeps ends as a setup failure instead of a run that never ends (#1195).
+    func testRedoneTriesStopAtTheirLimit() {
+        var eight = InteractionLatency.MissedTries(wanted: 8)
+        for _ in 0..<8 {
+            XCTAssertTrue(eight.mayRedo)
+            _ = eight.miss("nothing to press", hadKeyWindow: false, state: "key window none")
+        }
+        XCTAssertFalse(eight.mayRedo)
+        var once = InteractionLatency.MissedTries(wanted: 1)
+        for _ in 0..<3 { _ = once.miss("couldn't get ready", hadKeyWindow: false, state: "key window none") }
+        XCTAssertFalse(once.mayRedo)
+        XCTAssertEqual(once.redone, 3)
     }
 
     // MARK: - Getting the keyboard back (#1240)

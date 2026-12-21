@@ -103,9 +103,9 @@ final class LikeCurrentSongCommandTests: XCTestCase {
         XCTAssertNotNil(window.contentView)
     }
 
-    /// Removing an Apple Music song deletes it from the library and every playlist: from the menu
-    /// or the key the heart asks first too, and removes nothing before Remove.
-    func testRemovingAnAppleMusicSongFromTheMenuAsksFirst() async throws {
+    /// #1268: unliking an Apple Music song only takes the love off, so from the menu or the key
+    /// it goes out at once, without a question.
+    func testRemovingAnAppleMusicSongFromTheMenuDoesNotAsk() async throws {
         let api = MockBrowsingAPI(
             playlistResults: [], trackResults: [:], savedTrackStatusesHandler: { ids in ids.map { _ in true } },
             supportedLibraryEdits: [.confirmLibraryRemoval])
@@ -117,10 +117,10 @@ final class LikeCurrentSongCommandTests: XCTestCase {
         XCTAssertTrue(ready)
 
         requests.send()
-        let asked = await AppKitTestSupport.settle(until: { window.attachedSheet != nil })
-        XCTAssertTrue(asked, "the removal asks first")
-        XCTAssertEqual(api.removeSavedTracksCalls, [], "nothing removed before Remove")
-        XCTAssertEqual(hub.isLiked(key), true)
+        let removed = await AppKitTestSupport.settle(until: { api.removeSavedTracksCalls == [["1440"]] })
+        XCTAssertTrue(removed, "the menu's Remove unlikes")
+        XCTAssertNil(window.attachedSheet, "nothing asks")
+        XCTAssertEqual(hub.isLiked(key), false)
     }
 
     /// Like is off, in the menu, the palette and on ⌥⇧B, while there is nothing the heart could

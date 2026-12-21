@@ -1484,6 +1484,84 @@ final class LyricsPopOutTests: XCTestCase {
             counts["LyricsPopOutChrome:\(songID)"], "letting go built the window's header and controls again")
     }
 
+    /// #1289: a click on the pop-out's Play/Pause ran the whole window again, its glass, header,
+    /// lyrics and controls, though only the button's icon and the waveform change: 20-30 ms of work
+    /// before the first frame on a busy Mac. Paused and played again, at every size, the window
+    /// keeps its header and glass and only Play/Pause turns; a new song still names itself.
+    func testPlayAndPauseLeaveThePopOutsGlassAndHeaderAlone() throws {
+        let (_, keymap) = makeManager()
+        defer {
+            ViewBodyTally.counts = nil
+            ViewTestHost.tearDownAll()
+        }
+        for size in LyricsPopOutSize.allCases {
+            let (playback, _, _, lyrics) = playingWithLyrics()
+            let track = try XCTUnwrap(playback.connectionState.currentTrack)
+            let songID = try XCTUnwrap(track.uri)
+            let window = try hostPopOut(
+                LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
+                size: size.glassSize
+            )
+            waitUntilReady(lyrics)
+            func shows(_ label: String) -> Bool {
+                !InteractionLatencyProbe.accessibilityFrames(under: window.contentView, labelledAnyOf: [label]).isEmpty
+            }
+            XCTAssertTrue(shows(SpotiglassL10n.string("playback.pause")), "\(size): playing shows Pause")
+
+            // As the player reports a pause: the song where it stopped, then playing on from there.
+            ViewBodyTally.counts = [:]
+            playback.setConnectionState(.paused(track.with(positionMilliseconds: 61_000)))
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: { shows(SpotiglassL10n.string("playback.play")) }),
+                "\(size): Play/Pause never turned to Play")
+            playback.setConnectionState(.playing(track.with(positionMilliseconds: 61_000)))
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: { shows(SpotiglassL10n.string("playback.pause")) }),
+                "\(size): Play/Pause never turned back to Pause")
+            AppKitTestSupport.settle()
+            // Counted per song: windows earlier tests left open record into the same tally.
+            XCTAssertNil(
+                ViewBodyTally.counts?["LyricsPopOutChrome:\(songID)"],
+                "\(size): play/pause built the glass and header again")
+
+            let next = PlaybackNowPlaying(
+                name: "Wait", artists: ["M83"], albumName: nil, albumID: nil, albumArtURL: nil,
+                durationMilliseconds: 200_000, positionMilliseconds: 0, uri: "spotify:track:popout-\(UUID().uuidString)"
+            )
+            playback.setConnectionState(.playing(next))
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: {
+                    ViewBodyTally.counts?["LyricsPopOutChrome:\(next.uri ?? "")"] != nil
+                }),
+                "\(size): the next song never reached the header")
+            ViewTestHost.tearDownAll()
+        }
+    }
+
+    /// #1289: the window no longer follows the whole player but only what it shows of it. A pause
+    /// or play of the same song leaves that alone; a refused play/pause, which replaces the
+    /// header's artist line, comes through, and goes again when the refusal ends.
+    func testThePopOutFollowsARefusedPlayPauseButNotAPause() throws {
+        let (playback, _, _, _) = playingWithLyrics()
+        let track = try XCTUnwrap(playback.connectionState.currentTrack)
+        var shells: [LyricsPopOutShell] = []
+        let subscription = LyricsPopOutShell.changes(of: playback).sink { shells.append($0) }
+        defer { subscription.cancel() }
+        let playing = LyricsPopOutShell(playback)
+        XCTAssertEqual(shells.last, playing)
+
+        playback.setConnectionState(.paused(track.with(positionMilliseconds: 61_000)))
+        XCTAssertEqual(shells.last, playing, "a pause changed what the window shows")
+
+        let refused = DisplayError.reported(
+            ErrorMessage(title: "Couldn't play", message: "Spotify didn't answer.", action: nil))
+        playback.refusedPlayPause = refused
+        XCTAssertEqual(shells.last?.notice, refused, "the refusal never reached the window")
+        XCTAssertEqual(LyricsPopOutShell(playback).notice, refused)
+        playback.refusedPlayPause = nil
+        XCTAssertNil(shells.last?.notice, "the refusal stayed in the window")
+    }
+
     /// #879: holding the lyrics in the full pop-out, each line step moved the timing highlight from
     /// one line to the next, and the highlight wrapped the held line in an `if`. That made both
     /// lines new views on every step, built again with their button, hover region and text, which
@@ -2070,6 +2148,52 @@ final class LyricsPopOutTests: XCTestCase {
         open.setIsVisible(true)
         defer { AppKitTestSupport.closeWindowSafely(open) }
         XCTAssertEqual(SpotiglassApplicationDelegate.reopenAction(for: [popOut, open]), .system)
+    }
+
+    /// A launch whose restore brings back no main window (windows saved before #1311, under a scene
+    /// name that changed every launch) opens one, like File › New Window. A main window it did
+    /// restore or open, shown or not yet laid out, means nothing more opens.
+    func testALaunchThatRestoredNoMainWindowOpensOne() {
+        final class Target: NSObject {
+            var opened = 0
+            @objc func newWindow(_ sender: Any?) { opened += 1 }
+        }
+        let target = Target()
+        let menu = NSMenu()
+        let file = NSMenuItem(title: "File", action: nil, keyEquivalent: "")
+        file.submenu = NSMenu(title: "File")
+        let newWindow = NSMenuItem(title: "New Window", action: #selector(Target.newWindow(_:)), keyEquivalent: "n")
+        newWindow.keyEquivalentModifierMask = [.command]
+        newWindow.target = target
+        file.submenu?.addItem(newWindow)
+        menu.addItem(file)
+
+        let popOut = makeWindow()
+        LyricsPopOutWindow.adopt(popOut)
+        defer { AppKitTestSupport.closeWindowSafely(popOut) }
+        let settings = makeWindow()
+        settings.identifier = SettingsWindowController.windowIdentifier
+        defer { AppKitTestSupport.closeWindowSafely(settings) }
+
+        XCTAssertTrue(
+            SpotiglassApplicationDelegate.openMainWindowIfTheLaunchLeftNone(
+                windows: [popOut, settings], mainMenu: menu))
+        XCTAssertEqual(target.opened, 1, "nothing but the pop-out and Settings: a main window opens")
+
+        // SwiftUI names a main window after the scene ("main-AppWindow-1") before its content is
+        // laid out, so a restored window counts even while hidden.
+        let restored = makeWindow()
+        restored.identifier = NSUserInterfaceItemIdentifier(SpotiglassMainWindows.sceneID + "-AppWindow-1")
+        defer { AppKitTestSupport.closeWindowSafely(restored) }
+        XCTAssertFalse(
+            SpotiglassApplicationDelegate.openMainWindowIfTheLaunchLeftNone(windows: [restored], mainMenu: menu))
+
+        let shown = makeWindow()
+        SpotiglassMainWindows.add(shown)
+        defer { AppKitTestSupport.closeWindowSafely(shown) }
+        XCTAssertFalse(
+            SpotiglassApplicationDelegate.openMainWindowIfTheLaunchLeftNone(windows: [popOut, shown], mainMenu: menu))
+        XCTAssertEqual(target.opened, 1, "a launch with a main window opens no second one")
     }
 
     /// Apple Music's player made by a main window after the pop-out opened: the window picks it up.

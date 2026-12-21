@@ -72,7 +72,7 @@ implements `MusicBrowsingProvider`; the MusicKit requests themselves live in
 | Wax | Apple Music |
 |---|---|
 | Library playlists | `MusicLibraryRequest<Playlist>`. It lists playlists without their tracks, so the sidebar shows first and the track counts follow, 25 playlists per `MusicLibrarySectionedRequest<Playlist, Track>`. Counts are kept in memory (up to 5,000 playlists, 10 minutes, dropped when a playlist's `lastModifiedDate` changes), so a refresh shows them straight away, and a row keeps its count while a refresh counts it again. A playlist edited from Wax is counted from its tracks with the edit applied, since the library can take hours to show it. A count that can't be read leaves the line blank. |
-| Liked Songs | The songs in your library, newest first (`MusicLibraryRequest<Song>`). Apple Music has no separate "liked" list a Mac app can read; loving a song is a rating, and MusicKit on macOS has no request for loved songs. The library is what you chose to keep, which is what Liked Songs is on Spotify. |
+| Liked Songs | Your Favourite Songs: the songs you loved, which is what the Music app's Favorite does and what Liked Songs is on Spotify (#1268). Songs that are only in your library, such as the songs of an album you added, aren't in it. Read through the Apple Music API, since MusicKit on macOS has no request for loved songs. Apple gives the playlist no marker of its own (its name is in your account's language and it shares "can't edit" with Apple's mixes), so it is the read-only playlist in `GET /v1/me/library/playlists` whose first 20 songs are all loved (`GET /v1/me/ratings/library-songs`), remembered once found. Without one Liked Songs is empty. |
 | Home: Recently played | `MusicRecentlyPlayedRequest<Song>`, with one catalog request to attach each song's album (Home groups them by album) |
 | Home: Your top tracks | The songs of your personal mix from `MusicPersonalRecommendationsRequest` (the Favourites mix is built from what you play most); otherwise the first recommended playlist |
 | Playlist detail | Library first, then the catalog (`MusicCatalogResourceRequest`) |
@@ -95,8 +95,8 @@ MusicKit's own library is read-only on macOS, so edits take one of two routes
 | Edit | Route |
 |---|---|
 | Like a song (Add to Liked Songs) | Apple Music API: `POST /v1/me/library` saves it, `PUT /v1/me/ratings/songs/{id}` loves it, the way the Music app's Favorite does |
-| Unlike a song | Music app: removes the song from the library; the API clears the love |
-| Add album to library | Apple Music API: `POST /v1/me/library` |
+| Unlike a song | Apple Music API: `DELETE /v1/me/ratings/songs/{id}` clears the love. The song stays in your library and its playlists, as when you take Favorite off it in Music. |
+| Add album to library | Apple Music API: `POST /v1/me/library`. Its songs go into your library but not into Liked Songs. |
 | Remove album from library | Music app: removes the album's songs from the library |
 | New playlist | Apple Music API: `POST /v1/me/library/playlists`, with the songs in the same request; for songs only the Music app knows (below), the Music app, which deletes the new playlist again if a song can't be added. Either way a failed create leaves no empty playlist. |
 | Add to playlist | Apple Music API: `POST /v1/me/library/playlists/{id}/tracks`; for songs only the Music app knows, the Music app, which takes its own adds out again if one fails partway |
@@ -117,27 +117,24 @@ Delete playlist… appears only for a provider that supports it (`MusicLibraryEd
 menus don't have it. Remove from this playlist and Add or remove album are in both; Remove is on
 your own playlists, and in Spotify also on the ones you collaborate on.
 
-**Removing from the library asks first.** Liked Songs are your library, so removing a song from
-Liked Songs (or an album from the library) deletes it from the library, and Music then also takes
-it out of every playlist it's in, on all your devices
+**Removing an album from the library asks first.** It deletes the album's songs from the library,
+and Music then also takes them out of every playlist they're in, on all your devices
 ([Apple](https://support.apple.com/en-us/HT204343)). Wax asks before it does that, the way
-Music asks before Delete from Library. Spotify's unlike only leaves Liked Songs and still goes
-through at once (`MusicLibraryEdits.confirmLibraryRemoval`).
+Music asks before Delete from Library. Spotify's removal only leaves the library and goes through
+at once (`MusicLibraryEdits.confirmLibraryRemoval`). An unlike never asks: it only takes the song
+out of Liked Songs.
 
 Songs of library playlists and library albums come from MusicKit with only the Music persistent
 ID, no catalog or cloud library ID, so the API can't name them. Their playlist edits go through the
 Music app, which finds the song in the library or, for an Apple Music song that is in a playlist
 but not in the library, in the playlist it was listed in. One edit always takes one route.
 
-**Liked or not, for a playlist row.** A playlist can hold Apple Music songs that aren't in your
-library, and MusicKit lists them like library songs. Only a song in the library has the date it was
-added (`libraryAddedDate`), which is what the track menu goes by: no date offers Add to Liked
-Songs (checked against the Music app on 22 rows of two playlists, #401). Liking such a song saves
-it through the API by its catalog ID, which MusicKit keeps only on the song's library entry
-(found by title, matched by persistent ID). Removing an album from the library leaves out its songs
-that are only in a playlist, since Music couldn't find them there. Liked Songs leaves them out too:
-on one library MusicKit listed 2552 songs, and the 956 with a date were exactly the 956 the Apple
-Music API counts as library songs.
+**Liked or not, for a song row.** A song counts as liked when it is loved: what the last read of
+Favourite Songs listed, a like or unlike from moments ago, or else its rating
+(`GET /v1/me/ratings/songs?ids=…`, 25 songs per request). A row listed only under the Music
+persistent ID is named to the API by its catalog ID, which MusicKit keeps only on the song's library
+entry (found by title, matched by persistent ID, #401). Removing an album from the library leaves
+out its songs that are only in a playlist, since Music couldn't find them there.
 
 Scripts to Music run off the main thread, one at a time, and each Apple Event gives up after 60
 seconds (the Music app still loading or syncing), so the window never waits on Music. A lookup
@@ -148,7 +145,7 @@ comes after the slow change), up to 10 minutes, and ends in a state it can repor
 
 | Edit | After a change that answered late |
 |---|---|
-| Unlike, remove album, remove from playlist, rename, delete playlist | Finished: whatever is still to do is done, and the edit succeeds. |
+| Remove album, remove from playlist, rename, delete playlist | Finished: whatever is still to do is done, and the edit succeeds. |
 | Add to playlist, New playlist… | Taken back: the songs it added (the late one too) come out again, or the new playlist is deleted, and the edit says "Music didn't respond". |
 
 If Music still doesn't answer after that wait, the edit says the change may still go through.
@@ -165,21 +162,9 @@ Mac follows later: a new playlist showed up after 20 seconds in one test and not
 hour in another, and the Music app had a liked song about 20 seconds after the like. So the browser
 lays its own edits over MusicKit's reads
 ([`AppleMusicPendingLibraryEdits`](../Spotiglass/Services/AppleMusicPendingLibraryEdits.swift),
-memory only, at most 500 per kind and 12 hours) until the library shows them.
-
-**Removing songs from Liked Songs** goes song by song (#1270): Music removes every selected song
-it has, and one it can't find stops none of the others. A song Wax saved moments ago (on its own
-or with its album) that Music on this Mac doesn't have yet leaves Liked Songs at once and waits
-for Music ([`AppleMusicWaitingRemovals`](../Spotiglass/Services/AppleMusicWaitingRemovals.swift)):
-Wax asks Music again every 15 seconds and removes it as soon as Music has it. A Liked Songs
-read in the meantime doesn't end that removal (the library on this Mac doesn't list the song
-yet either); saving the song again does, and a save waits for a delete already on its way to
-Music, so the like wins. If Music still doesn't have it after 10 minutes, the song stays in the
-library, comes back in Liked Songs (also when this Mac's library still doesn't list it), and a
-message says how many songs that was. The wait lives in memory only, so a song still waiting
-when Wax quits stays in the library. Songs that can't be removed for another reason (Music has
-no such song, or has it twice) stay, and the message says how many of the selected songs were
-removed; the rows left are exactly the ones that stayed.
+memory only, at most 500 per kind and 12 hours) until the library shows them. Removing a song
+seconds after liking it may say "Music on this Mac doesn't have this change yet"; trying again a
+moment later works.
 
 Playlist edits take two ways that don't wait for each other: adds through the Apple Music API come
 back from the cloud, removals (and adds of songs only the Music app knows) change this Mac's

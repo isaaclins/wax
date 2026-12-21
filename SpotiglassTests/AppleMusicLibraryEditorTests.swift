@@ -14,7 +14,6 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
     private var cloud: MockCloudLibrary!
     private var musicApp: MockMusicApp!
     private var pending: AppleMusicPendingLibraryEdits!
-    private var waitClock: ManualPlaybackClock!
     private var editor: AppleMusicLibraryEditor!
 
     override func setUp() {
@@ -27,14 +26,12 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         cloud = MockCloudLibrary()
         musicApp = MockMusicApp()
         pending = AppleMusicPendingLibraryEdits()
-        waitClock = ManualPlaybackClock()
         editor = AppleMusicLibraryEditor(
             lookup: lookup,
             cloud: cloud,
             musicApp: musicApp,
             pending: pending,
-            songReferences: AppleMusicSongReferenceRegistry(),
-            waitingRemovals: AppleMusicWaitingRemovals(clock: waitClock)
+            songReferences: AppleMusicSongReferenceRegistry()
         )
     }
 
@@ -60,40 +57,80 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         XCTAssertEqual(cloud.calls, ["rate(love,1710983273,catalog)"])
     }
 
-    func testUnlikeRemovesTheSongThroughMusicByPersistentIDAndClearsTheLove() async throws {
+    /// #1268: an unlike only takes the love off. The song stays in the library and in every
+    /// playlist, so the Music app isn't asked to delete anything.
+    func testUnlikeClearsTheLoveAndLeavesTheSongInTheLibrary() async throws {
         lookup.songsByID["i.aJGomv4H36dmrrA"] = Self.librarySong(
             "i.aJGomv4H36dmrrA", catalog: "1710983273", persistent: "367911FB05FE6876")
+        cloud.lovedIDs = ["1710983273"]
 
         try await editor.removeSongs(ids: ["i.aJGomv4H36dmrrA"])
 
-        XCTAssertEqual(musicApp.calls, ["removeFromLibrary([persistentID(\"367911FB05FE6876\")])"])
+        XCTAssertEqual(musicApp.calls, [], "nothing is deleted from the library")
         XCTAssertEqual(cloud.calls, ["rate(clear,1710983273,catalog)"])
+        XCTAssertFalse(pending.isRemoved(["i.aJGomv4H36dmrrA"]), "playlists keep the song")
         let statuses = try await editor.songStatuses(ids: ["i.aJGomv4H36dmrrA"])
-        XCTAssertEqual(statuses, [false], "the unlike shows before MusicKit's copy of the library catches up")
+        XCTAssertEqual(statuses, [false], "the unlike shows before Favourite Songs catches up")
     }
 
-    /// The real run: unliking seconds after a like. MusicKit's library doesn't have the song yet,
-    /// so Music is asked for it by title, artist and album from the pending like.
-    func testUnlikeRightAfterALikeFindsTheSongInMusicByItsTitle() async throws {
+    /// #1270's selection: two songs liked a minute ago and four older ones, unliked together.
+    /// The one Apple Music refuses stays liked; the other five are unliked, and the error names
+    /// only the one that stayed.
+    func testUnlikingSeveralSongsUnlikesEveryOneThatCanBe() async throws {
+        lookup.catalogTracksByID["1001"] = Self.track(id: "1001", name: "STORM I")
+        lookup.catalogTracksByID["1002"] = Self.track(id: "1002", name: "STORM II")
+        try await editor.saveSongs(ids: ["1001", "1002"])
+        let older = ["i.older1", "i.older2", "i.older3", "i.older4"]
+        for (index, id) in older.enumerated() {
+            lookup.songsByID[id] = Self.librarySong(id, catalog: "200\(index)", persistent: "AB\(index)")
+        }
+        cloud.lovedIDs.formUnion(["2000", "2001", "2002", "2003"])
+        cloud.ratingFailsFor = ["2002"]
+        cloud.calls = []
+
+        do {
+            try await editor.removeSongs(ids: ["1001", "1002"] + older)
+            XCTFail("one song stayed liked")
+        } catch let partial as MusicLibraryPartialEditError {
+            XCTAssertEqual(partial.completed, 5)
+            XCTAssertEqual(partial.total, 6)
+            XCTAssertEqual(partial.unchangedIDs, ["i.older3"])
+        }
+
+        XCTAssertEqual(
+            cloud.calls,
+            ["1001", "1002", "2000", "2001", "2003"].map { "rate(clear,\($0),catalog)" })
+        XCTAssertEqual(musicApp.calls, [], "nothing is deleted from the library")
+        let statuses = try await editor.songStatuses(ids: ["1001", "1002", "i.older1", "i.older3"])
+        XCTAssertEqual(statuses, [false, false, false, true])
+    }
+
+    /// Every song refused: nothing changed, so the reason itself comes back, not a partial edit.
+    func testAnUnlikeNoSongWentThroughThrowsTheReason() async throws {
+        lookup.songsByID["i.aJGomv4H36dmrrA"] = Self.librarySong(
+            "i.aJGomv4H36dmrrA", catalog: "1710983273", persistent: "367911FB05FE6876")
+        cloud.ratingFailsFor = ["1710983273"]
+
+        do {
+            try await editor.removeSongs(ids: ["i.aJGomv4H36dmrrA"])
+            XCTFail("the unlike failed")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .timedOut)
+        }
+    }
+
+    /// Unliking seconds after a like: the love comes off by the catalog ID the like used.
+    func testUnlikeRightAfterALikeClearsTheLoveItGave() async throws {
         lookup.catalogTracksByID["699902614"] = Self.track(
             id: "699902614", name: "Computer Love", artist: "Kraftwerk", album: "Computer World (Remastered)"
         )
         try await editor.saveSongs(ids: ["699902614"])
 
-        let savedAt = try XCTUnwrap(pending.savedSong(matching: ["699902614"])?.at)
-
         try await editor.removeSongs(ids: ["699902614"])
 
-        XCTAssertEqual(
-            musicApp.matches,
-            [
-                [
-                    .metadata(
-                        name: "Computer Love", artist: "Kraftwerk", album: "Computer World (Remastered)",
-                        addedSince: savedAt)
-                ]
-            ])
-        XCTAssertFalse(pending.isSaved(["699902614"]))
+        XCTAssertEqual(musicApp.calls, [])
+        XCTAssertEqual(cloud.calls.last, "rate(clear,699902614,catalog)")
+        XCTAssertEqual(pending.applied(toFavourites: []).map(\.id), [], "Liked Songs no longer lists it")
         let statuses = try await editor.songStatuses(ids: ["699902614"])
         XCTAssertEqual(statuses, [false])
     }
@@ -117,9 +154,8 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
             ), script)
     }
 
-    /// Unlike, then like again while MusicKit's copy of the library still lists the song: the like
-    /// must save it again, not only love it.
-    func testLikeRightAfterAnUnlikeSavesTheSongAgain() async throws {
+    /// Unlike, then like again: the song never left the library, so the like only loves it.
+    func testLikeRightAfterAnUnlikeLovesTheSongAgain() async throws {
         lookup.songsByID["i.aJGomv4H36dmrrA"] = Self.librarySong(
             "i.aJGomv4H36dmrrA", catalog: "1710983273", persistent: "367911FB05FE6876")
         try await editor.removeSongs(ids: ["i.aJGomv4H36dmrrA"])
@@ -127,8 +163,7 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
 
         try await editor.saveSongs(ids: ["i.aJGomv4H36dmrrA"])
 
-        XCTAssertEqual(cloud.calls, ["addToLibrary(songs:1710983273 albums:)", "rate(love,1710983273,catalog)"])
-        XCTAssertFalse(pending.isRemoved(["i.aJGomv4H36dmrrA"]))
+        XCTAssertEqual(cloud.calls, ["rate(love,1710983273,catalog)"])
         let statuses = try await editor.songStatuses(ids: ["i.aJGomv4H36dmrrA"])
         XCTAssertEqual(statuses, [true])
     }
@@ -155,10 +190,10 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
     }
 
     /// #400 saw Liked Songs drop to one below the right count after liking a catalog song and
-    /// unliking it again. This replays that sequence with every order in which the library on
-    /// this Mac can catch up (before or after the like shows, before or after the unlike), and
-    /// with the row the unlike was sent from in either shape. Every read after the unlike must
-    /// show exactly the songs that were there before the like.
+    /// unliking it again. This replays that sequence with every order in which Favourite Songs can
+    /// catch up (before or after the like shows, before or after the unlike), and with the row the
+    /// unlike was sent from in either shape. Every read after the unlike must show exactly the
+    /// songs that were there before the like.
     func testLikeThenUnlikeAlwaysLeavesTheCountItStartedWith() async throws {
         let meta = { (name: String) in AppleMusicPendingLibraryEdits.metadataKey(name: name, artist: "Rihanna") }
         let others = [
@@ -173,18 +208,16 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         )
 
         for unlikeFromLibraryRow in [false, true] {
-            for libraryListsTheUnlikedSong in [false, true] {
+            for favouritesListTheUnlikedSong in [false, true] {
                 makeEditor()
                 lookup.catalogTracksByID["565345164"] = Self.track(
                     id: "565345164", name: "Diamonds", artist: "Rihanna", album: "Unapologetic"
                 )
                 try await editor.saveSongs(ids: ["565345164"])
-                XCTAssertEqual(pending.applied(toLibrarySongs: others, isComplete: true).count, 4, "like, stale read")
+                XCTAssertEqual(pending.applied(toFavourites: others).count, 4, "like, stale read")
                 let rowID: String
                 if unlikeFromLibraryRow {
-                    XCTAssertEqual(
-                        pending.applied(toLibrarySongs: [diamonds] + others, isComplete: true).count, 4,
-                        "like, caught up")
+                    XCTAssertEqual(pending.applied(toFavourites: [diamonds] + others).count, 4, "like, caught up")
                     lookup.songsByID["i.dia"] = AppleMusicSongReference(
                         itemID: "i.dia", catalogID: "565345164", cloudLibraryID: "i.dia",
                         musicAppPersistentID: "367911FB05FE6876", isInLibrary: true, title: "Diamonds",
@@ -197,346 +230,295 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
 
                 try await editor.removeSongs(ids: [rowID])
 
-                let read = (libraryListsTheUnlikedSong ? [diamonds] : []) + others
-                let shown = pending.applied(toLibrarySongs: read, isComplete: true)
+                let read = (favouritesListTheUnlikedSong ? [diamonds] : []) + others
+                let shown = pending.applied(toFavourites: read)
                 XCTAssertEqual(
                     shown.map(\.id), others.map(\.track.id),
-                    "row \(rowID), library still lists it: \(libraryListsTheUnlikedSong)")
-                // A second read (the library catching up) keeps the count.
-                XCTAssertEqual(pending.applied(toLibrarySongs: others, isComplete: true).count, 3)
+                    "row \(rowID), Favourite Songs still lists it: \(favouritesListTheUnlikedSong)")
+                // A second read (Favourite Songs catching up) keeps the count.
+                XCTAssertEqual(pending.applied(toFavourites: others).count, 3)
             }
         }
     }
 
-    // MARK: Several songs at once (#1270)
-
-    /// The six rows of the real report: STORM I and II, whose album was added a minute before,
-    /// and four songs of an album in the library since before Wax started.
-    private let olderSongIDs = ["i.gta1", "i.gta2", "i.gta3", "i.gta4"]
-    private let justAddedIDs = ["1790000001", "1790000002"]
-
-    private func setUpTheReportedSelection() async throws {
-        for (index, id) in olderSongIDs.enumerated() {
-            lookup.songsByID[id] = Self.librarySong(
-                id, catalog: "17800000\(index)", persistent: "000000000000010\(index)")
-        }
-        lookup.catalogAlbumTracksByID["1790000000"] = [
-            Self.track(id: justAddedIDs[0], name: "STORM I", artist: "Artist", album: "STORM - Single"),
-            Self.track(id: justAddedIDs[1], name: "STORM II", artist: "Artist", album: "STORM - Single"),
-        ]
-        try await editor.saveAlbums(ids: ["1790000000"])
-        // Music on this Mac doesn't have the album's songs yet.
-        musicApp.hasSong = { match in
-            if case .metadata = match { return false }
-            return true
-        }
-    }
-
-    private var selection: [String] { [justAddedIDs[0], justAddedIDs[1]] + olderSongIDs }
-
-    /// The report: the two just-added songs stopped the whole selection. Now Music removes the four
-    /// it has, the two it doesn't have yet are removed for the screen at once and wait for Music.
-    func testRemovingSixSongsWithTwoJustAddedRemovesAllSix() async throws {
-        try await setUpTheReportedSelection()
-
-        try await editor.removeSongs(ids: selection)
-
-        XCTAssertEqual(musicApp.matches.count, 1)
-        XCTAssertEqual(musicApp.matches.first?.count, 6, "one Music edit for the whole selection")
-        for id in selection {
-            XCTAssertTrue(pending.isRemoved([id]), "\(id) shows as removed")
-        }
-        XCTAssertEqual(
-            cloud.calls.filter { $0.hasPrefix("rate(clear") }.count, 6, "every song's love is cleared")
-        let statuses = try await editor.songStatuses(ids: selection)
-        XCTAssertEqual(statuses, Array(repeating: false, count: 6))
-    }
-
-    /// The two songs Music didn't have reach it a little later: the waiting removal takes them out
-    /// then, and only them.
-    func testSongsMusicDidNotHaveYetAreRemovedOnceMusicHasThem() async throws {
-        try await setUpTheReportedSelection()
-        try await editor.removeSongs(ids: selection)
-        let firstTry = await waitClock.waitForSleepers(1)
-        XCTAssertTrue(firstTry, "the removal waits for Music")
-
-        // Music hasn't got them at the first look either.
-        let start = waitClock.now
-        waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
-        let secondTry = await waitClock.waitForSleeper(
-            dueAt: start.advanced(by: AppleMusicWaitingRemovals.retryInterval * 2))
-        XCTAssertTrue(secondTry, "still waiting")
-        XCTAssertEqual(musicApp.matches.count, 2)
-        XCTAssertEqual(musicApp.matches.last?.map(Self.name), ["STORM I", "STORM II"])
-
-        // Now Music has them.
-        musicApp.hasSong = { _ in true }
-        let removed = expectation(description: "Music removes the two songs")
-        musicApp.onRemovePresent = { _ in removed.fulfill() }
-        waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
-        await fulfillment(of: [removed], timeout: 10)
-        XCTAssertEqual(musicApp.matches.last?.map(Self.name), ["STORM I", "STORM II"])
-        XCTAssertTrue(pending.isRemoved([justAddedIDs[0]]))
-        XCTAssertTrue(pending.isRemoved([justAddedIDs[1]]))
-        // Once that look is done, playlists know Music removed songs.
-        await editor.waitingRemovals.pause()
-        await editor.waitingRemovals.resume()
-        let removals = await editor.waitingRemovals.musicRemovals
-        XCTAssertEqual(removals, 1)
-    }
-
-    /// The reload right after the removal doesn't list the two songs (the library on this Mac
-    /// doesn't have them yet either). That must not end their removal: a read that lists them
-    /// once Music has them keeps them out of Liked Songs, and Music is still asked to remove them.
-    func testAReadWhileSongsWaitForMusicKeepsThemRemoved() async throws {
-        try await setUpTheReportedSelection()
-        try await editor.removeSongs(ids: selection)
-        let armed = await waitClock.waitForSleepers(1)
-        XCTAssertTrue(armed, "the removal waits for Music")
-
-        XCTAssertEqual(pending.applied(toLibrarySongs: [], isComplete: true).map(\.id), [], "the reload")
-        let storm = justAddedIDs.enumerated().map { index, id in
-            (
-                track: Self.track(id: "i.storm\(index)", name: "STORM", artist: "Artist", album: "STORM - Single"),
-                keys: Set([id, "i.storm\(index)"])
-            )
-        }
-        XCTAssertEqual(
-            pending.applied(toLibrarySongs: storm, isComplete: true).map(\.id), [],
-            "the library lists them before the next look at Music")
-        XCTAssertTrue(pending.isRemoved([justAddedIDs[0]]))
-        XCTAssertTrue(pending.isRemoved([justAddedIDs[1]]))
-
-        musicApp.hasSong = { _ in true }
-        let removed = expectation(description: "Music removes the two songs")
-        musicApp.onRemovePresent = { _ in removed.fulfill() }
-        waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
-        await fulfillment(of: [removed], timeout: 10)
-        XCTAssertEqual(musicApp.matches.last?.map(Self.name), ["STORM I", "STORM II"])
-    }
-
-    /// Music never gets them: after `maxWait` they stay in the library, their rows come back,
-    /// and the browser hears how many.
-    func testSongsMusicNeverGetsComeBackAndTheBrowserIsTold() async throws {
-        try await setUpTheReportedSelection()
-        let told = expectation(forNotification: AppleMusicWaitingRemovals.musicNeverGotThem, object: nil) { note in
-            note.userInfo?[AppleMusicWaitingRemovals.countKey] as? Int == 2
-                && Set(note.userInfo?[AppleMusicWaitingRemovals.idsKey] as? [String] ?? []) == Set(self.justAddedIDs)
-        }
-        try await editor.removeSongs(ids: selection)
-
-        var waited: Duration = .zero
-        while waited < AppleMusicWaitingRemovals.maxWait {
-            let armed = await waitClock.waitForSleepers(1)
-            XCTAssertTrue(armed)
-            waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
-            waited += AppleMusicWaitingRemovals.retryInterval
-        }
-        await fulfillment(of: [told], timeout: 10)
-        XCTAssertFalse(pending.isRemoved([justAddedIDs[0]]), "the next read lists it again")
-        XCTAssertFalse(pending.isRemoved([justAddedIDs[1]]))
-        XCTAssertTrue(pending.isRemoved([olderSongIDs[0]]), "the four Music removed stay removed")
-        XCTAssertEqual(
-            pending.applied(toLibrarySongs: [], isComplete: true).map(\.id), justAddedIDs.reversed(),
-            "back in Liked Songs although the library on this Mac still doesn't list them")
-    }
-
-    /// Liked again while it waited: the removal no longer stands, so Music isn't asked for it again.
-    func testASongLikedAgainStopsWaiting() async throws {
-        try await setUpTheReportedSelection()
-        try await editor.removeSongs(ids: justAddedIDs)
-        let armed = await waitClock.waitForSleepers(1)
-        XCTAssertTrue(armed)
-        lookup.catalogTracksByID[justAddedIDs[0]] = Self.track(
-            id: justAddedIDs[0], name: "STORM I", artist: "Artist", album: "STORM - Single")
-        try await editor.saveSongs(ids: [justAddedIDs[0]])
-
-        let asked = expectation(description: "Music is asked again")
-        musicApp.onRemovePresent = { _ in asked.fulfill() }
-        waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
-        await fulfillment(of: [asked], timeout: 10)
-        XCTAssertEqual(musicApp.matches.last?.map(Self.name), ["STORM II"], "the liked song stays")
-    }
-
-    /// Liked again while Music is being asked to delete it: the save waits for that delete, so it
-    /// goes out after it and the song stays liked.
-    func testALikeDuringARetryGoesOutAfterTheDelete() async throws {
-        try await setUpTheReportedSelection()
-        try await editor.removeSongs(ids: [justAddedIDs[0]])
-        let armed = await waitClock.waitForSleepers(1)
-        XCTAssertTrue(armed)
-
-        musicApp.hasSong = { _ in true }
-        let (opened, open) = AsyncStream<Void>.makeStream()
-        musicApp.removePresentGate = {
-            for await _ in opened { break }
-        }
-        let asking = expectation(description: "Music is asked again")
-        musicApp.onRemovePresent = { _ in asking.fulfill() }
-        waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
-        await fulfillment(of: [asking], timeout: 10)
-
-        lookup.catalogTracksByID[justAddedIDs[0]] = Self.track(
-            id: justAddedIDs[0], name: "STORM I", artist: "Artist", album: "STORM - Single")
-        let like = Task { try await editor.saveSongs(ids: [justAddedIDs[0]]) }
-        let saves = { self.cloud.calls.filter { $0.hasPrefix("addToLibrary(songs:\(self.justAddedIDs[0])") } }
-        for _ in 0..<500 where saves().isEmpty {
-            await Task.yield()
-        }
-        XCTAssertEqual(saves(), [], "the save waits while the delete is on its way")
-
-        open.yield()
-        try await like.value
-        XCTAssertEqual(saves().count, 1, "then it goes out")
-        XCTAssertFalse(pending.isRemoved([justAddedIDs[0]]))
-    }
-
-    /// Adding a waiting song to a playlist puts it back into the library, like a like: the add
-    /// waits for a delete already on its way, so the delete can't take the song out after it.
-    func testAPlaylistAddDuringARetryGoesOutAfterTheDelete() async throws {
-        try await assertAddWaitsForTheDelete(callPrefix: "addToPlaylist(") { editor, id in
-            try await editor.addToPlaylist(playlistID: "p.3VKWkReubWBYJJ7", songIDs: [id])
-        }
-    }
-
-    /// A new playlist with a waiting song puts it back into the library the same way.
-    func testANewPlaylistDuringARetryGoesOutAfterTheDelete() async throws {
-        try await assertAddWaitsForTheDelete(callPrefix: "createPlaylist(") { editor, id in
-            _ = try await editor.createPlaylist(name: "Mix", ownerName: "You", songIDs: [id])
-        }
-    }
-
-    private func assertAddWaitsForTheDelete(
-        callPrefix: String, _ add: @escaping @Sendable (AppleMusicLibraryEditor, String) async throws -> Void
-    ) async throws {
-        try await setUpTheReportedSelection()
-        try await editor.removeSongs(ids: [justAddedIDs[0]])
-        let armed = await waitClock.waitForSleepers(1)
-        XCTAssertTrue(armed)
-
-        musicApp.hasSong = { _ in true }
-        let (opened, open) = AsyncStream<Void>.makeStream()
-        musicApp.removePresentGate = {
-            for await _ in opened { break }
-        }
-        let asking = expectation(description: "Music is asked again")
-        musicApp.onRemovePresent = { _ in asking.fulfill() }
-        waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
-        await fulfillment(of: [asking], timeout: 10)
-
-        lookup.catalogTracksByID[justAddedIDs[0]] = Self.track(
-            id: justAddedIDs[0], name: "STORM I", artist: "Artist", album: "STORM - Single")
-        let editor = self.editor!
-        let id = justAddedIDs[0]
-        let adding = Task { try await add(editor, id) }
-        let adds = { self.cloud.calls.filter { $0.hasPrefix(callPrefix) } }
-        for _ in 0..<500 where adds().isEmpty {
-            await Task.yield()
-        }
-        XCTAssertEqual(adds(), [], "the add waits while the delete is on its way")
-
-        open.yield()
-        try await adding.value
-        XCTAssertEqual(adds().count, 1, "then it goes out")
-        XCTAssertFalse(pending.isRemoved([justAddedIDs[0]]))
-    }
-
-    /// The account is forgotten while Music is asked one last time: the songs are nobody's now,
-    /// so giving up brings nothing back into the new account's Liked Songs and says nothing.
-    func testAnAccountForgottenDuringTheLastLookBringsNothingBack() async throws {
-        try await setUpTheReportedSelection()
-        let told = NotificationCount(AppleMusicWaitingRemovals.musicNeverGotThem)
-        try await editor.removeSongs(ids: justAddedIDs)
-        var waited: Duration = .zero
-        while waited < AppleMusicWaitingRemovals.maxWait - AppleMusicWaitingRemovals.retryInterval {
-            let armed = await waitClock.waitForSleepers(1)
-            XCTAssertTrue(armed)
-            waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
-            waited += AppleMusicWaitingRemovals.retryInterval
-        }
-        let armed = await waitClock.waitForSleepers(1)
-        XCTAssertTrue(armed)
-        let (opened, open) = AsyncStream<Void>.makeStream()
-        musicApp.removePresentGate = {
-            for await _ in opened { break }
-        }
-        let asking = expectation(description: "Music is asked one last time")
-        musicApp.onRemovePresent = { _ in asking.fulfill() }
-        waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
-        await fulfillment(of: [asking], timeout: 10)
-
-        pending.forgetAccount()
-        open.yield()
-        await editor.waitingRemovals.pause()
-        await editor.waitingRemovals.resume()
-
-        XCTAssertEqual(pending.applied(toLibrarySongs: [], isComplete: true).map(\.id), [])
-        XCTAssertEqual(told.count, 0)
-    }
-
-    /// Removed, liked again and removed again before Music was asked: Music is asked once.
-    func testARemovalAfterALikeReplacesTheOneThatWaited() async throws {
-        try await setUpTheReportedSelection()
-        try await editor.removeSongs(ids: [justAddedIDs[0]])
-        lookup.catalogTracksByID[justAddedIDs[0]] = Self.track(
-            id: justAddedIDs[0], name: "STORM I", artist: "Artist", album: "STORM - Single")
-        try await editor.saveSongs(ids: [justAddedIDs[0]])
-        try await editor.removeSongs(ids: [justAddedIDs[0]])
-        let armed = await waitClock.waitForSleepers(1)
-        XCTAssertTrue(armed)
-
-        let asked = expectation(description: "Music is asked again")
-        musicApp.onRemovePresent = { _ in asked.fulfill() }
-        waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
-        await fulfillment(of: [asked], timeout: 10)
-        XCTAssertEqual(musicApp.matches.last?.map(Self.name), ["STORM I"])
-    }
-
-    /// Songs Music can't find that Wax didn't just save can't wait for anything: the others go,
-    /// the error names the ones that stayed, and the browser keeps exactly those rows.
-    func testSongsMusicCantFindStayAndTheErrorNamesThem() async throws {
-        for (index, id) in olderSongIDs.enumerated() {
-            lookup.songsByID[id] = Self.librarySong(
-                id, catalog: "17800000\(index)", persistent: "000000000000010\(index)")
-        }
-        musicApp.hasSong = { $0 != .persistentID("0000000000000101") && $0 != .persistentID("0000000000000103") }
-
-        do {
-            try await editor.removeSongs(ids: olderSongIDs)
-            XCTFail("expected a partial removal")
-        } catch let partial as MusicLibraryPartialEditError {
-            XCTAssertEqual(partial.completed, 2)
-            XCTAssertEqual(partial.total, 4)
-            XCTAssertEqual(partial.unchangedIDs, ["i.gta2", "i.gta4"])
-            XCTAssertEqual(partial.underlying as? AppleMusicLibraryEditError, .notInMusicYet)
-        }
-        XCTAssertTrue(pending.isRemoved(["i.gta1"]))
-        XCTAssertFalse(pending.isRemoved(["i.gta2"]))
-        XCTAssertTrue(pending.isRemoved(["i.gta3"]))
-        XCTAssertFalse(pending.isRemoved(["i.gta4"]))
-    }
-
-    func testOneSongMusicCantFindIsStillItsOwnError() async {
-        lookup.songsByID["i.gta1"] = Self.librarySong("i.gta1", catalog: "178000000", persistent: "0000000000000100")
-        musicApp.hasSong = { _ in false }
-        await assertThrowsEditError(.notInMusicYet) { try await self.editor.removeSongs(ids: ["i.gta1"]) }
-        XCTAssertFalse(pending.isRemoved(["i.gta1"]))
-    }
-
-    private static func name(_ match: MusicAppTrackMatch) -> String {
-        if case .metadata(let name, _, _, _) = match { return name }
-        return "\(match)"
-    }
-
-    func testUnlikeOfASongNobodyCanFindSaysMusicIsNotThereYet() async {
-        await assertThrowsEditError(.notInMusicYet) { try await self.editor.removeSongs(ids: ["699902614"]) }
+    /// A playlist row nothing can name to Apple Music (no catalog or cloud library ID) can't be
+    /// unliked; nothing is sent.
+    func testUnlikeOfASongApplesAPICantNameIsRefused() async {
+        await assertThrowsEditError(.notEditable) { try await self.editor.removeSongs(ids: ["-30"]) }
+        XCTAssertEqual(cloud.calls, [])
         XCTAssertEqual(musicApp.calls, [])
     }
 
-    func testAFailedLoveDoesNotUndoTheSave() async throws {
+    /// The love is the like now: when it fails, the like fails, though the save went out first.
+    func testAFailedLoveFailsTheLike() async throws {
         cloud.ratingError = AppleMusicLibraryEditError.requestFailed
-        try await editor.saveSongs(ids: ["699902614"])
+        await assertThrowsEditError(.requestFailed) { try await self.editor.saveSongs(ids: ["699902614"]) }
         XCTAssertEqual(cloud.calls.first, "addToLibrary(songs:699902614 albums:)")
+        XCTAssertNil(pending.isLoved(["699902614"]), "not shown as liked")
+    }
+
+    // MARK: - Liked Songs are Favourite Songs (#1268)
+
+    /// The real library: Favourite Songs (`p.xYUMXrPzza`, no description, every song loved) and
+    /// Apple's "My music mix" (`p.YJXV7dEIe7gZkkd`, a description, none loved) are the read-only
+    /// playlists. Liked Songs lists Favourite Songs, and remembers where it found it.
+    func testLikedSongsAreTheReadOnlyPlaylistWhoseSongsAreAllLoved() async throws {
+        cloud.readOnlyIDs = ["p.YJXV7dEIe7gZkkd", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.YJXV7dEIe7gZkkd"] = [
+            try AppleMusicFixtures.song(id: "a.1487502476", title: "everything i wanted")
+        ]
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = [
+            try AppleMusicFixtures.song(id: "i.7PJNXv2f0Z6aYYv", title: "Meu Carro Não Tem Porta Luva"),
+            try AppleMusicFixtures.song(id: "i.NJv8KLQHldKbYYR", title: "DOMINGO DE BOTE"),
+        ]
+        cloud.lovedIDs = ["i.7PJNXv2f0Z6aYYv", "i.NJv8KLQHldKbYYR"]
+
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.map(\.id.rawValue), ["i.7PJNXv2f0Z6aYYv", "i.NJv8KLQHldKbYYR"])
+        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+        cloud.reads = []
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(
+            cloud.reads,
+            ["playlistTracks(p.xYUMXrPzza)", "lovedSongIDs(library:i.7PJNXv2f0Z6aYYv,i.NJv8KLQHldKbYYR catalog:)"],
+            "the next read goes straight to it")
+    }
+
+    /// Nobody liked anything yet: no read-only playlist has only loved songs, Liked Songs is empty.
+    func testLikedSongsAreEmptyWithoutAFavouriteSongsPlaylist() async throws {
+        cloud.readOnlyIDs = ["p.YJXV7dEIe7gZkkd", "p.empty"]
+        cloud.songsByPlaylist["p.YJXV7dEIe7gZkkd"] = [try AppleMusicFixtures.song(id: "a.1", title: "Mix song")]
+        cloud.songsByPlaylist["p.empty"] = []
+
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs, [])
+        XCTAssertNil(pending.lastFavouritesCloudID)
+    }
+
+    /// The remembered playlist no longer holds loved songs (another account, or unliked): it is
+    /// looked for again among the others.
+    func testARememberedFavouritesPlaylistThatNoLongerFitsIsLookedForAgain() async throws {
+        pending.recordFavouritesCloudID("p.old")
+        cloud.songsByPlaylist["p.old"] = [try AppleMusicFixtures.song(id: "i.notloved", title: "Not loved")]
+        cloud.readOnlyIDs = ["p.old", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = [try AppleMusicFixtures.song(id: "i.loved", title: "Loved")]
+        cloud.lovedIDs = ["i.loved"]
+
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.map(\.id.rawValue), ["i.loved"])
+        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+        XCTAssertEqual(cloud.reads.filter { $0 == "playlistTracks(p.old)" }.count, 1, "not read twice")
+    }
+
+    /// A smart playlist of loved songs only that holds exactly my favourites can't be told from
+    /// Favourite Songs. Neither is remembered: once I favourite a song (here, in Music or on my
+    /// phone) the smart playlist doesn't take, the next read finds the longer Favourite Songs.
+    func testATieIsntRememberedSoALaterFavouriteFindsFavouriteSongs() async throws {
+        let first = [
+            try AppleMusicFixtures.song(id: "i.fav0", title: "Favourite 0"),
+            try AppleMusicFixtures.song(id: "i.fav1", title: "Favourite 1"),
+        ]
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.smart"] = first
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = first
+        cloud.lovedIDs = ["i.fav0", "i.fav1"]
+
+        let tied = try await editor.favouriteSongs()
+        XCTAssertEqual(tied.count, 2)
+        XCTAssertNil(pending.lastFavouritesCloudID, "a tie isn't remembered")
+
+        // Favourited on my phone; Favourite Songs takes it, the smart playlist doesn't.
+        cloud.songsByPlaylist["p.xYUMXrPzza"] =
+            first + [try AppleMusicFixtures.song(id: "i.fav2", title: "Favourite 2")]
+        cloud.lovedIDs.insert("i.fav2")
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.map(\.id.rawValue), ["i.fav0", "i.fav1", "i.fav2"])
+        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+    }
+
+    /// A like goes out by the catalog song. Favourite Songs lists it at the top at once, while the
+    /// library song's own rating may not say loved yet: Favourite Songs is still recognised.
+    func testASongLikedMomentsAgoDoesntHideFavouriteSongs() async throws {
+        lookup.catalogTracksByID["699902614"] = Self.track(
+            id: "699902614", name: "Computer Love", artist: "Kraftwerk", album: "Computer World (Remastered)")
+        try await editor.saveSongs(ids: ["699902614"])
+        cloud.readOnlyIDs = ["p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = [
+            try AppleMusicFixtures.song(id: "i.computerlove", title: "Computer Love", catalogID: "699902614"),
+            try AppleMusicFixtures.song(id: "i.fav1", title: "Favourite 1"),
+        ]
+        cloud.lovedIDs = ["i.fav1"]
+
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.map(\.id.rawValue), ["i.computerlove", "i.fav1"])
+        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+    }
+
+    /// Unliking the newest favourite, then Liked Songs reads again at once (what the browser does
+    /// after an unlike): Favourite Songs still lists the song though its love is gone. That is the
+    /// lag, not another playlist: Liked Songs keeps the other favourites instead of turning empty.
+    func testLikedSongsReadRightAfterAnUnlikeStillFindFavouriteSongs() async throws {
+        lookup.songsByID["i.7PJNXv2f0Z6aYYv"] = Self.librarySong(
+            "i.7PJNXv2f0Z6aYYv", catalog: "1710983273", persistent: "367911FB05FE6876")
+        cloud.readOnlyIDs = ["p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = [
+            try AppleMusicFixtures.song(id: "i.7PJNXv2f0Z6aYYv", title: "Meu Carro Não Tem Porta Luva"),
+            try AppleMusicFixtures.song(id: "i.NJv8KLQHldKbYYR", title: "DOMINGO DE BOTE"),
+        ]
+        cloud.lovedIDs = ["i.7PJNXv2f0Z6aYYv", "i.NJv8KLQHldKbYYR", "1710983273"]
+        _ = try await editor.favouriteSongs()
+
+        try await editor.removeSongs(ids: ["i.7PJNXv2f0Z6aYYv"])
+        // Apple keeps one rating per song: the clear by catalog ID clears it under the library ID too.
+        cloud.lovedIDs.remove("i.7PJNXv2f0Z6aYYv")
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.map(\.id.rawValue), ["i.7PJNXv2f0Z6aYYv", "i.NJv8KLQHldKbYYR"], "still Favourite Songs")
+        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+        let shown = pending.applied(
+            toFavourites: songs.map { song in
+                (
+                    track: Self.track(id: song.id.rawValue, name: song.title),
+                    keys: AppleMusicSongIdentity(encoding: song).keys(itemID: song.id.rawValue)
+                )
+            })
+        XCTAssertEqual(shown.map(\.id), ["i.NJv8KLQHldKbYYR"], "the unliked song is left out until it drops")
+    }
+
+    /// Looking for Favourite Songs reads one page of each other read-only playlist: a long smart
+    /// playlist that isn't it isn't read whole.
+    func testLookingForFavouriteSongsReadsOnePageOfEachOtherPlaylist() async throws {
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.smart"] = try (0..<250).map {
+            try AppleMusicFixtures.song(id: "i.smart\($0)", title: "Smart \($0)")
+        }
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try (0..<150).map {
+            try AppleMusicFixtures.song(id: "i.fav\($0)", title: "Favourite \($0)")
+        }
+        cloud.lovedIDs = Set((0..<150).map { "i.fav\($0)" })
+
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.count, 150, "Favourite Songs itself is read whole")
+        XCTAssertEqual(
+            cloud.reads.filter { $0.hasPrefix("playlistTracks") },
+            [
+                "playlistTracks(p.smart, pages:1)", "playlistTracks(p.xYUMXrPzza, pages:1)",
+                "playlistTracks(p.xYUMXrPzza)",
+            ])
+    }
+
+    /// A smart playlist of loved songs only ("Top 25 Most Played", every song loved), listed
+    /// before Favourite Songs, passes the loved check too; Favourite Songs holds every loved song,
+    /// so the longer one is Liked Songs.
+    func testAShorterPlaylistOfLovedSongsIsntTakenForFavouriteSongs() async throws {
+        cloud.readOnlyIDs = ["p.top25", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.top25"] = try (0..<25).map {
+            try AppleMusicFixtures.song(id: "i.fav\($0)", title: "Favourite \($0)")
+        }
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try (0..<32).map {
+            try AppleMusicFixtures.song(id: "i.fav\($0)", title: "Favourite \($0)")
+        }
+        cloud.lovedIDs = Set((0..<32).map { "i.fav\($0)" })
+
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.count, 32)
+        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+    }
+
+    /// A smart playlist of recently added songs that starts with 20 loved ones isn't Favourite
+    /// Songs: songs further down aren't loved.
+    func testAPlaylistThatOnlyStartsWithLovedSongsIsntFavouriteSongs() async throws {
+        cloud.readOnlyIDs = ["p.recent", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.recent"] = try (0..<60).map {
+            try AppleMusicFixtures.song(id: "i.recent\($0)", title: "Recent \($0)")
+        }
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try (0..<20).map {
+            try AppleMusicFixtures.song(id: "i.recent\($0)", title: "Recent \($0)")
+        }
+        cloud.lovedIDs = Set((0..<20).map { "i.recent\($0)" })
+
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.count, 20)
+        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+    }
+
+    /// A 21-song smart playlist whose first 20 are loved and whose last isn't: every song of a
+    /// playlist of one page is checked, so it doesn't beat the real 20-song Favourite Songs.
+    func testAPlaylistWithOneUnlovedSongAtTheEndIsntFavouriteSongs() async throws {
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.smart"] = try (0..<21).map {
+            try AppleMusicFixtures.song(id: "i.s\($0)", title: "Song \($0)")
+        }
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try (0..<20).map {
+            try AppleMusicFixtures.song(id: "i.s\($0)", title: "Song \($0)")
+        }
+        cloud.lovedIDs = Set((0..<20).map { "i.s\($0)" })
+
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.count, 20)
+        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+    }
+
+    /// A 101-song smart playlist whose only unloved song (the 22nd) the spread doesn't reach
+    /// would beat the real 100-song Favourite Songs on length; the songs it has beyond it are
+    /// checked, each one, so it doesn't.
+    func testALongerPlaylistWithAnUnlovedSongTheSpreadMissesIsntFavouriteSongs() async throws {
+        let lovedIDs = (0..<101).filter { $0 != 21 }.map { "i.s\($0)" }
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.smart"] = try (0..<101).map {
+            try AppleMusicFixtures.song(id: "i.s\($0)", title: "Song \($0)")
+        }
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try lovedIDs.map { try AppleMusicFixtures.song(id: $0, title: $0) }
+        cloud.lovedIDs = Set(lovedIDs)
+        XCTAssertFalse(
+            AppleMusicLibraryEditor.restSample(try XCTUnwrap(cloud.songsByPlaylist["p.smart"])).map(\.id.rawValue)
+                .contains("i.s21"), "the spread alone misses it")
+
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.count, 100)
+        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+    }
+
+    /// A longer playlist is checked on a spread that ends with its last song.
+    func testTheSpreadOverALongPlaylistEndsWithItsLastSong() throws {
+        let songs = try (0..<1000).map { try AppleMusicFixtures.song(id: "i.s\($0)", title: "Song \($0)") }
+
+        let sample = AppleMusicLibraryEditor.restSample(songs).map(\.id.rawValue)
+
+        XCTAssertEqual(sample.count, AppleMusicCloudRequests.maxRatingIDs)
+        XCTAssertEqual(sample.first, "i.s20")
+        XCTAssertEqual(sample.last, "i.s999")
+        XCTAssertEqual(
+            AppleMusicLibraryEditor.restSample(Array(songs.prefix(100))).count, 80, "one page: all of the rest")
+    }
+
+    /// A song's liked state: a like or unlike from moments ago and the last Favourite Songs read
+    /// answer without asking; any other song is asked about by its rating.
+    func testSongStatusesAskRatingsOnlyForSongsNothingKnows() async throws {
+        cloud.lovedIDs = ["1001"]
+        let first = try await editor.songStatuses(ids: ["1001", "1002"])
+        XCTAssertEqual(first, [true, false])
+        XCTAssertEqual(cloud.reads, ["lovedSongIDs(library: catalog:1001,1002)"])
+
+        _ = pending.applied(
+            toFavourites: [(track: Self.track(id: "i.1", name: "Liked"), keys: Set(["i.1", "1003"]))])
+        pending.recordUnlovedSong(["1001"])
+        cloud.reads = []
+        let second = try await editor.songStatuses(ids: ["1003", "1001", "1002"])
+        XCTAssertEqual(second, [true, false, false], "a Favourite Songs read answers every song it saw")
+        XCTAssertEqual(cloud.reads, [])
+        XCTAssertEqual(editor.knownSongStatus(id: "1003"), true)
+        XCTAssertEqual(editor.knownSongStatus(id: "1002"), false)
     }
 
     // MARK: - Albums
@@ -552,19 +534,17 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         XCTAssertEqual(statuses, [true])
     }
 
-    /// Liked Songs are the library, so a saved album's songs show there before MusicKit has them.
-    func testSavingAnAlbumShowsItsSongsInLikedSongsAtOnce() async throws {
+    /// #1268: saving an album only adds the album. None of its songs becomes liked.
+    func testSavingAnAlbumLikesNoneOfItsSongs() async throws {
         lookup.albumsByID["1440"] = AppleMusicAlbumReference(
             itemID: "1440", catalogID: "1440", isInLibrary: false, librarySongs: [])
-        lookup.catalogAlbumTracksByID["1440"] = [
-            Self.track(id: "11", name: "Numbers"), Self.track(id: "12", name: "Computer World"),
-        ]
 
         try await editor.saveAlbums(ids: ["1440"])
 
-        XCTAssertEqual(pending.applied(toLibrarySongs: [], isComplete: true).map(\.id), ["11", "12"])
+        XCTAssertEqual(cloud.calls, ["addToLibrary(songs: albums:1440)"], "nothing is loved")
+        XCTAssertEqual(pending.applied(toFavourites: []).map(\.id), [])
         let statuses = try await editor.songStatuses(ids: ["11", "12"])
-        XCTAssertEqual(statuses, [true, true])
+        XCTAssertEqual(statuses, [false, false])
     }
 
     func testRemovingAnAlbumRemovesItsLibrarySongsThroughMusic() async throws {
@@ -874,26 +854,6 @@ final class AppleMusicPendingLibraryEditsTests: XCTestCase {
             snapshotID: "applemusic")
     }
 
-    /// A removal Music never carried out ends with its save back, but only while it stands: an
-    /// account forgotten meanwhile gets nothing (#1270).
-    func testARemovalMusicNeverGotEndsOnlyWhileItStands() {
-        let track = MusicTrack(
-            id: "1790000001", name: "STORM I", artists: ["Artist"], albumArtworkURL: nil,
-            durationMilliseconds: 1000, isExplicit: false, isPlayable: true, linkedFromID: nil,
-            uri: "applemusic:song:1790000001")
-        let pending = AppleMusicPendingLibraryEdits()
-        pending.recordRemovedSong(["1790000001"], awaitingMusic: true)
-
-        XCTAssertTrue(pending.endRemovalMusicNeverGot(["1790000001"], restoring: track, requestedAt: nil))
-        XCTAssertEqual(pending.applied(toLibrarySongs: [], isComplete: true).map(\.id), ["1790000001"])
-
-        let other = AppleMusicPendingLibraryEdits()
-        other.recordRemovedSong(["1790000001"], awaitingMusic: true)
-        other.forgetAccount()
-        XCTAssertFalse(other.endRemovalMusicNeverGot(["1790000001"], restoring: track, requestedAt: nil))
-        XCTAssertEqual(other.applied(toLibrarySongs: [], isComplete: true).map(\.id), [])
-    }
-
     func testCreatedPlaylistStaysUntilTheLibraryShowsOneWithItsName() {
         let pending = AppleMusicPendingLibraryEdits()
         pending.recordCreatedPlaylist(summary("p.new", "Spotiglass test"))
@@ -946,20 +906,19 @@ final class AppleMusicPendingLibraryEditsTests: XCTestCase {
             "the deletion ended once the library no longer listed the playlist")
     }
 
-    func testLikedSongsShowSavesOnTopAndHideRemovals() {
+    func testLikedSongsShowLikesOnTopAndHideUnlikes() {
         let pending = AppleMusicPendingLibraryEdits()
         let liked = AppleMusicLibraryEditorTests.track(id: "699902614", name: "Computer Love")
-        pending.recordSavedSong(
-            liked, reference: AppleMusicSongReference(itemID: "699902614", catalogID: "699902614", isInLibrary: false))
-        pending.recordRemovedSong(["i.gone"])
-        let library = [
+        pending.recordLovedSong(liked, keys: ["699902614"])
+        pending.recordUnlovedSong(["i.gone"])
+        let favourites = [
             (track: AppleMusicLibraryEditorTests.track(id: "i.kept", name: "Kept"), keys: Set(["i.kept", "1"])),
             (track: AppleMusicLibraryEditorTests.track(id: "i.gone", name: "Gone"), keys: Set(["i.gone", "2"])),
         ]
 
-        XCTAssertEqual(pending.applied(toLibrarySongs: library, isComplete: true).map(\.id), ["699902614", "i.kept"])
+        XCTAssertEqual(pending.applied(toFavourites: favourites).map(\.id), ["699902614", "i.kept"])
 
-        // The library has caught up: the like shows under its library ID, the removal is gone.
+        // Favourite Songs has caught up: the like shows under its library ID, the unlike is gone.
         let caughtUp = [
             (
                 track: AppleMusicLibraryEditorTests.track(id: "i.new", name: "Computer Love"),
@@ -967,15 +926,10 @@ final class AppleMusicPendingLibraryEditsTests: XCTestCase {
             ),
             (track: AppleMusicLibraryEditorTests.track(id: "i.kept", name: "Kept"), keys: Set(["i.kept", "1"])),
         ]
-        XCTAssertEqual(pending.applied(toLibrarySongs: caughtUp, isComplete: true).map(\.id), ["i.new", "i.kept"])
-        XCTAssertFalse(pending.hasPendingSongs)
-    }
-
-    func testAPartialReadDoesNotEndARemoval() {
-        let pending = AppleMusicPendingLibraryEdits()
-        pending.recordRemovedSong(["i.gone"])
-        _ = pending.applied(toLibrarySongs: [], isComplete: false)
-        XCTAssertTrue(pending.isRemoved(["i.gone"]), "a capped read that doesn't show the song proves nothing")
+        XCTAssertEqual(pending.applied(toFavourites: caughtUp).map(\.id), ["i.new", "i.kept"])
+        XCTAssertEqual(pending.isLoved(["i.gone"]), false, "the read no longer lists it")
+        XCTAssertEqual(pending.isLoved(["699902614"]), true)
+        XCTAssertNil(AppleMusicPendingLibraryEdits().isLoved(["1"]), "unknown before the first read")
     }
 
     func testPlaylistRemovalKeepsTheOtherOccurrences() {
@@ -1534,47 +1488,6 @@ final class MusicAppScriptsTests: XCTestCase {
         XCTAssertLessThan(lastLookup.lowerBound, firstDelete.lowerBound)
     }
 
-    /// One song Music doesn't have stops none of the others (#1270): it is listed, not an error.
-    func testRemovingSongsOneByOneListsTheOnesMusicLeft() throws {
-        let script = MusicAppScripts.removeFromLibrary(present: [
-            .persistentID("367911FB05FE6876"),
-            .metadata(name: "STORM I", artist: "Artist", album: "STORM - Single", addedSince: Date()),
-        ])
-
-        XCTAssertFalse(script.contains("number 9001"), "a missing song is no error")
-        XCTAssertFalse(script.contains("number 9004"), "nor is a doubled one")
-        XCTAssertTrue(script.contains("set end of notFound to 2"))
-        XCTAssertTrue(script.contains("set end of doubled to 2"))
-        XCTAssertTrue(script.hasSuffix("return outcome"))
-        let lastLookup = try XCTUnwrap(script.range(of: "set end of targets", options: .backwards))
-        let firstDelete = try XCTUnwrap(script.range(of: "delete target"))
-        XCTAssertLessThan(lastLookup.lowerBound, firstDelete.lowerBound)
-    }
-
-    func testTheOutcomeOfARemovalComesBackZeroBased() {
-        XCTAssertEqual(MusicAppScripts.libraryRemoval("|"), MusicAppLibraryRemoval())
-        XCTAssertEqual(
-            MusicAppScripts.libraryRemoval("1,3|2"), MusicAppLibraryRemoval(missing: [0, 2], ambiguous: [1]))
-        XCTAssertEqual(MusicAppScripts.libraryRemoval("4|"), MusicAppLibraryRemoval(missing: [3]))
-    }
-
-    /// The script's answer is the songs it left; a late delete finishes only the ones it found.
-    func testRemovalOneByOneReadsWhatMusicLeftAndFinishesOnlyTheFoundOnesWhenLate() async throws {
-        let tracks: [MusicAppTrackMatch] = [.persistentID("A"), .persistentID("B"), .persistentID("C")]
-        let answered = try await MusicAppLibraryScripting(runner: StubScriptRunner(result: "2|")).removeFromLibrary(
-            present: tracks)
-        XCTAssertEqual(answered, MusicAppLibraryRemoval(missing: [1]))
-
-        let runner = LateChangeRunner()
-        runner.lateProgress = "|3"
-        let late = try await MusicAppLibraryScripting(runner: runner).removeFromLibrary(present: tracks)
-        XCTAssertEqual(late, MusicAppLibraryRemoval(ambiguous: [2]))
-        let finish = try XCTUnwrap(runner.settled.last)
-        XCTAssertTrue(finish.contains(#"persistent ID is "A""#))
-        XCTAssertTrue(finish.contains(#"persistent ID is "B""#))
-        XCTAssertFalse(finish.contains(#"persistent ID is "C""#))
-    }
-
     func testPlaylistRemovalsRunFromTheLastPositionToTheFirst() throws {
         let script = MusicAppScripts.removeFromPlaylist(
             .persistentID("FE82FB07F4D3B511"),
@@ -1771,6 +1684,63 @@ final class AppleMusicCloudRequestsTests: XCTestCase {
         XCTAssertNil(clear.httpBody)
     }
 
+    func testRatingsReadNamesLibraryOrCatalogSongs() {
+        let library = AppleMusicCloudRequests.ratings(songIDs: ["i.1", "i.2"], isLibraryID: true)
+        XCTAssertEqual(library.httpMethod, "GET")
+        XCTAssertEqual(
+            library.url?.absoluteString, "https://api.music.apple.com/v1/me/ratings/library-songs?ids=i.1,i.2")
+        let catalog = AppleMusicCloudRequests.ratings(songIDs: ["699902614"], isLibraryID: false)
+        XCTAssertEqual(catalog.url?.absoluteString, "https://api.music.apple.com/v1/me/ratings/songs?ids=699902614")
+    }
+
+    /// The answers a real ratings read gave (#1268): only rated songs come back, and a batch with
+    /// none rated answers 404. Asked in batches of ``AppleMusicCloudRequests/maxRatingIDs``.
+    func testLovedSongIDsAreReadInBatchesAndA404MeansNoneRated() async throws {
+        let paths = PathRecorder()
+        let library = MusicDataRequestCloudLibrary { request in
+            let url = request.url?.absoluteString ?? ""
+            paths.append(url)
+            if url.contains("/songs?") { throw AppleMusicLibraryEditError.notFound }
+            if url.contains("i.0,") {
+                return Data(
+                    #"{"data":[{"id":"i.0","type":"ratings","attributes":{"value":1}},{"id":"i.1","type":"ratings","attributes":{"value":-1}}]}"#
+                        .utf8)
+            }
+            return Data(#"{"data":[{"id":"i.25","type":"ratings","attributes":{"value":1}}]}"#.utf8)
+        }
+        let ids = (0..<26).map { "i.\($0)" }
+
+        let loved = try await library.lovedSongIDs(libraryIDs: ids, catalogIDs: ["699902614"])
+
+        XCTAssertEqual(loved, ["i.0", "i.25"], "a dislike isn't a like")
+        XCTAssertEqual(paths.values.count, 3)
+        XCTAssertTrue(
+            paths.values[0].hasSuffix("ids=" + ids.prefix(AppleMusicCloudRequests.maxRatingIDs).joined(separator: ",")))
+        XCTAssertTrue(paths.values[1].hasSuffix("library-songs?ids=i.25"))
+        XCTAssertTrue(paths.values[2].hasSuffix("/v1/me/ratings/songs?ids=699902614"))
+        let none = try await library.lovedSongIDs(libraryIDs: [], catalogIDs: [])
+        XCTAssertEqual(none, [])
+        XCTAssertEqual(paths.values.count, 3, "nothing asked about no songs")
+    }
+
+    /// The real library's playlists, trimmed: Favourite Songs (no description) comes before Apple's
+    /// mix (with one), and the editable ones are left out.
+    func testReadOnlyPlaylistsPutTheOnesWithoutADescriptionFirst() async throws {
+        let library = MusicDataRequestCloudLibrary { request in
+            if request.url?.query?.contains("offset=100") == true {
+                return Data(
+                    #"{"data":[{"id":"p.xYUMXrPzza","attributes":{"name":"Lieblingstitel","canEdit":false}}]}"#.utf8)
+            }
+            return Data(
+                #"{"next":"/v1/me/library/playlists?offset=100","data":[{"id":"p.YJXV7dEIe7gZkkd","attributes":{"name":"My music mix","canEdit":false,"description":{"standard":"Songs you love"}}},{"id":"p.YJXV4Rbie7gZkkd","attributes":{"name":"Italian","canEdit":true,"description":{"standard":""}}}]}"#
+                    .utf8)
+        }
+
+        let ids = try await library.readOnlyPlaylistIDs()
+
+        XCTAssertEqual(ids, ["p.xYUMXrPzza", "p.YJXV7dEIe7gZkkd"])
+    }
+
     /// The 201 body a real create returned, trimmed.
     func testCreatedPlaylistIDComesFromTheResponse() async throws {
         let library = MusicDataRequestCloudLibrary { _ in
@@ -1842,7 +1812,7 @@ final class AppleMusicBrowsingProviderLibraryEditTests: XCTestCase {
                 "remove non-song",
                 { try await provider.removeTracksFromPlaylist(playlistID: "p.1", items: [], snapshotID: nil) }
             ),
-            ("unlike unknown", { try await provider.removeSavedTracks(ids: ["1"]) }),
+            ("unlike unnameable", { try await provider.removeSavedTracks(ids: ["-1"]) }),
         ]
         for (name, edit) in edits {
             do {
@@ -1915,26 +1885,8 @@ final class MockLibraryLookup: AppleMusicLibraryLookup, @unchecked Sendable {
     }
 
     var catalogAlbumTracksByID: [String: [MusicTrack]] = [:]
-    /// Thrown by the album songs read while set.
-    var catalogAlbumTracksError: Error?
-    /// Albums the catalog has whose songs alone can't be read, while set.
-    var catalogAlbumTracksUnreadable: Set<String> = []
-    /// Awaited by the album songs read before it answers, while set.
-    var catalogAlbumTracksGate: (@Sendable () async -> Void)?
-    private let catalogAlbumTracksLock = NSLock()
-    private var recordedCatalogAlbumTracksCalls: [[String]] = []
-    /// The album IDs of each album songs read, in the order they came in.
-    var catalogAlbumTracksCalls: [[String]] {
-        catalogAlbumTracksLock.withLock { recordedCatalogAlbumTracksCalls }
-    }
     func catalogAlbumTracks(albumIDs: [String]) async throws -> [CatalogAlbumTracks] {
-        catalogAlbumTracksLock.withLock { recordedCatalogAlbumTracksCalls.append(albumIDs) }
-        await catalogAlbumTracksGate?()
-        if let catalogAlbumTracksError { throw catalogAlbumTracksError }
-        return albumIDs.compactMap { id in
-            if catalogAlbumTracksUnreadable.contains(id) { return CatalogAlbumTracks(albumID: id, tracks: nil) }
-            return catalogAlbumTracksByID[id].map { CatalogAlbumTracks(albumID: id, tracks: $0) }
-        }
+        albumIDs.compactMap { id in catalogAlbumTracksByID[id].map { CatalogAlbumTracks(albumID: id, tracks: $0) } }
     }
 
     func albums(ids: [String]) async throws -> [AppleMusicAlbumReference] {
@@ -1951,6 +1903,15 @@ final class MockLibraryLookup: AppleMusicLibraryLookup, @unchecked Sendable {
     var libraryIdentitiesByPersistentID: [String: AppleMusicSongIdentity] = [:]
     /// Songs looked up one at a time by their library entry.
     var libraryIdentityLookups = 0
+    /// An album that holds these songs, for taking them out of the library the one way left:
+    /// removing their album (an unlike leaves the library alone, #1268).
+    func albumHolding(_ songIDs: [String]) -> String {
+        let id = "album of \(songIDs.joined(separator: ","))"
+        albumsByID[id] = AppleMusicAlbumReference(
+            itemID: id, catalogID: nil, isInLibrary: true, librarySongs: songIDs.compactMap { songsByID[$0] })
+        return id
+    }
+
     func libraryIdentity(of reference: AppleMusicSongReference) async throws -> AppleMusicSongIdentity? {
         libraryIdentityLookups += 1
         return reference.musicKitPersistentID.flatMap { libraryIdentitiesByPersistentID[$0] }
@@ -1993,10 +1954,41 @@ final class MockCloudLibrary: AppleMusicCloudLibrary, @unchecked Sendable {
         )
     }
 
+    /// Songs whose rating fails on its own, for an edit that goes song by song.
+    var ratingFailsFor: Set<String> = []
+
     func setRating(_ rating: AppleMusicRating?, songID: String, isLibraryID: Bool) async throws {
         if let ratingError { throw ratingError }
+        if ratingFailsFor.contains(songID) { throw URLError(.timedOut) }
         let value = rating.map { $0 == .love ? "love" : "dislike" } ?? "clear"
         calls.append("rate(\(value),\(songID),\(isLibraryID ? "library" : "catalog"))")
+        if rating == .love { lovedIDs.insert(songID) } else { lovedIDs.remove(songID) }
+    }
+
+    /// The songs the account loved, by catalog or cloud library ID; a rating changes it.
+    var lovedIDs: Set<String> = []
+    /// The playlists the account can't edit, in the order the API lists them.
+    var readOnlyIDs: [String] = []
+    /// Reads behind Liked Songs and song statuses, kept apart from the edits in `calls`.
+    var reads: [String] = []
+    var lovedSongIDsError: Error?
+
+    func readOnlyPlaylistIDs() async throws -> [String] {
+        reads.append("readOnlyPlaylistIDs")
+        return (favourites == nil ? [] : [Self.favouritesID]) + readOnlyIDs
+    }
+
+    /// A content source's songs served as Favourite Songs (`p.favourites`), every one loved: what
+    /// a mock source's library songs were to Liked Songs before #1268.
+    var favourites: (() async throws -> [Song])?
+    static let favouritesID = "p.favourites"
+    private var favouriteIDs: Set<String> = []
+
+    func lovedSongIDs(libraryIDs: [String], catalogIDs: [String]) async throws -> Set<String> {
+        reads.append(
+            "lovedSongIDs(library:\(libraryIDs.joined(separator: ",")) catalog:\(catalogIDs.joined(separator: ",")))")
+        if let lovedSongIDsError { throw lovedSongIDsError }
+        return Set(libraryIDs + catalogIDs).intersection(lovedIDs.union(favouriteIDs))
     }
 
     func editablePlaylists() async throws -> [AppleMusicCloudPlaylist] {
@@ -2021,7 +2013,21 @@ final class MockCloudLibrary: AppleMusicCloudLibrary, @unchecked Sendable {
     }
 
     var playlistSongs: [Song] = []
-    func playlistTracks(cloudPlaylistID: String) async throws -> [Song] { playlistSongs }
+    /// Songs by playlist; a playlist not in it has `playlistSongs`.
+    var songsByPlaylist: [String: [Song]] = [:]
+    func playlistTracks(cloudPlaylistID: String, maxPages: Int) async throws -> [Song] {
+        let isWhole = maxPages >= MusicDataRequestCloudLibrary.maxPlaylistTrackPages
+        reads.append(
+            isWhole ? "playlistTracks(\(cloudPlaylistID))" : "playlistTracks(\(cloudPlaylistID), pages:\(maxPages))")
+        let songs: [Song]
+        if cloudPlaylistID == Self.favouritesID, let favourites {
+            songs = try await favourites()
+            favouriteIDs = Set(songs.map(\.id.rawValue))
+        } else {
+            songs = songsByPlaylist[cloudPlaylistID] ?? playlistSongs
+        }
+        return Array(songs.prefix(maxPages * AppleMusicCloudRequests.playlistTracksPageSize))
+    }
 }
 
 final class MockMusicApp: MusicAppLibraryControlling, @unchecked Sendable {
@@ -2030,10 +2036,13 @@ final class MockMusicApp: MusicAppLibraryControlling, @unchecked Sendable {
     /// The matches of each `removeFromLibrary`, for checks on more than their description.
     var matches: [[MusicAppTrackMatch]] = []
     var error: Error?
+    /// Every time Music was asked to remove songs from the library, also when it failed (#1284).
+    var removeFromLibraryTries = 0
     /// Runs once at the start of the next `removeFromLibrary`, for what happens meanwhile.
     var whileRemoving: (([MusicAppTrackMatch]) async throws -> Void)?
 
     func removeFromLibrary(_ tracks: [MusicAppTrackMatch]) async throws {
+        removeFromLibraryTries += 1
         if let step = whileRemoving {
             whileRemoving = nil
             try await step(tracks)
@@ -2042,24 +2051,6 @@ final class MockMusicApp: MusicAppLibraryControlling, @unchecked Sendable {
         matches.append(tracks)
         calls.append("removeFromLibrary([\(tracks.map(Self.describe).joined(separator: ", "))])")
     }
-
-    /// Whether Music has a song, for `removeFromLibrary(present:)`; every song by default.
-    var hasSong: (MusicAppTrackMatch) -> Bool = { _ in true }
-    /// Called with each `removeFromLibrary(present:)`'s matches, after it is recorded.
-    var onRemovePresent: (([MusicAppTrackMatch]) -> Void)?
-
-    func removeFromLibrary(present tracks: [MusicAppTrackMatch]) async throws -> MusicAppLibraryRemoval {
-        if let error { throw error }
-        let left = MusicAppLibraryRemoval(missing: Set(tracks.indices.filter { !hasSong(tracks[$0]) }))
-        matches.append(tracks)
-        calls.append("removeFromLibrary([\(tracks.map(Self.describe).joined(separator: ", "))])")
-        onRemovePresent?(tracks)
-        await removePresentGate?()
-        return left
-    }
-
-    /// Awaited before `removeFromLibrary(present:)` returns: holds a removal on its way to Music.
-    var removePresentGate: (@Sendable () async -> Void)?
 
     func removeFromPlaylist(_ playlist: MusicAppPlaylistMatch, removals: [MusicAppPlaylistRemoval]) async throws {
         if let error { throw error }
@@ -2177,7 +2168,7 @@ final class AppleMusicProviderEditWiringTests: XCTestCase {
         try await provider.updatePlaylist(playlistID: "-1", name: "New")
         try await provider.deletePlaylist(playlistID: "-1")
 
-        XCTAssertEqual(songStatuses, [false, true])
+        XCTAssertEqual(songStatuses, [false, true], "the unlike and the like show at once")
         XCTAssertEqual(albumStatuses, [true, false])
         XCTAssertEqual(created.id, "p.new")
         XCTAssertEqual(created.ownerName, SpotiglassL10n.string("appleMusic.library.owner"))
@@ -2189,16 +2180,18 @@ final class AppleMusicProviderEditWiringTests: XCTestCase {
                 "createPlaylist(Spotiglass test)",
                 "addToPlaylist(p.new,[songs:11])",
             ])
-        XCTAssertEqual(musicApp.calls.count, 5)
+        XCTAssertEqual(musicApp.calls.count, 4, "the unlike deletes nothing (#1268)")
     }
 
     func testReadsShowEditsTheLibraryHasNotCaughtUpWith() async throws {
-        source.songs = [
+        cloud.readOnlyIDs = ["p.favourites"]
+        cloud.songsByPlaylist["p.favourites"] = [
             try AppleMusicFixtures.song(id: "i.kept", title: "Kept"),
             try AppleMusicFixtures.song(id: "i.gone", title: "Gone"),
         ]
+        cloud.lovedIDs = ["i.kept", "i.gone"]
         source.tracksByPlaylistID["-1"] = [.song(try AppleMusicFixtures.song(id: "-30", title: "In playlist"))]
-        pending.recordRemovedSong(["i.gone"])
+        pending.recordUnlovedSong(["i.gone"])
         pending.recordCreatedPlaylist(
             MusicPlaylistSummary(
                 id: "p.new", name: "Spotiglass test", ownerID: "apple-music-library", ownerName: "You",
@@ -2287,6 +2280,9 @@ extension MusicPlaylistTrackItem {
 
 final class EditTestContentSource: AppleMusicContentSource, @unchecked Sendable {
     var songs: [Song] = []
+    /// Never the real Apple Music API: a provider made without an editor of its own uses this.
+    let cloud = MockCloudLibrary()
+    var cloudLibrary: any AppleMusicCloudLibrary { cloud }
     var tracksByPlaylistID: [String: [Track]] = [:]
     var playlists: [Playlist] = []
 
@@ -2330,7 +2326,6 @@ final class EditTestContentSource: AppleMusicContentSource, @unchecked Sendable 
     func libraryPlaylist(id: String) async throws -> Playlist? { playlists.first { $0.id.rawValue == id } }
     func catalogPlaylist(id: String) async throws -> Playlist? { nil }
     func librarySongs(limit: Int, offset: Int) async throws -> [Song] { offset == 0 ? songs : [] }
-    func isInLibrary(_ song: Song) -> Bool { true }
     func recentlyPlayedSongs(limit: Int) async throws -> [Song] { [] }
     func recommendedPlaylists() async throws -> [Playlist] { [] }
     func album(id: String) async throws -> Album? { nil }
@@ -2548,7 +2543,6 @@ final class AppleMusicPlaylistEditFixTests: XCTestCase {
                 MusicAppScripts.addToPlaylist(playlist, tracks: [track, saved, entry]),
                 MusicAppScripts.createPlaylist(name: "Spotiglass test", tracks: [track, saved]),
                 MusicAppScripts.removeFromLibrary([track, saved]),
-                MusicAppScripts.removeFromLibrary(present: [track, saved]),
                 MusicAppScripts.removeFromPlaylist(
                     playlist, removals: [MusicAppPlaylistRemoval(track: saved, positions: [0, 2])]),
                 MusicAppScripts.renamePlaylist(.name("Spotiglass test"), to: "Renamed"),
@@ -2715,7 +2709,7 @@ final class AppleMusicPlaylistEditFixTests: XCTestCase {
         let before = await provider.playlistTrackCounts(playlistIDs: [playlistID])
         XCTAssertEqual(before, [playlistID: 2])
 
-        try await provider.removeSavedTracks(ids: [rowID])
+        try await provider.removeSavedAlbums(ids: [lookup.albumHolding([rowID])])
 
         let listed = try await provider.currentUserPlaylists(limit: 50)
         XCTAssertNil(listed.first?.trackCount, "the count with the removed song stays out of the listing")
@@ -2739,13 +2733,11 @@ final class AppleMusicPlaylistEditFixTests: XCTestCase {
         _ = try await provider.currentUserPlaylists(limit: 50)
         _ = await provider.playlistTrackCounts(playlistIDs: [playlistID])
 
-        try await provider.removeSavedTracks(ids: [rowID])
+        try await provider.removeSavedAlbums(ids: [lookup.albumHolding([rowID])])
         let whileListed = await provider.playlistTrackCounts(playlistIDs: [playlistID])
         XCTAssertEqual(whileListed, [playlistID: 1])
-        // The library catches up: a complete library read no longer lists the song.
+        // The library catches up: the playlist no longer lists the song.
         source.tracksByPlaylistID[playlistID] = [kept]
-        _ = pending.applied(toLibrarySongs: [], isComplete: true)
-        XCTAssertFalse(pending.hasRemovedSongs)
 
         let listed = try await provider.currentUserPlaylists(limit: 50)
         XCTAssertNotEqual(listed.first?.trackCount, 2, "the count from before the removal is gone")
@@ -2802,7 +2794,7 @@ final class AppleMusicPlaylistEditFixTests: XCTestCase {
             .song(try AppleMusicFixtures.song(id: "i.1", title: "One", artist: "Someone")),
         ]
         let provider = AppleMusicBrowsingProvider(source: source, editor: editor)
-        try await provider.removeSavedTracks(ids: [rowID])
+        try await provider.removeSavedAlbums(ids: [lookup.albumHolding([rowID])])
         XCTAssertTrue(pending.hasRemovedSongs)
         _ = try await provider.currentUserPlaylists(limit: 50)
         let counted = await provider.playlistTrackCounts(playlistIDs: [playlistID])
@@ -2988,13 +2980,14 @@ final class AppleMusicPlaylistEditFixTests: XCTestCase {
 
     // Item 4
 
-    func testALibrarySongReadsAsLikedBeforeAnyLookup() {
-        XCTAssertEqual(editor.knownSongStatus(id: "i.aJGomv4H36dmrrA"), true)
+    /// A library song isn't liked for being in the library (#1268): before Favourite Songs was
+    /// read, only a lookup can tell.
+    func testALibrarySongNeedsALookupBeforeFavouriteSongsWasRead() {
+        XCTAssertNil(editor.knownSongStatus(id: "i.aJGomv4H36dmrrA"))
         XCTAssertNil(editor.knownSongStatus(id: "699902614"), "a catalog song needs the lookup")
-        // A persistent ID no read remembers can be a song that is only in a playlist (#401).
         XCTAssertNil(editor.knownSongStatus(id: rowID), "a forgotten playlist row needs the lookup")
-        pending.recordRemovedSong([rowID])
-        XCTAssertEqual(editor.knownSongStatus(id: rowID), false, "removed moments ago")
+        pending.recordUnlovedSong([rowID])
+        XCTAssertEqual(editor.knownSongStatus(id: rowID), false, "unliked moments ago")
     }
 
     // Item 5
@@ -3106,10 +3099,10 @@ final class AppleMusicLateMusicChangeTests: XCTestCase {
         )
     }
 
-    func testAnUnlikeWhoseDeleteAnswersLateIsFinishedAndShown() async throws {
+    func testAnAlbumRemovalWhoseDeleteAnswersLateIsFinishedAndShown() async throws {
         runner.lateProgress = ""
 
-        try await editor.removeSongs(ids: [rowID, secondRowID])
+        try await editor.removeAlbums(ids: [lookup.albumHolding([rowID, secondRowID])])
 
         let settle = try XCTUnwrap(runner.settled.first)
         XCTAssertTrue(settle.contains("persistent ID is \"\(rowPersistentID)\""))
@@ -3117,7 +3110,7 @@ final class AppleMusicLateMusicChangeTests: XCTestCase {
         // Gone already means the late delete took it; nothing errors on it.
         XCTAssertTrue(settle.contains("if (count of found) is 1 then delete (item 1 of found)"))
         XCTAssertFalse(settle.contains("number \(MusicAppScripts.notFoundError)"))
-        XCTAssertTrue(pending.isRemoved([rowID]), "Liked Songs shows the removal")
+        XCTAssertTrue(pending.isRemoved([rowID]), "playlists show the removal")
     }
 
     func testAnAddThatAnswersLateIsTakenBackOnceMusicIsDone() async throws {
@@ -3227,16 +3220,16 @@ final class AppleMusicLateMusicChangeTests: XCTestCase {
         runner.settleError = AppleMusicLibraryEditError.musicUnavailable
 
         await assertThrowsEditError(.musicStillBusy) {
-            try await self.editor.removeSongs(ids: [self.rowID])
+            try await self.editor.removeAlbums(ids: [self.lookup.albumHolding([self.rowID])])
         }
         runner.settleError = AppleMusicLibraryEditError.notInMusicYet
         await assertThrowsEditError(.musicStillBusy) {
-            try await self.editor.removeSongs(ids: [self.rowID])
+            try await self.editor.removeAlbums(ids: [self.lookup.albumHolding([self.rowID])])
         }
         runner.settleError = AppleMusicLibraryEditError.ambiguousSong
         // Two songs that match alike is a state worth naming as it is.
         await assertThrowsEditError(.ambiguousSong) {
-            try await self.editor.removeSongs(ids: [self.rowID])
+            try await self.editor.removeAlbums(ids: [self.lookup.albumHolding([self.rowID])])
         }
     }
 
@@ -3245,7 +3238,7 @@ final class AppleMusicLateMusicChangeTests: XCTestCase {
         runner.settleError = AppleMusicLibraryEditError.musicStillBusy
 
         await assertThrowsEditError(.musicStillBusy) {
-            try await self.editor.removeSongs(ids: [self.rowID])
+            try await self.editor.removeAlbums(ids: [self.lookup.albumHolding([self.rowID])])
         }
         XCTAssertFalse(pending.isRemoved([rowID]), "nothing is shown as done while it is unknown")
         XCTAssertEqual(AppleMusicLibraryEditError.musicStillBusy.errorDescription?.isEmpty, false)
@@ -3389,6 +3382,8 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
     private var pending: AppleMusicPendingLibraryEdits!
     private var registry: AppleMusicSongReferenceRegistry!
     private var editor: AppleMusicLibraryEditor!
+    private final class Clock: @unchecked Sendable { var now = Date() }
+    private let clock = Clock()
 
     private let rowID = "-1192152853020385209"
     private let rowPersistentID = "EF749F4BE5C06047"
@@ -3399,7 +3394,9 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         lookup = MockLibraryLookup()
         cloud = MockCloudLibrary()
         musicApp = MockMusicApp()
-        pending = AppleMusicPendingLibraryEdits()
+        // In step with the editor's own `Date()`: XCTest makes every test's instance up front.
+        clock.now = Date()
+        pending = AppleMusicPendingLibraryEdits(now: { [clock] in clock.now })
         registry = AppleMusicSongReferenceRegistry(addedDate: { _ in nil })
         editor = AppleMusicLibraryEditor(
             lookup: RegistryBackedLookup(registry: registry, base: lookup),
@@ -3425,13 +3422,14 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
     func testAPlaylistRowWithoutAnAddedDateIsNotLiked() async throws {
         registry.remember([.song(try row())], playlistID: playlistID)
 
-        XCTAssertEqual(editor.knownSongStatus(id: rowID), false, "the menu offers Add to Liked Songs at once")
         let statuses = try await editor.songStatuses(ids: [rowID])
         XCTAssertEqual(statuses, [false])
+        XCTAssertEqual(cloud.reads, ["lovedSongIDs(library: catalog:1441154439)"], "asked by its catalog ID")
     }
 
-    func testAPlaylistRowThatIsInTheLibraryIsLiked() async throws {
-        // "Poker Face" in 18P1 is in the library: MusicKit gives it the date it was added.
+    /// In the library isn't liked (#1268): "Poker Face" in 18P1 is in the library, and liked only
+    /// while it carries the love.
+    func testAPlaylistRowIsLikedOnlyWhenLoved() async throws {
         let added = AppleMusicSongReferenceRegistry(addedDate: { _ in Date(timeIntervalSince1970: 1_742_253_902) })
         editor = AppleMusicLibraryEditor(
             lookup: RegistryBackedLookup(registry: added, base: lookup),
@@ -3439,9 +3437,11 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         )
         added.remember([.song(try row())], playlistID: playlistID)
 
-        XCTAssertEqual(editor.knownSongStatus(id: rowID), true)
-        let statuses = try await editor.songStatuses(ids: [rowID])
-        XCTAssertEqual(statuses, [true])
+        let notLoved = try await editor.songStatuses(ids: [rowID])
+        XCTAssertEqual(notLoved, [false])
+        cloud.lovedIDs = ["1441154439"]
+        let loved = try await editor.songStatuses(ids: [rowID])
+        XCTAssertEqual(loved, [true])
     }
 
     func testLikingAPlaylistOnlySongSavesItByItsCatalogID() async throws {
@@ -3460,18 +3460,41 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         XCTAssertEqual(statuses, [true])
     }
 
-    func testUnlikingItAgainRemovesItFromTheLibraryThroughMusic() async throws {
+    func testUnlikingItAgainOnlyClearsTheLove() async throws {
         registry.remember([.song(try row())], playlistID: playlistID)
         try await editor.saveSongs(ids: [rowID])
 
         try await editor.removeSongs(ids: [rowID])
 
-        XCTAssertEqual(musicApp.calls, ["removeFromLibrary([persistentID(\"\(rowPersistentID)\")])"])
+        XCTAssertEqual(musicApp.calls, [], "it stays in the library and in 18P1")
         XCTAssertEqual(cloud.calls.last, "rate(clear,1441154439,catalog)", "the like's love comes off again")
-        XCTAssertTrue(pending.isRemoved(["1441154439"]), "Liked Songs and search know it under its catalog ID")
+        XCTAssertEqual(pending.isLoved(["1441154439"]), false, "Liked Songs and search know it under its catalog ID")
         XCTAssertEqual(editor.knownSongStatus(id: rowID), false)
         let statuses = try await editor.songStatuses(ids: [rowID])
         XCTAssertEqual(statuses, [false])
+    }
+
+    /// A song I favourited in the Music app, listed in 18P1 under its persistent ID only. A real
+    /// read of Favourite Songs lists it by its cloud library and catalog IDs, never that one, so
+    /// the read alone must not mark the row as not liked: its other IDs are looked up, and the
+    /// row knows them afterwards.
+    func testAFavouriteListedInAPlaylistOnlyByItsMusicIDShowsLiked() async throws {
+        registry.remember([.song(try row())], playlistID: playlistID)
+        _ = pending.applied(
+            toFavourites: [
+                (
+                    track: AppleMusicLibraryEditorTests.track(id: "i.aJGod6dt36dmrrA", name: "Don't Stop The Music"),
+                    keys: Set(["i.aJGod6dt36dmrrA", "1441154439"])
+                )
+            ]
+        )
+
+        XCTAssertNil(editor.knownSongStatus(id: rowID), "the read can't tell by the Music ID alone")
+        let statuses = try await editor.songStatuses(ids: [rowID])
+
+        XCTAssertEqual(statuses, [true])
+        XCTAssertEqual(cloud.reads, [], "Favourite Songs answers once the catalog ID is known")
+        XCTAssertEqual(editor.knownSongStatus(id: rowID), true, "the row remembers its other IDs")
     }
 
     /// The pending like ends as soon as Liked Songs shows the song, long before 18P1 is read
@@ -3481,17 +3504,15 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         try await editor.saveSongs(ids: [rowID])
 
         _ = pending.applied(
-            toLibrarySongs: [
+            toFavourites: [
                 (
                     track: AppleMusicLibraryEditorTests.track(id: "i.aJGod6dt36dmrrA", name: "Don't Stop The Music"),
-                    keys: Set(["i.aJGod6dt36dmrrA", "1441154439", rowID])
+                    keys: Set(["i.aJGod6dt36dmrrA", "1441154439"])
                 )
-            ],
-            isComplete: true
+            ]
         )
 
-        XCTAssertFalse(pending.isSaved([rowID]), "the library shows the like")
-        XCTAssertEqual(editor.knownSongStatus(id: rowID), true)
+        XCTAssertEqual(editor.knownSongStatus(id: rowID), true, "Favourite Songs shows the like")
     }
 
     /// Liked from search, the song comes by its catalog ID; its 18P1 row, remembered under the
@@ -3506,19 +3527,24 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
 
         try await editor.saveSongs(ids: ["1441154439"])
         _ = pending.applied(
-            toLibrarySongs: [
+            toFavourites: [
                 (
                     track: AppleMusicLibraryEditorTests.track(id: "i.aJGod6dt36dmrrA", name: "Don't Stop The Music"),
-                    keys: Set(["i.aJGod6dt36dmrrA", "1441154439", rowID])
+                    keys: Set(["i.aJGod6dt36dmrrA", "1441154439"])
                 )
-            ],
-            isComplete: true
+            ]
         )
 
         XCTAssertEqual(editor.knownSongStatus(id: rowID), true)
     }
 
     // MARK: #1269: removing an album Music on this Mac doesn't have yet
+
+    /// Music is asked again for a waiting album's songs only once the wait after the last try is
+    /// over (#1284).
+    private func waitForTheNextTry() {
+        clock.now += AppleMusicPendingLibraryEdits.albumRemovalFirstRetryDelay
+    }
 
     /// STORM - Single on 2026-12-19: added, removed a second later. The library on this Mac didn't
     /// list the album (its lookup found nothing), so the removal failed with "doesn't have this
@@ -3548,14 +3574,14 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
             ])
         let statuses = try await editor.albumStatuses(ids: ["1830"])
         XCTAssertEqual(statuses, [false])
-        XCTAssertEqual(pending.applied(toLibrarySongs: [], isComplete: true).map(\.id), [], "Liked Songs follow")
+        XCTAssertTrue(pending.isRemoved(["31"]) && pending.isRemoved(["32"]), "the library's lists follow")
         XCTAssertFalse(editor.albumRemovalIsWaitingForMusic(id: "1830"))
     }
 
     /// Grand Theft Auto VI: The Album on 2026-12-19: added through Wax, and three minutes later
     /// Music on this Mac still didn't have it, so three removals in a row failed. When Music
-    /// can't find the songs yet, the removal is taken now: the button, the song marks and Liked
-    /// Songs follow at once, and Music removes the songs once it has them.
+    /// can't find the songs yet, the removal is taken now: the button and the library's lists
+    /// follow at once, and Music removes the songs once it has them.
     func testAnAlbumMusicDoesNotHaveYetIsRemovedOnceMusicHasIt() async throws {
         lookup.catalogAlbumTracksByID["6812476961"] = [
             AppleMusicLibraryEditorTests.track(
@@ -3578,11 +3604,10 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
             AppleMusicLibraryEditorTests.track(id: "41", name: "Flower In A Hurricane"),
             AppleMusicLibraryEditorTests.track(id: "42", name: "RHYNO"),
         ]
-        XCTAssertEqual(
-            pending.applied(toLibrarySongs: listed.map { ($0, [$0.id]) }, isComplete: true).map(\.id), [],
-            "Liked Songs leave them out")
+        XCTAssertTrue(listed.allSatisfy { pending.isRemoved([$0.id]) }, "the library's lists leave them out")
 
         musicApp.error = nil
+        waitForTheNextTry()
         await editor.finishAlbumRemovals()
 
         XCTAssertEqual(musicApp.matches.map(\.count), [2], "Music is asked once, for both songs")
@@ -3605,6 +3630,7 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
 
         XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "-24"))
         musicApp.error = nil
+        waitForTheNextTry()
         await editor.finishAlbumRemovals()
         XCTAssertEqual(musicApp.calls, ["removeFromLibrary([persistentID(\"000000000000000A\")])"])
     }
@@ -3618,6 +3644,7 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         musicApp.error = nil
         musicApp.isRunning = false
 
+        waitForTheNextTry()
         await editor.finishAlbumRemovals()
 
         XCTAssertEqual(musicApp.calls, [])
@@ -3657,6 +3684,7 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
             try await editor.saveAlbums(ids: [addedBack])
         }
 
+        waitForTheNextTry()
         await editor.finishAlbumRemovals()
 
         XCTAssertEqual(musicApp.matches.map(\.count), [1], "only the album still removed goes to Music")
@@ -3684,6 +3712,7 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
             XCTAssertEqual(cloud.calls, [], "the save waits for Music")
         }
 
+        waitForTheNextTry()
         await editor.finishAlbumRemovals()
         try await XCTUnwrap(save).value
 
@@ -3694,8 +3723,8 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         XCTAssertEqual(statuses, [true])
     }
 
-    /// GTA again: a complete Liked Songs read before the album reaches this Mac doesn't list its
-    /// songs. That must not end the removal: once the library lists them, Liked Songs and the
+    /// GTA again: a Liked Songs read before the album reaches this Mac doesn't list its songs.
+    /// That must not end the removal: once the library lists them, the library's lists and the
     /// song marks still leave them out until Music has removed them.
     func testAWaitingRemovalOutlastsACompleteReadThatDoesntListTheSongsYet() async throws {
         lookup.catalogAlbumTracksByID["6812476961"] = [
@@ -3706,13 +3735,84 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         musicApp.error = AppleMusicLibraryEditError.notInMusicYet
         try await editor.removeAlbums(ids: ["6812476961"])
 
-        XCTAssertEqual(pending.applied(toLibrarySongs: [], isComplete: true).map(\.id), [])
+        XCTAssertEqual(pending.applied(toFavourites: []).map(\.id), [])
 
-        XCTAssertTrue(pending.hasPendingSongs, "Liked Songs keep laying the removal over the library")
-        let listed = AppleMusicLibraryEditorTests.track(id: "41", name: "Flower In A Hurricane", artist: "Justice")
-        XCTAssertEqual(pending.applied(toLibrarySongs: [(listed, Set(["41"]))], isComplete: true).map(\.id), [])
+        XCTAssertTrue(pending.hasPendingSongs, "reads keep laying the removal over the library")
+        XCTAssertTrue(pending.isRemoved(["41"]))
         let songStatuses = try await editor.songStatuses(ids: ["41"])
         XCTAssertEqual(songStatuses, [false])
+    }
+
+    /// GTA once more, in a long session: the album waits for Music, then more than 500 other songs
+    /// and albums are removed. The waiting album's songs are the oldest removals, and dropping the
+    /// oldest over the limit must not bring them back into the library's lists and song marks, or
+    /// the album back as added (#1282).
+    func testAWaitingRemovalOutlastsMoreThanTheLimitOfOtherRemovals() async throws {
+        final class Clock: @unchecked Sendable { var now = Date() }
+        let clock = Clock()
+        pending = AppleMusicPendingLibraryEdits(now: { clock.now })
+        editor = AppleMusicLibraryEditor(
+            lookup: lookup, cloud: cloud, musicApp: musicApp, pending: pending,
+            songReferences: AppleMusicSongReferenceRegistry())
+        lookup.catalogAlbumTracksByID["6812476961"] = [
+            AppleMusicLibraryEditorTests.track(
+                id: "41", name: "Flower In A Hurricane", artist: "Justice", album: "Grand Theft Auto VI: The Album"),
+            AppleMusicLibraryEditorTests.track(
+                id: "42", name: "RHYNO", artist: "Travis Scott", album: "Grand Theft Auto VI: The Album"),
+        ]
+        try await editor.saveAlbums(ids: ["6812476961"])
+        musicApp.error = AppleMusicLibraryEditError.notInMusicYet
+        try await editor.removeAlbums(ids: ["6812476961"])
+        XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "6812476961"))
+
+        for index in 0...AppleMusicPendingLibraryEdits.maxEntries {
+            clock.now += 1
+            pending.recordRemovedSong(["other-song-\(index)"])
+            pending.recordRemovedAlbum("other-album-\(index)")
+        }
+
+        XCTAssertFalse(pending.isRemoved(["other-song-0"]), "the oldest other removal makes room")
+        XCTAssertTrue(pending.isRemoved(["41"]) && pending.isRemoved(["42"]), "the library's lists leave them out")
+        let songStatuses = try await editor.songStatuses(ids: ["41", "42"])
+        XCTAssertEqual(songStatuses, [false, false], "the song marks stay off")
+        let listed = [
+            AppleMusicLibraryEditorTests.track(id: "41", name: "Flower In A Hurricane"),
+            AppleMusicLibraryEditorTests.track(id: "7", name: "Kept"),
+        ]
+        XCTAssertEqual(
+            pending.applied(toPlaylistTracks: listed.map { ($0, [$0.id]) }, playlistID: "p.mix").map(\.id), ["7"],
+            "a playlist leaves the album's song out")
+        XCTAssertTrue(pending.isRemovedAlbum("6812476961"), "the album still shows removed")
+        XCTAssertFalse(pending.isRemovedAlbum("other-album-0"))
+        XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "6812476961"))
+    }
+
+    /// Waiting removals that already hold more songs than the limit don't take the room of newer
+    /// ones: another album that waits for Music, and a song removed after it, still show removed
+    /// (#1282).
+    func testWaitingRemovalsOverTheLimitLeaveRoomForNewerRemovals() async throws {
+        lookup.catalogAlbumTracksByID["big-album"] = (0...AppleMusicPendingLibraryEdits.maxEntries).map {
+            AppleMusicLibraryEditorTests.track(id: "big-\($0)", name: "Track \($0)", album: "Big Album")
+        }
+        lookup.catalogAlbumTracksByID["6812476961"] = [
+            AppleMusicLibraryEditorTests.track(
+                id: "41", name: "Flower In A Hurricane", artist: "Justice", album: "Grand Theft Auto VI: The Album"),
+            AppleMusicLibraryEditorTests.track(
+                id: "42", name: "RHYNO", artist: "Travis Scott", album: "Grand Theft Auto VI: The Album"),
+        ]
+        try await editor.saveAlbums(ids: ["big-album", "6812476961"])
+        musicApp.error = AppleMusicLibraryEditError.notInMusicYet
+        try await editor.removeAlbums(ids: ["big-album"])
+        try await editor.removeAlbums(ids: ["6812476961"])
+        pending.recordRemovedSong(["other-song"])
+
+        XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "big-album"))
+        XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "6812476961"))
+        XCTAssertTrue(pending.isRemoved(["big-0"]), "the first waiting album's songs stay removed")
+        XCTAssertTrue(pending.isRemoved(["41"]) && pending.isRemoved(["42"]), "the newer waiting album's too")
+        XCTAssertTrue(pending.isRemoved(["other-song"]), "and a song removed after them")
+        let songStatuses = try await editor.songStatuses(ids: ["41", "42"])
+        XCTAssertEqual(songStatuses, [false, false])
     }
 
     /// A removal shown as done stays done: it is kept when Wax quits, read back for the same
@@ -3741,15 +3841,18 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         let relaunched = AppleMusicPendingLibraryEdits(now: { clock.now }, defaults: defaults)
         XCTAssertFalse(relaunched.isAlbumRemovalAwaitingMusic("6812476961"), "not before the account is known")
         relaunched.belong(toAccount: "account-a")
-        XCTAssertEqual(relaunched.albumRemovalsAwaitingMusic, [removal])
+        XCTAssertEqual(relaunched.albumRemovalsDueForATry, [removal])
+        XCTAssertFalse(relaunched.isAlbumRemovalStuck("6812476961"), "just removed")
         clock.now += 13 * 60 * 60
         XCTAssertTrue(relaunched.isAlbumRemovalAwaitingMusic("6812476961"))
+        // #1284: kept because Music didn't have the songs, it says so while Music stays closed.
+        XCTAssertTrue(relaunched.isAlbumRemovalStuck("6812476961"), "stuck without a try since the launch")
         XCTAssertTrue(relaunched.isRemoved(["41"]), "its songs stay removed")
         XCTAssertTrue(relaunched.isRemovedAlbum("6812476961"), "and the album")
 
         let otherAccount = AppleMusicPendingLibraryEdits(now: { clock.now }, defaults: defaults)
         otherAccount.belong(toAccount: "account-b")
-        XCTAssertEqual(otherAccount.albumRemovalsAwaitingMusic, [])
+        XCTAssertEqual(otherAccount.albumRemovalsDueForATry, [])
         XCTAssertNil(defaults.data(forKey: AppleMusicPendingLibraryEdits.albumRemovalsDefaultsKey))
     }
 
@@ -3768,7 +3871,7 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
 
         let relaunched = AppleMusicPendingLibraryEdits(defaults: defaults)
         relaunched.belong(toAccount: "account-a")
-        XCTAssertEqual(relaunched.albumRemovalsAwaitingMusic, [removal])
+        XCTAssertEqual(relaunched.albumRemovalsDueForATry, [removal])
     }
 
     /// Signing out of Music forgets the kept removals: another account must never have them
@@ -3832,6 +3935,57 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         XCTAssertEqual(cloud.calls, ["addToLibrary(songs: albums:1830)"])
     }
 
+    /// #1284: an album added and removed again while Music on this Mac doesn't have it, and Music
+    /// never gets it (Sync Library turned off after the add). Every album check and Liked Songs
+    /// read asked Music for the missing songs again, all day, and the album stayed shown as
+    /// removed with no word. Now the tries back off, and after an hour the removal says it's
+    /// stuck, until Music has the songs after all.
+    func testAWaitingRemovalMusicNeverGetsBacksOffAndSaysItIsStuck() async throws {
+        lookup.catalogAlbumTracksByID["6812476961"] = [
+            AppleMusicLibraryEditorTests.track(
+                id: "41", name: "Flower In A Hurricane", artist: "Justice", album: "Grand Theft Auto VI: The Album")
+        ]
+        try await editor.saveAlbums(ids: ["6812476961"])
+        musicApp.error = AppleMusicLibraryEditError.notInMusicYet
+        try await editor.removeAlbums(ids: ["6812476961"])
+        XCTAssertEqual(musicApp.removeFromLibraryTries, 1)
+
+        // A check every 10 seconds for the first minute: Music isn't asked again yet.
+        for _ in 0..<5 {
+            clock.now += 10
+            await editor.finishAlbumRemovals()
+        }
+        XCTAssertEqual(musicApp.removeFromLibraryTries, 1, "no try before the first wait is over")
+        XCTAssertFalse(editor.albumRemovalIsStuck(id: "6812476961"), "not stuck after a minute")
+
+        // A check every 10 seconds for the rest of the day.
+        var stuckAfter: TimeInterval?
+        let start = clock.now
+        for _ in 0..<(24 * 60 * 6) {
+            clock.now += 10
+            await editor.finishAlbumRemovals()
+            if stuckAfter == nil, editor.albumRemovalIsStuck(id: "6812476961") {
+                stuckAfter = clock.now.timeIntervalSince(start)
+            }
+        }
+        // 1, 2, 4, 8, 16 and 32 minutes, then hourly: 29 tries in a day, not 8,640.
+        XCTAssertEqual(musicApp.removeFromLibraryTries, 29)
+        XCTAssertEqual(musicApp.calls, [], "Music never had the songs")
+        XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "6812476961"))
+        XCTAssertTrue(pending.isRemovedAlbum("6812476961"), "it still shows removed")
+        XCTAssertEqual(
+            try XCTUnwrap(stuckAfter), AppleMusicPendingLibraryEdits.albumRemovalStuckAfter, accuracy: 120,
+            "stuck an hour after the removal")
+
+        // Sync Library on again: Music gets the album and the next try removes it.
+        musicApp.error = nil
+        clock.now += AppleMusicPendingLibraryEdits.albumRemovalLongestRetryDelay
+        await editor.finishAlbumRemovals()
+        XCTAssertEqual(musicApp.matches.count, 1)
+        XCTAssertFalse(editor.albumRemovalIsWaitingForMusic(id: "6812476961"))
+        XCTAssertFalse(editor.albumRemovalIsStuck(id: "6812476961"))
+    }
+
     /// Adding the album back fails: it stays removed, so its removal still waits for Music.
     func testAFailedAddKeepsTheWaitingRemoval() async throws {
         lookup.catalogAlbumTracksByID["1830"] = [AppleMusicLibraryEditorTests.track(id: "31", name: "STORM")]
@@ -3849,8 +4003,33 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         XCTAssertEqual(statuses, [false])
     }
 
+    /// #1284: adding a stuck album back fails. It stays removed, still says it's stuck, and keeps
+    /// its wait for the next try instead of asking Music again at once.
+    func testAFailedAddKeepsAStuckRemovalStuckAndItsWait() async throws {
+        lookup.catalogAlbumTracksByID["1830"] = [AppleMusicLibraryEditorTests.track(id: "31", name: "STORM")]
+        try await editor.saveAlbums(ids: ["1830"])
+        musicApp.error = AppleMusicLibraryEditError.notInMusicYet
+        try await editor.removeAlbums(ids: ["1830"])
+        for _ in 0..<(70 * 6) {
+            clock.now += 10
+            await editor.finishAlbumRemovals()
+        }
+        XCTAssertTrue(editor.albumRemovalIsStuck(id: "1830"))
+        let tries = musicApp.removeFromLibraryTries
+        cloud.addError = AppleMusicLibraryEditError.requestFailed
+
+        await assertThrowsEditError(.requestFailed) {
+            try await self.editor.saveAlbums(ids: ["1830"])
+        }
+
+        XCTAssertTrue(editor.albumRemovalIsStuck(id: "1830"), "still stuck")
+        clock.now += 10
+        await editor.finishAlbumRemovals()
+        XCTAssertEqual(musicApp.removeFromLibraryTries, tries, "no try before its wait is over")
+    }
+
     /// The same failed add after the removal waited more than 12 hours, with this Mac's library
-    /// listing the album and its song: the songs stay out of Liked Songs and their marks.
+    /// listing the album and its song: the songs stay out of the library's lists.
     func testAFailedAddAfterALongWaitKeepsTheSongsRemoved() async throws {
         final class Clock: @unchecked Sendable { var now = Date() }
         let clock = Clock()
@@ -3871,8 +4050,6 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
             try await self.editor.saveAlbums(ids: ["1830"])
         }
 
-        let listed = AppleMusicLibraryEditorTests.track(id: "31", name: "STORM")
-        XCTAssertEqual(pending.applied(toLibrarySongs: [(listed, Set(["31"]))], isComplete: true).map(\.id), [])
         XCTAssertTrue(pending.isRemoved(["31"]))
         let statuses = try await editor.albumStatuses(ids: ["1830"])
         XCTAssertEqual(statuses, [false])
@@ -3967,7 +4144,6 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         XCTAssertEqual(
             musicApp.calls,
             ["removeFromLibrary([persistentID(\"0000000000000001\"), persistentID(\"\(rowPersistentID)\")])"])
-        XCTAssertEqual(editor.knownSongStatus(id: rowID), false)
     }
 }
 
@@ -4464,7 +4640,7 @@ final class AppleMusicCrossingPlaylistEditsTests: XCTestCase {
         try library("A", "B")
         try await add(songB)
         try await expectShown(["A", "B", "B"])
-        try await provider.removeSavedTracks(ids: [songA])
+        try await provider.removeSavedAlbums(ids: [lookup.albumHolding([songA])])
         try await expectShown(["B", "B"], "A left the playlist with the library")
 
         try await add(songA)
@@ -4741,7 +4917,7 @@ final class AppleMusicCrossingPlaylistEditsTests: XCTestCase {
     func testASongUnlikedThenAddedBackToAPlaylistWithNothingPendingShowsOnceAtTheEnd() async throws {
         try library("A", "B")
         try await expectShown(["A", "B"])
-        try await provider.removeSavedTracks(ids: [songA])
+        try await provider.removeSavedAlbums(ids: [lookup.albumHolding([songA])])
         try await expectShown(["B"], "A left the playlist with the library")
 
         try await add(songA)
@@ -4760,7 +4936,7 @@ final class AppleMusicCrossingPlaylistEditsTests: XCTestCase {
     func testASongUnlikedThenAddedBackAfterTheLibraryLeftItOutShowsOnceAtTheEnd() async throws {
         try library("A", "B")
         try await expectShown(["A", "B"])
-        try await provider.removeSavedTracks(ids: [songA])
+        try await provider.removeSavedAlbums(ids: [lookup.albumHolding([songA])])
         try library("B")
         try await expectShown(["B"], "the library has the unlike")
 
@@ -4777,7 +4953,7 @@ final class AppleMusicCrossingPlaylistEditsTests: XCTestCase {
     /// The same with A in the playlist twice: Music takes both copies out, and A shows once.
     func testASongListedTwiceUnlikedThenAddedBackShowsOnceAtTheEnd() async throws {
         try library("A", "B", "A")
-        try await provider.removeSavedTracks(ids: [songA])
+        try await provider.removeSavedAlbums(ids: [lookup.albumHolding([songA])])
         try await expectShown(["B"], "both copies left the playlist with the library")
 
         try await add(songA)
@@ -4796,7 +4972,7 @@ final class AppleMusicCrossingPlaylistEditsTests: XCTestCase {
     func testASongUnlikedThenARowFromElsewhereThenAddedBackShowsOnceAtTheEnd() async throws {
         try libraryRows(["A", "B"])
         try await expectShown(["A", "B"])
-        try await provider.removeSavedTracks(ids: [songA])
+        try await provider.removeSavedAlbums(ids: [lookup.albumHolding([songA])])
         try await expectShown(["B"], "A left the playlist with the library")
         try libraryRows(["B", "E"])
         try await expectShown(["B", "E"], "E from elsewhere")
@@ -4861,20 +5037,4 @@ final class AppleMusicCrossingPlaylistEditsTests: XCTestCase {
         try await expectShown(["A", "E", "F"], "the library has caught up")
     }
 
-}
-
-/// Counts a notification while it lives.
-final class NotificationCount: @unchecked Sendable {
-    private(set) var count = 0
-    private var observer: NSObjectProtocol?
-
-    init(_ name: Notification.Name) {
-        observer = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
-            self?.count += 1
-        }
-    }
-
-    deinit {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
-    }
 }
