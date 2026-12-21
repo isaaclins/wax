@@ -511,17 +511,20 @@ extension View {
     }
 }
 
-/// A vertical scroll view with room at its sides for the look's ring around what it holds, which
-/// stands ``LookFocusRing/outset`` out of its view: a scroll view cuts off what reaches past it, so
-/// a full-width row's ring lost its sides (#1227). The content stays where it was.
+/// A vertical scroll view that shows the look's ring around what it holds, which stands
+/// ``LookFocusRing/outset`` out of its view: a scroll view cuts off what reaches past it, so a
+/// full-width row's ring lost its sides (#1227), and a row at the top or bottom of what's in view,
+/// such as the last one scrolled to the end, lost its top or bottom (#1304). It draws that far past
+/// its edges instead, so the scroll view and its content keep their size and place. Room made by
+/// padding moved the content by half a point on a 1x screen, and at the top and bottom it made the
+/// rows' lazy stack build rows far below the window.
 struct LookRingRoomScrollView<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        ScrollView {
-            content.padding(.horizontal, LookFocusRing<Rectangle>.outset)
-        }
-        .padding(.horizontal, -LookFocusRing<Rectangle>.outset)
+        ScrollView { content }
+            .scrollClipDisabled()
+            .clipShape(Rectangle().inset(by: -LookFocusRing<Rectangle>.outset))
     }
 }
 

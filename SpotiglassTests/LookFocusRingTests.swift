@@ -22,6 +22,8 @@ final class LookFocusRingTests: XCTestCase {
         @Published var reference: NSColor = .clear
         /// Whether the song row holds the keyboard, as the row itself sees it.
         @Published var rowHasKeyboard = false
+        /// Where each scrolled song row sits in the window, by its position in the list.
+        var rowFrames: [Int: CGRect] = [:]
     }
 
     /// Two faders side by side, as the equalizer's bands sit; `model.focused` picks the one with the
@@ -425,6 +427,152 @@ final class LookFocusRingTests: XCTestCase {
         try waitUntil("the ring's left edge beside the row") { !isBlack(try rowRingPixel(in: view)) }
         assertSame(
             try rowRingPixel(in: view), try referencePixel(in: view), "the ring's left edge in the look's accent")
+    }
+
+    /// Three song rows in a scroll view too short for them, as search results' scroll view, scrolled
+    /// to its top or its end; `model.focused` picks the row with the keyboard (1 is the first, 3 the
+    /// last).
+    private struct ScrolledRows: View {
+        @ObservedObject var model: Model
+        let store: PinnedItemsStore
+        let anchor: UnitPoint
+        /// A plain scroll view instead of search results' one with room for the ring, as before #1227.
+        var plain = false
+
+        static let tracks = (1...3).map { index in
+            TrackRowViewModel(
+                topTrack: PlaylistBrowsingTestFixtures.fallbackTrack(
+                    id: "r\(index)", name: "Row \(index)", artistId: "a1"),
+                listPosition: index)
+        }
+
+        var body: some View {
+            Group {
+                if plain {
+                    ScrollView { rows }
+                } else {
+                    LookRingRoomScrollView { rows }
+                }
+            }
+            .defaultScrollAnchor(anchor)
+            .pinnedItemsStore(store)
+            .frame(width: SearchRow.width, height: Self.height)
+            .padding(SearchRow.margin)
+            .background(Color.black)
+            .overlay(alignment: .topLeading) {
+                Rectangle().fill(Color(nsColor: model.reference)).frame(width: Faders.swatch, height: Faders.swatch)
+            }
+            .environment(\.waxCustomLook, model.look)
+            .environment(\.appearsActive, model.appearsActive)
+        }
+
+        private var rows: some View {
+            VStack(spacing: 0) {
+                ForEach(Self.tracks) { track in
+                    ScrolledRow(track: track, model: model)
+                }
+            }
+        }
+
+        /// Shorter than the three rows together, so only part of them is in view.
+        static let height: CGFloat = 90
+    }
+
+    private struct ScrolledRow: View {
+        let track: TrackRowViewModel
+        @ObservedObject var model: Model
+        @FocusState private var hasKeyboard: Bool
+
+        var body: some View {
+            TrackListRow(
+                trackNumber: track.listPosition, track: track, playURI: { _ in }, togglePlayPause: {},
+                isCurrent: false, isPlaying: false, openArtist: { _ in }
+            )
+            .focused($hasKeyboard)
+            .onChange(of: model.focused, initial: true) { _, focused in
+                hasKeyboard = focused == track.listPosition
+            }
+            .onGeometryChange(for: CGRect.self) {
+                $0.frame(in: .global)
+            } action: { frame in
+                model.rowFrames[track.listPosition] = frame
+            }
+        }
+    }
+
+    private func showScrolledRows(
+        _ model: Model, appearance: NSAppearance.Name, anchor: UnitPoint, plain: Bool = false
+    ) -> NSView {
+        let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
+        store.bind(userID: "look-focus-ring-tests")
+        let window = NSWindow(
+            contentRect: NSRect(
+                x: 0, y: 0, width: SearchRow.width + 2 * SearchRow.margin,
+                height: ScrolledRows.height + 2 * SearchRow.margin),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: appearance)
+        let host = NSHostingView(rootView: ScrolledRows(model: model, store: store, anchor: anchor, plain: plain))
+        window.contentView = host
+        window.orderFront(nil)
+        self.window = window
+        return host
+    }
+
+    /// The middle of the ring's top edge, just above the scroll view, around a row at its top.
+    private func topRingPixel(in view: NSView) throws -> NSColor {
+        let y = SearchRow.margin - LookFocusRing<Rectangle>.outset + LookFocusRing<Rectangle>.lineWidth / 2
+        return try pixel(at: CGPoint(x: view.bounds.width / 2, y: y), in: view)
+    }
+
+    /// The middle of the ring's bottom edge, just below the scroll view, around a row at its end.
+    private func bottomRingPixel(in view: NSView) throws -> NSColor {
+        let y =
+            SearchRow.margin + ScrolledRows.height + LookFocusRing<Rectangle>.outset
+            - LookFocusRing<Rectangle>.lineWidth / 2
+        return try pixel(at: CGPoint(x: view.bounds.width / 2, y: y), in: view)
+    }
+
+    func testASongRowAtTheTopOrEndOfSearchResultsKeepsItsWholeRing() throws {
+        // A scroll view cuts off what reaches past its top and bottom too: the first row with the
+        // results at their top lost the ring's top edge, and the last row with the results
+        // scrolled to their end lost its bottom edge (#1304).
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            for (focused, anchor, edge) in [(1, UnitPoint.top, "top"), (3, UnitPoint.bottom, "bottom")] {
+                let model = Model()
+                model.look = sunset
+                model.reference = expectedRing(sunset)
+                let view = showScrolledRows(model, appearance: appearance, anchor: anchor)
+                // The keyboard comes to the row once the results are on screen, as a Tab brings it.
+                waitUntil("all three rows laid out") { model.rowFrames.count == ScrolledRows.tracks.count }
+                model.focused = focused
+                let ringPixel = edge == "top" ? topRingPixel : bottomRingPixel
+                try waitUntil("\(appearance.rawValue): the ring's \(edge) edge") { !isBlack(try ringPixel(view)) }
+                assertSame(
+                    try ringPixel(view), try referencePixel(in: view),
+                    "\(appearance.rawValue): the ring's \(edge) edge in the look's accent")
+                window?.orderOut(nil)
+            }
+        }
+    }
+
+    func testTheRoomForTheRingMovesNoRowAtTheTopOrEndOfSearchResults() throws {
+        // The room at the top and bottom must not move anything on the page: at the results' top
+        // and at their end, every row sits exactly where it sits in a plain scroll view (#1304).
+        for anchor in [UnitPoint.top, .bottom] {
+            var framesByScrollView: [Bool: [Int: CGRect]] = [:]
+            for plain in [true, false] {
+                let model = Model()
+                model.look = sunset
+                _ = showScrolledRows(model, appearance: .darkAqua, anchor: anchor, plain: plain)
+                waitUntil("all three rows laid out") { model.rowFrames.count == ScrolledRows.tracks.count }
+                framesByScrollView[plain] = model.rowFrames
+                window?.orderOut(nil)
+            }
+            XCTAssertEqual(
+                framesByScrollView[false], framesByScrollView[true],
+                "rows moved at the results' \(anchor == .top ? "top" : "end")")
+        }
     }
 
     /// A focusable row inside search results' real keyboard handling; reports whether focus effects
