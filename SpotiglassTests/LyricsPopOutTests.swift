@@ -1538,6 +1538,30 @@ final class LyricsPopOutTests: XCTestCase {
         }
     }
 
+    /// #1289: the window no longer follows the whole player but only what it shows of it. A pause
+    /// or play of the same song leaves that alone; a refused play/pause, which replaces the
+    /// header's artist line, comes through, and goes again when the refusal ends.
+    func testThePopOutFollowsARefusedPlayPauseButNotAPause() throws {
+        let (playback, _, _, _) = playingWithLyrics()
+        let track = try XCTUnwrap(playback.connectionState.currentTrack)
+        var shells: [LyricsPopOutShell] = []
+        let subscription = LyricsPopOutShell.changes(of: playback).sink { shells.append($0) }
+        defer { subscription.cancel() }
+        let playing = LyricsPopOutShell(playback)
+        XCTAssertEqual(shells.last, playing)
+
+        playback.setConnectionState(.paused(track.with(positionMilliseconds: 61_000)))
+        XCTAssertEqual(shells.last, playing, "a pause changed what the window shows")
+
+        let refused = DisplayError.reported(
+            ErrorMessage(title: "Couldn't play", message: "Spotify didn't answer.", action: nil))
+        playback.refusedPlayPause = refused
+        XCTAssertEqual(shells.last?.notice, refused, "the refusal never reached the window")
+        XCTAssertEqual(LyricsPopOutShell(playback).notice, refused)
+        playback.refusedPlayPause = nil
+        XCTAssertNil(shells.last?.notice, "the refusal stayed in the window")
+    }
+
     /// #879: holding the lyrics in the full pop-out, each line step moved the timing highlight from
     /// one line to the next, and the highlight wrapped the held line in an `if`. That made both
     /// lines new views on every step, built again with their button, hover region and text, which
