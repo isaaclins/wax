@@ -901,6 +901,12 @@ extension PlaylistBrowserViewModel {
         albumStateCheckFailures.contains(albumID)
     }
 
+    /// Whether the album shows removed while its removal has waited long for the service on this
+    /// Mac, which still doesn't have the album (#1284): the page says so in one line.
+    func albumRemovalIsStuck(for albumID: String) -> Bool {
+        savedAlbumStates[albumID] == false && api.albumRemovalIsStuck(id: albumID)
+    }
+
     /// Asks whether the album is saved, unless that's known. A failed check is tried again after
     /// 2 s and 6 s while the page is open (#1115); after that the button says it couldn't find out.
     func loadSavedAlbumState(for albumID: String) async {

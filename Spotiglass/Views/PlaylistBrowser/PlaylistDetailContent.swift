@@ -396,6 +396,15 @@ struct PlaylistDetailContent: View {
                         )
                     }
                 }
+
+                // A removal Music on this Mac still can't carry out an hour later says what stops
+                // it and what helps, under the button that shows it removed (#1284).
+                if detail.playlist.isAlbumDetail, browserViewModel.albumRemovalIsStuck(for: detail.playlist.id) {
+                    Text(SpotiglassL10n.string("browser.album.removalStuck"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             Spacer()

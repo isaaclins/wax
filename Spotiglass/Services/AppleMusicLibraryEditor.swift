@@ -634,8 +634,10 @@ struct AppleMusicLibraryEditor: Sendable {
     /// Finishes the removals of albums Music on this Mac didn't have yet (#1269): each one whose
     /// songs Music has now is removed, the others keep waiting. Only while Music is open, so a
     /// read never opens it; once it opens again it has the songs the cloud sent meanwhile.
+    /// Music is asked about each album only when its next try is due: the tries back off, so the
+    /// reads that call this don't ask it for the same missing songs every time (#1284).
     func finishAlbumRemovals() async {
-        let waiting = pending.albumRemovalsAwaitingMusic
+        let waiting = pending.albumRemovalsDueForATry
         guard !waiting.isEmpty, musicApp.isRunning, pending.beginFinishingAlbumRemovals() else { return }
         defer { pending.endFinishingAlbumRemovals() }
         for album in waiting {
@@ -649,8 +651,10 @@ struct AppleMusicLibraryEditor: Sendable {
                 removed = true
                 SpotiglassLog.info(.browsing, "Finished removing an album once Music on this Mac had its songs")
             } catch AppleMusicLibraryEditError.notInMusicYet {
+                pending.recordAlbumRemovalTry(album.albumID, musicLacksSongs: true)
                 SpotiglassLog.info(.browsing, "Music on this Mac still doesn't have a removed album's songs; it waits")
             } catch {
+                pending.recordAlbumRemovalTry(album.albumID, musicLacksSongs: false)
                 SpotiglassLog.error(
                     .browsing,
                     "Finishing an album's removal through Music failed; it tries again — \(SpotiglassLog.describe(error))"
@@ -659,15 +663,21 @@ struct AppleMusicLibraryEditor: Sendable {
         }
     }
 
-    /// Starts `finishAlbumRemovals()` without waiting for it, when an album removal waits.
+    /// Starts `finishAlbumRemovals()` without waiting for it, when an album removal is due a try.
     func finishAlbumRemovalsAlongside() {
-        guard !pending.albumRemovalsAwaitingMusic.isEmpty else { return }
+        guard !pending.albumRemovalsDueForATry.isEmpty else { return }
         Task { [self] in await finishAlbumRemovals() }
     }
 
     /// Whether the album's removal waits for Music on this Mac to have its songs.
     func albumRemovalIsWaitingForMusic(id: String) -> Bool {
         pending.isAlbumRemovalAwaitingMusic(id)
+    }
+
+    /// Whether the album's removal has waited long for Music on this Mac, which still doesn't have
+    /// its songs (#1284).
+    func albumRemovalIsStuck(id: String) -> Bool {
+        pending.isAlbumRemovalStuck(id)
     }
 
     /// Also finishes, alongside, the album removals that wait for Music (#1269); the check

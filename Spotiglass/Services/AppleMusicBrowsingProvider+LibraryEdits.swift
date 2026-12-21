@@ -43,6 +43,10 @@ extension AppleMusicBrowsingProvider {
         editor.albumRemovalIsWaitingForMusic(id: id)
     }
 
+    func albumRemovalIsStuck(id: String) -> Bool {
+        editor.albumRemovalIsStuck(id: id)
+    }
+
     /// Apple Music playlists have no owner to pass and are always private to the library.
     func createPlaylist(userID: String, name: String, isPublic: Bool) async throws -> MusicPlaylistSummary {
         try await createPlaylist(userID: userID, name: name, isPublic: isPublic, trackURIs: [])

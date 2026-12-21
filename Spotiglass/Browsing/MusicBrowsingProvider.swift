@@ -272,6 +272,9 @@ protocol MusicBrowsingProvider {
     /// Whether a removal of this album the provider accepted still waits for the service on this
     /// Mac to carry it out (Apple Music: Music doesn't have the album's songs yet, #1269).
     func albumRemovalIsWaiting(id: String) -> Bool
+    /// Whether such a waiting removal has made no progress for long: Apple Music's Music on this
+    /// Mac still doesn't have the album's songs an hour later (#1284).
+    func albumRemovalIsStuck(id: String) -> Bool
 }
 
 extension MusicBrowsingProvider {
@@ -436,6 +439,7 @@ extension MusicBrowsingProvider {
         throw MusicBrowsingError(unsupportedOperation: "Saved-album status lookup")
     }
     func albumRemovalIsWaiting(id: String) -> Bool { false }
+    func albumRemovalIsStuck(id: String) -> Bool { false }
 }
 
 /// A song's own artists and album, as ``MusicBrowsingProvider/songLinks(uris:)`` reads them (#1049).
