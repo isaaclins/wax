@@ -29,6 +29,55 @@ final class SpotiglassComponentsViewTests: XCTestCase {
         XCTAssertNoThrow(try disabled.inspect().find(text: "Delete"))
     }
 
+    /// #1212 came back if the glass pill's body painted a selected title with anything but
+    /// `selectedTitle`: in a background window a fixed white vanishes on the white tint. This
+    /// reads the color the body hands the title, for a background and a key window, light and
+    /// dark, the Wax look and a look of my own, without drawing the glass (#1250).
+    func testTheSelectedGlassPillPaintsItsTitleWithTheSelectedTitleColor() throws {
+        let style = SpotiglassGlassButtonStyle(isSelected: true)
+        let face = try style.inspect(isPressed: false)
+            .find(SpotiglassGlassButtonFace<ButtonStyleConfiguration.Label>.self).actualView()
+        XCTAssertTrue(face.isSelected, "the style's body draws the selected face")
+
+        func painted(selected: Bool, active: Bool, look: AppLook?) throws -> Color? {
+            let face = SpotiglassGlassButtonFace(
+                label: Text("All"), isSelected: selected, isIconOnly: false, isCompact: false, isEnabled: true,
+                appearsActive: active, look: look)
+            return try face.inspect().find(text: "All")
+                .foregroundStyleShapeStyle(SpotiglassGlassTitleStyle.self).selected
+        }
+
+        // A light look's accent takes a dark title, the Wax accent a white one, so a title
+        // fixed to either color fails somewhere below.
+        let light = AppLook(colors: [LookColor(hue: 0.15, reach: 0.9)])
+        var titles: Set<String> = []
+        for name in [NSAppearance.Name.darkAqua, .aqua] {
+            let appearance = try XCTUnwrap(NSAppearance(named: name))
+            for look in [nil, light] {
+                for active in [false, true] {
+                    let label = "\(name.rawValue), active \(active), look \(look == nil ? "Wax" : "own")"
+                    let paint = try XCTUnwrap(painted(selected: true, active: active, look: look), label)
+                    var got: NSColor?
+                    var want: NSColor?
+                    appearance.performAsCurrentDrawingAppearance {
+                        got = NSColor(paint).usingColorSpace(.sRGB)
+                        want = NSColor(SpotiglassGlassButtonStyle.selectedTitle(appearsActive: active, look: look))
+                            .usingColorSpace(.sRGB)
+                    }
+                    let gotColor = try XCTUnwrap(got, label)
+                    let wantColor = try XCTUnwrap(want, label)
+                    XCTAssertEqual(gotColor.redComponent, wantColor.redComponent, accuracy: 0.002, label)
+                    XCTAssertEqual(gotColor.greenComponent, wantColor.greenComponent, accuracy: 0.002, label)
+                    XCTAssertEqual(gotColor.blueComponent, wantColor.blueComponent, accuracy: 0.002, label)
+                    XCTAssertEqual(gotColor.alphaComponent, wantColor.alphaComponent, accuracy: 0.002, label)
+                    titles.insert(String(format: "%.2f", wantColor.brightnessComponent))
+                }
+            }
+            XCTAssertNil(try painted(selected: false, active: false, look: nil), "an unselected title stays primary")
+        }
+        XCTAssertGreaterThan(titles.count, 1, "the cases cover a light and a dark title")
+    }
+
     func testSurfaceModifiers() throws {
         let surface = Text("Tile")
             .spotiglassSurface(corner: .s, fill: .blue.opacity(0.2), stroke: .primary, strokeWidth: 1)
