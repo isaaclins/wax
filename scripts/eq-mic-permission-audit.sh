@@ -13,9 +13,9 @@
 # and checks that the process tap stays in the equalizer's own files and that
 # Info.plist explains the one question Wax asks.
 #
-# Greps Spotiglass/ (app sources) and SpotiglassTests/ (test target). Skips the audit script itself and
-# `docs/equalizer.md`, which intentionally names the APIs so reviewers know
-# exactly what's banned.
+# Greps Spotiglass/ (app sources) and SpotiglassTests/ (test target). Skips the
+# audit script itself and `docs/equalizer.md`, which intentionally names the
+# APIs so reviewers know exactly what's banned.
 #
 # ALLOWED_LINES lists reviewed uses by file and exact line content (not line
 # number, so moving them doesn't matter and changing them needs a new review).

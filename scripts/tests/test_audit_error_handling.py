@@ -1,5 +1,6 @@
 """
-Tests for scripts/audit-error-handling.sh (#607).
+Tests for scripts/audit-error-handling.sh (#607) and for the tap renderer's
+half of scripts/eq-mic-permission-audit.sh.
 
 Each rule gets a fixture built from a real site on main that the audit issue
 named (try? cache.loadPinnedItems, a catch that only sets a flag, the old driver's
@@ -21,6 +22,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 AUDIT = REPO / 'scripts' / 'audit_error_handling.py'
+MIC_AUDIT = REPO / 'scripts' / 'eq-mic-permission-audit.sh'
 BASELINE = 'scripts/error-handling-baseline.json'
 
 
@@ -974,6 +976,45 @@ class RealRepository(unittest.TestCase):
     def test_main_matches_its_baseline(self):
         r = subprocess.run([sys.executable, str(AUDIT), '--root', str(REPO)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+class MicAuditCoversTheTapRenderer(unittest.TestCase):
+    # The tap renderer reads the input scope only to count and switch off the
+    # output device's own inputs; the audit allows exactly those two lines.
+    RENDERER = 'Spotiglass/Playback/EQTapRenderer.c'
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        (self.root / 'SpotiglassTests').mkdir()
+        (self.root / self.RENDERER).parent.mkdir(parents=True)
+        shutil.copy(REPO / self.RENDERER, self.root / self.RENDERER)
+
+    def run_audit(self):
+        r = subprocess.run(['bash', str(MIC_AUDIT)], cwd=self.root, capture_output=True, text=True)
+        return r.returncode, r.stdout + r.stderr
+
+    def test_reviewed_scope_checks_pass(self):
+        code, out = self.run_audit()
+        self.assertEqual(code, 0, out)
+
+    def test_new_input_use_in_the_renderer_fails(self):
+        renderer = self.root / self.RENDERER
+        renderer.write_text(renderer.read_text() + '\nstatic AudioObjectPropertyScope s = kAudioObjectPropertyScopeInput;\n')
+        code, out = self.run_audit()
+        self.assertEqual(code, 1, out)
+        self.assertIn(self.RENDERER, out)
+
+    def test_changing_an_allowlisted_line_needs_a_new_review(self):
+        renderer = self.root / self.RENDERER
+        text = renderer.read_text()
+        changed = text.replace(
+            'kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput, kAudioObjectPropertyElementMain};',
+            'kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput, wantsInput};')
+        self.assertNotEqual(text, changed)
+        renderer.write_text(changed)
+        code, out = self.run_audit()
+        self.assertEqual(code, 1, out)
 
 
 if __name__ == '__main__':
