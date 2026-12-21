@@ -211,6 +211,60 @@ class ScreenshotMode(Scratch):
         write_tool(self.bin, 'codesign', 'case "$*" in *-d*) echo "TeamIdentifier=TEAM123456" >&2 ;; esac; exit 0')
         write_tool(self.bin, 'open', f'touch "{self.tmp}/launched"; exit 0')
 
+    def launch_with(self, windows):
+        """`start` up to and past the launch, with a stand-in for Spotify and the app's windows.
+
+        `open` writes down each call. `windows` is what the window listing prints."""
+        self.stage_a_build()
+        mock = self.checkout / 'scripts/screenshot-mode/mock_spotify.py'
+        mock.write_text('import time\ntime.sleep(60)\n')
+        self.opens = self.tmp / 'open.log'
+        write_tool(self.bin, 'open', f'printf "%s\\n" "$*" >>"{self.opens}"')
+        # The stand-in answers once it was started; before that the port is free.
+        write_tool(self.bin, 'curl', f'[ -f "{self.checkout}/build/screenshot-mode/mock.pid" ]')
+        # Running only once it was launched: before that, `start` would stop at "already running".
+        write_tool(self.bin, 'pgrep', f'[ -f "{self.opens}" ] && echo 12345 || exit 1')
+        write_tool(self.bin, 'swift', f'printf "{windows}"')
+        self.osascripts = self.tmp / 'osascript.log'
+        write_tool(self.bin, 'osascript', f'printf "%s\\n" "$*" >>"{self.osascripts}"')
+        write_tool(self.bin, 'sleep', 'exit 0')
+        result = self.run_script('start')
+        pid = self.checkout / 'build/screenshot-mode/mock.pid'
+        if pid.exists():
+            subprocess.run(['kill', pid.read_text().strip()], capture_output=True)
+        return result, self.opens.read_text().splitlines() if self.opens.exists() else []
+
+    def test_a_launch_does_not_restore_the_windows_an_earlier_run_left(self):
+        # #1273: `stop` ends the app with a signal, and a run whose window was moved or resized
+        # leaves it saved. A launch behind another app (`open -g`) then spent its open event on
+        # restoring that window, got none back from Wax, and ran with no window at all: 0 of 33
+        # such launches showed one, against 9 of 9 with the saved state ignored.
+        result, opens = self.launch_with('7 Wax\\n')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(opens), 1, opens)
+        self.assertTrue(opens[0].endswith('--args -spotify.clientID screenshot-mode -ApplePersistenceIgnoreState YES'),
+                        opens[0])
+
+    def placed_the_window(self):
+        return self.osascripts.exists() and 'set position of window 1' in self.osascripts.read_text()
+
+    def test_a_launch_with_its_window_places_it(self):
+        result, _ = self.launch_with('7 Wax\\n')
+        self.assertTrue(self.placed_the_window(), result.stdout + result.stderr)
+
+    def test_a_launch_without_a_window_says_so_and_reopens_it_once(self):
+        # With the saved state ignored a windowless launch isn't expected any more. If one still
+        # happens, the Dock-click reopen (#1260) keeps a latency run from waiting on a window that
+        # never comes, and the line says it shouldn't have been needed.
+        result, opens = self.launch_with('')
+        self.assertIn('the app shows no window after 30 s; reopening it as a Dock click does', result.stderr)
+        self.assertIn('the app still shows no window', result.stderr)
+        self.assertEqual(len(opens), 2, opens)
+        self.assertTrue(opens[1].startswith('-a '), opens)
+        # With no window there is nothing to place, so no second, misleading Accessibility line.
+        self.assertNotIn('could not place the window', result.stderr)
+        self.assertFalse(self.placed_the_window(), 'it tried to place a window that is not there')
+
     def assert_refused_before_launch(self, result):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('could not back up', result.stderr)

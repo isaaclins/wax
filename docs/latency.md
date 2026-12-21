@@ -57,9 +57,10 @@ limits are wall-clock time, and a run stopped from outside says the step it was 
 
 While it launches the app writes what it still waits for (the window, the library, the player),
 and a launch that never got ready says which in the report. An app that shows no window within 2
-minutes stops the run with where its main thread is stuck. Under load a
-launch now and then leaves the app running without a window (its launch's open event never reached
-it); `scripts/screenshots.sh start` then sends the reopen a Dock click sends and says so. Launched
+minutes stops the run with where its main thread is stuck. The app starts without the windows an
+earlier run left for macOS to restore. A launch behind another app restored those and showed no
+window at all (#1273). Should a launch still come up without one, `scripts/screenshots.sh start`
+sends the reopen a Dock click sends and says it wasn't expected. Launched
 behind another app, the probe takes the keyboard while it waits, the way it takes it back between
 tries (below): macOS turns the app's own activate() down then. The report and that file are written
 in `$TMPDIR` and the report copied to `build/latency/` after: from a checkout on an external drive,
