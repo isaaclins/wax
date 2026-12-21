@@ -59,6 +59,33 @@ enum InteractionLatency {
         return lines.joined(separator: "\n")
     }
 
+    /// The tries of one interaction that didn't get through. A try the app had no key window for
+    /// proves nothing about the app: the input went to another app's window, so it is done again,
+    /// up to as many times as there are tries (at least three) (#1195). That holds wherever the
+    /// window went: before the try got ready, after the input, or in the pause between them,
+    /// where `start` then finds nothing to press (#1309).
+    struct MissedTries: Equatable {
+        let wanted: Int
+        private(set) var problems: [String] = []
+        private(set) var redone = 0
+
+        init(wanted: Int) { self.wanted = wanted }
+
+        /// Whether the app may do another try after one without a key window.
+        var mayRedo: Bool { redone < max(wanted, 3) }
+
+        /// Counts a try that didn't get through. Without a key window it is done again; with one,
+        /// `problem` counts against the interaction. Returns what to note in the progress file.
+        mutating func miss(_ problem: String, hadKeyWindow: Bool, state: String) -> String {
+            guard hadKeyWindow else {
+                redone += 1
+                return "no key window (\(state))"
+            }
+            problems.append("\(problem) (\(state))")
+            return problems[problems.count - 1]
+        }
+    }
+
     /// What the probe waits for before its first interaction: the main window, the sample library
     /// and the player (#1230). A launch that never got there said only "never became ready"; this
     /// names what was missing, in the progress file while it waits and in the report after.
