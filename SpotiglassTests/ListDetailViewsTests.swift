@@ -1631,41 +1631,75 @@ final class ListDetailViewsTests: XCTestCase {
 
     /// Liked Songs listed only a song's title, artists and length, even in a wide window, so two
     /// versions of a song looked the same. Its rows now show the album; the album's own page,
-    /// where every song is on that album, doesn't.
+    /// where every song is on that album, doesn't. Read from the page SwiftUI really draws, as the
+    /// row tests below are: an offline inspection can lose the row's `trackRowShowsAlbum`.
     func testLikedSongsShowsEachSongsAlbumAndTheAlbumsOwnPageDoesNot() throws {
         let log = NavigationLog()
         let song = savedAppleMusicSong(album: "Days Before Rodeo")
+        func rowLabel(on playlist: PlaylistRowViewModel) throws -> String {
+            let controller = ViewTestHost.host(
+                songPage(playlist, songs: [song], log: log), size: CGSize(width: 900, height: 520))
+            let window = try XCTUnwrap(controller.view.window)
+            window.makeKeyAndOrderFront(nil)
+            return try self.rowLabel(in: window)
+        }
         let liked = PlaylistRowViewModel(likedSongsOwnerDisplay: "You", totalTrackCount: 1, artworkURL: nil)
-        let likedPage = songPage(liked, songs: [song], log: log)
-        ViewTestHost.host(likedPage, size: CGSize(width: 900, height: 520))
-        XCTAssertNoThrow(try likedPage.inspect().find(text: "Days Before Rodeo"), "Liked Songs shows no album")
+        let likedRow = try rowLabel(on: liked)
+        XCTAssertTrue(likedRow.contains("Days Before Rodeo"), "Liked Songs shows no album: \(likedRow)")
 
         let album = PlaylistRowViewModel(
             albumDisplayName: "Days Before Rodeo", artistsDisplay: "Travis Scott", totalTrackCount: 1,
             artworkURL: nil, albumID: "l.rodeo")
-        let albumPage = songPage(album, songs: [song], log: log)
-        ViewTestHost.host(albumPage, size: CGSize(width: 900, height: 520))
-        XCTAssertNoThrow(try albumPage.inspect().find(text: "Burn This Down"))
-        XCTAssertEqual(
-            try albumPage.inspect().findAll(ViewType.Text.self, where: { try $0.string() == "Days Before Rodeo" })
-                .count, 1, "the album's own page shows its name beside each song, not only in its header")
+        let albumRow = try rowLabel(on: album)
+        XCTAssertFalse(
+            albumRow.contains("Days Before Rodeo"),
+            "the album's own page shows its name beside each song, not only in its header: \(albumRow)")
+    }
+
+    /// A song row hosted in a window of its own, in a list that shows albums or not. These tests
+    /// read the row SwiftUI really draws, through the Accessibility API: an offline inspection
+    /// hands a row its `.environment` values by looking for them in the row's raw bytes, and on
+    /// GitHub's runner it once found none for `trackRowShowsAlbum`, so the row drew no album
+    /// column and the test failed on a row the app never draws.
+    private func hostedAlbumRow(
+        _ song: TrackRowViewModel, showsAlbum: Bool = true, showsHoverControls: Bool = true, log: NavigationLog
+    ) throws -> (controller: NSHostingController<AnyView>, window: NSWindow) {
+        let row = TrackListRow(
+            trackNumber: 1, track: song, playURI: { _ in }, togglePlayPause: {}, isCurrent: false,
+            isPlaying: false, openArtist: { _ in }, showsHoverControls: showsHoverControls
+        )
+        .pinnedItemsStore(pinnedStore())
+        .environment(\.trackRowShowsAlbum, showsAlbum)
+        .environment(\.songNavigation, log.navigation)
+        let controller = ViewTestHost.host(row, size: CGSize(width: 900, height: 60))
+        let window = try XCTUnwrap(controller.view.window)
+        window.makeKeyAndOrderFront(nil)
+        return (controller, window)
+    }
+
+    /// The row's whole VoiceOver label, once SwiftUI has published it. It starts with the row's
+    /// number and title.
+    private func rowLabel(in window: NSWindow) throws -> String {
+        let elements = try AppKitTestSupport.settledAccessibilityElements(in: window) { lines in
+            lines.contains { $0.contains("1. Burn This Down") }
+        }
+        return try XCTUnwrap(elements.first { $0.contains("1. Burn This Down") }, "the row has no label: \(elements)")
     }
 
     /// Clicking the album name opens the album the same way Go to Album does, with the song it
     /// was clicked on, so a saved song listed by album title only is looked up on the song.
-    func testClickingASongsAlbumOpensItLikeGoToAlbum() throws {
+    func testClickingASongsAlbumOpensItLikeGoToAlbum() async throws {
         let log = NavigationLog()
         let song = savedAppleMusicSong(album: "Days Before Rodeo")
-        let row = TrackListRow(
-            trackNumber: 1, track: song, playURI: { _ in }, togglePlayPause: {}, isCurrent: false,
-            isPlaying: false, openArtist: { _ in }, showsHoverControls: true
-        )
-        .pinnedItemsStore(pinnedStore())
-        .environment(\.trackRowShowsAlbum, true)
-        .environment(\.songNavigation, log.navigation)
-        ViewTestHost.host(row)
+        let (_, window) = try hostedAlbumRow(song, log: log)
 
-        try row.inspect().find(button: "Days Before Rodeo").tap()
+        // A row without the link fails here, instead of waiting out a second timeout for a click
+        // that never happened (two of them run past the per-test limit).
+        guard try AppKitTestSupport.performAccessibilityAction(titled: "Days Before Rodeo", in: window) else {
+            return XCTFail("the album's name can't be clicked")
+        }
+        let opened = await AppKitTestSupport.settle(until: { !log.albums.isEmpty })
+        XCTAssertTrue(opened, "a click on the album's name opened nothing")
         XCTAssertEqual(log.albums.map(\.0), [AlbumTapTarget(id: nil, name: "Days Before Rodeo")])
         XCTAssertEqual(log.albums.map(\.1), [song.id])
     }
@@ -1676,39 +1710,26 @@ final class ListDetailViewsTests: XCTestCase {
     func testVoiceOverHearsTheAlbumInAListThatShowsAlbums() throws {
         let log = NavigationLog()
         let song = savedAppleMusicSong(album: "Days Before Rodeo")
-        func label(showsAlbum: Bool) throws -> String {
-            let row = TrackListRow(
-                trackNumber: 1, track: song, playURI: { _ in }, togglePlayPause: {}, isCurrent: false,
-                isPlaying: false, openArtist: { _ in }
-            )
-            .pinnedItemsStore(pinnedStore())
-            .environment(\.trackRowShowsAlbum, showsAlbum)
-            .environment(\.songNavigation, log.navigation)
-            ViewTestHost.host(row)
-            // The row's whole label starts with its number and title.
-            let whole = try row.inspect().find(where: {
-                (try? $0.accessibilityLabel().string())?.hasPrefix("1. Burn This Down") == true
-            })
-            return try whole.accessibilityLabel().string()
-        }
-        let shown = try label(showsAlbum: true)
-        let hidden = try label(showsAlbum: false)
+        let shown = try rowLabel(in: hostedAlbumRow(song, showsAlbum: true, showsHoverControls: false, log: log).window)
+        let hidden = try rowLabel(
+            in: hostedAlbumRow(song, showsAlbum: false, showsHoverControls: false, log: log).window)
         XCTAssertTrue(shown.contains("Days Before Rodeo"), shown)
         XCTAssertFalse(hidden.contains("Days Before Rodeo"), hidden)
     }
 
-    /// A song on no album (an episode, a local file) has no album name to show or click.
-    func testASongOnNoAlbumShowsNoAlbumColumn() throws {
+    /// A song on no album (an episode, a local file) has no album name to show or click: its row
+    /// has one link fewer than the same song's row on an album, and VoiceOver hears no album.
+    func testASongOnNoAlbumShowsNoAlbumColumn() async throws {
         let log = NavigationLog()
-        let row = TrackListRow(
-            trackNumber: 1, track: savedAppleMusicSong(album: nil), playURI: { _ in }, togglePlayPause: {},
-            isCurrent: false, isPlaying: false, openArtist: { _ in }, showsHoverControls: true
-        )
-        .pinnedItemsStore(pinnedStore())
-        .environment(\.trackRowShowsAlbum, true)
-        .environment(\.songNavigation, log.navigation)
-        ViewTestHost.host(row)
-        XCTAssertThrowsError(try row.inspect().find(TrackAlbumLink.self))
+        let onAlbum = try hostedAlbumRow(savedAppleMusicSong(album: "Days Before Rodeo"), log: log)
+        let onNoAlbum = try hostedAlbumRow(savedAppleMusicSong(album: nil), log: log)
+        // Both rows are drawn and published before their links are counted.
+        XCTAssertTrue(try rowLabel(in: onAlbum.window).contains("Days Before Rodeo"))
+        XCTAssertFalse(try rowLabel(in: onNoAlbum.window).contains("Days Before Rodeo"))
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(
+            buttonAreas(in: onNoAlbum.controller.view), buttonAreas(in: onAlbum.controller.view) - 1,
+            "the row of a song on no album isn't the same row without the album's link")
     }
 
     /// As the window narrows, the album column goes away as a whole while the title column still
