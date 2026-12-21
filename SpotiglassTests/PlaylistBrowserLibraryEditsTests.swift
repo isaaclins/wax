@@ -771,6 +771,26 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
                 SpotiglassL10n.string("appleMusic.edit.error.notInMusicYet")))
     }
 
+    /// Removed on an album page moments after it was saved, and Music never got it (#1270): the
+    /// song is in the library again, so its check comes back on the open album page.
+    func testASongMusicNeverGotIsCheckedAgainOnTheOpenAlbum() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await openAlbum(api, saved: ["101", "102"])
+        let hub = LikedSongsHub { $0 == .appleMusic ? api : nil }
+        viewModel.followLikedSongs(hub, service: .appleMusic)
+        await viewModel.unfavoriteRows([try albumRow(viewModel, "Song 102")], confirmed: true)
+        XCTAssertEqual(markedSongs(viewModel), ["Song 101"])
+
+        NotificationCenter.default.post(
+            name: AppleMusicWaitingRemovals.musicNeverGotThem, object: nil,
+            userInfo: [AppleMusicWaitingRemovals.countKey: 1, AppleMusicWaitingRemovals.idsKey: ["102"]])
+        for _ in 0..<200 where markedSongs(viewModel) != ["Song 101", "Song 102"] {
+            await Task.yield()
+        }
+
+        XCTAssertEqual(markedSongs(viewModel), ["Song 101", "Song 102"])
+    }
+
     func testAFailedAlbumRemovalPutsTheChecksBack() async {
         let api = LibraryEditsMockAPI(edits: .all)
         api.albumSaved = true

@@ -267,16 +267,24 @@ struct AppleMusicLibraryEditor: Sendable {
         guard !references.isEmpty, references.allSatisfy({ !needsSave($0) || $0.catalogID != nil }) else {
             throw AppleMusicLibraryEditError.notEditable
         }
-        // A song removed moments ago may still wait for Music to delete it (#1270): no delete may
-        // land after this save, so the asking holds until the save is recorded.
+        try await holdingWaitingRemovals {
+            try await save(references, toAdd: toAdd, catalogIDs: catalogIDs, shownTracks: shownTracks)
+        }
+    }
+
+    /// Runs an edit that puts songs into the library while no removal waiting for Music
+    /// (`waitingRemovals`, #1270) asks it: a song removed moments ago and added again must not be
+    /// deleted after the add, so the asking holds until the edit is recorded.
+    private func holdingWaitingRemovals<T>(_ edit: () async throws -> T) async throws -> T {
         await waitingRemovals.pause()
         do {
-            try await save(references, toAdd: toAdd, catalogIDs: catalogIDs, shownTracks: shownTracks)
+            let result = try await edit()
+            await waitingRemovals.resume()
+            return result
         } catch {
             await waitingRemovals.resume()
             throw error
         }
-        await waitingRemovals.resume()
     }
 
     private func save(
@@ -360,7 +368,8 @@ struct AppleMusicLibraryEditor: Sendable {
                 waits.sorted().compactMap { index in
                     references[index].musicAppMatch.map {
                         AppleMusicWaitingRemovals.Song(
-                            match: $0, keys: references[index].matchKeys, savedTrack: saves[index]?.track,
+                            id: ids.indices.contains(index) ? ids[index] : references[index].itemID, match: $0,
+                            keys: references[index].matchKeys, savedTrack: saves[index]?.track,
                             savedAt: saves[index]?.at)
                     }
                 },
@@ -419,14 +428,7 @@ struct AppleMusicLibraryEditor: Sendable {
 
     func saveAlbums(ids: [String]) async throws {
         // An album's songs may include one still waiting for Music to delete it (#1270).
-        await waitingRemovals.pause()
-        do {
-            try await saveAlbumsNow(ids: ids)
-        } catch {
-            await waitingRemovals.resume()
-            throw error
-        }
-        await waitingRemovals.resume()
+        try await holdingWaitingRemovals { try await saveAlbumsNow(ids: ids) }
     }
 
     private func saveAlbumsNow(ids: [String]) async throws {
@@ -691,6 +693,16 @@ struct AppleMusicLibraryEditor: Sendable {
         songIDs: [String] = [],
         existingIDsWithSameName: Set<String> = []
     ) async throws -> MusicPlaylistSummary {
+        // A new playlist puts its songs back into the library, like a save (#1270).
+        try await holdingWaitingRemovals {
+            try await createPlaylistNow(
+                name: name, ownerName: ownerName, songIDs: songIDs, existingIDsWithSameName: existingIDsWithSameName)
+        }
+    }
+
+    private func createPlaylistNow(
+        name: String, ownerName: String, songIDs: [String], existingIDsWithSameName: Set<String>
+    ) async throws -> MusicPlaylistSummary {
         let references = try await songReferences(ids: songIDs)
         let id: String
         let route = try Self.route(for: references)
@@ -725,6 +737,13 @@ struct AppleMusicLibraryEditor: Sendable {
     /// #395). `shownTracks` is the playlist as the browser lists it before the edit, so a second
     /// copy of a song already in it stays shown until the library lists both.
     func addToPlaylist(playlistID: String, songIDs: [String], shownTracks: [MusicTrack] = []) async throws {
+        // Adding to a playlist puts the songs back into the library, like a save (#1270).
+        try await holdingWaitingRemovals {
+            try await addToPlaylistNow(playlistID: playlistID, songIDs: songIDs, shownTracks: shownTracks)
+        }
+    }
+
+    private func addToPlaylistNow(playlistID: String, songIDs: [String], shownTracks: [MusicTrack]) async throws {
         let references = try await songReferences(ids: songIDs)
         guard !references.isEmpty else { throw AppleMusicLibraryEditError.notEditable }
         let route = try Self.route(for: references)

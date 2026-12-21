@@ -321,6 +321,7 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         try await setUpTheReportedSelection()
         let told = expectation(forNotification: AppleMusicWaitingRemovals.musicNeverGotThem, object: nil) { note in
             note.userInfo?[AppleMusicWaitingRemovals.countKey] as? Int == 2
+                && Set(note.userInfo?[AppleMusicWaitingRemovals.idsKey] as? [String] ?? []) == Set(self.justAddedIDs)
         }
         try await editor.removeSongs(ids: selection)
 
@@ -387,6 +388,41 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         open.yield()
         try await like.value
         XCTAssertEqual(saves().count, 1, "then it goes out")
+        XCTAssertFalse(pending.isRemoved([justAddedIDs[0]]))
+    }
+
+    /// Adding a waiting song to a playlist puts it back into the library, like a like: the add
+    /// waits for a delete already on its way, so the delete can't take the song out after it.
+    func testAPlaylistAddDuringARetryGoesOutAfterTheDelete() async throws {
+        try await setUpTheReportedSelection()
+        try await editor.removeSongs(ids: [justAddedIDs[0]])
+        let armed = await waitClock.waitForSleepers(1)
+        XCTAssertTrue(armed)
+
+        musicApp.hasSong = { _ in true }
+        let (opened, open) = AsyncStream<Void>.makeStream()
+        musicApp.removePresentGate = {
+            for await _ in opened { break }
+        }
+        let asking = expectation(description: "Music is asked again")
+        musicApp.onRemovePresent = { _ in asking.fulfill() }
+        waitClock.advance(by: AppleMusicWaitingRemovals.retryInterval)
+        await fulfillment(of: [asking], timeout: 10)
+
+        lookup.catalogTracksByID[justAddedIDs[0]] = Self.track(
+            id: justAddedIDs[0], name: "STORM I", artist: "Artist", album: "STORM - Single")
+        let add = Task {
+            try await editor.addToPlaylist(playlistID: "p.3VKWkReubWBYJJ7", songIDs: [justAddedIDs[0]])
+        }
+        let adds = { self.cloud.calls.filter { $0.hasPrefix("addToPlaylist(") } }
+        for _ in 0..<500 where adds().isEmpty {
+            await Task.yield()
+        }
+        XCTAssertEqual(adds(), [], "the add waits while the delete is on its way")
+
+        open.yield()
+        try await add.value
+        XCTAssertEqual(adds().count, 1, "then it goes out")
         XCTAssertFalse(pending.isRemoved([justAddedIDs[0]]))
     }
 

@@ -70,6 +70,24 @@ final class LikedSongsHubTests: XCTestCase {
         XCTAssertEqual(hub.takeRemovalsStayed(), 0, "a second window says nothing")
     }
 
+    /// With the songs' IDs: those are in the library again, so their hearts and album-page
+    /// checks say so instead of every heart asking again.
+    func testSongsWhoseRemovalNeverWentThroughAreBackInTheLibrary() async {
+        let hub = makeHub(makeAPI())
+        var heard: [LikedSongsChange] = []
+        let subscription = hub.changes.sink { heard.append($0) }
+        defer { subscription.cancel() }
+
+        NotificationCenter.default.post(
+            name: AppleMusicWaitingRemovals.musicNeverGotThem, object: nil,
+            userInfo: [AppleMusicWaitingRemovals.countKey: 2, AppleMusicWaitingRemovals.idsKey: ["s1", "s2"]])
+        await settle { !heard.isEmpty }
+
+        XCTAssertEqual(heard, [LikedSongsChange(service: .appleMusic, ids: ["s1", "s2"], isSaved: true, origin: nil)])
+        XCTAssertEqual(hub.isLiked(LikedSongsHub.Key(service: .appleMusic, id: "s1")), true)
+        XCTAssertEqual(hub.takeRemovalsStayed(), 2)
+    }
+
     /// Two Apple Music windows (#1280): only the one in use says how many songs stayed, once;
     /// the other says nothing when it's used later.
     func testOnlyTheWindowInUseSaysSongsStayedAndOnlyOnce() async {

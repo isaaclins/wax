@@ -91,17 +91,19 @@ final class LikedSongsHub: ObservableObject {
             .publisher(for: AppleMusicWaitingRemovals.musicNeverGotThem)
             .merge(with: NotificationCenter.default.publisher(for: AppleMusicWaitingRemovals.musicRemovedThem))
             .sink { [weak self] note in
-                let stayed =
-                    note.name == AppleMusicWaitingRemovals.musicNeverGotThem
-                    ? note.userInfo?[AppleMusicWaitingRemovals.countKey] as? Int ?? 0 : 0
+                let neverGot = note.name == AppleMusicWaitingRemovals.musicNeverGotThem
+                let stayed = neverGot ? note.userInfo?[AppleMusicWaitingRemovals.countKey] as? Int ?? 0 : 0
+                let ids = neverGot ? note.userInfo?[AppleMusicWaitingRemovals.idsKey] as? [String] ?? [] : []
                 // Posted on the main actor: taken in right there, so an account forgotten after
                 // it can't be told about the old account's songs.
-                MainActor.assumeIsolated { self?.appleMusicLibraryChangedLater(stayed: stayed) }
+                MainActor.assumeIsolated { self?.appleMusicLibraryChangedLater(stayed: stayed, ids: ids) }
             }
     }
 
-    private func appleMusicLibraryChangedLater(stayed: Int) {
-        record(LikedSongsChange(service: .appleMusic, ids: [], isSaved: nil, origin: nil))
+    /// `ids`: songs whose removal never went through, in the library again, so their hearts and
+    /// album-page checks show it; without them every heart and window asks again.
+    private func appleMusicLibraryChangedLater(stayed: Int, ids: [String]) {
+        record(LikedSongsChange(service: .appleMusic, ids: ids, isSaved: ids.isEmpty ? nil : true, origin: nil))
         guard stayed > 0 else { return }
         removalsStayed += stayed
         removalsStayedChanged.send()

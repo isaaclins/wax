@@ -13,6 +13,8 @@ import Foundation
 /// Wax quits stays in the library.
 actor AppleMusicWaitingRemovals {
     struct Song: Sendable {
+        /// The ID the removal was asked with, as the browser's rows and hearts know the song.
+        let id: String
         let match: MusicAppTrackMatch
         /// The song's IDs, as `AppleMusicSongReference.matchKeys`.
         let keys: Set<String>
@@ -25,12 +27,14 @@ actor AppleMusicWaitingRemovals {
     static let shared = AppleMusicWaitingRemovals()
     static let retryInterval: Duration = .seconds(15)
     static let maxWait: Duration = .seconds(10 * 60)
-    /// Posted on the main queue; `userInfo[countKey]` is how many songs stayed in the library.
+    /// Posted on the main queue; `userInfo[countKey]` is how many songs stayed in the library,
+    /// `userInfo[idsKey]` their IDs (`Song.id`), so album pages show them as in the library again.
     static let musicNeverGotThem = Notification.Name("AppleMusicWaitingRemovals.musicNeverGotThem")
     /// Posted on the main queue when Music removed waiting songs: it takes them out of every
     /// playlist too, so playlist counts and track lists are read again.
     static let musicRemovedThem = Notification.Name("AppleMusicWaitingRemovals.musicRemovedThem")
     static let countKey = "count"
+    static let idsKey = "ids"
 
     private struct Entry {
         let id = UUID()
@@ -127,10 +131,11 @@ actor AppleMusicWaitingRemovals {
         }
         // Only the ones whose removal still stands, each checked as it ends.
         let account = pending.playlistsReadMark
-        let stayed = gaveUp.filter { index in
+        let stayedIDs = gaveUp.filter { index in
             let song = asked[index].song
             return pending.endRemovalMusicNeverGot(song.keys, restoring: song.savedTrack, requestedAt: song.savedAt)
-        }.count
+        }.map { asked[$0].song.id }
+        let stayed = stayedIDs.count
         if !done.isEmpty {
             musicRemovals += 1
             SpotiglassLog.info(.browsing, "Music had \(done.count) removed songs now and removed them")
@@ -150,7 +155,8 @@ actor AppleMusicWaitingRemovals {
             // An account forgotten since isn't told about the old one's songs.
             if stayed > 0, pending.playlistsReadMark == account {
                 NotificationCenter.default.post(
-                    name: Self.musicNeverGotThem, object: nil, userInfo: [Self.countKey: stayed])
+                    name: Self.musicNeverGotThem, object: nil,
+                    userInfo: [Self.countKey: stayed, Self.idsKey: stayedIDs])
             }
         }
     }
