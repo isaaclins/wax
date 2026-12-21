@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// The lyric position for "now", shared by the lyrics view and the pop-out: it follows the
@@ -158,7 +159,10 @@ struct LyricsPopOutView: View {
 
     var body: some View {
         if let player {
+            // Built again only for another player (#1289): this view runs on every change of the
+            // player above it, and the pop-out under it follows the player's parts it shows itself.
             LyricsPopOutPlayerView(playbackViewModel: player, lyricsModel: makeLyricsModel())
+                .equatable()
                 .background {
                     LyricsPopOutKeyMonitor(keymapStore: keymapStore, player: player)
                         .frame(width: 0, height: 0)
@@ -171,8 +175,12 @@ struct LyricsPopOutView: View {
     }
 }
 
-private struct LyricsPopOutPlayerView: View {
-    @ObservedObject var playbackViewModel: PlaybackSessionViewModel
+private struct LyricsPopOutPlayerView: View, Equatable {
+    /// Not observed (#1289): a play or pause, a new volume or any other change of the player ran
+    /// this whole window again, the glass, header, lyrics and controls, 20-30 ms of work on a busy
+    /// Mac, where only Play/Pause's icon and the waveform look different. The window follows
+    /// ``LyricsPopOutShell`` instead, and the controls and lyrics follow the player themselves.
+    let playbackViewModel: PlaybackSessionViewModel
     /// Its own phase, but the fetched lyrics are shared: the lyrics cache and in-flight requests
     /// are app-wide, so the main lyrics view and this window never fetch the same song twice.
     @StateObject private var lyricsModel: ImmersiveLyricsViewModel
@@ -192,30 +200,29 @@ private struct LyricsPopOutPlayerView: View {
         _lyricsModel = StateObject(wrappedValue: lyricsModel())
     }
 
-    private var content: LyricsPopOutContent {
-        .of(
-            playbackViewModel.connectionState,
-            playerPushesState: playbackViewModel.playerPushesState,
-            service: playbackViewModel.service
-        )
-    }
-
-    /// What plays, shown in the header whether or not it has lyrics.
-    private var track: PlaybackNowPlaying? {
-        content.track
-    }
-
-    /// What plays when it can have lyrics: a song, not a podcast episode or a local file.
-    private var lyricTrack: PlaybackNowPlaying? {
-        if case .lyrics(let track) = content { track } else { nil }
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.playbackViewModel === rhs.playbackViewModel
     }
 
     var body: some View {
-        LyricsPopOutChrome(
+        PlaybackValueReader(
+            value: { [playbackViewModel] in LyricsPopOutShell(playbackViewModel) },
+            changes: LyricsPopOutShell.changes(of: playbackViewModel),
+            content: window
+        )
+    }
+
+    private func window(_ shell: LyricsPopOutShell) -> some View {
+        let content = shell.content
+        // What plays, shown in the header whether or not it has lyrics.
+        let track = content.track
+        // What plays when it can have lyrics: a song, not a podcast episode or a local file.
+        let lyricTrack: PlaybackNowPlaying? = if case .lyrics(let track) = content { track } else { nil }
+        return LyricsPopOutChrome(
             track: track,
             service: playbackViewModel.service,
             status: content.status,
-            notice: playbackViewModel.refusedPlayPause,
+            notice: shell.notice,
             player: playbackViewModel
         ) {
             switch content {
@@ -230,7 +237,7 @@ private struct LyricsPopOutPlayerView: View {
             case .noLyrics:
                 LyricsPopOutEmptyState(message: SpotiglassL10n.string("lyrics.error.noLyrics"))
             case .lyrics:
-                fullLyrics
+                fullLyrics(lyricTrack: lyricTrack)
             }
         } stripLine: {
             if let track {
@@ -243,7 +250,7 @@ private struct LyricsPopOutPlayerView: View {
                         // Without lyrics there's no line to show, whatever the last song left.
                         phase: lyricTrack == nil ? .idle : lyricsModel.phase,
                         track: track,
-                        notice: playbackViewModel.refusedPlayPause,
+                        notice: shell.notice,
                         positionMs: positionMs
                     )
                 }
@@ -278,7 +285,7 @@ private struct LyricsPopOutPlayerView: View {
         if case .ready(let lyrics) = lyricsModel.phase { lyrics } else { nil }
     }
 
-    private var fullLyrics: some View {
+    private func fullLyrics(lyricTrack: PlaybackNowPlaying?) -> some View {
         GeometryReader { geo in
             LyricsPositionReader(
                 playbackViewModel: playbackViewModel,
@@ -1058,6 +1065,43 @@ private struct LyricsPopOutEmptyState: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             .multilineTextAlignment(.center)
             .padding(.bottom, SpotiglassDesign.spacingL)
+    }
+}
+
+/// What the pop-out's glass, header and lyrics show of the player (#1289): what plays, without
+/// its position or whether it plays, and a refused play/pause. Only a change of this builds them
+/// again; Play/Pause, the waveform and the progress bar follow the player themselves.
+@MainActor
+struct LyricsPopOutShell: Equatable {
+    let content: LyricsPopOutContent
+    let notice: DisplayError?
+
+    init(_ player: PlaybackSessionViewModel) {
+        self.init(
+            connectionState: player.connectionState, notice: player.refusedPlayPause,
+            playerPushesState: player.playerPushesState, service: player.service)
+    }
+
+    init(
+        connectionState: PlaybackConnectionState, notice: DisplayError?, playerPushesState: Bool,
+        service: MusicService
+    ) {
+        content = .of(connectionState.ignoringPosition, playerPushesState: playerPushesState, service: service)
+        self.notice = notice
+    }
+
+    /// The shell after each change of the player that can change it.
+    static func changes(of player: PlaybackSessionViewModel) -> AnyPublisher<Self, Never> {
+        let playerPushesState = player.playerPushesState
+        let service = player.service
+        // `$refusedPlayPause` announces the new value before storing it, so the shell is built
+        // from what the publishers deliver, not read back from the player.
+        return Publishers.CombineLatest(player.connectionStatePublisher, player.$refusedPlayPause)
+            .map { state, notice in
+                LyricsPopOutShell(
+                    connectionState: state, notice: notice, playerPushesState: playerPushesState, service: service)
+            }
+            .eraseToAnyPublisher()
     }
 }
 
