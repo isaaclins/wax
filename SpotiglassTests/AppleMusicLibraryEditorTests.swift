@@ -3725,6 +3725,78 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         XCTAssertEqual(songStatuses, [false])
     }
 
+    /// GTA once more, in a long session: the album waits for Music, then more than 500 other songs
+    /// and albums are removed. The waiting album's songs are the oldest removals, and dropping the
+    /// oldest over the limit must not bring them back into the library's lists and song marks, or
+    /// the album back as added (#1282).
+    func testAWaitingRemovalOutlastsMoreThanTheLimitOfOtherRemovals() async throws {
+        final class Clock: @unchecked Sendable { var now = Date() }
+        let clock = Clock()
+        pending = AppleMusicPendingLibraryEdits(now: { clock.now })
+        editor = AppleMusicLibraryEditor(
+            lookup: lookup, cloud: cloud, musicApp: musicApp, pending: pending,
+            songReferences: AppleMusicSongReferenceRegistry())
+        lookup.catalogAlbumTracksByID["6812476961"] = [
+            AppleMusicLibraryEditorTests.track(
+                id: "41", name: "Flower In A Hurricane", artist: "Justice", album: "Grand Theft Auto VI: The Album"),
+            AppleMusicLibraryEditorTests.track(
+                id: "42", name: "RHYNO", artist: "Travis Scott", album: "Grand Theft Auto VI: The Album"),
+        ]
+        try await editor.saveAlbums(ids: ["6812476961"])
+        musicApp.error = AppleMusicLibraryEditError.notInMusicYet
+        try await editor.removeAlbums(ids: ["6812476961"])
+        XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "6812476961"))
+
+        for index in 0...AppleMusicPendingLibraryEdits.maxEntries {
+            clock.now += 1
+            pending.recordRemovedSong(["other-song-\(index)"])
+            pending.recordRemovedAlbum("other-album-\(index)")
+        }
+
+        XCTAssertFalse(pending.isRemoved(["other-song-0"]), "the oldest other removal makes room")
+        XCTAssertTrue(pending.isRemoved(["41"]) && pending.isRemoved(["42"]), "the library's lists leave them out")
+        let songStatuses = try await editor.songStatuses(ids: ["41", "42"])
+        XCTAssertEqual(songStatuses, [false, false], "the song marks stay off")
+        let listed = [
+            AppleMusicLibraryEditorTests.track(id: "41", name: "Flower In A Hurricane"),
+            AppleMusicLibraryEditorTests.track(id: "7", name: "Kept"),
+        ]
+        XCTAssertEqual(
+            pending.applied(toPlaylistTracks: listed.map { ($0, [$0.id]) }, playlistID: "p.mix").map(\.id), ["7"],
+            "a playlist leaves the album's song out")
+        XCTAssertTrue(pending.isRemovedAlbum("6812476961"), "the album still shows removed")
+        XCTAssertFalse(pending.isRemovedAlbum("other-album-0"))
+        XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "6812476961"))
+    }
+
+    /// Waiting removals that already hold more songs than the limit don't take the room of newer
+    /// ones: another album that waits for Music, and a song removed after it, still show removed
+    /// (#1282).
+    func testWaitingRemovalsOverTheLimitLeaveRoomForNewerRemovals() async throws {
+        lookup.catalogAlbumTracksByID["big-album"] = (0...AppleMusicPendingLibraryEdits.maxEntries).map {
+            AppleMusicLibraryEditorTests.track(id: "big-\($0)", name: "Track \($0)", album: "Big Album")
+        }
+        lookup.catalogAlbumTracksByID["6812476961"] = [
+            AppleMusicLibraryEditorTests.track(
+                id: "41", name: "Flower In A Hurricane", artist: "Justice", album: "Grand Theft Auto VI: The Album"),
+            AppleMusicLibraryEditorTests.track(
+                id: "42", name: "RHYNO", artist: "Travis Scott", album: "Grand Theft Auto VI: The Album"),
+        ]
+        try await editor.saveAlbums(ids: ["big-album", "6812476961"])
+        musicApp.error = AppleMusicLibraryEditError.notInMusicYet
+        try await editor.removeAlbums(ids: ["big-album"])
+        try await editor.removeAlbums(ids: ["6812476961"])
+        pending.recordRemovedSong(["other-song"])
+
+        XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "big-album"))
+        XCTAssertTrue(editor.albumRemovalIsWaitingForMusic(id: "6812476961"))
+        XCTAssertTrue(pending.isRemoved(["big-0"]), "the first waiting album's songs stay removed")
+        XCTAssertTrue(pending.isRemoved(["41"]) && pending.isRemoved(["42"]), "the newer waiting album's too")
+        XCTAssertTrue(pending.isRemoved(["other-song"]), "and a song removed after them")
+        let songStatuses = try await editor.songStatuses(ids: ["41", "42"])
+        XCTAssertEqual(songStatuses, [false, false])
+    }
+
     /// A removal shown as done stays done: it is kept when Wax quits, read back for the same
     /// Apple Account (never for another), and outlasts the 12 hours other edits wait.
     func testAWaitingRemovalIsKeptAcrossLaunchesForItsAccount() throws {
