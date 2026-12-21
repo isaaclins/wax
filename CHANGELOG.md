@@ -2,6 +2,17 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.275] - 2026-12-21
+
+### Fixed
+
+- Edit Look… took a noticeable moment to open, because the whole panel with its field, ready-made looks and sliders was rebuilt on every opening. The panel is built the first time it opens and only fades in and out after that, so it opens faster. ([#1289](https://github.com/isaaclins/wax/issues/1289), [#1303](https://github.com/isaaclins/wax/pull/1303))
+- Pressing Play/Pause in the pop-out window could feel slow on a busy Mac, because the whole pop-out was redrawn on every change to the player. Play/Pause, the waveform and the progress bar update by themselves, and the rest of the pop-out stays as it is. ([#1289](https://github.com/isaaclins/wax/issues/1289), [#1303](https://github.com/isaaclins/wax/pull/1303))
+
+### Behind the scenes
+
+- Running the tests on a Mac could delete an Apple Music album removal that the real app was still waiting to finish, because the tests wrote to the app's saved settings. The tests use a temporary store that is kept only in memory, so the app's saved removals are never touched. ([#1281](https://github.com/isaaclins/wax/issues/1281), [#1306](https://github.com/isaaclins/wax/pull/1306))
+
 ## [0.8.274] - 2026-12-21
 
 ### Fixed
