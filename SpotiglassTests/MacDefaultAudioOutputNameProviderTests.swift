@@ -124,6 +124,21 @@ final class MacDefaultAudioOutputNameProviderTests: XCTestCase {
         XCTAssertEqual(calls.value, 2, "one call per change")
     }
 
+    /// When Core Audio refuses the listener, the provider keeps none: nothing is left registered that could call the
+    /// closure later, and stopping does nothing.
+    func testAListenerCoreAudioRefusesIsNotKept() {
+        let queue = DispatchQueue(label: "wax-default-output-test")
+        let provider = MacDefaultAudioOutputNameProvider(
+            callbackQueue: queue, object: AudioObjectID(kAudioObjectUnknown), selector: mute)
+        let calls = Calls()
+        provider.startListening { calls.record() }
+
+        XCTAssertNil(provider.listener)
+        provider.stopListening()
+        XCTAssertNil(provider.listener)
+        XCTAssertEqual(calls.value, 0)
+    }
+
     /// The crash in #1253: Core Audio kept calling the listener after `stopListening()` reported a clean removal.
     func testNoCallReachesTheClosureAfterStopListening() {
         let queue = DispatchQueue(label: "wax-default-output-test")

@@ -12,15 +12,20 @@ protocol MacDefaultAudioOutputProviding: AnyObject {
 final class MacDefaultAudioOutputNameProvider: MacDefaultAudioOutputProviding {
     private(set) var listener: CoreAudioPropertyListener?
     private let callbackQueue: DispatchQueue
+    /// The object whose property it follows: the Mac's audio system. Tests pass one that doesn't exist to see Core
+    /// Audio refuse the listener.
+    private let object: AudioObjectID
     /// The property it follows. Tests pass one only their own process can change, so the Mac's real output switching
     /// during a run can't reach them (#1253).
     private let selector: AudioObjectPropertySelector
 
     init(
         callbackQueue: DispatchQueue = .main,
+        object: AudioObjectID = AudioObjectID(kAudioObjectSystemObject),
         selector: AudioObjectPropertySelector = kAudioHardwarePropertyDefaultOutputDevice
     ) {
         self.callbackQueue = callbackQueue
+        self.object = object
         self.selector = selector
     }
 
@@ -31,7 +36,7 @@ final class MacDefaultAudioOutputNameProvider: MacDefaultAudioOutputProviding {
     func startListening(_ onChange: @escaping () -> Void) {
         stopListening()
         let listener = CoreAudioPropertyListener(
-            object: AudioObjectID(kAudioObjectSystemObject), selector: selector, queue: callbackQueue,
+            object: object, selector: selector, queue: callbackQueue,
             onChange: onChange)
         if listener.status != noErr {
             SpotiglassLog.error(
