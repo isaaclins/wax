@@ -2150,6 +2150,52 @@ final class LyricsPopOutTests: XCTestCase {
         XCTAssertEqual(SpotiglassApplicationDelegate.reopenAction(for: [popOut, open]), .system)
     }
 
+    /// A launch whose restore brings back no main window (windows saved before #1311, under a scene
+    /// name that changed every launch) opens one, like File › New Window. A main window it did
+    /// restore or open, shown or not yet laid out, means nothing more opens.
+    func testALaunchThatRestoredNoMainWindowOpensOne() {
+        final class Target: NSObject {
+            var opened = 0
+            @objc func newWindow(_ sender: Any?) { opened += 1 }
+        }
+        let target = Target()
+        let menu = NSMenu()
+        let file = NSMenuItem(title: "File", action: nil, keyEquivalent: "")
+        file.submenu = NSMenu(title: "File")
+        let newWindow = NSMenuItem(title: "New Window", action: #selector(Target.newWindow(_:)), keyEquivalent: "n")
+        newWindow.keyEquivalentModifierMask = [.command]
+        newWindow.target = target
+        file.submenu?.addItem(newWindow)
+        menu.addItem(file)
+
+        let popOut = makeWindow()
+        LyricsPopOutWindow.adopt(popOut)
+        defer { AppKitTestSupport.closeWindowSafely(popOut) }
+        let settings = makeWindow()
+        settings.identifier = SettingsWindowController.windowIdentifier
+        defer { AppKitTestSupport.closeWindowSafely(settings) }
+
+        XCTAssertTrue(
+            SpotiglassApplicationDelegate.openMainWindowIfTheLaunchLeftNone(
+                windows: [popOut, settings], mainMenu: menu))
+        XCTAssertEqual(target.opened, 1, "nothing but the pop-out and Settings: a main window opens")
+
+        // SwiftUI names a main window after the scene ("main-AppWindow-1") before its content is
+        // laid out, so a restored window counts even while hidden.
+        let restored = makeWindow()
+        restored.identifier = NSUserInterfaceItemIdentifier(SpotiglassMainWindows.sceneID + "-AppWindow-1")
+        defer { AppKitTestSupport.closeWindowSafely(restored) }
+        XCTAssertFalse(
+            SpotiglassApplicationDelegate.openMainWindowIfTheLaunchLeftNone(windows: [restored], mainMenu: menu))
+
+        let shown = makeWindow()
+        SpotiglassMainWindows.add(shown)
+        defer { AppKitTestSupport.closeWindowSafely(shown) }
+        XCTAssertFalse(
+            SpotiglassApplicationDelegate.openMainWindowIfTheLaunchLeftNone(windows: [popOut, shown], mainMenu: menu))
+        XCTAssertEqual(target.opened, 1, "a launch with a main window opens no second one")
+    }
+
     /// Apple Music's player made by a main window after the pop-out opened: the window picks it up.
     func testTheWindowPicksUpAnAppleMusicPlayerMadeLater() throws {
         let (_, keymap) = makeManager()

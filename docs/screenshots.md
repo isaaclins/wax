@@ -86,6 +86,20 @@ scripts/screenshots.sh drags
 scripts/screenshots.sh stop
 ```
 
+## Checking that a background launch gets its window
+
+`restore [rounds]` replays a run that ended with a signal (a crash, a force quit) after it went
+behind another app, which is when macOS saves its windows to bring back, followed by a launch that
+stays in the background, the way a login item starts. Each round prints whether that launch showed
+a window, and the check fails if one didn't. Until #1311 none did: the main window's restore gave
+back nothing. It runs only with the Spotify stand-in, and it moves the front app to Finder each round.
+
+```sh
+scripts/screenshots.sh start
+scripts/screenshots.sh restore 3
+scripts/screenshots.sh stop
+```
+
 ## Timing a window resize
 
 `resize [rounds] [steps] [max-ms-per-step]` resizes the window from code the way Hammerspoon's

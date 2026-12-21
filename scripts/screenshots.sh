@@ -6,6 +6,7 @@
 #                                [--long-playlist N] [--look JSON]    build, start mock, launch app
 #   scripts/screenshots.sh resize [rounds] [steps] [max-ms-per-step]  time resizes like a window manager
 #   scripts/screenshots.sh drags                                      real drags onto sidebar playlists and the Library, checked
+#   scripts/screenshots.sh restore [rounds]                           a launch in the background after a killed run shows a window
 #   scripts/screenshots.sh shot <name> [window-title]                 capture a window to $SHOTS_DIR/<name>.png
 #   scripts/screenshots.sh key <keycode> [cmd] [shift] [alt] [ctrl]    press a shortcut, e.g. `key 40 cmd` = ⌘K
 #   scripts/screenshots.sh appearance <light|dark>                    switch the macOS appearance live
@@ -222,12 +223,11 @@ JSON
     # permission prompt and your own library) next to the Spotify stand-in.
     # -ApplePersistenceIgnoreState YES (argument domain too; what Xcode's "Launch application without
     # state restoration" passes) starts the app without the windows an earlier run left for macOS to
-    # restore (#1273). `stop` ends the app with a signal, so a run whose window was moved or resized
-    # (below, where System Events access is allowed) can leave its windows saved. The next launch's
-    # open event then goes to restoring them instead of opening a new main window, and Wax's restore
-    # gives back no window (#1311). A launch macOS brings to the front still gets one; a launch that
-    # stays behind (`open -g`) ran with no window at all. The open event was never lost: macOS's log
-    # shows the app handling it by restoring the saved windows.
+    # restore (#1273). `stop` ends the app with a signal, so a run that went behind another app leaves
+    # its windows saved, and the next launch's open event goes to restoring them instead of opening
+    # a new main window. Until #1311 Wax's restore gave back no window, so a launch that stayed
+    # behind (`open -g`) ran with none at all. Screenshot mode wants a fresh window anyway; `restore`
+    # checks the restore itself.
     open -n --env "SPOTIGLASS_MOCK_BASE=http://127.0.0.1:$PORT" --env "CFFIXED_USER_HOME=$FAKE_HOME" \
         --env "SPOTIGLASS_SCREENSHOT_APPLE_MUSIC=$apple_music" \
         ${WAX_LATENCY_PROBE:+--env "WAX_LATENCY_PROBE=$WAX_LATENCY_PROBE"} \
@@ -349,6 +349,59 @@ drags() {
     "$WORK/drag_check" "$pid" "http://127.0.0.1:$PORT"
 }
 
+# Replays #1311: a run that went behind another app (that is when macOS saves its windows to bring
+# back) and then ended with a signal (a crash, a force quit), then a launch that stays in the
+# background, as a login item's does. That launch must show its one main window; before #1311 it
+# showed none. Each round prints what it saw; a round with no window or two fails the check. Only
+# with the Spotify stand-in: it leaves saved windows behind for the app it runs.
+restore_check() {
+    local rounds="${1:-3}" round pid shown failed=0
+    if ! [[ "$rounds" =~ ^[1-9][0-9]?$ ]]; then
+        echo "screenshots: restore needs a number of rounds from 1 to 99, got '$rounds'" >&2; exit 1
+    fi
+    [ -n "$(app_pid)" ] || { echo "screenshots: not running; run 'start' first" >&2; exit 1; }
+    if [ "$(defaults read "$APP/Contents/Info" CFBundleIdentifier 2>/dev/null)" = "$REAL_BUNDLE_ID" ]; then
+        echo "screenshots: restore runs only without --with-apple-music: it leaves saved windows for the app" >&2
+        exit 1
+    fi
+    for round in $(seq 1 "$rounds"); do
+        pid="$(app_pid)"
+        if [ -z "$pid" ] || [ -z "$(windows 2>/dev/null)" ]; then
+            [ -z "$pid" ] || kill -9 "$pid" 2>/dev/null || true
+            restore_launch
+            wait_for_window || { echo "screenshots: round $round: the app showed no window in front" >&2; exit 1; }
+            pid="$(app_pid)"
+        fi
+        open -a Finder   # Wax goes behind another app: macOS saves its windows now
+        sleep 3
+        kill -9 "$pid"
+        while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+        open -a Finder
+        restore_launch -g
+        if ! wait_for_window; then
+            echo "round $round: the launch in the background showed NO window" >&2
+            failed=1
+            continue
+        fi
+        sleep 2   # a second window would come right after the first
+        shown="$(windows | wc -l | tr -d ' ')"
+        if [ "$shown" = 1 ]; then
+            echo "round $round: the launch in the background showed its window"
+        else
+            echo "round $round: the launch in the background showed $shown windows instead of one" >&2
+            failed=1
+        fi
+    done
+    [ "$failed" = 0 ] || exit 1
+}
+
+# Launches the app as `start` does, but lets macOS bring back the windows it saved. -g keeps it in
+# the background.
+restore_launch() {
+    open -n "$@" --env "SPOTIGLASS_MOCK_BASE=http://127.0.0.1:$PORT" --env "CFFIXED_USER_HOME=$FAKE_HOME" \
+        --env "SPOTIGLASS_SCREENSHOT_APPLE_MUSIC=0" "$APP" --args -spotify.clientID screenshot-mode
+}
+
 # Switches the macOS appearance while the app runs, the way System Settings does, to check a live
 # theme change (the app follows it with Settings > Appearance > System). The first switch remembers
 # the appearance from before, and `stop` puts it back.
@@ -465,6 +518,7 @@ case "${1:-}" in
     key) shift; key "$@" ;;
     resize) shift; resize "$@" ;;
     drags) drags ;;
+    restore) shift; restore_check "$@" ;;
     appearance) shift; appearance "$@" ;;
     stop) stop ;;
     *) usage ;;
