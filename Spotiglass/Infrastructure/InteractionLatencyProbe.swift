@@ -2159,7 +2159,12 @@ final class InteractionLatencyProbe {
                 case let frame = list.convert(list.bounds, to: nil),
                 frame.minX < 20, frame.width < windowWidth * 0.5
             {
-                return (list, list.numberOfRows - 2)
+                // The second-to-last playlist: the Albums section (#1268) comes after Playlists, its
+                // header a row of its own, and a click there opens an album, not a playlist.
+                let albums = SavedAlbumsSidebarSectionContent.unpinned(
+                    browser?.savedAlbums ?? [], isPinned: pinnedStore.isPinned(id:))
+                let albumRows = albums.isEmpty ? 0 : albums.count + 1
+                return (list, list.numberOfRows - 2 - albumRows)
             }
             queue.append(contentsOf: view.subviews)
         }
