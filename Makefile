@@ -4,7 +4,7 @@
 #        make release         — unsigned Release bundle (matches CI layout)
 #        make test            — unit tests on macOS
 
-.PHONY: all build run release test test-speed test-make-targets coverage coverage-check format lint scan clean sign-out list help audit-eq-permission audit-error-handling audit-ledgers build-driver
+.PHONY: all signing-check build run release test test-speed test-make-targets coverage coverage-check format lint scan clean sign-out list help audit-eq-permission audit-error-handling audit-ledgers
 
 PROJECT       := Spotiglass.xcodeproj
 SCHEME        := Spotiglass
@@ -15,35 +15,25 @@ PERIPHERY_DERIVED_DATA := build/DerivedData-periphery
 DEBUG_APP     := $(DERIVED_DATA)/Build/Products/Debug/Wax.app
 RELEASE_APP   := $(DERIVED_DATA)/Build/Products/Release/Wax.app
 
-# Keep standalone driver bundles versioned with the project so install policy
-# can tell a new payload from a driver left by an older app release.
-DRIVER_MARKETING_VERSION ?= $(shell awk -F'= ' '/MARKETING_VERSION =/ { gsub(";", "", $$2); print $$2; exit }' $(PROJECT)/project.pbxproj 2>/dev/null || echo 0.1.0)
-DRIVER_BUILD_VERSION ?= $(shell awk -F'= ' '/CURRENT_PROJECT_VERSION =/ { gsub(";", "", $$2); print $$2; exit }' $(PROJECT)/project.pbxproj 2>/dev/null || echo 1)
-
 # Must match KeychainRefreshTokenStore.service in Spotiglass/Persistence/AuthPersistence.swift
 KEYCHAIN_SERVICE := com.isaaclins.spotiglass.spotify-auth
 
-# Optional: UNSIGNED=1 → CODE_SIGNING_ALLOWED=NO (see docs/building-and-testing.md).
-CODE_SIGN_FLAGS :=
-ifeq ($(UNSIGNED),1)
-CODE_SIGN_FLAGS += CODE_SIGNING_ALLOWED=NO
-endif
-
-# Signing identity for local builds.
+# Signing identity for local builds (#358, #1272).
 #
-# Ad-hoc signing pins the designated requirement to the binary's cdhash, which
-# changes on every build. The keychain ACL guarding the stored Spotify refresh
-# token therefore stops matching after each rebuild and macOS re-prompts for the
-# login keychain password - "Always Allow" cannot stick, because the next build
-# is a different identity. A certificate-backed identity pins the requirement to
-# the certificate instead, which is stable across rebuilds.
-#
-# Prefers Developer ID Application (the identity a build handed to someone else
-# must carry), then Apple Development, then the self-signed local identity from
-# scripts/create-local-signing-identity.sh. If none is present the build stays
-# ad-hoc exactly as before, so nothing is required of contributors who have not
-# run the script. Developer ID and Apple Development leaves both carry the team
-# in subject.OU, which is what the equalizer helper's requirement pins; the
+# Ad hoc signing pins the designated requirement to the binary's cdhash, which
+# changes on every build, so to macOS every build is a different app and nothing
+# it was allowed sticks: the keychain re-prompts for the stored Spotify login, and
+# a checkout on an external drive asks for "files on a removable volume" again on
+# every launch, while a test run nobody answers just waits. A certificate-backed
+# identity pins the requirement to the certificate instead, which is stable
+# across rebuilds. scripts/signing.sh finds it (LOCAL_SIGN_IDENTITY, else
+# Developer ID Application, else Apple Development, else the self-signed identity
+# from scripts/create-local-signing-identity.sh) and the keychain that holds it.
+# The same script signs screenshot mode's copy, so every build that launches the
+# app carries the same identity. If none is present the build stays ad hoc
+# exactly as before, so nothing is required of contributors who have not run the
+# script. Developer ID and Apple Development leaves both carry the team in
+# subject.OU, which is what the equalizer helper's requirement pins; the
 # self-signed identity is matched by common name instead.
 #
 # The equalizer works in any local build: since #1223 it is a process tap and
@@ -61,17 +51,33 @@ endif
 # returns EPERM. So only a signed *and* notarized build from
 # scripts/sparkle-release.sh can remove the old driver. SMAppService.h states
 # the rule: apps containing LaunchDaemons must be notarized.
-LOCAL_SIGN_IDENTITY ?= $(shell security find-identity -v -p codesigning 2>/dev/null | awk '/Developer ID Application/ { print $$2; exit }')
-ifeq ($(strip $(LOCAL_SIGN_IDENTITY)),)
-LOCAL_SIGN_IDENTITY := $(shell security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development/ { print $$2; exit }')
+ifeq ($(origin LOCAL_SIGN_IDENTITY),undefined)
+LOCAL_SIGN_IDENTITY := $(shell scripts/signing.sh identity)
 endif
-ifeq ($(strip $(LOCAL_SIGN_IDENTITY)),)
-LOCAL_SIGN_IDENTITY := $(shell security find-identity -p codesigning 2>/dev/null | awk '/"Spotiglass Local Dev"/ { print $$2; exit }')
+ifeq ($(origin LOCAL_SIGN_KEYCHAIN),undefined)
+LOCAL_SIGN_KEYCHAIN := $(shell LOCAL_SIGN_IDENTITY='$(LOCAL_SIGN_IDENTITY)' scripts/signing.sh keychain)
 endif
+export LOCAL_SIGN_IDENTITY LOCAL_SIGN_KEYCHAIN
+
+# UNSIGNED=1 → CODE_SIGNING_ALLOWED=NO, only on a Mac without a signing identity
+# (see docs/building-and-testing.md). With one, an unsigned build would be ad hoc
+# again and ask for every permission anew (#1272), so the identity is used and
+# make says so; LOCAL_SIGN_IDENTITY=- is the way to build ad hoc on purpose.
+CODE_SIGN_FLAGS :=
 ifneq ($(strip $(LOCAL_SIGN_IDENTITY)),)
-ifneq ($(UNSIGNED),1)
-CODE_SIGN_FLAGS += CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=$(LOCAL_SIGN_IDENTITY) OTHER_CODE_SIGN_FLAGS=--keychain=$(HOME)/Library/Keychains/login.keychain-db
+ifeq ($(UNSIGNED),1)
+ifneq ($(LOCAL_SIGN_IDENTITY),-)
+$(info UNSIGNED=1 ignored: signing with $(LOCAL_SIGN_IDENTITY), so macOS keeps what it was allowed (#1272). LOCAL_SIGN_IDENTITY=- builds ad hoc.)
 endif
+endif
+CODE_SIGN_FLAGS += CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$(LOCAL_SIGN_IDENTITY)"
+ifneq ($(strip $(LOCAL_SIGN_KEYCHAIN)),)
+# Xcode splits OTHER_CODE_SIGN_FLAGS at spaces; the inner quotes keep a keychain
+# path with a space in it one argument.
+CODE_SIGN_FLAGS += OTHER_CODE_SIGN_FLAGS='--keychain="$(LOCAL_SIGN_KEYCHAIN)"'
+endif
+else ifeq ($(UNSIGNED),1)
+CODE_SIGN_FLAGS += CODE_SIGNING_ALLOWED=NO
 endif
 
 # Extra xcodebuild settings, e.g. XCODE_EXTRA='CODE_SIGN_IDENTITY=-'
@@ -82,7 +88,12 @@ all: build
 list:
 	xcodebuild -list -project $(PROJECT)
 
-build:
+# Stops before the build when the identity can't sign (a locked keychain), with
+# what to do, instead of an xcodebuild error deep in the log.
+signing-check:
+	@scripts/signing.sh check
+
+build: signing-check
 	xcodebuild \
 		-project $(PROJECT) \
 		-scheme $(SCHEME) \
@@ -125,20 +136,7 @@ audit-error-handling:
 audit-ledgers:
 	python3 scripts/check_ledgers.py
 
-# Builds SpotiglassEQDriver.driver as a universal Mach-O bundle (no Xcode
-# target needed). Output: build/SpotiglassEQDriver.driver. No release ships it
-# since #1223; the build stays for the driver tests.
-#
-# Pass SPOTIGLASS_EQ_DEBUG=1 to compile in verbose driver diagnostic logging
-# (per-cycle DoIO / StartIO / OutputCallback events to /tmp). Off by default.
-build-driver:
-	DRIVER_MARKETING_VERSION="$(DRIVER_MARKETING_VERSION)" \
-	DRIVER_BUILD_VERSION="$(DRIVER_BUILD_VERSION)" \
-	DRIVER_CODESIGN_IDENTITY="$(LOCAL_SIGN_IDENTITY)" \
-	DRIVER_CODESIGN_KEYCHAIN="$(HOME)/Library/Keychains/login.keychain-db" \
-	SPOTIGLASS_EQ_DEBUG=$(SPOTIGLASS_EQ_DEBUG) ./SpotiglassEQDriver/build-driver.sh
-
-test: audit-eq-permission audit-error-handling audit-ledgers test-make-targets
+test: signing-check audit-eq-permission audit-error-handling audit-ledgers test-make-targets
 	# Per-test timeouts match CI. A wedged test once burned 40 minutes here
 	# and reported nothing about which test it was; with timeouts on, the run
 	# fails fast and names it. The slowest legitimate test takes about a
@@ -167,7 +165,7 @@ test: audit-eq-permission audit-error-handling audit-ledgers test-make-targets
 # is fine, and nothing else builds one (#782).
 SPEED_ACTION ?= test
 SPEED_ONLY_TESTING := $(if $(filter test,$(SPEED_ACTION)),-only-testing:SpotiglassTests/LongListScrollCostTests)
-test-speed:
+test-speed: signing-check
 	xcodebuild \
 		-project $(PROJECT) \
 		-scheme $(SCHEME) \
@@ -244,5 +242,4 @@ help:
 	@echo "  make list          — list schemes"
 	@echo "  make clean         — remove $(DERIVED_DATA) (keeps the stored Spotify login)"
 	@echo "  make sign-out      — delete the stored Spotify login (Keychain service $(KEYCHAIN_SERVICE))"
-	@echo "  make build-driver  — build SpotiglassEQDriver.driver (only for its tests; no release ships it)"
-	@echo "Vars: UNSIGNED=1 (CODE_SIGNING_ALLOWED=NO); XCODE_EXTRA for extra settings"
+	@echo "Vars: LOCAL_SIGN_IDENTITY (signing identity; - for ad hoc), UNSIGNED=1 (CODE_SIGNING_ALLOWED=NO, only without an identity); XCODE_EXTRA for extra settings"

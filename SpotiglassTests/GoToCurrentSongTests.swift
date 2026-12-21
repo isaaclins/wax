@@ -126,6 +126,29 @@ final class GoToCurrentSongTests: XCTestCase {
         }
     }
 
+    /// ⌘L from Home opens the album with Home's row still selected in the sidebar. The latency
+    /// check started every ⌘L try after the first from Home's row alone, on the album page, and
+    /// timed nothing (#1316): Home counts as shown only while its page is.
+    func testTheAlbumOpenedFromHomeIsNotHomeAlthoughHomeStaysSelected() async {
+        let (viewModel, _) = library(["a"], albumTracks: ["s1", "s2"])
+        await viewModel.load()
+        XCTAssertTrue(viewModel.isShowingSidebarPage(.home))
+
+        await viewModel.goToCurrentSong(song("s2"), playingFrom: nil) { song in
+            await viewModel.selectAlbum(
+                id: song.albumID!, displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil)
+        }
+
+        XCTAssertEqual(viewModel.sidebarSelection, .home, "the sidebar keeps Home's row")
+        XCTAssertEqual(viewModel.shownPlaylistDetail?.playlist.id, "album-1")
+        XCTAssertFalse(viewModel.isShowingSidebarPage(.home))
+
+        await viewModel.selectSidebar(.home)
+
+        XCTAssertTrue(viewModel.isShowingSidebarPage(.home))
+        XCTAssertEqual(viewModel.detailState, .loaded(.home))
+    }
+
     /// The song was removed from its playlist since it started: the album opens instead.
     func testAListThatNoLongerHoldsTheSongFallsBackToTheAlbum() async {
         let (viewModel, _) = library(["a", "b"])

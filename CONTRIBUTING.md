@@ -21,7 +21,7 @@ From the repository root:
 
 ```sh
 make build          # Debug build
-make test           # unit tests (unsigned: make test UNSIGNED=1)
+make test           # unit tests (without a signing identity: make test UNSIGNED=1)
 make coverage       # tests + coverage report
 ```
 
@@ -112,9 +112,9 @@ installs its own updates, so a PR answers these questions
 when they apply (the [pull request template](.github/pull_request_template.md)
 has the same list; tick it or write "n/a"):
 
-- **Privileged code** (`SpotiglassEQPrivilegedHelper/`, `SpotiglassEQDriver/`,
-  the install path): who can call it and how that is checked; what it writes as
-  root, with which owner and mode.
+- **Privileged code** (`SpotiglassEQPrivilegedHelper/`, the install path): who
+  can call it and how that is checked; what it writes as root, with which owner
+  and mode.
 - **Files**: created only where this user alone can write, without following
   symlinks and with the narrowest mode; a file the app can't read is never
   overwritten.

@@ -1,0 +1,147 @@
+"""scripts/latency-test.sh gives the screenshot-mode mock a port of its own (#1274).
+
+The latency step of a test run stopped with "screenshots: port 43900 is taken" whenever screenshot
+mode ran in another checkout on the same Mac: `scripts/screenshots.sh start` uses 43900 unless
+SPOTIGLASS_MOCK_PORT is set, and refuses when that port answers. Unit tests and the coverage gate
+had passed; the run failed for a reason unrelated to the change under test.
+
+These tests run the real latency-test.sh and screenshots.sh from a copy of the checkout, with a
+stand-in answering the mock's health check on 43900 the way another checkout's mock does. The
+signing check, the first step after the port check, is replaced by a stub that records the port the
+run was given and stops it there, so nothing is built or launched.
+"""
+import os
+from pathlib import Path
+import shutil
+import signal
+import socket
+import subprocess
+import tempfile
+import threading
+import unittest
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+REPO = Path(__file__).resolve().parents[2]
+DEFAULT_MOCK_PORT = 43900
+
+
+class Health(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'ok')
+
+    def log_message(self, *args):
+        pass
+
+
+class LatencyMockPortTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            cls.other_checkout = ThreadingHTTPServer(('127.0.0.1', DEFAULT_MOCK_PORT), Health)
+        except OSError:
+            cls.other_checkout = None  # Something already answers there: the same case.
+            return
+        threading.Thread(target=cls.other_checkout.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls.other_checkout:
+            cls.other_checkout.shutdown()
+            cls.other_checkout.server_close()
+
+    def setUp(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        self.checkout = tmp / 'checkout'
+        for script in ('scripts/latency-test.sh', 'scripts/screenshots.sh'):
+            (self.checkout / script).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO / script, self.checkout / script)
+        self.port_file = tmp / 'port'
+        signing = self.checkout / 'scripts' / 'signing.sh'
+        signing.write_text(f'#!/bin/sh\necho "$SPOTIGLASS_MOCK_PORT" >"{self.port_file}"\nexit 1\n')
+        signing.chmod(0o755)
+        home = tmp / 'home'
+        home.mkdir()
+        run_tmp = tmp / 'tmp'
+        run_tmp.mkdir()
+        self.env = dict(os.environ, HOME=str(home), TMPDIR=str(run_tmp))
+        self.env.pop('SPOTIGLASS_MOCK_PORT', None)
+
+    def run_latency_test(self, *args, **env):
+        return subprocess.run([str(self.checkout / 'scripts' / 'latency-test.sh'), *args],
+                              capture_output=True, text=True, env=dict(self.env, **env), timeout=60)
+
+    def assert_reached_the_build_on_its_own_port(self, result):
+        output = result.stdout + result.stderr
+        self.assertNotIn('is taken', output)
+        self.assertTrue(self.port_file.exists(), f'it stopped before the build:\n{output}')
+        port = int(self.port_file.read_text())
+        self.assertNotEqual(port, DEFAULT_MOCK_PORT)
+        self.assertGreater(port, 0)
+        # Its cleanup left the other checkout's mock alone.
+        with urllib.request.urlopen(f'http://127.0.0.1:{DEFAULT_MOCK_PORT}/health', timeout=5) as reply:
+            self.assertEqual(reply.status, 200)
+
+    def test_another_checkouts_mock_on_the_default_port_does_not_stop_the_run(self):
+        self.assert_reached_the_build_on_its_own_port(self.run_latency_test())
+
+    def test_the_ci_run_gets_its_own_port_too(self):
+        self.assert_reached_the_build_on_its_own_port(self.run_latency_test('--ci'))
+
+    def test_a_port_that_is_given_is_used(self):
+        with socket.socket() as probe:  # A free one, so screenshots.sh's port check lets it through.
+            probe.bind(('127.0.0.1', 0))
+            given = str(probe.getsockname()[1])
+        result = self.run_latency_test(SPOTIGLASS_MOCK_PORT=given)
+        self.assertTrue(self.port_file.exists(), f'it stopped before the build:\n{result.stdout}{result.stderr}')
+        self.assertEqual(self.port_file.read_text().strip(), given)
+
+    def test_a_screenshot_session_open_in_this_checkout_is_refused_and_left_running(self):
+        session = subprocess.Popen(['sleep', '60'])
+        self.addCleanup(session.wait)
+        self.addCleanup(session.send_signal, signal.SIGTERM)
+        work = self.checkout / 'build' / 'screenshot-mode'
+        work.mkdir(parents=True)
+        (work / 'mock.pid').write_text(f'{session.pid}\n')
+
+        result = self.run_latency_test()
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('screenshot mode is running in this checkout', result.stderr)
+        self.assertIsNone(session.poll(), "the run's cleanup stopped the session it found")
+        self.assertTrue((work / 'mock.pid').exists())
+        self.assertFalse(self.port_file.exists())
+
+    def test_this_checkouts_screenshot_app_running_without_its_mock_is_refused_and_left_running(self):
+        # The session's app, found the way screenshots.sh finds it: by its path in this checkout.
+        app = self.checkout / 'build' / 'screenshot-mode' / 'Wax.app' / 'Contents' / 'MacOS' / 'Wax'
+        app.parent.mkdir(parents=True)
+        # A script, not a copy of sleep: on Linux sleep is coreutils' multi-call program, which
+        # exits at once under any other name.
+        app.write_text('#!/usr/bin/env python3\nimport time\ntime.sleep(60)\n')
+        app.chmod(0o755)
+        session = subprocess.Popen([str(app)])
+        self.addCleanup(session.wait)
+        self.addCleanup(session.send_signal, signal.SIGTERM)
+
+        result = self.run_latency_test()
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('screenshot mode is running in this checkout', result.stderr)
+        self.assertIsNone(session.poll(), "the run's cleanup stopped the session it found")
+        self.assertFalse(self.port_file.exists())
+
+    def test_a_mock_pid_left_from_a_finished_session_does_not_block_the_run(self):
+        gone = subprocess.Popen(['true'])
+        gone.wait()
+        work = self.checkout / 'build' / 'screenshot-mode'
+        work.mkdir(parents=True)
+        (work / 'mock.pid').write_text(f'{gone.pid}\n')
+        self.assert_reached_the_build_on_its_own_port(self.run_latency_test())
+
+
+if __name__ == '__main__':
+    unittest.main()

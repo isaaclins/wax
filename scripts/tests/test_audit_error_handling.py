@@ -1,9 +1,9 @@
 """
-Tests for scripts/audit-error-handling.sh (#607) and the driver half of
-scripts/eq-mic-permission-audit.sh.
+Tests for scripts/audit-error-handling.sh (#607) and for the tap renderer's
+half of scripts/eq-mic-permission-audit.sh.
 
 Each rule gets a fixture built from a real site on main that the audit issue
-named (try? cache.loadPinnedItems, a catch that only sets a flag, the driver's
+named (try? cache.loadPinnedItems, a catch that only sets a flag, the old driver's
 (void)AudioObjectSetPropertyData, error.localizedDescription in the settings
 store, ...). The audit must fail on it as new code, naming the file, line and
 rule; let it through once it is in the baseline; and fail again when a second
@@ -132,21 +132,21 @@ class RulesFailOnNewCode(Fixture):
         self.write('SpotiglassEQPrivilegedHelper/main.swift', 'NSLog("helper started")\n')
         self.assertFinding('SpotiglassEQPrivilegedHelper/main.swift', 1, 'print-logging')
 
-    def test_print_in_driver_unless_behind_the_debug_flag(self):
-        self.write('SpotiglassEQDriver/Plugin.cpp', '''\
+    def test_print_in_the_equalizer_c_unless_behind_the_debug_flag(self):
+        self.write('Spotiglass/Playback/EQTapRenderer.c', '''\
             #if defined(SPOTIGLASS_EQ_DEBUG)
             fprintf(stderr, "StartIO\\n");
             #endif
             static void f() { snprintf(buf, sizeof buf, "%d", 1); }
             ''')
         self.assertClean()
-        self.write('SpotiglassEQDriver/Plugin.cpp', '''\
+        self.write('Spotiglass/Playback/EQTapRenderer.c', '''\
             #if defined(SPOTIGLASS_EQ_DEBUG)
             #else
             fprintf(stderr, "StartIO\\n");
             #endif
             ''')
-        self.assertFinding('SpotiglassEQDriver/Plugin.cpp', 3, 'print-logging')
+        self.assertFinding('Spotiglass/Playback/EQTapRenderer.c', 3, 'print-logging')
 
     def test_blocking_wait_in_the_app(self):
         self.write('Spotiglass/Playback/Eq.swift', '''\
@@ -167,7 +167,7 @@ class RulesFailOnNewCode(Fixture):
         self.assertFinding('SpotiglassEQPrivilegedHelper/main.swift', 1, 'print-logging')
 
     def test_debug_block_only_counts_when_the_flag_is_required(self):
-        self.write('SpotiglassEQDriver/Plugin.cpp', '''\
+        self.write('Spotiglass/Playback/EQTapRenderer.c', '''\
             #if defined(SPOTIGLASS_EQ_DEBUG) || defined(NDEBUG)
             fprintf(stderr, "StartIO\\n");
             #endif
@@ -177,8 +177,8 @@ class RulesFailOnNewCode(Fixture):
             ''')
         code, out = self.audit()
         self.assertEqual(code, 1, out)
-        self.assertIn('SpotiglassEQDriver/Plugin.cpp:2: [print-logging]', out)
-        self.assertNotIn('Plugin.cpp:5:', out)
+        self.assertIn('Spotiglass/Playback/EQTapRenderer.c:2: [print-logging]', out)
+        self.assertNotIn('EQTapRenderer.c:5:', out)
 
     def test_wait_wrapped_over_lines(self):
         self.write('Spotiglass/Playback/Eq.swift', '''\
@@ -210,14 +210,14 @@ class RulesFailOnNewCode(Fixture):
             ''')
         self.assertClean()
 
-    def test_driver_print_wrapped_over_lines(self):
-        self.write('SpotiglassEQDriver/Plugin.cpp', '''\
+    def test_equalizer_c_print_wrapped_over_lines(self):
+        self.write('Spotiglass/Playback/EQTapRenderer.c', '''\
             static void f() {
                 fprintf(
                     stderr, "StartIO\\n");
             }
             ''')
-        self.assertFinding('SpotiglassEQDriver/Plugin.cpp', 2, 'print-logging')
+        self.assertFinding('Spotiglass/Playback/EQTapRenderer.c', 2, 'print-logging')
 
     def test_module_qualified_sleep_and_status_drop(self):
         self.write('Spotiglass/Playback/Eq.swift', '''\
@@ -261,9 +261,9 @@ class RulesFailOnNewCode(Fixture):
         self.assertNotIn('Store.swift:3:', out)
 
     def test_core_audio_call_as_a_whole_statement_drops_its_status(self):
-        # Deleting the (void) from the driver's AudioObjectSetPropertyData must not
+        # Deleting the (void) from a Core Audio call must not
         # count as fixing it.
-        self.write('SpotiglassEQDriver/EQRouter.cpp', '''\
+        self.write('Spotiglass/Playback/EQTapRenderer.c', '''\
             static void stop(Router* router) {
                 if (router->started)
                     AudioDeviceStop(router->device, router->ioProc);
@@ -281,13 +281,13 @@ class RulesFailOnNewCode(Fixture):
             ''')
         code, out = self.audit()
         self.assertEqual(code, 1, out)
-        self.assertIn('SpotiglassEQDriver/EQRouter.cpp:3: [ignored-status]', out)
-        self.assertIn('SpotiglassEQDriver/EQRouter.cpp:4: [ignored-status]', out)
-        self.assertIn('SpotiglassEQDriver/EQRouter.cpp:10: [ignored-status]', out)
-        self.assertIn('SpotiglassEQDriver/EQRouter.cpp:11: [ignored-status]', out)
-        self.assertIn('SpotiglassEQDriver/EQRouter.cpp:12: [ignored-status]', out)
+        self.assertIn('Spotiglass/Playback/EQTapRenderer.c:3: [ignored-status]', out)
+        self.assertIn('Spotiglass/Playback/EQTapRenderer.c:4: [ignored-status]', out)
+        self.assertIn('Spotiglass/Playback/EQTapRenderer.c:10: [ignored-status]', out)
+        self.assertIn('Spotiglass/Playback/EQTapRenderer.c:11: [ignored-status]', out)
+        self.assertIn('Spotiglass/Playback/EQTapRenderer.c:12: [ignored-status]', out)
         for line in (7, 8, 9, 13):
-            self.assertNotIn('EQRouter.cpp:%d:' % line, out)
+            self.assertNotIn('EQTapRenderer.c:%d:' % line, out)
 
     def test_formatting_the_error_is_not_logging_it(self):
         # SpotiglassLog.describe(error) only builds a string; a catch that puts it
@@ -870,7 +870,7 @@ class RulesFailOnNewCode(Fixture):
         self.assertClean()
 
     def test_ignored_core_audio_status(self):
-        self.write('SpotiglassEQDriver/SpotiglassEQPlugin.cpp', '''\
+        self.write('Spotiglass/Playback/EQTapRenderer.c', '''\
             static void sync() {
                 (void)AudioObjectSetPropertyData(
                     target, &addr, 0, nullptr, sizeof(want), &want
@@ -878,7 +878,7 @@ class RulesFailOnNewCode(Fixture):
                 (void)fmt;
             }
             ''')
-        self.assertFinding('SpotiglassEQDriver/SpotiglassEQPlugin.cpp', 2, 'ignored-status')
+        self.assertFinding('Spotiglass/Playback/EQTapRenderer.c', 2, 'ignored-status')
         self.write('Spotiglass/Playback/Output.swift', '_ = AudioObjectSetPropertyData(id, &address, 0, nil, size, &value)\n')
         self.assertFinding('Spotiglass/Playback/Output.swift', 1, 'ignored-status')
 
@@ -978,14 +978,17 @@ class RealRepository(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
-class MicAuditCoversTheDriver(unittest.TestCase):
+class MicAuditCoversTheTapRenderer(unittest.TestCase):
+    # The tap renderer reads the input scope only to count and switch off the
+    # output device's own inputs; the audit allows exactly those two lines.
+    RENDERER = 'Spotiglass/Playback/EQTapRenderer.c'
+
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root)
-        for d in ('Spotiglass', 'SpotiglassTests'):
-            (self.root / d).mkdir()
-        shutil.copytree(REPO / 'SpotiglassEQDriver', self.root / 'SpotiglassEQDriver',
-                        ignore=shutil.ignore_patterns('build', '*.o'))
+        (self.root / 'SpotiglassTests').mkdir()
+        (self.root / self.RENDERER).parent.mkdir(parents=True)
+        shutil.copy(REPO / self.RENDERER, self.root / self.RENDERER)
 
     def run_audit(self):
         r = subprocess.run(['bash', str(MIC_AUDIT)], cwd=self.root, capture_output=True, text=True)
@@ -995,20 +998,21 @@ class MicAuditCoversTheDriver(unittest.TestCase):
         code, out = self.run_audit()
         self.assertEqual(code, 0, out)
 
-    def test_new_input_use_in_the_driver_fails(self):
-        router = self.root / 'SpotiglassEQDriver' / 'EQRouter.cpp'
-        router.write_text(router.read_text() + '\nstatic AudioObjectPropertyScope s = kAudioObjectPropertyScopeInput;\n')
+    def test_new_input_use_in_the_renderer_fails(self):
+        renderer = self.root / self.RENDERER
+        renderer.write_text(renderer.read_text() + '\nstatic AudioObjectPropertyScope s = kAudioObjectPropertyScopeInput;\n')
         code, out = self.run_audit()
         self.assertEqual(code, 1, out)
-        self.assertIn('SpotiglassEQDriver/EQRouter.cpp', out)
+        self.assertIn(self.RENDERER, out)
 
     def test_changing_an_allowlisted_line_needs_a_new_review(self):
-        plugin = self.root / 'SpotiglassEQDriver' / 'SpotiglassEQPlugin.cpp'
-        text = plugin.read_text()
-        changed = text.replace('if (address->mScope == kAudioObjectPropertyScopeInput) {',
-                               'if (address->mScope == kAudioObjectPropertyScopeInput || wantsInput) {')
+        renderer = self.root / self.RENDERER
+        text = renderer.read_text()
+        changed = text.replace(
+            'kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput, kAudioObjectPropertyElementMain};',
+            'kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput, wantsInput};')
         self.assertNotEqual(text, changed)
-        plugin.write_text(changed)
+        renderer.write_text(changed)
         code, out = self.run_audit()
         self.assertEqual(code, 1, out)
 

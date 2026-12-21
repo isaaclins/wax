@@ -52,11 +52,10 @@ private final class EqualizerPrivilegedService: NSObject, EqualizerPrivilegedHel
     private let fileManager = FileManager.default
 
     init?(executableURL: URL) {
-        var bundleURL = executableURL.standardizedFileURL
-        for _ in 0..<4 {
-            bundleURL.deleteLastPathComponent()
-        }
-        guard bundleURL.pathExtension == "app" else { return nil }
+        guard
+            let bundleURL = EqualizerPrivilegedHelperLocation.appBundleURL(
+                containingHelperAt: executableURL)
+        else { return nil }
         appBundleURL = bundleURL
     }
 
@@ -323,16 +322,11 @@ private final class EqualizerConnectionDelegate: NSObject, NSXPCListenerDelegate
     }
 }
 
-private let executableURL: URL = {
-    let argument = CommandLine.arguments.first ?? ""
-    if argument.hasPrefix("/") {
-        return URL(fileURLWithPath: argument)
-    }
-    return URL(
-        fileURLWithPath: argument,
-        relativeTo: URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-    )
-}()
+// The kernel's path for this process. `argv[0]` is what launchd was told to run,
+// which for a `BundleProgram` job is a path relative to the app, not a place on disk.
+private let executableURL: URL =
+    EqualizerPrivilegedHelperLocation.executableURL(ofProcess: getpid())
+    ?? URL(fileURLWithPath: CommandLine.arguments.first ?? "")
 private let connectionDelegate = EqualizerConnectionDelegate(executableURL: executableURL)
 private let listener = NSXPCListener(
     machServiceName: EqualizerPrivilegedHelperIdentity.machServiceName

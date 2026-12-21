@@ -289,7 +289,12 @@ struct SpotiglassApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        // A fixed id: without one, SwiftUI names the scene after its content's full type, and
+        // the private view modifiers in it get a name with a memory address that changes every
+        // launch. A window macOS saved for the next launch then never matched the scene, the
+        // restore gave back no window, and a launch that stayed in the background (a login item)
+        // showed none at all (#1311).
+        WindowGroup(id: SpotiglassMainWindows.sceneID) {
             RootView(
                 keymapStore: keymapStore,
                 sceneRegistry: sceneRegistry,
@@ -434,6 +439,34 @@ final class SpotiglassApplicationDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !AppMetadata.isRunningUnitTests else { return }
         MainActor.assumeIsolated { MenuBarWarmUp.shared.start() }
+        // By now the launch has restored its saved windows or opened a new one. One turn later,
+        // so a window it just made is counted too.
+        DispatchQueue.main.async {
+            // `_ =` keeps this closure Void: Xcode 26's type checker can't infer the
+            // discarded Bool through assumeIsolated's generic result and gives up.
+            MainActor.assumeIsolated {
+                _ = Self.openMainWindowIfTheLaunchLeftNone(windows: NSApp.windows, mainMenu: NSApp.mainMenu)
+            }
+        }
+    }
+
+    /// A launch that restores saved windows opens no new main window, even when the restore brings
+    /// none back. Windows saved by a version from before #1311 never come back, so the first launch
+    /// after the update would show nothing if it stays in the background (a login item): open one
+    /// the way File › New Window does.
+    @MainActor
+    @discardableResult
+    static func openMainWindowIfTheLaunchLeftNone(windows: [NSWindow], mainMenu: NSMenu?) -> Bool {
+        guard !windows.contains(where: isMainWindow) else { return false }
+        return performNewWindow(in: mainMenu)
+    }
+
+    /// A main window, shown or not: its content may not have been laid out yet, so its id counts
+    /// too ("main-AppWindow-1", from the scene's id).
+    @MainActor
+    static func isMainWindow(_ window: NSWindow) -> Bool {
+        SpotiglassMainWindows.contains(window)
+            || window.identifier?.rawValue.hasPrefix(SpotiglassMainWindows.sceneID + "-") == true
     }
 
     /// The shortcut the warm-up looks up: ⌃⌥⇧⌘F19, which no keyboard has a key for unless it

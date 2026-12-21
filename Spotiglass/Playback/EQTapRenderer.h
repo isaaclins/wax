@@ -11,7 +11,7 @@
 #include <CoreAudio/CoreAudio.h>
 #include <stdint.h>
 
-#include "../../SpotiglassEQDriver/SpotiglassEQDSP.h"
+#include "SpotiglassEQDSP.h"
 
 #ifdef __cplusplus
 extern "C" {
