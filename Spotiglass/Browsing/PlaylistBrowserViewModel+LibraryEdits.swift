@@ -998,13 +998,16 @@ extension PlaylistBrowserViewModel {
                 recountPlaylistTracksAfterLibraryRemoval()
                 await refreshLikedSongsDetailAfterMutation()
             }
-            // A nameless album's stand-in is said in the language the note is read in (#571).
+            // A nameless album's stand-in is said in the language the note is read in (#571). A
+            // removal Music on this Mac can't carry out yet says so: it finishes once Music has
+            // the album (#1269).
+            let note =
+                !isSaved
+                ? "playlist.mutation.addedAlbum"
+                : api.albumRemovalIsWaiting(id: albumID)
+                    ? "playlist.mutation.removedAlbumWaitingForMusic" : "playlist.mutation.removedAlbum"
             trackMutationToast = .done(
-                LocalizedText(
-                    SpotiglassL10n.format(
-                        isSaved ? "playlist.mutation.removedAlbum" : "playlist.mutation.addedAlbum",
-                        UnnamedMusicItem.displayName(albumName, kind: .album)
-                    )))
+                LocalizedText(SpotiglassL10n.format(note, UnnamedMusicItem.displayName(albumName, kind: .album))))
         } catch {
             // A later press already set the button and the songs' marks to what it wants; it
             // goes out next and decides.
@@ -1014,7 +1017,7 @@ extension PlaylistBrowserViewModel {
                 savedAlbumEdits[albumID] = sidebarBefore
                 showSavedAlbums()
             }
-            trackMutationToast = Self.failureToast(error, operation: .saveAlbum)
+            trackMutationToast = Self.failureToast(error, operation: isSaved ? .removeAlbum : .saveAlbum)
         }
     }
 

@@ -429,6 +429,9 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     /// earlier page to hand over, so the protocol's first-page variant reads the same.
     func currentUserSavedTracks(limit: Int, maxPages: Int?) async throws -> MusicSavedTracksResult {
         let cap = maxPages.map { min(Self.maxLibrarySongs, max(1, $0) * max(1, limit)) } ?? Self.maxLibrarySongs
+        // Albums removed before Music on this Mac had their songs are finished once it has them
+        // (#1269); the read doesn't wait for it.
+        editor.finishAlbumRemovalsAlongside()
         let songs = Array(try await editor.favouriteSongs().prefix(cap))
         await lookUpRatings(songs)
         let tracks = applyingPendingEdits(toFavourites: songs)
@@ -441,6 +444,9 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     /// The albums in the library, newest added first (#1268). Albums removed from here moments
     /// ago that the library on this Mac still lists are left out.
     func currentUserSavedAlbums() async throws -> [MusicAlbum] {
+        // An album whose removal waits for Music on this Mac stays left out, and is finished
+        // alongside once Music has its songs (#1269).
+        editor.finishAlbumRemovalsAlongside()
         var albums: [Album] = []
         while albums.count < Self.maxLibraryAlbums {
             try Task.checkCancellation()
