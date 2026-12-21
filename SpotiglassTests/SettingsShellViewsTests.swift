@@ -152,7 +152,7 @@ final class SettingsShellViewsTests: XCTestCase {
         model.start()
         await waitUntil("the name loaded", changes: model.objectWillChange) { model.name == "Ana Example" }
         XCTAssertEqual(asked, [.appleMusic])
-        let named = SettingsAccountRow(name: model.name).environment(\.spotiglassLocale, Locale(identifier: "en"))
+        let named = SettingsAccountRow(name: model.name)
         ViewTestHost.host(named)
         XCTAssertNoThrow(try named.inspect().find(text: "Ana Example"))
         XCTAssertNoThrow(try named.inspect().find(text: "Account"))
@@ -162,7 +162,7 @@ final class SettingsShellViewsTests: XCTestCase {
         await waitUntil("the name went", changes: model.objectWillChange) { model.name == nil }
         XCTAssertEqual(model.account, SettingsAccount(service: .spotify, isSignedIn: false))
         XCTAssertEqual(asked, [.appleMusic], "no name is asked for while nobody is signed in")
-        let unnamed = SettingsAccountRow(name: model.name).environment(\.spotiglassLocale, Locale(identifier: "en"))
+        let unnamed = SettingsAccountRow(name: model.name)
         ViewTestHost.host(unnamed)
         XCTAssertNoThrow(try unnamed.inspect().find(text: "Account"))
         XCTAssertThrowsError(try unnamed.inspect().find(text: "Ana Example"))

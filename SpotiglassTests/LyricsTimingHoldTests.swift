@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import ViewInspector
 import XCTest
 
 @testable import Spotiglass
@@ -204,31 +203,63 @@ final class LyricsTimingHoldTests: XCTestCase {
         XCTAssertNil(model.holdShiftMs)
     }
 
+    /// The lyrics a hold is handed down to through the environment show its label on the held
+    /// line. Read from the lyrics SwiftUI really draws: an offline inspection can lose the hold
+    /// on another machine, and a stand-in line built with the label checks nothing about where
+    /// the hold goes (#1286).
     func testHeldLineShowsTheHighlightAndLabel() async throws {
+        defer { ViewTestHost.tearDownAll() }
         let hold = LyricsTimingHold()
         hold.begin(songID: "song:a", lines: lines, savedOffsetMs: 0, rawPositionMs: { 19_000 })
         _ = hold.drag(contentUpBy: 80, linePitch: 40)
-        let view = ImmersiveLyricsReadyContentView(
-            lyrics: .synced(lines),
-            maxHeight: 400,
-            positionMs: 19_000,
-            trackDurationMs: 60_000,
-            reduceMotion: true,
-            usesLyricsScrollEdgeFade: true,
-            lyricsTextSize: .medium
-        )
-        .environment(\.lyricsTimingHold, hold)
-        .frame(width: 500, height: 420)
-        ViewTestHost.host(view, size: CGSize(width: 500, height: 420))
-        await ViewTestHost.renderPendingUpdates()
-
+        func lyrics(holding: LyricsTimingHold?) -> some View {
+            ImmersiveLyricsReadyContentView(
+                lyrics: .synced(lines),
+                maxHeight: 400,
+                positionMs: 19_000,
+                trackDurationMs: 60_000,
+                reduceMotion: true,
+                usesLyricsScrollEdgeFade: true,
+                lyricsTextSize: .medium
+            )
+            .environment(\.lyricsTimingHold, holding)
+            .frame(width: 500, height: 420)
+        }
         // Line 4 starts at 26 s and the song is at 19 s.
-        let held = Text(verbatim: "Line 4").modifier(
-            LyricsTimingHighlight(shiftMs: 7_000, labelWidth: 0, measuredLabelWidth: { _ in }))
-        XCTAssertNoThrow(try held.inspect().find(text: "Lyrics 7.0 s sooner"))
-        let notHeld = Text(verbatim: "Line 3").modifier(
-            LyricsTimingHighlight(shiftMs: nil, labelWidth: 0, measuredLabelWidth: { _ in }))
-        XCTAssertThrowsError(try notHeld.inspect().find(text: "Lyrics 7.0 s sooner"))
+        let label = "Lyrics 7.0 s sooner"
+
+        let held = ViewTestHost.host(lyrics(holding: hold), size: CGSize(width: 500, height: 420))
+        try XCTUnwrap(held.view.window).makeKeyAndOrderFront(nil)
+        await ViewTestHost.renderPendingUpdates()
+        let heldTexts = try Self.settledTexts(in: XCTUnwrap(held.view.window)) { $0.contains(label) }
+        XCTAssertTrue(heldTexts.contains(label), "the held line shows no label: \(heldTexts)")
+
+        let free = ViewTestHost.host(lyrics(holding: nil), size: CGSize(width: 500, height: 420))
+        try XCTUnwrap(free.view.window).makeKeyAndOrderFront(nil)
+        await ViewTestHost.renderPendingUpdates()
+        let freeTexts = try Self.settledTexts(in: XCTUnwrap(free.view.window)) { $0.contains("Line 4") }
+        XCTAssertTrue(freeTexts.contains("Line 4"), "the lyrics weren't drawn: \(freeTexts)")
+        XCTAssertFalse(freeTexts.contains(label), "lyrics nobody holds show a hold's label")
+    }
+
+    /// Every text VoiceOver can read in `window` (titles, descriptions and values), once `done`
+    /// holds.
+    private static func settledTexts(in window: NSWindow, until done: ([String]) -> Bool) throws -> [String] {
+        func texts(in element: AXUIElement, depth: Int) -> [String] {
+            guard depth < 80 else { return [] }
+            let own = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
+                .compactMap { AppKitTestSupport.axAttribute(element, $0) as? String }
+                .filter { !$0.isEmpty }
+            let children = AppKitTestSupport.axAttribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+            return own + children.flatMap { texts(in: $0, depth: depth + 1) }
+        }
+        let deadline = Date().addingTimeInterval(mustHappenTimeout)
+        var found = texts(in: try AppKitTestSupport.hostedWindowElement(window), depth: 0)
+        while !done(found), Date() < deadline {
+            AppKitTestSupport.settle(passes: 1)
+            found = texts(in: try AppKitTestSupport.hostedWindowElement(window), depth: 0)
+        }
+        return found
     }
 
     // MARK: - Input

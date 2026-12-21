@@ -22,6 +22,110 @@ enum InteractionLatency {
         return URL(fileURLWithPath: path)
     }
 
+    /// What a run with `--only <ids>` (`WAX_LATENCY_ONLY`) does with a step. A step timed on one
+    /// try only, for something that happens the first time after launch, still runs ahead of the
+    /// rest, as in a full run, but stays out of the report unless asked for: left out, its
+    /// first-time cost landed on the first try of whatever came first. The first menu shortcut
+    /// after launch loads a framework for the menu bar's donations (12-20 ms), which made
+    /// `--only menu.pinAfterClick`'s first try 54 ms (#1271).
+    enum StepInRun: Equatable {
+        case timed, warmUp, skipped
+    }
+
+    static func stepInRun(_ id: String, once: Bool, only: String?) -> StepInRun {
+        let ids = Set((only ?? "").split(separator: ",").map(String.init))
+        if ids.isEmpty || ids.contains(id) { return .timed }
+        return once ? .warmUp : .skipped
+    }
+
+    /// What goes into the report from a step that ran: all of it when timed; from a warm-up only a
+    /// measurement that didn't get through (no key window, or a try that never showed), since the
+    /// tries after it then didn't start from where a full run would.
+    static func reported(_ measured: [Measurement], _ inRun: StepInRun) -> [Measurement] {
+        guard inRun == .warmUp else { return inRun == .timed ? measured : [] }
+        return measured.filter { $0.setupProblem != nil || $0.timedOut > 0 }
+    }
+
+    /// What the probe writes to the progress file `scripts/latency-wait.sh` reads, once a step
+    /// runs: the step on the first line, how many tries of the run got through (their result
+    /// showed), and what last kept a try from getting through, on one line. The wait stops a run
+    /// whose tries stop getting through, however many steps still start: steps of 8 tries that
+    /// each fail just under the step limit ran on silently for half an hour (#1305).
+    static func progressText(step: String, triesThrough: Int, lastProblem: String?) -> String {
+        var lines = [step, "tries through: \(triesThrough)"]
+        if let lastProblem {
+            lines.append("last problem: " + lastProblem.split(whereSeparator: \.isNewline).joined(separator: " "))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// The tries of one interaction that didn't get through. A try the app had no key window for
+    /// proves nothing about the app: the input went to another app's window, so it is done again,
+    /// up to as many times as there are tries (at least three) (#1195). That holds wherever the
+    /// window went: before the try got ready, after the input, or in the pause between them,
+    /// where `start` then finds nothing to press (#1309).
+    struct MissedTries: Equatable {
+        let wanted: Int
+        private(set) var problems: [String] = []
+        private(set) var redone = 0
+
+        init(wanted: Int) { self.wanted = wanted }
+
+        /// Whether the app may do another try after one without a key window.
+        var mayRedo: Bool { redone < max(wanted, 3) }
+
+        /// Counts a try that didn't get through. Without a key window it is done again; with one,
+        /// `problem` counts against the interaction. Returns what to note in the progress file.
+        mutating func miss(_ problem: String, hadKeyWindow: Bool, state: String) -> String {
+            guard hadKeyWindow else {
+                redone += 1
+                return "no key window (\(state))"
+            }
+            problems.append("\(problem) (\(state))")
+            return problems[problems.count - 1]
+        }
+    }
+
+    /// What the probe waits for before its first interaction: the main window, the sample library
+    /// and the player (#1230). A launch that never got there said only "never became ready"; this
+    /// names what was missing, in the progress file while it waits and in the report after.
+    struct LaunchState: Equatable {
+        /// A main window exists, key or not.
+        let windowShown: Bool
+        let windowIsKey: Bool
+        let appIsActive: Bool
+        /// The app in front, when it isn't this one.
+        let appInFront: String?
+        /// `nil` once the playlists are loaded, else the state they're in.
+        let library: String?
+        /// `nil` once a song plays, else the player's state.
+        let player: String?
+
+        var isReady: Bool { windowShown && library == nil && player == nil }
+
+        /// What is still missing, in a word each.
+        var waitingFor: [String] {
+            (windowShown ? [] : ["window"]) + (library == nil ? [] : ["library"]) + (player == nil ? [] : ["player"])
+        }
+
+        /// The step `scripts/latency-wait.sh` names when the launch takes too long.
+        var progressLine: String {
+            "the launch (" + (isReady ? "ready" : "waiting for: \(waitingFor.joined(separator: ", "))") + ")"
+        }
+
+        /// The report's setup failure when the launch never got ready.
+        var failure: String {
+            var missing: [String] = []
+            if !windowShown { missing.append("the window (none shown)") }
+            if let library { missing.append("the library (\(library))") }
+            if let player { missing.append("the player (\(player))") }
+            let focus =
+                "window key: \(windowIsKey ? "yes" : "no"), app active: \(appIsActive ? "yes" : "no")"
+                + (appInFront.map { ", in front: \($0)" } ?? "")
+            return "the launch never got ready, waiting for \(missing.joined(separator: ", ")) (\(focus))"
+        }
+    }
+
     /// The main thread's work during an animation, added up per display refresh (#937). Core
     /// Animation commits once per run loop pass, and a pass isn't a refresh: two short passes can
     /// share one refresh and together miss it. Each pass counts towards the refresh it started in,
@@ -110,6 +214,99 @@ enum InteractionLatency {
         }
     }
 
+    /// How long the launch took on a run (#1236): from the process starting to the first frame that
+    /// showed the main window, and to the first frame with the library's playlists in it, one display
+    /// refresh included as for every time. Reported, not held to a budget.
+    struct Launch: Codable, Equatable {
+        var firstWindowMilliseconds: Double?
+        var libraryMilliseconds: Double?
+
+        var isComplete: Bool { firstWindowMilliseconds != nil && libraryMilliseconds != nil }
+
+        /// A frame was committed `milliseconds` after the process started. The library counts only
+        /// in a frame that shows the window too: a library loaded behind no window isn't on screen.
+        mutating func frameCommitted(afterMilliseconds milliseconds: Double, windowOnScreen: Bool, libraryShown: Bool) {
+            guard windowOnScreen else { return }
+            if firstWindowMilliseconds == nil { firstWindowMilliseconds = milliseconds }
+            if libraryMilliseconds == nil, libraryShown { libraryMilliseconds = milliseconds }
+        }
+
+        /// When this process started, from the kernel: earlier than anything the app itself can see.
+        static func processStartDate() -> Date? {
+            var info = kinfo_proc()
+            var size = MemoryLayout<kinfo_proc>.stride
+            var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+            guard sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
+            let started = info.kp_proc.p_un.__p_starttime
+            return Date(timeIntervalSince1970: Double(started.tv_sec) + Double(started.tv_usec) / 1_000_000)
+        }
+    }
+
+    /// Which frames count for ``Launch`` (#1236): every committed frame until both times are in, or
+    /// until the probe starts pressing keys. The probe being ready doesn't end it: ready is the
+    /// model's state (the library loaded), and the frame that first shows the library can still be
+    /// to come.
+    struct LaunchWatch {
+        private(set) var launch = Launch()
+        private(set) var isWatching = true
+
+        mutating func frameCommitted(afterMilliseconds milliseconds: Double, windowOnScreen: Bool, libraryShown: Bool) {
+            guard isWatching else { return }
+            launch.frameCommitted(
+                afterMilliseconds: milliseconds, windowOnScreen: windowOnScreen, libraryShown: libraryShown)
+            if launch.isComplete { isWatching = false }
+        }
+
+        /// The first key is about to go out: whatever is missing by now stays missing, so a window
+        /// that was covered at launch adds no work to the tries.
+        mutating func probeStartsPressing() { isWatching = false }
+    }
+
+    /// Takes the launch's frames from the main run loop (#1236), right after Core Animation commits
+    /// each one. It stops itself, and only when ``LaunchWatch`` says frames no longer count: both
+    /// times are in, or the probe presses its first key. The probe being ready is not the end: the
+    /// model can have the library a frame before the window shows it.
+    @MainActor
+    final class LaunchObserver {
+        private(set) var watch = LaunchWatch()
+        private var observer: CFRunLoopObserver?
+
+        /// `elapsed` gives the milliseconds since the process started, one refresh included;
+        /// `shown` what the frame just committed shows.
+        init(elapsed: @escaping () -> Double, shown: @escaping () -> (windowOnScreen: Bool, libraryShown: Bool)) {
+            // Core Animation commits at order 2000000 before the run loop sleeps; this runs after it.
+            let observer = CFRunLoopObserverCreateWithHandler(
+                kCFAllocatorDefault,
+                CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue,
+                true,
+                2_000_001
+            ) { [weak self] _, _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let frame = shown()
+                    self.watch.frameCommitted(
+                        afterMilliseconds: elapsed(), windowOnScreen: frame.windowOnScreen,
+                        libraryShown: frame.libraryShown)
+                    if !self.watch.isWatching { self.stop() }
+                }
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+            self.observer = observer
+        }
+
+        /// The first key is about to go out: see ``LaunchWatch/probeStartsPressing()``.
+        func probeStartsPressing() {
+            watch.probeStartsPressing()
+            stop()
+        }
+
+        private func stop() {
+            guard let observer else { return }
+            CFRunLoopObserverInvalidate(observer)
+            self.observer = nil
+        }
+    }
+
     struct Report: Codable, Equatable {
         /// `CFBundleShortVersionString` of the build that was measured.
         let appVersion: String
@@ -122,6 +319,8 @@ enum InteractionLatency {
         /// Set when the probe couldn't start measuring at all (no window, the library never
         /// loaded), so a broken setup fails instead of passing with nothing measured.
         let setupFailure: String?
+        /// How long the launch took (#1236); missing in reports from before it was measured.
+        var launch: Launch?
 
         var passes: Bool {
             setupFailure == nil && !measurements.isEmpty && measurements.allSatisfy(\.isWithinBudget)
@@ -142,6 +341,12 @@ enum InteractionLatency {
                         : onlySetupProblems ? "a check couldn't run: the app had no key window" : "over budget")
             ]
             if let setupFailure { lines.append("setup failed: \(setupFailure)") }
+            if let launch {
+                let shown = { (value: Double?) in value.map { "\(Self.format($0)) ms" } ?? "never" }
+                lines.append(
+                    "launch: first window \(shown(launch.firstWindowMilliseconds)), "
+                        + "library \(shown(launch.libraryMilliseconds)) after the process started")
+            }
             for m in measurements {
                 let verdict = m.setupProblem != nil ? "SETUP" : m.isWithinBudget ? "ok  " : "SLOW"
                 let tries = m.milliseconds.map { Self.format($0) }.joined(separator: " ")

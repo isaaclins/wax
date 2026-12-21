@@ -95,6 +95,10 @@ enum SpotiglassDesign {
             })
     }
 
+    /// Where a label on a look's accent turns from white to black: the plain WCAG crossover
+    /// (#1205). The look's accent is light in dark mode, where a white label would not read.
+    static let lookLabelThreshold: CGFloat = 0.179
+
     /// A light or dark label, whichever stays legible on `background`.
     ///
     /// Deliberately not the raw WCAG crossover at 0.179. macOS paints white on

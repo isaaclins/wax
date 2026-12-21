@@ -29,6 +29,7 @@ BASELINE = {
     "known": {
         "palette.open": {"issue": 671, "measuredMs": 88},
         "playback.next": {"issue": 687, "measuredMs": None},
+        "menu.pinAfterClick": {"issue": 1289, "measuredMs": 49, "failsAboveMs": 65},
     },
     "ci": {"playback.toggle.key": 83, "palette.open": 291, "queue.toggle": 279, "playback.next": None},
 }
@@ -90,6 +91,13 @@ class MacGateTests(unittest.TestCase):
         self.assertEqual(len(verdict("mac", m("palette.open", [190, 200, 180, 185, 190, 195, 200, 210]))[0]), 1)
         self.assertEqual(len(verdict("mac", m("palette.open", [], 8))[0]), 1)
 
+    def test_one_listed_for_a_busy_mac_fails_past_its_own_ceiling(self):
+        # ⌥⌘P after a click, listed at 49 ms because a busy Mac takes it over 50 now and then
+        # (#1271): 61 ms with a look of my own passes; 80 ms, still under twice 49, fails.
+        self.assertEqual(verdict("mac", m("menu.pinAfterClick", [40, 43, 47, 45, 61, 42, 44, 61]))[0], [])
+        self.assertEqual(verdict("mac", m("menu.pinAfterClick", [78, 80, 79, 81, 80, 82, 79, 80]))[0],
+                         ["menu.pinAfterClick (listed at 49 ms, over 65 for #1289)"])
+
     def test_play_pause_is_held_to_50_ms_once_off_the_list(self):
         # My Mac mini's run: within 50 ms, one try at 50.
         self.assertEqual(verdict("mac", m("playback.toggle.key", [43, 38, 42, 40, 50, 40, 43, 41])), ([], []))
@@ -100,6 +108,11 @@ class MacGateTests(unittest.TestCase):
     def test_a_listed_one_well_under_50_ms_is_called_fixed(self):
         failed, fixed = verdict("mac", m("palette.open", [30, 31, 29, 32, 30, 31, 30, 33]))
         self.assertEqual((failed, fixed), ([], ["palette.open (#671)"]))
+
+    def test_one_listed_for_a_busy_mac_is_not_called_fixed_by_a_quick_run(self):
+        # ⌥⌘P after a click was listed at 49 ms while within 50 (#1271): a run at 36-40 is how it
+        # looks on a quiet Mac, not its fix, so the gate doesn't tell the reader to drop it.
+        self.assertEqual(verdict("mac", m("menu.pinAfterClick", [36, 37, 38, 36, 40, 37, 36, 38])), ([], []))
 
     def test_the_median_matches_the_apps_report_for_an_even_count(self):
         self.assertEqual(latency_gate.median([10, 40, 20, 30]), 25)
@@ -246,6 +259,27 @@ class FadeFrameTests(unittest.TestCase):
         # passes, before #937 counted them per refresh.
         after = [25.5, 7.6, 8.4, 8.0, 12.8, 7.4, 7.7, 7.0]
         self.assertEqual(self.judge("mac", self.frames(after), self.unlisted()), ([], []))
+
+class LaunchTests(unittest.TestCase):
+    """The launch's times are reported, never judged (#1236)."""
+
+    def test_the_launch_is_printed_and_judges_nothing(self):
+        r = report(m("playback.toggle.key", [31, 32, 30, 33, 31, 32, 30, 31]))
+        r["launch"] = {"firstWindowMilliseconds": 412.3, "libraryMilliseconds": 980.4}
+        lines, failed, _ = latency_gate.judge(r, BASELINE, "mac")
+        self.assertIn("launch: first window 412.3 ms, library 980.4 ms after the process started", lines)
+        self.assertEqual(failed, [])
+
+    def test_a_library_that_never_showed_says_so(self):
+        r = report(m("playback.toggle.key", [31, 32, 30, 33, 31, 32, 30, 31]))
+        r["launch"] = {"firstWindowMilliseconds": 412.3, "libraryMilliseconds": None}
+        lines, _, _ = latency_gate.judge(r, BASELINE, "mac")
+        self.assertIn("launch: first window 412.3 ms, library never after the process started", lines)
+
+    def test_a_report_from_before_1236_has_no_launch_line(self):
+        lines, _, _ = latency_gate.judge(report(m("playback.toggle.key", [31, 32, 30])), BASELINE, "mac")
+        self.assertFalse(any(line.startswith("launch:") for line in lines))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -152,21 +152,6 @@ final class AppLookTests: XCTestCase {
 
     // MARK: Done means 2: readable on any color, light and dark
 
-    private func luminance(_ color: NSColor) -> Double {
-        let rgb = color.usingColorSpace(.sRGB)!
-        func linear(_ c: CGFloat) -> Double {
-            let c = Double(c)
-            return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent)
-            + 0.0722 * linear(rgb.blueComponent)
-    }
-
-    private func contrast(_ a: NSColor, _ b: NSColor) -> Double {
-        let (la, lb) = (luminance(a), luminance(b))
-        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
-    }
-
     /// Every spot of the field, in light and dark, with and without Increase Contrast: text on the
     /// window, the accent on the window, and a label on the accent all stay readable.
     func testEveryColorOnTheFieldStaysReadable() {
@@ -183,17 +168,58 @@ final class AppLookTests: XCTestCase {
                     let window = LookOKLCH.nsColor(lightness: shade.lightness, color: look.main, cap: shade.cap)
                     let text: NSColor = dark ? .white : .black
                     let place = "hue \(hueStep * 10)°, reach \(reach), \(name.rawValue)"
-                    XCTAssertGreaterThanOrEqual(contrast(text, window), 12, "text on the window, \(place)")
+                    XCTAssertGreaterThanOrEqual(
+                        try text.contrastRatio(with: window), 12, "text on the window, \(place)")
 
                     let accent = LookPaint.accent(look, dark: dark, increasedContrast: increased)
-                    XCTAssertGreaterThanOrEqual(contrast(accent, window), 3, "accent on the window, \(place)")
+                    XCTAssertGreaterThanOrEqual(
+                        try accent.contrastRatio(with: window), 3, "accent on the window, \(place)")
 
                     let appearance = NSAppearance(named: name)!
                     var label = NSColor.white
                     appearance.performAsCurrentDrawingAppearance {
                         label = SpotiglassDesign.contrastingLabel(on: accent, threshold: 0.179)
                     }
-                    XCTAssertGreaterThanOrEqual(contrast(label, accent), 4.5, "label on the accent, \(place)")
+                    XCTAssertGreaterThanOrEqual(
+                        try label.contrastRatio(with: accent), 4.5, "label on the accent, \(place)")
+                }
+            }
+        }
+    }
+
+    /// A selected pill in a background window is tinted with the look's greyed accent, and its
+    /// title is picked for that grey. This is where #469 happened with the system accent: a white
+    /// title on an accent that turned white. The same colors of the field, the same appearances
+    /// and the same bar as the label on the live accent, read the way the pill paints them.
+    func testThePillTitleStaysReadableOnTheGreyedAccentOfABackgroundWindow() throws {
+        let appearances: [NSAppearance.Name] = [
+            .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
+        ]
+        for hueStep in 0..<36 {
+            for reach in stride(from: 0.0, through: 1.0, by: 0.25) {
+                let look = AppLook(colors: [LookColor(hue: Double(hueStep) / 36, reach: reach)])
+                for name in appearances {
+                    let place = "hue \(hueStep * 10)°, reach \(reach), \(name.rawValue)"
+                    let appearance = try XCTUnwrap(NSAppearance(named: name))
+                    var tint: NSColor?
+                    var title: NSColor?
+                    var liveTint: NSColor?
+                    appearance.performAsCurrentDrawingAppearance {
+                        tint = NSColor(SpotiglassGlassButtonStyle.selectedTint(appearsActive: false, look: look))
+                            .usingColorSpace(.sRGB)
+                        title = NSColor(SpotiglassGlassButtonStyle.selectedTitle(appearsActive: false, look: look))
+                            .usingColorSpace(.sRGB)
+                        liveTint = NSColor(SpotiglassGlassButtonStyle.selectedTint(appearsActive: true, look: look))
+                            .usingColorSpace(.sRGB)
+                    }
+                    let greyed = try XCTUnwrap(tint, place)
+                    // The greyed accent is really the one painted here, not the live one again.
+                    if reach > 0 {
+                        XCTAssertNotEqual(greyed, try XCTUnwrap(liveTint, place), "greyed accent, \(place)")
+                    }
+                    XCTAssertGreaterThanOrEqual(
+                        try XCTUnwrap(title, place).contrastRatio(with: greyed), 4.5,
+                        "title on the greyed accent, \(place)")
                 }
             }
         }
@@ -217,8 +243,10 @@ final class AppLookTests: XCTestCase {
                     }
                     let bottom = LookPaint.accent(look, dark: dark, increasedContrast: false)
                     let top = LookPaint.accentTop(look, dark: dark)
-                    XCTAssertGreaterThanOrEqual(contrast(label, bottom), 3, "glyph on the tile's bottom, \(place)")
-                    XCTAssertGreaterThanOrEqual(contrast(label, top), 3, "glyph on the tile's top, \(place)")
+                    XCTAssertGreaterThanOrEqual(
+                        try label.contrastRatio(with: bottom), 3, "glyph on the tile's bottom, \(place)")
+                    XCTAssertGreaterThanOrEqual(
+                        try label.contrastRatio(with: top), 3, "glyph on the tile's top, \(place)")
                 }
             }
         }
@@ -541,6 +569,98 @@ final class LookEditorRenderingTests: XCTestCase {
         XCTAssertFalse(presentation.isOpen)
         _ = try render(
             LookEditorLayer(presentation: presentation).environmentObject(store), CGSize(width: 400, height: 460))
+    }
+
+    /// #1289: every View › Edit Look… built the whole panel again, its field, ready-made looks and
+    /// sliders, about 30 ms of work before the first frame on a busy Mac. Opened, closed and opened
+    /// again in a window, the panel is built once, and a drag still under the hand when it closes is
+    /// kept, as before.
+    func testReopeningEditLookKeepsThePanelAndClosingKeepsTheLookUnderTheHand() throws {
+        let store = tempStore()
+        let presentation = LookEditorPresentation()
+        let builtKey = "LookEditorPanel.built:\(ObjectIdentifier(store).hashValue)"
+        ViewBodyTally.counts = [:]
+        defer {
+            ViewBodyTally.counts = nil
+            LookDrag.shared.end(in: store)
+            ViewTestHost.tearDownAll()
+        }
+        _ = ViewTestHost.host(
+            LookEditorLayer(presentation: presentation).environmentObject(store), size: CGSize(width: 400, height: 520))
+        AppKitTestSupport.settle()
+        XCTAssertNil(ViewBodyTally.counts?[builtKey], "nothing is built before Edit Look… opens")
+
+        presentation.open()
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { ViewBodyTally.counts?[builtKey] != nil }), "the panel never opened")
+
+        // A drag on the field, still under the hand, when Esc closes the panel.
+        LookDrag.shared.move(to: AppLook(colors: [LookColor(hue: 0.3, reach: 0.6)]))
+        presentation.close()
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { LookDrag.shared.look == nil }),
+            "closing didn't keep the look under the hand")
+        XCTAssertEqual(store.settings.appearance.look?.colors, [LookColor(hue: 0.3, reach: 0.6)])
+
+        presentation.open()
+        AppKitTestSupport.settle()
+        presentation.close()
+        AppKitTestSupport.settle()
+        presentation.open()
+        AppKitTestSupport.settle()
+        XCTAssertEqual(ViewBodyTally.counts?[builtKey], 1, "opening again built the panel again")
+    }
+
+    /// #1289: the closed panel stays built, and its controls keep the keyboard until it has faded
+    /// out. A key, a VoiceOver adjustment or a drag still held after Esc changes nothing then.
+    func testAClosedPanelChangesNothing() {
+        let store = tempStore()
+        let drag = LookDrag()
+        var shown = false
+        let panel = LookEditorPanel(settingsStore: store, close: {}, drag: drag, isShown: { shown })
+
+        panel.stage { $0.grain = 0.9 }
+        XCTAssertNil(drag.look, "a move on the closed panel changed the windows' look")
+        panel.addColor()
+        panel.pick(LookPresets.all[0])
+        panel.reset()
+        panel.choose(.dark)
+        XCTAssertNil(store.settings.appearance.look, "the closed panel saved a look")
+        XCTAssertNotEqual(store.settings.appearance.colorScheme, .dark, "the closed panel changed the appearance")
+
+        shown = true
+        panel.stage { $0.grain = 0.9 }
+        XCTAssertEqual(drag.look?.grain, 0.9, "the open panel's controls still work")
+    }
+
+    /// #1289: kept built while closed, the panel follows only the appearance. A write to any other
+    /// setting, such as each step of an equalizer slider, leaves it alone.
+    func testASettingOutsideTheAppearanceLeavesTheClosedPanelAlone() {
+        let store = tempStore()
+        let presentation = LookEditorPresentation()
+        let bodyKey = "LookEditorPanel.body:\(ObjectIdentifier(store).hashValue)"
+        ViewBodyTally.counts = [:]
+        defer {
+            ViewBodyTally.counts = nil
+            ViewTestHost.tearDownAll()
+        }
+        _ = ViewTestHost.host(
+            LookEditorLayer(presentation: presentation).environmentObject(store), size: CGSize(width: 400, height: 520))
+        presentation.open()
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { ViewBodyTally.counts?[bodyKey] != nil }), "the panel never opened")
+        presentation.close()
+        AppKitTestSupport.settle()
+
+        ViewBodyTally.counts = [:]
+        store.update { $0.commandPalette.backdropBlur.toggle() }
+        AppKitTestSupport.settle()
+        XCTAssertNil(ViewBodyTally.counts?[bodyKey], "another setting ran the closed panel again")
+
+        store.update { $0.appearance.colorScheme = .dark }
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { ViewBodyTally.counts?[bodyKey] != nil }),
+            "the panel no longer follows the appearance")
     }
 
     // MARK: What the panel does

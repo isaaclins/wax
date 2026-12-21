@@ -55,7 +55,11 @@ struct QueuePanelView: View {
             let _ = ViewBodyTally.record("QueuePanelView")
         #endif
         VStack(alignment: .leading, spacing: 0) {
-            header
+            // Its own view: it doesn't run again when the selection changes (#1261).
+            QueuePanelHeader(queueViewModel: queueViewModel, playbackViewModel: playbackViewModel) {
+                remove { await queueViewModel.clearUpcoming() }
+            }
+            .equatable()
 
             if let error = queueViewModel.lastError {
                 errorBanner(error)
@@ -84,74 +88,6 @@ struct QueuePanelView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: queueViewModel.lastError?.id)
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: queueViewModel.lastRemoval?.id)
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
-            headerRow
-            // The panel's whole width, on one line, so its height stays the same while the
-            // status changes on every new song.
-            QueueAutoplayStatusLine(autoplay: queueViewModel.autoplay)
-        }
-        .padding(SpotiglassDesign.Layout.panelMargin)
-    }
-
-    private var headerRow: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
-                Text(SpotiglassL10n.string("queue.title"))
-                    .waxFont(.title2.weight(.semibold))
-                Text(subtitleText)
-                    .waxFont(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            if queueViewModel.canEditQueue {
-                Button(waxTitle: SpotiglassL10n.string("queue.clear")) {
-                    remove { await queueViewModel.clearUpcoming() }
-                }
-                .disabled(queueViewModel.upcomingItems.isEmpty)
-                .help(SpotiglassL10n.string("queue.clear.help"))
-            }
-            QueueAutoplayButton(autoplay: queueViewModel.autoplay)
-            Button {
-                Task { await queueViewModel.toggleShuffle() }
-            } label: {
-                Image(systemName: "shuffle")
-                    .foregroundStyle(
-                        playbackViewModel.shuffleEnabled
-                            ? AnyShapeStyle(SpotiglassAccentStyle())
-                            : AnyShapeStyle(.primary)
-                    )
-            }
-            .buttonStyle(.spotiglassGlassIcon)
-            .disabled(!playbackViewModel.isTransportMutationReady)
-            .accessibilityLabel(
-                playbackViewModel.shuffleEnabled
-                    ? SpotiglassL10n.string("queue.shuffle.on")
-                    : SpotiglassL10n.string("queue.shuffle.off")
-            )
-            .accessibilityHint(
-                PlaybackControlsView.serviceString("queue.shuffle.hint", appleMusic: "queue.shuffle.appleMusic.hint")
-            )
-            .help(PlaybackTransportTooltips.shuffleTooltip(isEnabled: playbackViewModel.shuffleEnabled))
-        }
-        .buttonStyle(.spotiglassGlass)
-    }
-
-    private var subtitleText: String {
-        switch playbackViewModel.repeatMode {
-        case .track:
-            return SpotiglassL10n.string("queue.subtitle.repeatOne")
-        case .off:
-            return upcomingCountLine
-        case .context:
-            return String(format: SpotiglassL10n.string("queue.subtitle.repeatPlaylist"), upcomingCountLine)
-        }
-    }
-
-    private var upcomingCountLine: String {
-        Self.upcomingCountLine(count: queueViewModel.upcomingItems.count, limit: queueViewModel.maxUpcomingItems)
     }
 
     /// The panel shows at most `limit` upcoming tracks, and neither service reports how many
@@ -303,7 +239,9 @@ struct QueuePanelView: View {
                     openArtist: openArtist,
                     trackOpsMenuItems: trackOpsMenuItems.map { builder in
                         { builder(menuTargets(for: item)) }
-                    }
+                    },
+                    menuTargetIDs: menuTargets(for: item).map(\.id),
+                    canEditQueue: queueViewModel.canEditQueue
                 )
                 .modifier(preparesMenu(of: item))
                 .id("now-playing-row:\(item.id)")
@@ -356,7 +294,9 @@ struct QueuePanelView: View {
                         removeMenuItem: { AnyView(removeMenuItem(for: item)) },
                         trackOpsMenuItems: trackOpsMenuItems.map { builder in
                             { builder(menuTargets(for: item)) }
-                        }
+                        },
+                        menuTargetIDs: menuTargets(for: item).map(\.id),
+                        canEditQueue: queueViewModel.canEditQueue
                     )
                     .modifier(preparesMenu(of: item))
                     .tag(item.id)
@@ -392,6 +332,89 @@ struct QueuePanelView: View {
             return SpotiglassL10n.string("queue.upNext.empty.repeat")
         }
         return SpotiglassL10n.string("queue.upNext.empty.default")
+    }
+}
+
+/// The queue's title, its count line and its buttons. Equal while it shows the same models, so
+/// a selection change in the list below doesn't run it again; the models it observes still do (#1261).
+private struct QueuePanelHeader: View, Equatable {
+    @ObservedObject var queueViewModel: QueueViewModel
+    @ObservedObject var playbackViewModel: PlaybackSessionViewModel
+    /// Clear: takes the upcoming songs out, with its ⌘Z.
+    let clear: () -> Void
+
+    var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("QueuePanelHeader")
+        #endif
+        VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
+            headerRow
+            // The panel's whole width, on one line, so its height stays the same while the
+            // status changes on every new song.
+            QueueAutoplayStatusLine(autoplay: queueViewModel.autoplay)
+        }
+        .padding(SpotiglassDesign.Layout.panelMargin)
+    }
+
+    private var headerRow: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
+                Text(SpotiglassL10n.string("queue.title"))
+                    .waxFont(.title2.weight(.semibold))
+                Text(subtitleText)
+                    .waxFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if queueViewModel.canEditQueue {
+                Button(waxTitle: SpotiglassL10n.string("queue.clear"), action: clear)
+                    .disabled(queueViewModel.upcomingItems.isEmpty)
+                    .help(SpotiglassL10n.string("queue.clear.help"))
+            }
+            QueueAutoplayButton(autoplay: queueViewModel.autoplay)
+            Button {
+                Task { await queueViewModel.toggleShuffle() }
+            } label: {
+                Image(systemName: "shuffle")
+                    .foregroundStyle(
+                        playbackViewModel.shuffleEnabled
+                            ? AnyShapeStyle(SpotiglassAccentStyle())
+                            : AnyShapeStyle(.primary)
+                    )
+            }
+            .buttonStyle(.spotiglassGlassIcon)
+            .disabled(!playbackViewModel.isTransportMutationReady)
+            .accessibilityLabel(
+                playbackViewModel.shuffleEnabled
+                    ? SpotiglassL10n.string("queue.shuffle.on")
+                    : SpotiglassL10n.string("queue.shuffle.off")
+            )
+            .accessibilityHint(
+                PlaybackControlsView.serviceString("queue.shuffle.hint", appleMusic: "queue.shuffle.appleMusic.hint")
+            )
+            .help(PlaybackTransportTooltips.shuffleTooltip(isEnabled: playbackViewModel.shuffleEnabled))
+        }
+        .buttonStyle(.spotiglassGlass)
+    }
+
+    private var subtitleText: String {
+        switch playbackViewModel.repeatMode {
+        case .track:
+            return SpotiglassL10n.string("queue.subtitle.repeatOne")
+        case .off:
+            return upcomingCountLine
+        case .context:
+            return String(format: SpotiglassL10n.string("queue.subtitle.repeatPlaylist"), upcomingCountLine)
+        }
+    }
+
+    private var upcomingCountLine: String {
+        QueuePanelView.upcomingCountLine(
+            count: queueViewModel.upcomingItems.count, limit: queueViewModel.maxUpcomingItems)
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.queueViewModel === rhs.queueViewModel && lhs.playbackViewModel === rhs.playbackViewModel
     }
 }
 
@@ -475,10 +498,61 @@ struct QueueRowView: View {
     /// Remove from Queue for an upcoming row; `nil` for the playing one.
     var removeMenuItem: (() -> AnyView)? = nil
     let trackOpsMenuItems: (() -> AnyView)?
+    /// The songs its menu acts on (the selection when the row is part of it) and whether Remove
+    /// can take them out: what the menu shows besides the row's own song (#1261).
+    var menuTargetIDs: [QueueItem.ID] = []
+    var canEditQueue = false
 
     @State private var isHovering = false
+    @Environment(\.spotiglassLocale) private var locale
 
     var body: some View {
+        // Everything but the background, apart: a click or an arrow key in the list changes only
+        // the background of the rows it moves between, and no row builds its song and menu again
+        // for it (#1261). The background stays out here: set inside a view compared on its own,
+        // the list never saw it.
+        QueueRowContent(
+            item: item, isCurrent: isCurrent, isPlaying: isPlaying, onSelect: onSelect, openArtist: openArtist,
+            removeMenuItem: removeMenuItem, trackOpsMenuItems: trackOpsMenuItems, menuTargetIDs: menuTargetIDs,
+            canEditQueue: canEditQueue, locale: locale
+        )
+        .equatable()
+        .listRowBackground(Self.highlight(isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering))
+        .onHover { isHovering = $0 }
+    }
+
+    /// The row's background in the list (``TableRowHighlight``). The playing row and the row under the
+    /// pointer get theirs as the row's own background, which covers the whole row as the selection
+    /// does: drawn out from the row's content instead, the list clipped its corners square (#1204).
+    /// Set by the view that is the list's row.
+    static func highlight(isSelected: Bool, isCurrent: Bool, isHovering: Bool) -> TableRowHighlight {
+        TableRowHighlight(isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering, contentInset: 0)
+    }
+}
+
+/// A queue row apart from its background: its song (artwork marked while it plays, title, artists,
+/// length), its menu and what VoiceOver reads. Equal while those stay the same. Every queue row ran
+/// all of this again for each click or arrow key in the list, because its closures are new each
+/// time the list runs: selecting the playing song took over 50 ms (#1261). The closures read the
+/// queue and the selection as they run, so a kept row still acts on the queue of the moment; what
+/// its menu lists is in ``menuTargetIDs``, which is compared.
+struct QueueRowContent: View, Equatable {
+    let item: QueueItem
+    let isCurrent: Bool
+    let isPlaying: Bool
+    let onSelect: () -> Void
+    let openArtist: (ArtistTapTarget) -> Void
+    let removeMenuItem: (() -> AnyView)?
+    let trackOpsMenuItems: (() -> AnyView)?
+    let menuTargetIDs: [QueueItem.ID]
+    let canEditQueue: Bool
+    /// The app's language: a switch runs it again, so a nameless artist follows it (#548).
+    let locale: Locale
+
+    var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("QueueRowContent:\(item.id)")
+        #endif
         HStack(spacing: SpotiglassDesign.spacingS) {
             // Shared with the playlist row so the two cannot drift apart again (#140).
             // The playing row marks its cover instead of adding a column, so every
@@ -506,9 +580,7 @@ struct QueueRowView: View {
         }
         .padding(.vertical, TrackRowMetrics.verticalPadding)
         .padding(.horizontal, TrackRowMetrics.horizontalPadding)
-        .listRowBackground(Self.highlight(isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering))
         .contentShape(Rectangle())
-        .onHover { isHovering = $0 }
         // Single click selects, the way a Mac list row does; playing is the
         // double click (the list watches for it), Return on the selection, or the VoiceOver action below.
         .modifier(
@@ -536,14 +608,6 @@ struct QueueRowView: View {
             String(format: SpotiglassL10n.string("queue.item.accessibility"), item.name, item.subtitleInAppLanguage)
         )
         .accessibilityValue(item.durationLabel)
-    }
-
-    /// The row's background in the list (``TableRowHighlight``). The playing row and the row under the
-    /// pointer get theirs as the row's own background, which covers the whole row as the selection
-    /// does: drawn out from the row's content instead, the list clipped its corners square (#1204).
-    /// Set by the view that is the list's row.
-    static func highlight(isSelected: Bool, isCurrent: Bool, isHovering: Bool) -> TableRowHighlight {
-        TableRowHighlight(isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering, contentInset: 0)
     }
 
     @ViewBuilder
@@ -578,6 +642,13 @@ struct QueueRowView: View {
             }
             .lineLimit(1)
         }
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.item == rhs.item && lhs.isCurrent == rhs.isCurrent && lhs.isPlaying == rhs.isPlaying
+            && lhs.menuTargetIDs == rhs.menuTargetIDs && lhs.canEditQueue == rhs.canEditQueue
+            && (lhs.removeMenuItem == nil) == (rhs.removeMenuItem == nil)
+            && (lhs.trackOpsMenuItems == nil) == (rhs.trackOpsMenuItems == nil) && lhs.locale == rhs.locale
     }
 }
 

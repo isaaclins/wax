@@ -8,7 +8,8 @@ struct PinnedRowView: View {
     /// A playlist that left this Mac with the library (Sync Library off, #1016): the row says so
     /// like a pin whose item is gone, without saving it as gone, since it comes back with the library.
     var isAwayFromThisMac = false
-    let onUnpin: () -> Void
+    /// `nil` for a row that isn't a pin (an album of the Albums section, #1268): no ✕ then.
+    let onUnpin: (() -> Void)?
 
     @State private var isHovering: Bool = false
     @Environment(\.spotiglassLocale) private var spotiglassLocale
@@ -36,7 +37,7 @@ struct PinnedRowView: View {
         } accessory: {
             // At the trailing end on hover, like Finder's eject button, rather than over the
             // cover's corner (#444).
-            if isHovering {
+            if isHovering, let onUnpin {
                 Button(action: onUnpin) {
                     Image(systemName: "xmark.circle.fill")
                         .font(SpotiglassDesign.Typography.pinRemove)
@@ -54,7 +55,16 @@ struct PinnedRowView: View {
         // explains the state the hardest thing in the row to read (#144).
         .onHover { isHovering = $0 }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(
+        .accessibilityLabel(accessibilityText)
+    }
+
+    /// A pin says it is one; an album of the Albums section (no unpin) is its title and artist.
+    private var accessibilityText: String {
+        guard onUnpin != nil else {
+            return [item.localizedTitle(locale: spotiglassLocale), item.localizedSubtitle(locale: spotiglassLocale)]
+                .filter { !$0.isEmpty }.joined(separator: ", ")
+        }
+        return
             String(
                 format: SpotiglassL10n.string("pin.row.accessibility", locale: spotiglassLocale),
                 item.kind.accessibilityLabel(locale: spotiglassLocale),
@@ -62,7 +72,6 @@ struct PinnedRowView: View {
                 item.localizedSubtitle(locale: spotiglassLocale),
                 unavailableKeys.map { SpotiglassL10n.string($0.spoken, locale: spotiglassLocale) } ?? ""
             )
-        )
     }
 
     /// The badge's words and what VoiceOver adds, `nil` while the pin opens its item. Gone for

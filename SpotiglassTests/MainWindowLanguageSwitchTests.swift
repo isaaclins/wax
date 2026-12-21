@@ -741,12 +741,23 @@ final class MainWindowLanguageSwitchTests: XCTestCase {
         try store.mutate { $0.appearance.language = .spanish }
         let spanish = Locale(identifier: AppLanguage.spanish.rawValue)
         for (target, kind) in [(album, UnnamedMusicItem.album), (.artist("a"), .artist)] {
+            defer { ViewTestHost.tearDownAll() }
             browser.backNavigationStack = [target]
             let expected = SpotiglassL10n.format(
                 "tooltip.breadcrumb.jump", locale: spanish, kind.placeholder(locale: spanish))
-            let button = NavigationToolbarChrome(viewModel: browser).environment(\.spotiglassLocale, spanish)
-            XCTAssertTrue(try texts(in: button).contains(expected), "The back button named the old language: \(kind)")
-            XCTAssertEqual(try button.inspect().find(ViewType.Button.self).help().string(), expected)
+            // Read from the button SwiftUI really draws: an offline inspection can lose the
+            // language handed down through the environment (#1286).
+            let controller = ViewTestHost.host(
+                NavigationToolbarChrome(viewModel: browser).environment(\.spotiglassLocale, spanish),
+                size: CGSize(width: 120, height: 60))
+            let window = try XCTUnwrap(controller.view.window)
+            window.makeKeyAndOrderFront(nil)
+            let buttons = try AppKitTestSupport.settledAccessibilityButtons(in: window) { buttons in
+                buttons.contains { $0.label == expected }
+            }
+            let back = try XCTUnwrap(buttons.first, "the back button isn't drawn")
+            XCTAssertEqual(back.label, expected, "The back button named the old language: \(kind)")
+            XCTAssertEqual(back.help, expected, "The back button's tooltip named the old language: \(kind)")
         }
     }
 

@@ -123,6 +123,7 @@ struct PlaylistsSidebarSectionContent: View {
                 isPinned: false
             )
         }
+        .sidebarRowLabelOnLook(tag: SidebarSelection.likedSongs)
         .id(SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID)
         .tag(SidebarSelection.likedSongs)
         .modifier(SidebarPinDropTarget())
@@ -134,6 +135,7 @@ struct PlaylistsSidebarSectionContent: View {
             value: { [id = playlist.id] in $0.isPinned(spotifyID: id, kind: .playlist) },
             content: { pinned in pinnablePlaylistRow(playlist: playlist, pinned: pinned) }
         )
+        .sidebarRowLabelOnLook(tag: SidebarSelection.playlist(playlist.id))
         .tag(SidebarSelection.playlist(playlist.id))
         .id(playlist.id)
     }
@@ -304,5 +306,33 @@ private struct SidebarEmptyState: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, SpotiglassDesign.spacingM)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The rows of the sidebar's Albums section (#1268), laid out like a pinned album. A click opens
+/// the album the way its pin would (``SavedAlbumsSidebarSectionContent/pins(_:)``); the
+/// right-click menu is an album card's.
+struct SavedAlbumsSidebarSectionContent: View {
+    let albums: [MusicAlbum]
+    let viewModel: PlaylistBrowserViewModel
+
+    /// What the rows open, for the sidebar's selection handling: each album as a pin would be.
+    static func pins(_ albums: [MusicAlbum]) -> [PinnedItem] {
+        albums.map(PinnedItem.album)
+    }
+
+    /// The albums that aren't pinned: a pinned one is listed by its pin alone. `isPinned` is the
+    /// pins' own check, which knows an Apple Music album's catalog and library copies are one.
+    static func unpinned(_ albums: [MusicAlbum], isPinned: (String) -> Bool) -> [MusicAlbum] {
+        albums.filter { !isPinned(PinnedItem.album($0).id) }
+    }
+
+    var body: some View {
+        ForEach(albums) { album in
+            let item = PinnedItem.album(album)
+            PinnedRowView(item: item, onUnpin: nil)
+                .tag(SidebarSelection.pinnedItem(item.id))
+                .collectionContextMenu(.album(item, artists: album.artistRefs), browserViewModel: viewModel)
+        }
     }
 }

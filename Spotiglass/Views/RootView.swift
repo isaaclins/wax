@@ -6,6 +6,9 @@ import SwiftUI
 /// from Settings, the pop-out lyrics window or Sparkle's windows (#439).
 @MainActor
 enum SpotiglassMainWindows {
+    /// The main windows' scene id. It is what macOS saves with each window to bring back.
+    static let sceneID = "main"
+
     private static let windows = NSHashTable<NSWindow>.weakObjects()
 
     static func add(_ window: NSWindow) {

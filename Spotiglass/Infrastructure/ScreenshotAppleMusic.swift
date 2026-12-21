@@ -202,6 +202,20 @@ final class ScreenshotAppleMusicPlayer: AppleMusicPlayerControlling {
         self.now = now
         self.sleep = sleep
         positionAnchor = now()
+        Self.running = self
+    }
+
+    /// The stand-in screenshot mode plays with, for the latency probe's media key (#1259).
+    private(set) static weak var running: ScreenshotAppleMusicPlayer?
+
+    /// What a media key, Control Center or AirPods do to MusicKit's player: it pauses or resumes
+    /// by itself, and the change notice reaches the app a turn of the main queue later, as
+    /// ``AppleMusicPlayerStateObserver`` passes it on (#645).
+    func pressMediaKey() {
+        if playing { pause() } else { startPlaying() }
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.onPlayerChange?() }
+        }
     }
 
     func isAuthorized() -> Bool { true }
@@ -242,6 +256,10 @@ final class ScreenshotAppleMusicPlayer: AppleMusicPlayerControlling {
 
     func resume() async throws {
         guard !playing else { return }
+        startPlaying()
+    }
+
+    private func startPlaying() {
         positionAnchor = now()
         playing = true
         scheduleSongEnd()
