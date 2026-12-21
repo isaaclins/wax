@@ -1,14 +1,13 @@
 import Foundation
 
-/// Shared layout between the GUI process and the bundled HAL plugin. The HAL
-/// plugin reads this struct in its IO callback via a memory-mapped POSIX
-/// shared-memory region. The 64-bit `sequence` field is the seqlock counter:
-/// the writer makes it odd while writing, even when stable; the reader retries
-/// while it sees odd, then re-reads `sequence` after the payload to detect a
-/// torn read.
+/// One set of equalizer coefficients, mirroring `EQCoefficientFrame.h`, the
+/// layout the C filter (`SpotiglassEQDSP.c`) reads. The tap renderer
+/// (`EQTapRenderer.c`) holds it behind a seqlock: the 64-bit `sequence` field
+/// is odd while the main thread writes and even when stable, and the IO thread
+/// re-reads it after copying the payload to detect a torn read.
 ///
-/// All fields are POD and use `Float32` so the C side can `memcpy` from the
-/// shared region into a stack buffer in one cacheline-friendly read.
+/// All fields are POD and use `Float32` so the C side can `memcpy` them into a
+/// stack buffer in one cacheline-friendly read.
 struct EQCoefficientFrame {
     /// 10 fixed-band biquads. Each band stores `{b0, b1, b2, a1, a2}`,
     /// normalised so `a0 = 1` and `b0/b1/b2` are pre-divided. The DSP loop is
@@ -38,7 +37,7 @@ struct EQCoefficientFrame {
     }
 
     /// Translates an ``EqualizerSettings`` curve into the binary coefficient
-    /// layout expected by the HAL plugin. Coefficients are derived from
+    /// layout the C filter expects. Coefficients are derived from
     /// Robert Bristow-Johnson's audio EQ cookbook formulas: low-shelf for
     /// the lowest band, high-shelf for the highest, peaking EQ for the eight
     /// middle bands. Q values are chosen for musical-sounding 1-octave bands.

@@ -4,7 +4,7 @@
 #        make release         — unsigned Release bundle (matches CI layout)
 #        make test            — unit tests on macOS
 
-.PHONY: all signing-check build run release test test-speed test-make-targets coverage coverage-check format lint scan clean sign-out list help audit-eq-permission audit-error-handling audit-ledgers build-driver
+.PHONY: all signing-check build run release test test-speed test-make-targets coverage coverage-check format lint scan clean sign-out list help audit-eq-permission audit-error-handling audit-ledgers
 
 PROJECT       := Spotiglass.xcodeproj
 SCHEME        := Spotiglass
@@ -14,11 +14,6 @@ SPEED_DERIVED_DATA := build/DerivedData-speed
 PERIPHERY_DERIVED_DATA := build/DerivedData-periphery
 DEBUG_APP     := $(DERIVED_DATA)/Build/Products/Debug/Wax.app
 RELEASE_APP   := $(DERIVED_DATA)/Build/Products/Release/Wax.app
-
-# Keep standalone driver bundles versioned with the project so install policy
-# can tell a new payload from a driver left by an older app release.
-DRIVER_MARKETING_VERSION ?= $(shell awk -F'= ' '/MARKETING_VERSION =/ { gsub(";", "", $$2); print $$2; exit }' $(PROJECT)/project.pbxproj 2>/dev/null || echo 0.1.0)
-DRIVER_BUILD_VERSION ?= $(shell awk -F'= ' '/CURRENT_PROJECT_VERSION =/ { gsub(";", "", $$2); print $$2; exit }' $(PROJECT)/project.pbxproj 2>/dev/null || echo 1)
 
 # Must match KeychainRefreshTokenStore.service in Spotiglass/Persistence/AuthPersistence.swift
 KEYCHAIN_SERVICE := com.isaaclins.spotiglass.spotify-auth
@@ -141,19 +136,6 @@ audit-error-handling:
 audit-ledgers:
 	python3 scripts/check_ledgers.py
 
-# Builds SpotiglassEQDriver.driver as a universal Mach-O bundle (no Xcode
-# target needed). Output: build/SpotiglassEQDriver.driver. No release ships it
-# since #1223; the build stays for the driver tests.
-#
-# Pass SPOTIGLASS_EQ_DEBUG=1 to compile in verbose driver diagnostic logging
-# (per-cycle DoIO / StartIO / OutputCallback events to /tmp). Off by default.
-build-driver:
-	DRIVER_MARKETING_VERSION="$(DRIVER_MARKETING_VERSION)" \
-	DRIVER_BUILD_VERSION="$(DRIVER_BUILD_VERSION)" \
-	DRIVER_CODESIGN_IDENTITY="$(LOCAL_SIGN_IDENTITY)" \
-	DRIVER_CODESIGN_KEYCHAIN="$(or $(LOCAL_SIGN_KEYCHAIN),$(HOME)/Library/Keychains/login.keychain-db)" \
-	SPOTIGLASS_EQ_DEBUG=$(SPOTIGLASS_EQ_DEBUG) ./SpotiglassEQDriver/build-driver.sh
-
 test: signing-check audit-eq-permission audit-error-handling audit-ledgers test-make-targets
 	# Per-test timeouts match CI. A wedged test once burned 40 minutes here
 	# and reported nothing about which test it was; with timeouts on, the run
@@ -260,5 +242,4 @@ help:
 	@echo "  make list          — list schemes"
 	@echo "  make clean         — remove $(DERIVED_DATA) (keeps the stored Spotify login)"
 	@echo "  make sign-out      — delete the stored Spotify login (Keychain service $(KEYCHAIN_SERVICE))"
-	@echo "  make build-driver  — build SpotiglassEQDriver.driver (only for its tests; no release ships it)"
 	@echo "Vars: LOCAL_SIGN_IDENTITY (signing identity; - for ad hoc), UNSIGNED=1 (CODE_SIGNING_ALLOWED=NO, only without an identity); XCODE_EXTRA for extra settings"

@@ -13,8 +13,7 @@
 # and checks that the process tap stays in the equalizer's own files and that
 # Info.plist explains the one question Wax asks.
 #
-# Greps Spotiglass/ (app sources), SpotiglassTests/ (test target) and
-# SpotiglassEQDriver/ (the HAL plugin, #607). Skips the audit script itself and
+# Greps Spotiglass/ (app sources) and SpotiglassTests/ (test target). Skips the audit script itself and
 # `docs/equalizer.md`, which intentionally names the APIs so reviewers know
 # exactly what's banned.
 #
@@ -27,7 +26,7 @@ set -e
 
 # rg is bundled in modern Xcode CLT and on Homebrew. Fall back to grep if
 # someone runs this outside the standard dev env.
-SEARCH_DIRS=(Spotiglass SpotiglassTests SpotiglassEQDriver)
+SEARCH_DIRS=(Spotiglass SpotiglassTests)
 
 if command -v rg >/dev/null; then
   SEARCH() { rg --no-heading --line-number "$1" "${SEARCH_DIRS[@]}"; }
@@ -50,10 +49,6 @@ EXCLUDE_FILES=(
 
 # "<file>|<line content, leading/trailing spaces trimmed>"
 ALLOWED_LINES=(
-  # The driver answers coreaudiod's stream queries with ZERO input streams, so
-  # the device has no input channels. Reading the scope only to refuse it.
-  'SpotiglassEQDriver/SpotiglassEQPlugin.cpp|*outDataSize = (address->mScope == kAudioObjectPropertyScopeInput)'
-  'SpotiglassEQDriver/SpotiglassEQPlugin.cpp|if (address->mScope == kAudioObjectPropertyScopeInput) {'
   # The equalizer's aggregate device lists the output device's own inputs (a headset
   # microphone) ahead of the tap; these lines count them and switch them off.
   'Spotiglass/Playback/EQTapRenderer.c|kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput, kAudioObjectPropertyElementMain};'

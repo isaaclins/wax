@@ -38,7 +38,7 @@ rest. CONTRIBUTING.md#security explains each one.
 The repository's own checks (secret scanning, push protection, Dependabot,
 pinned actions) are in #385. -->
 
-- [ ] Privileged code (`SpotiglassEQPrivilegedHelper/`, `SpotiglassEQDriver/`, the install path): who can call it, how that is checked, and what it writes as root, with which owner and mode
+- [ ] Privileged code (`SpotiglassEQPrivilegedHelper/`, the install path): who can call it, how that is checked, and what it writes as root, with which owner and mode
 - [ ] Files: created only where this user alone can write, no symlinks followed, narrowest mode; a file the app can't read is never overwritten
 - [ ] Data from outside (Spotify, Apple Music, LRCLIB, the update feed, the sign-in callback): numbers parsed with bounds, never trapping conversions; URLs that get a token checked against the expected host; text escaped before the log or the screen
 - [ ] Secrets and privacy: no tokens, codes, search text, library contents or device IDs in the log; nothing new outside the Keychain that another account or app could read
