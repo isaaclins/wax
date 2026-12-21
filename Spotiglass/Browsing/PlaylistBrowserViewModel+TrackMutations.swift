@@ -1168,31 +1168,55 @@ extension PlaylistBrowserViewModel {
         shareLikedSongsEdit(ids: ids, isSaved: isSaved)
     }
 
-    /// The songs sent before the failure changed, the rest are asked again. Batches go in the
-    /// order of `ids` with repeats left out, so the first `completed` of those are the ones that
-    /// changed. The album page's marks, moved before the request, go back on the rest.
+    /// The songs that changed keep their new state, the rest are asked again. Unless the error
+    /// names the ones that didn't change (`unchangedIDs`), batches went in the order of `ids` with
+    /// repeats left out, so the first `completed` of those are the ones that changed. The album
+    /// page's marks, moved before the request, go back on the rest.
     private func recordPartialLikedSongsEdit(
         _ partial: MusicLibraryPartialEditError, ids: [String], isSaved: Bool, marks: OpenAlbumMarks?
     ) {
         var seen: Set<String> = []
         let unique = ids.filter { seen.insert($0).inserted }
+        let changed =
+            partial.unchangedIDs.map { unchanged in unique.filter { !unchanged.contains($0) } }
+            ?? Array(unique.prefix(partial.completed))
+        let changedSet = Set(changed)
+        let unchanged = unique.filter { !changedSet.contains($0) }
         dropSavedTrackStatesTheProviderNowAnswers()
-        for id in unique.prefix(partial.completed) {
+        for id in changed {
             setSavedTrackStateFromEdit(id, isSaved)
         }
-        undoOpenAlbumMarks(marks, kept: Set(unique.prefix(partial.completed)))
-        if partial.completed > 0 {
-            markOpenAlbumRows(Set(unique.prefix(partial.completed)), inLibrary: isSaved)
+        undoOpenAlbumMarks(marks, kept: changedSet)
+        if !changed.isEmpty {
+            markOpenAlbumRows(changedSet, inLibrary: isSaved)
         }
-        for id in unique.dropFirst(partial.completed) {
+        for id in unchanged {
             setSavedTrackStateFromEdit(id, nil)
         }
-        if partial.completed > 0 {
-            shareLikedSongsEdit(ids: Array(unique.prefix(partial.completed)), isSaved: isSaved)
+        if !changed.isEmpty {
+            shareLikedSongsEdit(ids: changed, isSaved: isSaved)
         }
-        if unique.count > partial.completed {
-            shareLikedSongsEdit(ids: Array(unique.dropFirst(partial.completed)), isSaved: nil)
+        if !unchanged.isEmpty {
+            shareLikedSongsEdit(ids: unchanged, isSaved: nil)
         }
+    }
+
+    /// Songs removed from Liked Songs moments after they were saved, which Music on this Mac never
+    /// got, stayed in the library (`AppleMusicWaitingRemovals`, #1270). `LikedSongsHub` brings
+    /// their rows and hearts back in every window; the window in use says how many.
+    /// Called when the count goes up, when the window becomes the one in use, and when it opens:
+    /// only the window in use takes the count (#1280), so the message shows once.
+    func tellRemovalsStayed(isActiveWindow: Bool) {
+        guard isActiveWindow, likedSongsService == .appleMusic, let hub = likedSongsHub, hub.removalsStayed > 0
+        else { return }
+        removalsStayedInLibrary(count: hub.takeRemovalsStayed())
+    }
+
+    private func removalsStayedInLibrary(count: Int) {
+        guard count > 0 else { return }
+        trackMutationToast = Self.failureToast(
+            nil, while: "removing songs Music on this Mac never got",
+            SpotiglassL10n.format("appleMusic.edit.error.removalsStayedInLibrary", Int64(count)))
     }
 
     /// A like or unlike that stopped part way (``recordPartialLikedSongsEdit(_:ids:isSaved:marks:)``
