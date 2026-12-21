@@ -236,8 +236,8 @@ class ScreenshotMode(Scratch):
     def test_a_launch_does_not_restore_the_windows_an_earlier_run_left(self):
         # #1273: `stop` ends the app with a signal, and a run whose window was moved or resized
         # leaves it saved. A launch behind another app (`open -g`) then spent its open event on
-        # restoring that window, got none back from Wax, and ran with no window at all: 0 of 25
-        # such launches showed one, against 5 of 5 with the saved state ignored.
+        # restoring that window, got none back from Wax, and ran with no window at all: 0 of 33
+        # such launches showed one, against 9 of 9 with the saved state ignored.
         result, opens = self.launch_with('7 Wax\\n')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(len(opens), 1, opens)
