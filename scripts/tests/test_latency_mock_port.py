@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import socket
 import subprocess
 import tempfile
 import threading
@@ -91,8 +92,12 @@ class LatencyMockPortTests(unittest.TestCase):
         self.assert_reached_the_build_on_its_own_port(self.run_latency_test('--ci'))
 
     def test_a_port_that_is_given_is_used(self):
-        self.run_latency_test(SPOTIGLASS_MOCK_PORT='45123')
-        self.assertEqual(self.port_file.read_text().strip(), '45123')
+        with socket.socket() as probe:  # A free one, so screenshots.sh's port check lets it through.
+            probe.bind(('127.0.0.1', 0))
+            given = str(probe.getsockname()[1])
+        result = self.run_latency_test(SPOTIGLASS_MOCK_PORT=given)
+        self.assertTrue(self.port_file.exists(), f'it stopped before the build:\n{result.stdout}{result.stderr}')
+        self.assertEqual(self.port_file.read_text().strip(), given)
 
     def test_a_screenshot_session_open_in_this_checkout_is_refused_and_left_running(self):
         session = subprocess.Popen(['sleep', '60'])
@@ -108,6 +113,22 @@ class LatencyMockPortTests(unittest.TestCase):
         self.assertIn('screenshot mode is running in this checkout', result.stderr)
         self.assertIsNone(session.poll(), "the run's cleanup stopped the session it found")
         self.assertTrue((work / 'mock.pid').exists())
+        self.assertFalse(self.port_file.exists())
+
+    def test_this_checkouts_screenshot_app_running_without_its_mock_is_refused_and_left_running(self):
+        # The session's app, found the way screenshots.sh finds it: by its path in this checkout.
+        app = self.checkout / 'build' / 'screenshot-mode' / 'Wax.app' / 'Contents' / 'MacOS' / 'Wax'
+        app.parent.mkdir(parents=True)
+        shutil.copy2(shutil.which('sleep'), app)
+        session = subprocess.Popen([str(app), '60'])
+        self.addCleanup(session.wait)
+        self.addCleanup(session.send_signal, signal.SIGTERM)
+
+        result = self.run_latency_test()
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('screenshot mode is running in this checkout', result.stderr)
+        self.assertIsNone(session.poll(), "the run's cleanup stopped the session it found")
         self.assertFalse(self.port_file.exists())
 
     def test_a_mock_pid_left_from_a_finished_session_does_not_block_the_run(self):
