@@ -715,6 +715,24 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(markedSongs(viewModel), ["Song 102"])
     }
 
+    /// Apple Music unlikes each song on its own, so the one that stayed liked can be any of them
+    /// (#1270): exactly that one keeps its check, and the toast says how many went.
+    func testAnUnlikeThatLeftSomeSongsKeepsExactlyThoseChecked() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await openAlbum(api, saved: ["101", "102", "103"])
+        api.error = MusicLibraryPartialEditError(
+            step: "unlike", completed: 2, total: 3, underlying: URLError(.timedOut), unchangedIDs: ["101"])
+
+        await viewModel.unfavoriteRows([
+            try albumRow(viewModel, "Song 101"), try albumRow(viewModel, "Song 102"),
+            try albumRow(viewModel, "Song 103"),
+        ])
+
+        XCTAssertEqual(markedSongs(viewModel), ["Song 101"])
+        let toast = try XCTUnwrap(viewModel.trackMutationToast?.text)
+        XCTAssertTrue(toast.contains("2") && toast.contains("3"), toast)
+    }
+
     func testAFailedAlbumRemovalPutsTheChecksBack() async {
         let api = LibraryEditsMockAPI(edits: .all)
         api.albumSaved = true

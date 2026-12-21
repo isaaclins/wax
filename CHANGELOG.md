@@ -2,6 +2,42 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.273] - 2026-12-21
+
+### Fixed
+
+- Removing several songs from Liked Songs failed for all of them if any had been added a moment earlier, and the toast said Music on this Mac doesn't have this change yet. The other songs could have been removed on their own. Every song that can be removed is removed, and songs you just added can be removed right away, alone or in a selection. ([#1270](https://github.com/isaaclins/wax/issues/1270), [#1280](https://github.com/isaaclins/wax/issues/1280), [#1279](https://github.com/isaaclins/wax/pull/1279))
+
+### New
+
+- Songs you removed from Liked Songs right after adding them had no way to finish while Music on this Mac was still catching up, and nothing told you if they never got there. Wax keeps trying for up to 10 minutes, and if Music still doesn't have the song, it goes back into Liked Songs and a message says so, shown once in the window you're using. ([#1270](https://github.com/isaaclins/wax/issues/1270), [#1280](https://github.com/isaaclins/wax/issues/1280), [#1279](https://github.com/isaaclins/wax/pull/1279))
+
+## [0.8.272] - 2026-12-21
+
+### Fixed
+
+- Clicking the playing song in the queue, or pressing ↑ onto it from Up next, took 42 to 60 milliseconds, so the queue felt slow to respond. The target is 50 milliseconds. Both actions show within 50 milliseconds again, and the queue looks and behaves as before. ([#1261](https://github.com/isaaclins/wax/issues/1261), [#1285](https://github.com/isaaclins/wax/pull/1285))
+
+### Behind the scenes
+
+- The album column tests could pass without checking anything, and one failed on GitHub's build machines because the test row read the wrong settings, which turned main red. The test row was also a stand-in that the app never draws. The tests now show the row in a real window and check what SwiftUI actually publishes for it. ([#1283](https://github.com/isaaclins/wax/pull/1283))
+
+## [0.8.271] - 2026-12-21
+
+### Fixed
+
+- Removing an album you had just added failed with 'Music on this Mac doesn't have this change yet. Try again in a minute.' Grand Theft Auto VI: The Album stayed in your library even after more than five minutes of retries. The removal is accepted at once, so the button, song marks and Liked Songs update, and Music finishes the removal once it has the songs. ([#1269](https://github.com/isaaclins/wax/issues/1269), [#1278](https://github.com/isaaclins/wax/pull/1278))
+
+### Improved
+
+- When Music on this Mac didn't have an album's songs, the message told you to try again in a minute, which was never true. The message now says that Music doesn't have the songs and how to fix it, by turning on Sync Library or removing the album on another device. ([#1269](https://github.com/isaaclins/wax/issues/1269), [#1278](https://github.com/isaaclins/wax/pull/1278))
+
+### Behind the scenes
+
+- The latency probe timed the media key only for Spotify, so a slow Apple Music play and pause would not be caught. The probe now also times the Apple Music media key against the same 50 ms bar, and the result is in the latency docs. ([#1259](https://github.com/isaaclins/wax/issues/1259), [#1277](https://github.com/isaaclins/wax/pull/1277))
+- Nobody had checked whether AirPods as the output would switch to call-quality sound or turn on the microphone when the equalizer is on. AirPods Max kept full music quality with the equalizer on and no microphone dot appeared, and the result and how to check it again are in the docs; other headsets are still unchecked. ([#1238](https://github.com/isaaclins/wax/issues/1238), [#1265](https://github.com/isaaclins/wax/pull/1265))
+- A test for the selected palette filter checked the wrong colors, so it would still pass if the label went back to a fixed white and became hard to read. The test now follows the colors the selected pill actually uses and fails if its label contrast drops too low. ([#1242](https://github.com/isaaclins/wax/pull/1242))
+
 ## [0.8.270] - 2026-12-20
 
 ### Fixed

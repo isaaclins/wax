@@ -394,19 +394,39 @@ struct AppleMusicLibraryEditor: Sendable {
 
     /// An unlike clears the love. The song stays in the library and in its playlists, the way
     /// taking Favorite off a song does in the Music app.
+    ///
+    /// Each song goes on its own (#1270): one that can't be unliked stops none of the others. When
+    /// some stay liked, the edit throws `MusicLibraryPartialEditError` naming them, or the reason
+    /// itself when none changed.
     func removeSongs(ids: [String]) async throws {
-        var references: [AppleMusicSongReference] = []
-        for reference in try await lookup.songs(ids: ids) {
-            // A row listed only under its persistent ID needs its catalog ID for the love (#401).
-            references.append(try await withLibraryIDs(reference))
+        let listed = try await lookup.songs(ids: ids)
+        guard !listed.isEmpty else { throw AppleMusicLibraryEditError.notEditable }
+        var stayed: Set<String> = []
+        var reason: Error?
+        for (index, listedReference) in listed.enumerated() {
+            do {
+                // A row listed only under its persistent ID needs its catalog ID for the love (#401).
+                let reference = try await withLibraryIDs(listedReference)
+                guard reference.catalogID != nil || reference.cloudLibraryID != nil else {
+                    throw AppleMusicLibraryEditError.notEditable
+                }
+                try await rate(reference, nil)
+                pending.recordUnlovedSong(reference.matchKeys)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                SpotiglassLog.error(
+                    .browsing, "Couldn't unlike a song; it stays liked — \(SpotiglassLog.describe(error))")
+                reason = reason ?? error
+                // `lookup.songs` answers each ID in turn, so this is the ID the song was asked by.
+                stayed.insert(ids.indices.contains(index) ? ids[index] : listedReference.itemID)
+            }
         }
-        guard !references.isEmpty, references.allSatisfy({ $0.catalogID != nil || $0.cloudLibraryID != nil }) else {
-            throw AppleMusicLibraryEditError.notEditable
-        }
-        for reference in references {
-            try await rate(reference, nil)
-            pending.recordUnlovedSong(reference.matchKeys)
-        }
+        guard let reason else { return }
+        let total = Set(ids).count
+        guard stayed.count < total else { throw reason }
+        throw MusicLibraryPartialEditError(
+            step: "unlike", completed: total - stayed.count, total: total, underlying: reason, unchangedIDs: stayed)
     }
 
     /// A playlist or album row remembers whether its song was in the library when it was read;

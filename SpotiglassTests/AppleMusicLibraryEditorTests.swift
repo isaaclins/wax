@@ -73,6 +73,52 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         XCTAssertEqual(statuses, [false], "the unlike shows before Favourite Songs catches up")
     }
 
+    /// #1270's selection: two songs liked a minute ago and four older ones, unliked together.
+    /// The one Apple Music refuses stays liked; the other five are unliked, and the error names
+    /// only the one that stayed.
+    func testUnlikingSeveralSongsUnlikesEveryOneThatCanBe() async throws {
+        lookup.catalogTracksByID["1001"] = Self.track(id: "1001", name: "STORM I")
+        lookup.catalogTracksByID["1002"] = Self.track(id: "1002", name: "STORM II")
+        try await editor.saveSongs(ids: ["1001", "1002"])
+        let older = ["i.older1", "i.older2", "i.older3", "i.older4"]
+        for (index, id) in older.enumerated() {
+            lookup.songsByID[id] = Self.librarySong(id, catalog: "200\(index)", persistent: "AB\(index)")
+        }
+        cloud.lovedIDs.formUnion(["2000", "2001", "2002", "2003"])
+        cloud.ratingFailsFor = ["2002"]
+        cloud.calls = []
+
+        do {
+            try await editor.removeSongs(ids: ["1001", "1002"] + older)
+            XCTFail("one song stayed liked")
+        } catch let partial as MusicLibraryPartialEditError {
+            XCTAssertEqual(partial.completed, 5)
+            XCTAssertEqual(partial.total, 6)
+            XCTAssertEqual(partial.unchangedIDs, ["i.older3"])
+        }
+
+        XCTAssertEqual(
+            cloud.calls,
+            ["1001", "1002", "2000", "2001", "2003"].map { "rate(clear,\($0),catalog)" })
+        XCTAssertEqual(musicApp.calls, [], "nothing is deleted from the library")
+        let statuses = try await editor.songStatuses(ids: ["1001", "1002", "i.older1", "i.older3"])
+        XCTAssertEqual(statuses, [false, false, false, true])
+    }
+
+    /// Every song refused: nothing changed, so the reason itself comes back, not a partial edit.
+    func testAnUnlikeNoSongWentThroughThrowsTheReason() async throws {
+        lookup.songsByID["i.aJGomv4H36dmrrA"] = Self.librarySong(
+            "i.aJGomv4H36dmrrA", catalog: "1710983273", persistent: "367911FB05FE6876")
+        cloud.ratingFailsFor = ["1710983273"]
+
+        do {
+            try await editor.removeSongs(ids: ["i.aJGomv4H36dmrrA"])
+            XCTFail("the unlike failed")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .timedOut)
+        }
+    }
+
     /// Unliking seconds after a like: the love comes off by the catalog ID the like used.
     func testUnlikeRightAfterALikeClearsTheLoveItGave() async throws {
         lookup.catalogTracksByID["699902614"] = Self.track(
@@ -1908,8 +1954,12 @@ final class MockCloudLibrary: AppleMusicCloudLibrary, @unchecked Sendable {
         )
     }
 
+    /// Songs whose rating fails on its own, for an edit that goes song by song.
+    var ratingFailsFor: Set<String> = []
+
     func setRating(_ rating: AppleMusicRating?, songID: String, isLibraryID: Bool) async throws {
         if let ratingError { throw ratingError }
+        if ratingFailsFor.contains(songID) { throw URLError(.timedOut) }
         let value = rating.map { $0 == .love ? "love" : "dislike" } ?? "clear"
         calls.append("rate(\(value),\(songID),\(isLibraryID ? "library" : "catalog"))")
         if rating == .love { lovedIDs.insert(songID) } else { lovedIDs.remove(songID) }
