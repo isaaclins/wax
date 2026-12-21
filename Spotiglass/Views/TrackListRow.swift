@@ -782,8 +782,8 @@ private struct TrackListRowKeyboardFocus: ViewModifier {
         if isOn {
             content
                 // With a look of your own the ring takes the look's accent instead of macOS blue,
-                // in the shape of the row's own highlight. Search results' stack switches focus
-                // effects off for its rows, so there neither ring shows (#1224).
+                // in the shape of the row's own highlight (#1224), also inside search results'
+                // stack (#1227).
                 .focusable(withLookRing: RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous))
                 // Return activates the focused row. Space is deliberately left alone: it
                 // is the global play/pause binding, and swallowing it here would change
