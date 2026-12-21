@@ -144,6 +144,26 @@ final class LikedSongsHubTests: XCTestCase {
         XCTAssertEqual(hub.takeRemovalsStayed(), 0)
     }
 
+    /// Music itself switched to another Apple Account with no main window open (the pending
+    /// edits forget the old one, the hub isn't told): the next window says nothing about the old
+    /// account's songs.
+    func testSongsWhoseRemovalNeverWentThroughAreForgottenWhenMusicSwitchesAccounts() async {
+        let edits = AppleMusicPendingLibraryEdits()
+        let hub = LikedSongsHub(appleMusicEdits: edits) { _ in nil }
+        var told = 0
+        let subscription = hub.removalsStayedChanged.sink { told += 1 }
+        defer { subscription.cancel() }
+
+        NotificationCenter.default.post(
+            name: AppleMusicWaitingRemovals.musicNeverGotThem, object: nil,
+            userInfo: [AppleMusicWaitingRemovals.countKey: 1])
+        await settle { told > 0 }
+        edits.belong(toAccount: "first")
+        edits.belong(toAccount: "second")
+
+        XCTAssertEqual(hub.takeRemovalsStayed(), 0)
+    }
+
     func testOnlySongsCanBeLiked() {
         XCTAssertNil(LikedSongsHub.Key(service: .spotify, uri: "spotify:episode:e1"))
         XCTAssertNil(LikedSongsHub.Key(service: .spotify, uri: "spotify:local:a:b:c:1"))

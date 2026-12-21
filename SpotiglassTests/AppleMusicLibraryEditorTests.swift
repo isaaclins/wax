@@ -394,6 +394,21 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
     /// Adding a waiting song to a playlist puts it back into the library, like a like: the add
     /// waits for a delete already on its way, so the delete can't take the song out after it.
     func testAPlaylistAddDuringARetryGoesOutAfterTheDelete() async throws {
+        try await assertAddWaitsForTheDelete(callPrefix: "addToPlaylist(") { editor, id in
+            try await editor.addToPlaylist(playlistID: "p.3VKWkReubWBYJJ7", songIDs: [id])
+        }
+    }
+
+    /// A new playlist with a waiting song puts it back into the library the same way.
+    func testANewPlaylistDuringARetryGoesOutAfterTheDelete() async throws {
+        try await assertAddWaitsForTheDelete(callPrefix: "createPlaylist(") { editor, id in
+            _ = try await editor.createPlaylist(name: "Mix", ownerName: "You", songIDs: [id])
+        }
+    }
+
+    private func assertAddWaitsForTheDelete(
+        callPrefix: String, _ add: @escaping @Sendable (AppleMusicLibraryEditor, String) async throws -> Void
+    ) async throws {
         try await setUpTheReportedSelection()
         try await editor.removeSongs(ids: [justAddedIDs[0]])
         let armed = await waitClock.waitForSleepers(1)
@@ -411,17 +426,17 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
 
         lookup.catalogTracksByID[justAddedIDs[0]] = Self.track(
             id: justAddedIDs[0], name: "STORM I", artist: "Artist", album: "STORM - Single")
-        let add = Task {
-            try await editor.addToPlaylist(playlistID: "p.3VKWkReubWBYJJ7", songIDs: [justAddedIDs[0]])
-        }
-        let adds = { self.cloud.calls.filter { $0.hasPrefix("addToPlaylist(") } }
+        let editor = self.editor!
+        let id = justAddedIDs[0]
+        let adding = Task { try await add(editor, id) }
+        let adds = { self.cloud.calls.filter { $0.hasPrefix(callPrefix) } }
         for _ in 0..<500 where adds().isEmpty {
             await Task.yield()
         }
         XCTAssertEqual(adds(), [], "the add waits while the delete is on its way")
 
         open.yield()
-        try await add.value
+        try await adding.value
         XCTAssertEqual(adds().count, 1, "then it goes out")
         XCTAssertFalse(pending.isRemoved([justAddedIDs[0]]))
     }

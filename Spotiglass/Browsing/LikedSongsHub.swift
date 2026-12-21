@@ -79,10 +79,19 @@ final class LikedSongsHub: ObservableObject {
     /// so for yet: the window in use takes them (``takeRemovalsStayed()``), or the next one
     /// that is, so the message shows once, also after every main window was closed.
     private(set) var removalsStayed = 0
+    /// ``AppleMusicPendingLibraryEdits/accountMark`` when ``removalsStayed`` was counted: the
+    /// account can change in Music itself with no window open, so the count only holds while it
+    /// is the same account.
+    private var removalsStayedAccount: Int?
+    private let appleMusicEdits: AppleMusicPendingLibraryEdits
     /// Sent after ``removalsStayed`` went up.
     let removalsStayedChanged = PassthroughSubject<Void, Never>()
 
-    init(makeProvider: @escaping (MusicService) -> (any MusicBrowsingProvider)?) {
+    init(
+        appleMusicEdits: AppleMusicPendingLibraryEdits = .shared,
+        makeProvider: @escaping (MusicService) -> (any MusicBrowsingProvider)?
+    ) {
+        self.appleMusicEdits = appleMusicEdits
         self.makeProvider = makeProvider
         // Apple Music songs whose removal never reached the library are back (#1270): every
         // heart and every window's Liked Songs asks again, also with no main window open.
@@ -105,14 +114,18 @@ final class LikedSongsHub: ObservableObject {
     private func appleMusicLibraryChangedLater(stayed: Int, ids: [String]) {
         record(LikedSongsChange(service: .appleMusic, ids: ids, isSaved: ids.isEmpty ? nil : true, origin: nil))
         guard stayed > 0 else { return }
+        let account = appleMusicEdits.accountMark
+        if removalsStayedAccount != account { removalsStayed = 0 }
+        removalsStayedAccount = account
         removalsStayed += stayed
         removalsStayedChanged.send()
     }
 
     /// How many songs to tell about, once: the count starts over.
+    /// Nothing once the account changed since, also when only Music itself switched accounts.
     func takeRemovalsStayed() -> Int {
         defer { removalsStayed = 0 }
-        return removalsStayed
+        return removalsStayedAccount == appleMusicEdits.accountMark ? removalsStayed : 0
     }
 
     private func provider(for service: MusicService) -> (any MusicBrowsingProvider)? {

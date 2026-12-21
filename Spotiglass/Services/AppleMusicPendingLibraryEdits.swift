@@ -421,6 +421,12 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         }
     }
 
+    /// Changes each time every edit is forgotten (a sign-out, another Apple Account, Apple Music
+    /// removed from Wax): something kept for later in one account compares it before it is used.
+    var accountMark: Int {
+        locked { forgottenAccounts }
+    }
+
     /// Taken before a playlists read starts and handed to ``applied(toPlaylists:readSince:)``.
     var playlistsReadMark: Int {
         locked { forgottenListings }
