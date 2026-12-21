@@ -84,6 +84,11 @@ struct SpotifySearchAlbumDTO: Decodable {
     }
 }
 
+/// One album of "Your Library" (`GET /v1/me/albums`).
+struct SpotifySavedAlbumDTO: Decodable {
+    let album: SpotifySearchAlbumDTO?
+}
+
 struct SpotifyArtistTopTracksResponseDTO: Decodable {
     let tracks: [SpotifyTrackDTO]
 

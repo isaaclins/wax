@@ -12,8 +12,9 @@ Rules (each finding prints as `path:line: [rule] message`):
                     An empty `catch {}` always fails. `catch is CancellationError`
                     is exempt: cancelling is not a failure.
   print-logging     No print(, debugPrint(, NSLog( in app or helper code, and no
-                    printf / fprintf(stderr|stdout) / NSLog in the driver.
-                    Driver code inside `#if defined(SPOTIGLASS_EQ_DEBUG)` (or
+                    printf / fprintf(stderr|stdout) / NSLog in the equalizer's
+                    C code (Spotiglass/Playback). C code inside
+                    `#if defined(SPOTIGLASS_EQ_DEBUG)` (or
                     `#ifdef SPOTIGLASS_EQ_DEBUG`) is allowed.
   blocking-wait     No Thread.sleep, usleep( or a blocking .wait(...) on a
                     semaphore or group in Spotiglass/.
@@ -21,7 +22,7 @@ Rules (each finding prints as `path:line: [rule] message`):
                     SpotiglassLog call: it is a raw system sentence, not text for
                     a listener.
   ignored-status    No `(void)` on a Core Audio call that returns an OSStatus in
-                    the driver, and no `_ = Audio...(` in Swift.
+                    the equalizer's C code, and no `_ = Audio...(` in Swift.
   string-error      No `String` or `LocalizedText` property named *error* or
                     *failure* in a file with a view, an ObservableObject or an
                     @Observable model: a failure on screen is a `DisplayError`
@@ -59,8 +60,9 @@ BASELINE_REL = 'scripts/error-handling-baseline.json'
 
 APP_DIR = 'Spotiglass'
 HELPER_DIR = 'SpotiglassEQPrivilegedHelper'
-DRIVER_DIR = 'SpotiglassEQDriver'
-DRIVER_EXCLUDE = ('SpotiglassEQDriver/tests/',)
+# The equalizer's real-time C half (the tap renderer and its filter), which took
+# over from the old driver's C++ in #1223.
+EQ_C_DIR = 'Spotiglass/Playback'
 
 C_SUFFIXES = ('.c', '.cpp', '.cc', '.h', '.hpp', '.m', '.mm')
 
@@ -621,8 +623,8 @@ C_STATUS_CALL = (r'(?:[\w.>\-]*(?:->|\.))?'
                  r'(?:' + AUDIO_API + r'|PropertiesChanged|RequestDeviceConfigurationChange|WriteMix|\w+Status)\s*\(')
 C_STATUS_VOID = re.compile(r'\(\s*void\s*\)\s*' + C_STATUS_CALL)
 # A call that is a whole statement: nothing looks at what it returns. Only the
-# Core Audio API and the host's callbacks here; the driver's own `...Status`
-# helpers return void.
+# Core Audio API and the host's callbacks here; `...Status` helpers of our own
+# return void.
 C_STATUS_STATEMENT = re.compile(
     r'(?<![\w.>\-])(?:[\w.>\-]*(?:->|\.))?(?:' + AUDIO_API +
     r'|PropertiesChanged|RequestDeviceConfigurationChange|WriteMix)\s*\(')
@@ -670,8 +672,6 @@ def files_under(root, rel, suffixes):
     for p in sorted(base.rglob('*')):
         if p.is_file() and p.suffix in suffixes:
             relp = p.relative_to(root).as_posix()
-            if any(relp.startswith(x) for x in DRIVER_EXCLUDE):
-                continue
             out.append((relp, p))
     return out
 
@@ -709,7 +709,7 @@ def scan(root):
                 add('string-error', relp, raw_lines, rule_string_error(code, without_comments(src, comments)))
                 add('raw-error-log', relp, raw_lines, rule_raw_error_log(src, code))
 
-    for relp, path in files_under(root, DRIVER_DIR, C_SUFFIXES):
+    for relp, path in files_under(root, EQ_C_DIR, C_SUFFIXES):
         src = path.read_text(encoding='utf-8', errors='replace')
         raw_lines = src.split('\n')
         code = strip_c(src)

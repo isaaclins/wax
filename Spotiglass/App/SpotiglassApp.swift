@@ -51,13 +51,6 @@ struct SpotiglassApp: App {
     static let windowMinHeight: CGFloat = 360
 
     init() {
-        // The latency probe's run (#1229): the process is up, the window is next. First, so a
-        // launch held up after this (by the log folder, as on a USB drive) says where.
-        if let reportURL = InteractionLatency.reportURL(
-            in: ProcessInfo.processInfo.environment, screenshotModeActive: ScreenshotMode.isActive)
-        {
-            InteractionLatency.writeProgress(InteractionLatency.LaunchStage.window.progress, besides: reportURL)
-        }
         SpotiglassLog.boot()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
@@ -146,19 +139,23 @@ struct SpotiglassApp: App {
         _likedSongsHub = State(wrappedValue: likedSongs)
 
         let equalizer = AudioEqualizerEngine()
-        // Screenshot mode never touches the audio driver, so a seeded EQ stays editable on screen.
+        // Screenshot mode never touches the Mac's sound, so a seeded EQ stays editable on screen.
         if !ScreenshotMode.isActive {
-            Self.restoreEqualizerIfEnabled(settingsStore: store, engine: equalizer)
             equalizer.observe(settingsStore: store)
             if !AppMetadata.isRunningUnitTests {
-                SpotiglassApplicationDelegate.equalizerEngine = equalizer
-                // The output must not stay on the EQ device once nothing drives it (#606).
                 NotificationCenter.default.addObserver(
                     forName: NSApplication.willTerminateNotification,
                     object: nil,
                     queue: .main
                 ) { _ in
-                    MainActor.assumeIsolated { equalizer.releaseOutputForQuit() }
+                    MainActor.assumeIsolated { equalizer.stopForQuit() }
+                }
+                // Releases before #1223 installed a driver and a root helper for the equalizer.
+                DispatchQueue.global(qos: .utility).async {
+                    let outcome = LegacyEqualizerDriver().removeIfPresent()
+                    if outcome != .nothingLeft {
+                        SpotiglassLog.info(.playback, "Removing the old equalizer driver: \(outcome)")
+                    }
                 }
             }
         }
@@ -167,11 +164,10 @@ struct SpotiglassApp: App {
         // no Web Playback SDK page, created only once Apple Music is on screen.
         let playbackHosts = SpotiglassPlaybackHosts(
             spotify: SpotiglassPlaybackHost(
-                tokenProvider: authVM, catalogTokenProvider: authVM, equalizerEngine: equalizer),
+                tokenProvider: authVM, catalogTokenProvider: authVM),
             makeAppleMusic: {
                 SpotiglassPlaybackHost(
-                    provider: AppleMusicPlaybackProvider(player: standIn ? ScreenshotAppleMusicPlayer() : nil),
-                    equalizerEngine: equalizer)
+                    provider: AppleMusicPlaybackProvider(player: standIn ? ScreenshotAppleMusicPlayer() : nil))
             }
         )
         // Signing out of a service stops its player, even with no window open (#396).
@@ -183,27 +179,6 @@ struct SpotiglassApp: App {
             DockPlaybackMenu.player(service: services?.active, hosts: playbackHosts)
         }
         SpotiglassL10n.settingsStore = store
-    }
-
-    /// Re-engage the EQ only when the persisted master switch was on. The
-    /// settings toggle is the source of truth across launches: an off value
-    /// leaves the engine stopped. An on value is picked up by the engine's
-    /// settings observer, which starts the route off the main actor once the
-    /// app is running, so the window comes up first (#604); an unavailable
-    /// driver is logged and the persisted switch is reset instead of claiming
-    /// the EQ is active.
-    private static func restoreEqualizerIfEnabled(
-        settingsStore: SpotiglassSettingsStore,
-        engine: AudioEqualizerEngine
-    ) {
-        let equalizerSettings = settingsStore.settings.equalizer
-        guard equalizerSettings.enabled else {
-            // An earlier failed run may have left the Mac's sound on the EQ
-            // device with nothing processing it (#587).
-            if !AppMetadata.isRunningUnitTests { engine.releaseStrandedOutput() }
-            return
-        }
-        engine.apply(settings: equalizerSettings)
     }
 
     /// Where Apple Music's library is read and changed. Screenshot mode's is a stand-in (#805).
@@ -314,7 +289,12 @@ struct SpotiglassApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        // A fixed id: without one, SwiftUI names the scene after its content's full type, and
+        // the private view modifiers in it get a name with a memory address that changes every
+        // launch. A window macOS saved for the next launch then never matched the scene, the
+        // restore gave back no window, and a launch that stayed in the background (a login item)
+        // showed none at all (#1311).
+        WindowGroup(id: SpotiglassMainWindows.sceneID) {
             RootView(
                 keymapStore: keymapStore,
                 sceneRegistry: sceneRegistry,
@@ -430,8 +410,6 @@ struct SpotiglassApp: App {
 
 /// App-level AppKit hooks that SwiftUI has no scene modifier for.
 final class SpotiglassApplicationDelegate: NSObject, NSApplicationDelegate {
-    /// Set at launch, so quitting can wait for an equalizer start that is still running (#604).
-    @MainActor static weak var equalizerEngine: AudioEqualizerEngine?
     /// The player the Dock menu controls (#1057), set at launch.
     @MainActor static var dockPlayer: () -> PlaybackSessionViewModel? = { nil }
 
@@ -439,24 +417,6 @@ final class SpotiglassApplicationDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         DockPlaybackMenu.make(player: Self.dockPlayer())
-    }
-
-    /// Quitting while the equalizer is still starting waits until the start has ended and the
-    /// output is off the EQ device, at most 5 s so a start that hangs can't keep Wax open (#604).
-    @MainActor
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let engine = Self.equalizerEngine else { return .terminateNow }
-        var replied = false
-        let reply: @MainActor () -> Void = {
-            guard !replied else { return }
-            replied = true
-            sender.reply(toApplicationShouldTerminate: true)
-        }
-        guard engine.releaseOutputForQuitAfterRouteChange(reply) else { return .terminateNow }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-            MainActor.assumeIsolated { reply() }
-        }
-        return .terminateLater
     }
 
     /// Under `make test` the app is only the XCTest host. Several test runs share the Mac with
@@ -479,6 +439,34 @@ final class SpotiglassApplicationDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !AppMetadata.isRunningUnitTests else { return }
         MainActor.assumeIsolated { MenuBarWarmUp.shared.start() }
+        // By now the launch has restored its saved windows or opened a new one. One turn later,
+        // so a window it just made is counted too.
+        DispatchQueue.main.async {
+            // `_ =` keeps this closure Void: Xcode 26's type checker can't infer the
+            // discarded Bool through assumeIsolated's generic result and gives up.
+            MainActor.assumeIsolated {
+                _ = Self.openMainWindowIfTheLaunchLeftNone(windows: NSApp.windows, mainMenu: NSApp.mainMenu)
+            }
+        }
+    }
+
+    /// A launch that restores saved windows opens no new main window, even when the restore brings
+    /// none back. Windows saved by a version from before #1311 never come back, so the first launch
+    /// after the update would show nothing if it stays in the background (a login item): open one
+    /// the way File › New Window does.
+    @MainActor
+    @discardableResult
+    static func openMainWindowIfTheLaunchLeftNone(windows: [NSWindow], mainMenu: NSMenu?) -> Bool {
+        guard !windows.contains(where: isMainWindow) else { return false }
+        return performNewWindow(in: mainMenu)
+    }
+
+    /// A main window, shown or not: its content may not have been laid out yet, so its id counts
+    /// too ("main-AppWindow-1", from the scene's id).
+    @MainActor
+    static func isMainWindow(_ window: NSWindow) -> Bool {
+        SpotiglassMainWindows.contains(window)
+            || window.identifier?.rawValue.hasPrefix(SpotiglassMainWindows.sceneID + "-") == true
     }
 
     /// The shortcut the warm-up looks up: ⌃⌥⇧⌘F19, which no keyboard has a key for unless it

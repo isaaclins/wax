@@ -21,7 +21,7 @@ From the repository root:
 
 ```sh
 make build          # Debug build
-make test           # unit tests (unsigned: make test UNSIGNED=1)
+make test           # unit tests (without a signing identity: make test UNSIGNED=1)
 make coverage       # tests + coverage report
 ```
 
@@ -106,14 +106,15 @@ work yet, and how to report a barrier.
 
 ## Security
 
-Wax holds a Spotify sign-in, drives Music.app, ships a root helper and a Core
-Audio driver, and installs its own updates, so a PR answers these questions
+Wax holds a Spotify sign-in, drives Music.app, taps its own sound for the
+equalizer, ships a root helper that removes the old equalizer driver, and
+installs its own updates, so a PR answers these questions
 when they apply (the [pull request template](.github/pull_request_template.md)
 has the same list; tick it or write "n/a"):
 
-- **Privileged code** (`SpotiglassEQPrivilegedHelper/`, `SpotiglassEQDriver/`,
-  the install path): who can call it and how that is checked; what it writes as
-  root, with which owner and mode.
+- **Privileged code** (`SpotiglassEQPrivilegedHelper/`, the install path): who
+  can call it and how that is checked; what it writes as root, with which owner
+  and mode.
 - **Files**: created only where this user alone can write, without following
   symlinks and with the narrowest mode; a file the app can't read is never
   overwritten.

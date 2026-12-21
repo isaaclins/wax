@@ -6,6 +6,7 @@
 #                                [--long-playlist N] [--look JSON]    build, start mock, launch app
 #   scripts/screenshots.sh resize [rounds] [steps] [max-ms-per-step]  time resizes like a window manager
 #   scripts/screenshots.sh drags                                      real drags onto sidebar playlists and the Library, checked
+#   scripts/screenshots.sh restore [rounds]                           a launch in the background after a killed run shows a window
 #   scripts/screenshots.sh shot <name> [window-title]                 capture a window to $SHOTS_DIR/<name>.png
 #   scripts/screenshots.sh key <keycode> [cmd] [shift] [alt] [ctrl]    press a shortcut, e.g. `key 40 cmd` = ⌘K
 #   scripts/screenshots.sh appearance <light|dark>                    switch the macOS appearance live
@@ -23,12 +24,13 @@ PORT="${SPOTIGLASS_MOCK_PORT:-43900}"
 # keeps settings, caches and logs out of ~/Library.
 BUNDLE_ID="com.isaaclins.spotiglass.screenshots"
 APP="$WORK/Wax.app"
-# The fake home sits on the startup disk, not in the checkout: macOS holds every file call the app
-# makes on an external disk until someone answers "would like to access files on a removable
-# volume", and an ad-hoc signed build is a new app to it after every build. With the checkout on a
-# USB drive the launch froze before the app's first line, waiting on that prompt (#1229).
-RUN_DIR="/tmp/wax-screenshot-mode-$(id -u)/$(printf %s "$ROOT" | shasum | cut -c1-12)"
-FAKE_HOME="$RUN_DIR/home"
+# On the startup disk, one per checkout: with the checkout on an external drive, macOS holds the
+# app's first write there until someone answers "would like to access files on a removable
+# volume", and asks again for every new build. The app then sat at launch with no window and the
+# latency test waited 5 minutes for nothing (#1230).
+SYSTEM_WORK="${TMPDIR:-/tmp}"
+SYSTEM_WORK="${SYSTEM_WORK%/}/wax-screenshot-mode-$(printf '%s' "$ROOT" | shasum | cut -c1-12)"
+FAKE_HOME="$SYSTEM_WORK/home"
 WINDOW_FRAME="${WINDOW_FRAME:-120, 80, 1320, 860}"   # x, y, width, height in points
 
 usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
@@ -147,11 +149,16 @@ start() {
     echo "==> building $configuration app"
     if [ "$configuration" = "Release" ]; then
         # Timings (see `resize`) are only meaningful in the build people run.
+        # Signed like `make build` (scripts/signing.sh): an ad hoc build is a new app to macOS each
+        # time, so it would ask for its permissions again on every run (#1272).
+        scripts/signing.sh check
+        local sign_flags=() flag
+        while IFS= read -r flag; do sign_flags+=("$flag"); done < <(scripts/signing.sh xcode-flags)
         xcodebuild -project Spotiglass.xcodeproj -scheme Spotiglass -configuration Release \
-            -destination 'platform=macOS' -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build \
+            -destination 'platform=macOS' -derivedDataPath build/DerivedData "${sign_flags[@]}" build \
             >"$WORK/build.log" 2>&1 || { tail -30 "$WORK/build.log"; exit 1; }
     else
-        make build UNSIGNED=1 >"$WORK/build.log" 2>&1 || { tail -30 "$WORK/build.log"; exit 1; }
+        make build >"$WORK/build.log" 2>&1 || { tail -30 "$WORK/build.log"; exit 1; }
     fi
 
     local bundle_id="$BUNDLE_ID"
@@ -190,7 +197,7 @@ start() {
     rm -rf "$FAKE_HOME"
     mkdir -p "$FAKE_HOME/Library/Application Support/Spotiglass"
     # Empty keybind metadata makes the app seed its default shortcuts (⌘K and friends).
-    # The EQ shows the Electronic preset; screenshot mode never starts the audio driver.
+    # The EQ shows the Electronic preset; screenshot mode never touches the Mac's sound.
     cat >"$FAKE_HOME/Library/Application Support/Spotiglass/settings.json" <<JSON
 {
   "version": 2, "keybinds": [], "seededKeybindCommands": [],
@@ -214,23 +221,46 @@ JSON
     # -spotify.clientID goes to the argument domain: read by the app, never persisted.
     # --with-apple-music: the service switcher may add the real Apple Music (MusicKit, the system
     # permission prompt and your own library) next to the Spotify stand-in.
+    # -ApplePersistenceIgnoreState YES (argument domain too; what Xcode's "Launch application without
+    # state restoration" passes) starts the app without the windows an earlier run left for macOS to
+    # restore (#1273). `stop` ends the app with a signal, so a run that went behind another app leaves
+    # its windows saved, and the next launch's open event goes to restoring them instead of opening
+    # a new main window. Until #1311 Wax's restore gave back no window, so a launch that stayed
+    # behind (`open -g`) ran with none at all. Screenshot mode wants a fresh window anyway; `restore`
+    # checks the restore itself.
     open -n --env "SPOTIGLASS_MOCK_BASE=http://127.0.0.1:$PORT" --env "CFFIXED_USER_HOME=$FAKE_HOME" \
         --env "SPOTIGLASS_SCREENSHOT_APPLE_MUSIC=$apple_music" \
         ${WAX_LATENCY_PROBE:+--env "WAX_LATENCY_PROBE=$WAX_LATENCY_PROBE"} \
         ${WAX_LATENCY_ONLY:+--env "WAX_LATENCY_ONLY=$WAX_LATENCY_ONLY"} \
-        "$APP" --args -spotify.clientID screenshot-mode
-    for _ in $(seq 1 60); do
-        [ -n "$(app_pid)" ] && [ -n "$(windows 2>/dev/null)" ] && break
-        sleep 0.5
-    done
-    osascript -e "tell application \"System Events\" to tell (first process whose unix id is $(app_pid))
-        set frontmost to true
-        set {x, y, w, h} to {$WINDOW_FRAME}
-        set position of window 1 to {x, y}
-        set size of window 1 to {w, h}
-    end tell" >/dev/null || echo "screenshots: could not place the window (no Accessibility access?); it keeps its size" >&2
+        "$APP" --args -spotify.clientID screenshot-mode -ApplePersistenceIgnoreState YES
+    # Should a launch still come up without a window, the reopen a Dock click sends brings one
+    # (#1260). With the saved state ignored that isn't expected any more, so it says so loudly.
+    if ! wait_for_window && [ -n "$(app_pid)" ]; then
+        echo "screenshots: the app shows no window after 30 s; reopening it as a Dock click does (not expected since #1273)" >&2
+        open -a "$APP"
+        wait_for_window || true
+    fi
+    if [ -z "$(app_pid)" ] || [ -z "$(windows 2>/dev/null)" ]; then
+        echo "screenshots: the app still shows no window" >&2
+    else
+        osascript -e "tell application \"System Events\" to tell (first process whose unix id is $(app_pid))
+            set frontmost to true
+            set {x, y, w, h} to {$WINDOW_FRAME}
+            set position of window 1 to {x, y}
+            set size of window 1 to {w, h}
+        end tell" >/dev/null || echo "screenshots: could not place the window (no Accessibility access?); it keeps its size" >&2
+    fi
     sleep 4   # let the library, artwork and player bar settle
     echo "running. capture with: $0 shot <name>"
+}
+
+# Up to 30 s for the app to show a window.
+wait_for_window() {
+    for _ in $(seq 1 60); do
+        [ -n "$(app_pid)" ] && [ -n "$(windows 2>/dev/null)" ] && return 0
+        sleep 0.5
+    done
+    return 1
 }
 
 # Captures the largest app window, or the first one whose title contains $2.
@@ -317,6 +347,59 @@ drags() {
         swiftc -O scripts/screenshot-mode/drag_check.swift -o "$WORK/drag_check"
     fi
     "$WORK/drag_check" "$pid" "http://127.0.0.1:$PORT"
+}
+
+# Replays #1311: a run that went behind another app (that is when macOS saves its windows to bring
+# back) and then ended with a signal (a crash, a force quit), then a launch that stays in the
+# background, as a login item's does. That launch must show its one main window; before #1311 it
+# showed none. Each round prints what it saw; a round with no window or two fails the check. Only
+# with the Spotify stand-in: it leaves saved windows behind for the app it runs.
+restore_check() {
+    local rounds="${1:-3}" round pid shown failed=0
+    if ! [[ "$rounds" =~ ^[1-9][0-9]?$ ]]; then
+        echo "screenshots: restore needs a number of rounds from 1 to 99, got '$rounds'" >&2; exit 1
+    fi
+    [ -n "$(app_pid)" ] || { echo "screenshots: not running; run 'start' first" >&2; exit 1; }
+    if [ "$(defaults read "$APP/Contents/Info" CFBundleIdentifier 2>/dev/null)" = "$REAL_BUNDLE_ID" ]; then
+        echo "screenshots: restore runs only without --with-apple-music: it leaves saved windows for the app" >&2
+        exit 1
+    fi
+    for round in $(seq 1 "$rounds"); do
+        pid="$(app_pid)"
+        if [ -z "$pid" ] || [ -z "$(windows 2>/dev/null)" ]; then
+            [ -z "$pid" ] || kill -9 "$pid" 2>/dev/null || true
+            restore_launch
+            wait_for_window || { echo "screenshots: round $round: the app showed no window in front" >&2; exit 1; }
+            pid="$(app_pid)"
+        fi
+        open -a Finder   # Wax goes behind another app: macOS saves its windows now
+        sleep 3
+        kill -9 "$pid"
+        while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+        open -a Finder
+        restore_launch -g
+        if ! wait_for_window; then
+            echo "round $round: the launch in the background showed NO window" >&2
+            failed=1
+            continue
+        fi
+        sleep 2   # a second window would come right after the first
+        shown="$(windows | wc -l | tr -d ' ')"
+        if [ "$shown" = 1 ]; then
+            echo "round $round: the launch in the background showed its window"
+        else
+            echo "round $round: the launch in the background showed $shown windows instead of one" >&2
+            failed=1
+        fi
+    done
+    [ "$failed" = 0 ] || exit 1
+}
+
+# Launches the app as `start` does, but lets macOS bring back the windows it saved. -g keeps it in
+# the background.
+restore_launch() {
+    open -n "$@" --env "SPOTIGLASS_MOCK_BASE=http://127.0.0.1:$PORT" --env "CFFIXED_USER_HOME=$FAKE_HOME" \
+        --env "SPOTIGLASS_SCREENSHOT_APPLE_MUSIC=0" "$APP" --args -spotify.clientID screenshot-mode
 }
 
 # Switches the macOS appearance while the app runs, the way System Settings does, to check a live
@@ -422,10 +505,8 @@ stop() {
         fi
         release_state_if_unused
     fi
-    rm -rf "$FAKE_HOME" "$APP" "$WORK/windows.swift" "$WORK/key.swift" "$WORK/key" \
+    rm -rf "$SYSTEM_WORK" "$APP" "$WORK/windows.swift" "$WORK/key.swift" "$WORK/key" \
         "$WORK/appearance.swift" "$WORK/appearance" "$WORK/resize_timing" "$WORK/drag_check"
-    rmdir "$RUN_DIR" "$(dirname "$RUN_DIR")" 2>/dev/null || true
-    rm -rf "$WORK/home"   # where the fake home was until #1229
     [ "$restore_failed" = 0 ] || exit 1
     echo "stopped; screenshots stay in $SHOTS_DIR"
 }
@@ -437,6 +518,7 @@ case "${1:-}" in
     key) shift; key "$@" ;;
     resize) shift; resize "$@" ;;
     drags) drags ;;
+    restore) shift; restore_check "$@" ;;
     appearance) shift; appearance "$@" ;;
     stop) stop ;;
     *) usage ;;

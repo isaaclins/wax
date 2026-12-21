@@ -364,23 +364,6 @@ xcodebuild \
   CODE_SIGNING_REQUIRED=NO \
   clean build
 
-echo "==> Building SpotiglassEQDriver"
-(
-  cd "$ROOT/SpotiglassEQDriver"
-  DRIVER_MARKETING_VERSION="$MARKETING_VERSION" \
-    DRIVER_BUILD_VERSION="$BUILD_NUMBER" \
-    bash build-driver.sh
-)
-
-# Embed the driver before signing anything. Signing a bundle seals its contents,
-# so every nested item has to be in place first, otherwise adding the driver
-# afterwards invalidates the app signature.
-DRIVER_DST="$APP_SOURCE/Contents/Library/Audio/Plug-Ins/HAL"
-echo "==> Embedding driver into $DRIVER_DST"
-mkdir -p "$DRIVER_DST"
-rm -rf "$DRIVER_DST/SpotiglassEQDriver.driver"
-cp -pR "$ROOT/build/SpotiglassEQDriver.driver" "$DRIVER_DST/"
-
 # Developer ID Application is the only certificate class Gatekeeper accepts for
 # software distributed outside the App Store, and the only one Apple will
 # notarize. This script previously signed with Apple Development, which is a
@@ -450,13 +433,9 @@ if [[ -n "$DEVELOPER_ID_IDENTITY" ]]; then
 
   # The privileged helper is launched by system launchd rather than by the
   # app, so it needs its own hardened-runtime signature before the app seals
-  # the nested executable.
+  # the nested executable. Releases since #1223 ship no driver; the helper stays
+  # only so a Mac updating from a release that installed the driver can remove it.
   sign_bundle "$APP_SOURCE/Contents/Library/PrivilegedHelperTools/SpotiglassEQPrivilegedHelper"
-
-  # The audio driver is loaded by coreaudiod rather than by the app, so it is
-  # signed as its own bundle. The hardened runtime is required for notarization;
-  # verify audio still works on a signed build before publishing.
-  sign_bundle "$DRIVER_DST/SpotiglassEQDriver.driver"
 
   # The app last, with its entitlements, so it seals everything above.
   sign_bundle "$APP_SOURCE" --entitlements "$ROOT/Spotiglass/Spotiglass.entitlements"
@@ -595,7 +574,7 @@ rm -rf "$RELEASE_TMP"
 trap - EXIT
 echo "==> Wrote docs/appcast.xml"
 
-# Deliberately last: everything above can fail (clean build, driver signing, the
+# Deliberately last: everything above can fail (clean build, signing, the
 # codesign identity and TeamIdentifier checks, building the disk image, fetching the Sparkle
 # tools), and this is the only step that writes to a tracked file. Mutating the
 # project file earlier meant a transient failure left the new build number

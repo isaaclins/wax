@@ -64,6 +64,14 @@ final class PlaylistBrowserViewModel: ObservableObject {
     @Published internal(set) var savedAlbumStates: [String: Bool] = [:]
     /// Each album's saves and removals still going out, one after another (#1069).
     var albumLibraryEdits: [String: AlbumLibraryEditQueue] = [:]
+    /// The albums in the library for the sidebar's Albums section (#1268): the service's list
+    /// with the albums added or removed from here moments ago laid over it.
+    @Published internal(set) var savedAlbums: [MusicAlbum] = []
+    /// The service's last list of saved albums.
+    var listedSavedAlbums: [MusicAlbum] = []
+    /// Albums added or removed from here that the service's list may not show yet, by album ID.
+    var savedAlbumEdits: [String: SavedAlbumEdit] = [:]
+    var savedAlbumsTask: Task<Void, Never>?
     /// Albums whose saved state couldn't be found out, after the tries again too (#1115).
     @Published internal(set) var albumStateCheckFailures: Set<String> = []
     /// The playlist whose header should start editing its name when it shows
@@ -493,6 +501,12 @@ final class PlaylistBrowserViewModel: ObservableObject {
         artistPageLookupsInFlight = [:]
         forgetSavedTrackStates()
         savedAlbumStates = [:]
+        // The Albums section belongs to the account too (#1268).
+        savedAlbumsTask?.cancel()
+        savedAlbumsTask = nil
+        savedAlbums = []
+        listedSavedAlbums = []
+        savedAlbumEdits = [:]
         albumStateCheckFailures = []
         collectionDescriptions.removeAll()
         playlistPendingDeletion = nil

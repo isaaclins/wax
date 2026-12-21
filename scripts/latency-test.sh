@@ -17,13 +17,15 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 OUT="$PWD/build/latency"
-# The app writes the report and its progress on the startup disk, as screenshots.sh keeps its fake
-# home there: a file call on an external disk waits on a macOS prompt nobody answers (#1229). The
-# report is copied into build/latency when the run ends.
-RUN="/tmp/wax-latency-$(id -u)/$(printf %s "$PWD" | shasum | cut -c1-12)"
-REPORT="$RUN/report.json"
-mkdir -p "$OUT" "$RUN"
-rm -f "$REPORT" "$REPORT.progress" "$OUT/report.json"
+mkdir -p "$OUT"
+rm -f "$OUT/report.json"
+# The app writes its report and progress on the startup disk: with the checkout on an external
+# drive, macOS holds an app's write there until someone allows access to a removable volume (#1230).
+RUN_DIR="${TMPDIR:-/tmp}"
+RUN_DIR="${RUN_DIR%/}/wax-latency-$(printf '%s' "$PWD" | shasum | cut -c1-12)"
+REPORT="$RUN_DIR/report.json"
+mkdir -p "$RUN_DIR"
+rm -f "$REPORT" "$REPORT.progress"
 
 start_args=()
 mode=mac
@@ -35,20 +37,35 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+# A screenshot session already open in this checkout is someone else's: refuse before the cleanup
+# below could stop it (#1274). A mock.pid whose process is gone is a leftover, not a session.
+if { [ -f build/screenshot-mode/mock.pid ] && kill -0 "$(cat build/screenshot-mode/mock.pid)" 2>/dev/null; } \
+    || pgrep -f "$PWD/build/screenshot-mode/Wax.app/Contents/MacOS/Wax" >/dev/null; then
+    echo "latency-test: screenshot mode is running in this checkout; run 'scripts/screenshots.sh stop' first" >&2
+    rm -rf "$RUN_DIR"
+    exit 1
+fi
+
+# The mock gets a free port of its own unless one is given: screenshot mode in another checkout
+# holds the default 43900, and the run stopped at that port check for a reason that had nothing to
+# do with the change under test (#1274).
+if [ -z "${SPOTIGLASS_MOCK_PORT:-}" ]; then
+    SPOTIGLASS_MOCK_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+fi
+export SPOTIGLASS_MOCK_PORT
+
 cleanup() {
     scripts/screenshots.sh stop >/dev/null 2>&1 || true
-    if [ -f "$REPORT" ]; then cp "$REPORT" "$OUT/report.json"; fi
-    rm -rf "$RUN"
-    rmdir "$(dirname "$RUN")" 2>/dev/null || true
+    rm -rf "$RUN_DIR"
 }
 trap cleanup EXIT
 
 # A playlist long enough that scrolling it is real work (#655).
 WAX_LATENCY_PROBE="$REPORT" scripts/screenshots.sh start --release --long-playlist 1000 ${start_args[@]+"${start_args[@]}"}
 
+pid="$(pgrep -f "$PWD/build/screenshot-mode/Wax.app/Contents/MacOS/Wax" | head -1 || true)"
 echo "==> measuring (the app quits by itself when it's done)"
-# The wait looks the app's process up itself: on a busy Mac it may not be there yet (#1229).
-LATENCY_APP="$PWD/build/screenshot-mode/Wax.app/Contents/MacOS/Wax" scripts/latency-wait.sh "$REPORT" ""
-
+scripts/latency-wait.sh "$REPORT" "$pid"
 cp "$REPORT" "$OUT/report.json"
+
 python3 scripts/latency_gate.py "$OUT/report.json" scripts/latency-baseline.json "$mode"

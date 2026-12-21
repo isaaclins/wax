@@ -43,10 +43,13 @@ final class InteractionLatencyProbe {
             serviceStore: serviceStore
         )
         running = probe
+        // Now, not in run(): the window's first frame can come before that task starts.
+        probe.watchLaunch()
         Task { await probe.run() }
     }
 
-    /// Set by `scripts/latency-test.sh --only <ids>`: comma-separated step ids to run.
+    /// Set by `scripts/latency-test.sh --only <ids>`: comma-separated step ids to run, with the
+    /// first-time steps (``InteractionLatency/stepInRun(_:once:only:)``).
     private static let onlyEnvironmentKey = "WAX_LATENCY_ONLY"
     /// How many times each interaction is tried. Even, so a toggle (sidebar, queue, lyrics,
     /// play/pause) ends the way it started and the next interaction finds the window as it was.
@@ -80,6 +83,14 @@ final class InteractionLatencyProbe {
     /// which neither the probe nor its frame observer run, so the menu ends its try itself.
     private var menuOpenedAt: CFTimeInterval?
 
+    /// Takes the launch's times (#1236) while they count.
+    private var launchObserver: InteractionLatency.LaunchObserver?
+    /// Tries in this run whose result showed, and what last kept a try from getting through: both
+    /// go into the progress file, so `scripts/latency-wait.sh` stops a run whose steps keep
+    /// starting while none of their tries gets through, and says why (#1305).
+    private var triesThrough = 0
+    private var lastProblem: String?
+
     private init(
         reportURL: URL,
         scene: SpotiglassSceneHost,
@@ -99,12 +110,16 @@ final class InteractionLatencyProbe {
     private var playback: PlaybackSessionViewModel { playbackHosts.spotify.playbackViewModel }
     private var palette: CommandPaletteViewModel { scene.commandPaletteManager.viewModel }
     private var browser: PlaylistBrowserViewModel? { scene.existingBrowserViewModel(for: .spotify) }
-    private var window: NSWindow? { scene.window }
+    /// The scene's window. The scene learns it only once it becomes key (#436); until then it is
+    /// the main window on screen, so a run launched behind another app still finds it (#1230).
+    private var window: NSWindow? { Self.probeWindow(scene: scene.window, windows: NSApp.windows) }
 
-    private var isPlaying: Bool {
-        if case .playing = playback.connectionState { return true }
-        return false
+    /// The scene's window, else the first of the app's windows that is a main window, key or not.
+    static func probeWindow(scene: NSWindow?, windows: [NSWindow]) -> NSWindow? {
+        scene ?? windows.first { SpotiglassMainWindows.contains($0) }
     }
+
+    private var isPlaying: Bool { Self.isPlaying(playback) }
 
     /// The album page's Add / In Library button's state, when an album page is shown (#1069).
     private var shownAlbumLibraryState: TrackSelectionLikedState? {
@@ -1258,6 +1273,27 @@ final class InteractionLatencyProbe {
                     return { probe.showsLoadedSpace(of: target) }
                 }
             ),
+            // A media key, Control Center or AirPods pause MusicKit's player by itself; its change
+            // notice reaches the session, which reads the player before the bar changes (#645).
+            // Here screenshot mode's stand-in player pauses or resumes itself and sends that notice
+            // the same way: the time runs from the player until the bar shows it (#1259).
+            Step(
+                id: "playback.toggle.mediaKey.appleMusic",
+                title: "A media key pauses or resumes (Apple Music)",
+                prepare: { await $0.showAppleMusicPlaying() },
+                start: { probe in
+                    guard let player = ScreenshotAppleMusicPlayer.running else { return nil }
+                    let appleMusic = probe.playbackHosts.appleMusic.playbackViewModel
+                    let wasPlaying = Self.isPlaying(appleMusic)
+                    probe.inputSentAt = CACurrentMediaTime()
+                    player.pressMediaKey()
+                    return { Self.isPlaying(appleMusic) != wasPlaying }
+                },
+                done: { probe in
+                    _ = probe.serviceStore.activate(.spotify)
+                    _ = await probe.waitUntil(timeout: 5) { $0.showsLoadedSpace(of: .spotify) }
+                }
+            ),
             Step(
                 id: "queue.remove",
                 title: "Remove a song in the queue (Apple Music)",
@@ -1294,6 +1330,13 @@ final class InteractionLatencyProbe {
 
     /// Untimed: Apple Music on screen, playing the stand-in's radio playlist, and the queue open.
     private func showAppleMusicQueue() async -> Bool {
+        guard await showAppleMusicPlaying() else { return false }
+        if !StoredFlag.queuePanelVisible.isOn { press(.q, [.command, .option]) }
+        return await waitUntil { _ in StoredFlag.queuePanelVisible.isOn }
+    }
+
+    /// Untimed: Apple Music on screen, with the stand-in's radio playlist in its player.
+    private func showAppleMusicPlaying() async -> Bool {
         if serviceStore.active != .appleMusic { _ = serviceStore.activate(.appleMusic) }
         guard await waitUntil(timeout: 5, { $0.showsLoadedSpace(of: .appleMusic) }) else { return false }
         let appleMusic = playbackHosts.appleMusic.playbackViewModel
@@ -1311,8 +1354,12 @@ final class InteractionLatencyProbe {
             await appleMusic.play(contextURI: "\(AppleMusicItemMapping.uriScheme):playlist:\(id)", playlistID: id)
             guard await waitUntil(timeout: 5, { _ in !appleMusic.hasNothingLoaded }) else { return false }
         }
-        if !StoredFlag.queuePanelVisible.isOn { press(.q, [.command, .option]) }
-        return await waitUntil { _ in StoredFlag.queuePanelVisible.isOn }
+        return true
+    }
+
+    private static func isPlaying(_ session: PlaybackSessionViewModel) -> Bool {
+        if case .playing = session.connectionState { return true }
+        return false
     }
 
     /// The menu of the first song under Up Next that offers Remove, and where Remove is in it.
@@ -1367,28 +1414,24 @@ final class InteractionLatencyProbe {
         var measurements: [InteractionLatency.Measurement] = []
         var setupFailure: String?
 
-        if let stuck = await waitForLaunch() {
-            setupFailure =
-                "the launch never got past waiting for \(stuck.rawValue) (window: \(window != nil), "
-                + "playlists: \(browser.map { "\($0.playlistState)" } ?? "none"), player: \(playback.connectionState))"
-        } else {
-            reportProgress(InteractionLatency.LaunchStage.front.progress)
+        let launch = await waitForLaunch(timeout: 90)
+        if launch.isReady {
             // Keys reach the window and the menu bar only while the app is active. Launched from a
-            // script it may start behind another app, and a polite activate() can be turned down.
-            NSApp.activate(ignoringOtherApps: true)
+            // script it may start behind another app, and a polite activate() is turned down (#1240).
             ensureWindowSize()
-            window?.makeKeyAndOrderFront(nil)
-            await waitUntil(timeout: 5) { _ in NSApp.isActive }
+            await takeKeyboardBack()
             // The launch script places the window and the library finishes loading its artwork.
             try? await Task.sleep(for: .seconds(6))  // try?: only cancelled when the app quits
-            let only = Set(
-                (ProcessInfo.processInfo.environment[Self.onlyEnvironmentKey] ?? "")
-                    .split(separator: ",").map { String($0) }
-            )
-            for step in Self.steps where (only.isEmpty || only.contains(step.id)) && step.available(self) {
-                reportProgress(step.id)
-                measurements += await measure(step, frameMilliseconds: frame)
+            let only = ProcessInfo.processInfo.environment[Self.onlyEnvironmentKey]
+            launchObserver?.probeStartsPressing()
+            for step in Self.steps where step.available(self) {
+                let inRun = InteractionLatency.stepInRun(step.id, once: step.once, only: only)
+                guard inRun != .skipped else { continue }
+                measurements += InteractionLatency.reported(
+                    await measure(step, frameMilliseconds: frame), inRun)
             }
+        } else {
+            setupFailure = launch.failure
         }
 
         let report = InteractionLatency.Report(
@@ -1396,7 +1439,8 @@ final class InteractionLatencyProbe {
             configuration: configuration,
             frameMilliseconds: frame,
             measurements: measurements,
-            setupFailure: setupFailure
+            setupFailure: setupFailure,
+            launch: launchObserver?.watch.launch ?? InteractionLatency.Launch()
         )
         do {
             let encoder = JSONEncoder()
@@ -1429,36 +1473,19 @@ final class InteractionLatencyProbe {
     /// report as long as the steps keep coming, so a run with more steps can take longer without
     /// ending in "no report" instead of the step that got stuck (#680).
     private func reportProgress(_ stepID: String) {
-        InteractionLatency.writeProgress(stepID, besides: reportURL)
+        let url = reportURL.appendingPathExtension("progress")
+        try? Data(stepID.utf8).write(to: url, options: .atomic)  // try?: only the script's wait reads it
     }
 
-    /// How long one launch stage may take before the probe gives up and writes a report that
-    /// says which. Each stage gets it anew, so a busy Mac's slow but moving launch gets through.
-    private static let launchStageSeconds = 90.0
-
-    /// Waits until the window, the library and the player are ready, writing each stage as it
-    /// starts (#1229). `nil` once ready, else the stage that ran over ``launchStageSeconds``.
-    private func waitForLaunch() async -> InteractionLatency.LaunchStage? {
-        var stage: InteractionLatency.LaunchStage?
-        var deadline = 0.0
-        while true {
-            guard let now = launchStage else { return nil }
-            if now != stage {
-                stage = now
-                deadline = CACurrentMediaTime() + Self.launchStageSeconds
-                reportProgress(now.progress)
-            } else if CACurrentMediaTime() >= deadline {
-                return now
-            }
-            try? await Task.sleep(for: .milliseconds(20))  // try?: only cancelled when the app quits
-        }
+    /// The step, with how many tries got through so far and what last went wrong (#1305).
+    private func reportStep(_ stepID: String) {
+        reportProgress(
+            InteractionLatency.progressText(step: stepID, triesThrough: triesThrough, lastProblem: lastProblem))
     }
 
-    private var launchStage: InteractionLatency.LaunchStage? {
-        let libraryLoaded: Bool
-        if let browser, case .loaded = browser.playlistState { libraryLoaded = true } else { libraryLoaded = false }
-        return InteractionLatency.LaunchStage.waiting(
-            hasWindow: window != nil, libraryLoaded: libraryLoaded, isPlaying: isPlaying)
+    /// What kept a try from getting through, for the progress file.
+    private func noteProblem(_ problem: String, of stepID: String) {
+        lastProblem = "\(stepID): \(problem)"
     }
 
     /// What the app shows now, for a try that went wrong.
@@ -1479,44 +1506,91 @@ final class InteractionLatencyProbe {
             + "songs on screen a click reaches \(visibleSongRows().map { "\($0.count)" } ?? "none")"
     }
 
+    private var launchState: InteractionLatency.LaunchState {
+        let library: String? =
+            if let browser {
+                if case .loaded = browser.playlistState { nil } else { Self.caseName(browser.playlistState) }
+            } else {
+                "no browser yet"
+            }
+        let front = NSWorkspace.shared.frontmostApplication
+        return InteractionLatency.LaunchState(
+            windowShown: window != nil,
+            windowIsKey: window.map(\.isKeyWindow) ?? false,
+            appIsActive: NSApp.isActive,
+            appInFront: front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+                ? nil : front?.localizedName,
+            library: library,
+            player: isPlaying ? nil : Self.caseName(playback.connectionState)
+        )
+    }
+
+    /// `loaded`, `connecting`: an enum case's name without what it carries (a whole playlist list).
+    private static func caseName(_ value: Any) -> String {
+        String(String(describing: value).prefix { $0 != "(" })
+    }
+
+    /// Waits for the window, the library and the player, writing what it still waits for into
+    /// the progress file. Launched while another app is in front, the window never became key by
+    /// itself: the library loaded and the song played, and the probe waited for a window it only
+    /// brought forward once everything was ready (#1230). So it takes the keyboard while it waits:
+    /// launched with `open -g`, macOS turned the app's own activate() down in 10 of 10 runs, and
+    /// only LaunchServices brought it forward (`takeKeyboardBack()`).
+    private func waitForLaunch(timeout: Double) async -> InteractionLatency.LaunchState {
+        let deadline = CACurrentMediaTime() + timeout
+        var reported: String?
+        while true {
+            let state = launchState
+            if state.progressLine != reported {
+                reportProgress(state.progressLine)
+                reported = state.progressLine
+            }
+            let now = CACurrentMediaTime()
+            if state.isReady || now >= deadline { return state }
+            if window != nil { await takeKeyboardBack() }
+            try? await Task.sleep(for: .milliseconds(20))  // try?: only cancelled when the app quits
+        }
+    }
+
     private func measure(_ step: Step, frameMilliseconds: Double) async -> [InteractionLatency.Measurement] {
         if step.followUp != nil, let window { refreshClock.start(on: window) }
         defer { refreshClock.stop() }
         var times: [Double] = []
-        var problems: [String] = []
         var frameTimes: [Double] = []
         var frameProblems: [String] = []
-        let wanted = step.once ? 1 : Self.tries
-        var redone = 0
+        var missed = InteractionLatency.MissedTries(wanted: step.once ? 1 : Self.tries)
         var setupProblem: String?
-        // A try the app had no key window for proves nothing about the app: the input went to
-        // another app's window. It is done again, up to as many times as there are tries (at least three) (#1195).
-        while times.count + problems.count < wanted {
-            guard redone < max(wanted, 3) else {
+        // Every try that didn't get through goes to `missed`, which does it again when the app
+        // had no key window for it (#1195, #1309).
+        func miss(_ problem: String) {
+            noteProblem(
+                missed.miss(problem, hadKeyWindow: NSApp.keyWindow != nil, state: stateDescription), of: step.id)
+        }
+        while times.count + missed.problems.count < missed.wanted {
+            guard missed.mayRedo else {
                 setupProblem =
-                    "the app had no key window in \(redone) tries: another app kept the keyboard "
+                    "the app had no key window in \(missed.redone) tries: another app kept the keyboard "
                     + "(\(stateDescription))"
                 break
             }
+            // Before the pause ahead of the input, so the write never lands in a timed frame.
+            reportStep(step.id)
             try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
             await resetBetweenSteps(keepPalette: step.id == "palette.type" || step.id == "palette.close")
             guard NSApp.keyWindow != nil else {
-                redone += 1
+                miss("no key window")
                 continue
             }
             guard await step.prepare(self) else {
-                if NSApp.keyWindow == nil {
-                    redone += 1
-                } else {
-                    problems.append("couldn't get ready (\(stateDescription))")
-                }
+                miss("couldn't get ready")
                 continue
             }
             try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
             inputSentAt = nil
             menuOpenedAt = nil
+            // The window can go in the pause above too: then there is nothing to press (#1309).
             guard let shown = step.start(self), let started = inputSentAt else {
-                problems.append("nothing to press (\(stateDescription))")
+                miss("nothing to press")
                 continue
             }
             let followUp = step.followUp?(self)
@@ -1524,6 +1598,7 @@ final class InteractionLatencyProbe {
                 // A menu reaches the screen in its own loop, so its try ends where it opened.
                 let end = menuOpenedAt.map { min($0, committed) } ?? committed
                 times.append((end - started) * 1000 + frameMilliseconds)
+                triesThrough += 1
                 if let followUp {
                     // The frames that start while the animation runs, up to the first one after it,
                     // however long the last of them stalls.
@@ -1538,10 +1613,8 @@ final class InteractionLatencyProbe {
                         frameProblems.append("not settled after its animation (\(stateDescription))")
                     }
                 }
-            } else if NSApp.keyWindow == nil {
-                redone += 1
             } else {
-                problems.append("not shown after \(Int(Self.timeoutSeconds)) s (\(stateDescription))")
+                miss("not shown after \(Int(Self.timeoutSeconds)) s")
             }
             await step.finish(self)
         }
@@ -1556,10 +1629,10 @@ final class InteractionLatencyProbe {
             title: step.title
                 + (selectedByTheTable ? " (the table made the selection: plain clicks don't select here)" : ""),
             milliseconds: times,
-            timedOut: problems.count,
-            problems: problems,
+            timedOut: missed.problems.count,
+            problems: missed.problems,
             setupProblem: setupProblem,
-            triesRedone: redone
+            triesRedone: missed.redone
         )
         guard step.followUp != nil else { return [first] }
         return [
@@ -1596,19 +1669,69 @@ final class InteractionLatencyProbe {
     private func resetBetweenSteps(keepPalette: Bool) async {
         for other in NSApp.windows where Self.isSettingsWindow(other) && other.isVisible { other.close() }
         // Another app (a test run's window on a shared Mac) can take the keyboard between tries;
-        // keys would go nowhere then. macOS turns a polite activate() down while another app is in
-        // front, and every try then ran with no key window (#1195).
-        if !NSApp.isActive || NSApp.keyWindow == nil {
-            NSApp.activate(ignoringOtherApps: true)
-            window?.makeKeyAndOrderFront(nil)
-            await waitUntil(timeout: 1) { _ in NSApp.isActive && NSApp.keyWindow != nil }
-        }
+        // keys would go nowhere then (#1195, #1240).
+        await takeKeyboardBack()
         if NSApp.keyWindow !== window, !(keepPalette && palette.isPresented) {
             window?.makeKeyAndOrderFront(nil)
         }
         if !keepPalette, palette.isPresented {
             press(.escape)
             await waitUntil { !$0.palette.isPresented }
+        }
+    }
+
+    /// Makes the app active with its main window key, when another app took the keyboard (#1240).
+    private func takeKeyboardBack() async {
+        guard !NSApp.isActive || NSApp.keyWindow == nil else { return }
+        let window = window
+        let reclaim = KeyboardReclaim(
+            isActive: { NSApp.isActive && NSApp.keyWindow != nil },
+            activateFromFront: {
+                window?.makeKeyAndOrderFront(nil)
+                guard let front = NSWorkspace.shared.frontmostApplication, front != .current else {
+                    NSApp.activate()
+                    return
+                }
+                NSRunningApplication.current.activate(from: front, options: [])
+            },
+            activateThroughLaunchServices: {
+                let configuration = NSWorkspace.OpenConfiguration()
+                configuration.activates = true
+                configuration.addsToRecentItems = false
+                NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration)
+                window?.makeKeyAndOrderFront(nil)
+            },
+            wait: { [self] seconds, condition in await waitUntil(timeout: seconds) { _ in condition() } }
+        )
+        await reclaim.run()
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// How the probe gets the keyboard back after another app took it (#1240). The probe used to
+    /// ask with `activate(ignoringOtherApps:)`, which macOS 26 turns down while a system alert
+    /// (UserNotificationCenter: a "would like to access" prompt, an "is damaged" warning) is in
+    /// front, so the app stayed inactive for as long as the alert stayed and 37 checks failed as
+    /// setup failures. Tried on a Mac: activation passed on from the app in front
+    /// (`activate(from:)`) works when that is an ordinary app, and LaunchServices opening the
+    /// running app with `activates` works in front of both. The second is the fallback for the
+    /// first, which spares the app a reopen event in the common case.
+    struct KeyboardReclaim {
+        /// The app is active and one of its windows is key.
+        var isActive: @MainActor () -> Bool
+        var activateFromFront: @MainActor () -> Void
+        var activateThroughLaunchServices: @MainActor () -> Void
+        /// Waits, untimed, until the condition holds or `seconds` passed; whether it held.
+        var wait: @MainActor (_ seconds: Double, _ condition: @escaping @MainActor () -> Bool) async -> Bool
+
+        /// Whether the app has the keyboard afterwards.
+        @MainActor
+        @discardableResult
+        func run() async -> Bool {
+            if isActive() { return true }
+            activateFromFront()
+            if await wait(1, isActive) { return true }
+            activateThroughLaunchServices()
+            return await wait(3, isActive)
         }
     }
 
@@ -1641,10 +1764,23 @@ final class InteractionLatencyProbe {
 
     private func showPage(_ selection: SidebarSelection) async -> Bool {
         guard let browser else { return false }
-        if browser.sidebarSelection != selection {
+        let changed = browser.sidebarSelection != selection
+        let homeFeed = browser.homeFeedGeneration
+        if changed {
             browser.sidebarSelection = selection
         }
-        return await waitUntil { $0.browser?.sidebarSelection == selection }
+        guard await waitUntil({ $0.browser?.sidebarSelection == selection }) else { return false }
+        // Opening Home loads its sections again, and they land and redraw Home a moment later.
+        // A try that started before then timed that redraw too: on GitHub's slower runner every
+        // ⌘F try after the first (which found Home already open) measured it (#1315). The try
+        // starts once Home has its sections, also when Home was already open but still reloading
+        // (⌘[ from Search lands on Home and reloads it).
+        guard selection == .home else { return true }
+        return await waitUntil {
+            guard let browser = $0.browser else { return false }
+            return (!changed || browser.homeFeedGeneration > homeFeed) && browser.detailLoadTask == nil
+                && browser.homeRecentlyPlayed != .loading && browser.homeTopTracks != .loading
+        }
     }
 
     // MARK: - Frames
@@ -1686,6 +1822,29 @@ final class InteractionLatencyProbe {
         // The run loop keeps them for the rest of the app's life, which ends with the probe.
         CFRunLoopAddObserver(CFRunLoopGetMain(), falling, .commonModes)
         CFRunLoopAddObserver(CFRunLoopGetMain(), waking, .commonModes)
+    }
+
+    /// Times the launch (#1236): from the process starting to the first frame committed with the main
+    /// window on screen, and to the first with the library's playlists loaded, one refresh added as for
+    /// every interaction. The probe starts when the window's root view appears, before its first frame.
+    private func watchLaunch() {
+        guard let startedAt = InteractionLatency.Launch.processStartDate() else { return }
+        let frame = 1000.0 / Double(max(NSScreen.main?.maximumFramesPerSecond ?? 60, 1))
+        launchObserver = InteractionLatency.LaunchObserver(
+            elapsed: { Date().timeIntervalSince(startedAt) * 1000 + frame },
+            shown: { [weak self] in
+                // The main window by #1230's rule: Settings showing first isn't the launch.
+                guard let self else { return (false, false) }
+                let window = self.window
+                let libraryShown: Bool
+                if let browser = self.browser, case .loaded = browser.playlistState {
+                    libraryShown = true
+                } else {
+                    libraryShown = false
+                }
+                return (window.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false, libraryShown)
+            }
+        )
     }
 
     /// Core Animation commits the frame in an observer at order 2000000 before the run loop
@@ -2012,10 +2171,10 @@ final class InteractionLatencyProbe {
     }
 
     /// The sidebar's list and the row of its second-to-last playlist. The sidebar's rows aren't in
-    /// the in-app accessibility tree, so the row is found by place: playlists are its last rows,
-    /// and the last one is the long playlist the scroll step opens. `nil` while the sidebar is
-    /// hidden: the list at the window's left edge is then the page's, and a click there picks a
-    /// song instead of opening a playlist (#688).
+    /// the in-app accessibility tree, so the row is found by place: playlists are its last rows
+    /// apart from the Albums section after them (#1268), and the last playlist is the long one the
+    /// scroll step opens. `nil` while the sidebar is hidden: the list at the window's left edge is
+    /// then the page's, and a click there picks a song instead of opening a playlist (#688).
     private func sidebarPlaylistRow() -> (list: NSTableView, index: Int)? {
         guard browser?.isSidebarShown == true, let window else { return nil }
         let windowWidth = window.contentLayoutRect.width
@@ -2029,7 +2188,12 @@ final class InteractionLatencyProbe {
                 case let frame = list.convert(list.bounds, to: nil),
                 frame.minX < 20, frame.width < windowWidth * 0.5
             {
-                return (list, list.numberOfRows - 2)
+                // The second-to-last playlist: the Albums section (#1268) comes after Playlists, its
+                // header a row of its own, and a click there opens an album, not a playlist.
+                let albums = SavedAlbumsSidebarSectionContent.unpinned(
+                    browser?.savedAlbums ?? [], isPinned: pinnedStore.isPinned(id:))
+                let albumRows = albums.isEmpty ? 0 : albums.count + 1
+                return (list, list.numberOfRows - 2 - albumRows)
             }
             queue.append(contentsOf: view.subviews)
         }

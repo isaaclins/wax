@@ -14,6 +14,12 @@ LOG="run.log"
 rm -rf "$BUNDLE"
 mkdir -p build
 
+# Signed like `make test` (scripts/signing.sh): an ad hoc test host is a new app to macOS each
+# time, so it would ask for its permissions again on every run (#1272).
+scripts/signing.sh check
+sign_flags=()
+while IFS= read -r flag; do sign_flags+=("$flag"); done < <(scripts/signing.sh xcode-flags)
+
 echo "→ Running xcodebuild test with -enableCodeCoverage YES…"
 xcodebuild test \
   -project Spotiglass.xcodeproj \
@@ -23,7 +29,7 @@ xcodebuild test \
   -parallel-testing-enabled NO \
   -enableCodeCoverage YES \
   -resultBundlePath "$BUNDLE" \
-  CODE_SIGNING_ALLOWED=NO \
+  "${sign_flags[@]}" \
   > "$LOG" 2>&1 || {
     echo "✗ xcodebuild failed; tail of $LOG:" >&2
     tail -40 "$LOG" >&2

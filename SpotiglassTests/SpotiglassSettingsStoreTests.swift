@@ -196,8 +196,7 @@ final class SpotiglassSettingsStoreTests: XCTestCase {
             activePresetName: nil,
             userPresets: [
                 EqualizerPreset(name: "Warm", preamp: -1, bands: Array(repeating: 2, count: 10))
-            ],
-            forwardingTargetUID: "external-device"
+            ]
         )
 
         let encoder = JSONEncoder()
@@ -339,17 +338,17 @@ final class SpotiglassSettingsStoreTests: XCTestCase {
     func testAKnownSettingClearedHereIsNotBroughtBackFromThePreviousFile() throws {
         let url = makeTempFileURL()
         var file = SpotiglassSettingsStore.bootstrapDefaults()
-        file.equalizer.forwardingTargetUID = "speaker-1"
+        file.equalizer.activePresetName = "Warm"
         var json = try Self.jsonObject(JSONEncoder().encode(file))
         json["newerKey"] = 1
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONSerialization.data(withJSONObject: json).write(to: url)
 
         let store = SpotiglassSettingsStore(fileURL: url)
-        try store.mutate { $0.equalizer.forwardingTargetUID = nil }
+        try store.mutate { $0.equalizer.activePresetName = nil }
 
         let onDisk = try Self.jsonObject(Data(contentsOf: url))
-        XCTAssertNil((onDisk["equalizer"] as? [String: Any])?["forwardingTargetUID"])
+        XCTAssertNil((onDisk["equalizer"] as? [String: Any])?["activePresetName"])
         XCTAssertEqual(onDisk["newerKey"] as? Int, 1)
     }
 

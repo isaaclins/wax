@@ -108,6 +108,9 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     /// Upper bound for Liked Songs, so a very large library cannot grow without limit.
     static let maxLibrarySongs = 10_000
     static let librarySongsPageSize = 200
+    /// Upper bound for library albums; far above any real library, it only stops a runaway.
+    static let maxLibraryAlbums = 10_000
+    static let libraryAlbumsPageSize = 200
     /// Upper bound for library playlists; far above any real library, it only stops a runaway.
     static let maxLibraryPlaylists = 5_000
     /// Library matches per type on the first search page.
@@ -153,6 +156,9 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
     /// Called once album ratings that came after their artist page was shown are kept for its
     /// next read. Tests replace it.
     var lateAlbumRatingsStored: @Sendable () -> Void = {}
+    /// When an album was added to the library, for the Albums section's order (#1268). MusicKit
+    /// can't decode it from JSON, so tests replace it.
+    var albumAddedDate: @Sendable (Album) -> Date? = { $0.libraryAddedDate }
     /// Whether this Mac only allows clean music, read on every artist page so a change of the
     /// setting shows the next time one opens. Tests replace it.
     var explicitMusicBlocked: @Sendable () -> Bool = { AppleMusicContentRestrictions.isExplicitMusicBlocked() }
@@ -160,14 +166,15 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
         source: any AppleMusicContentSource = MusicKitContentSource(),
         artistAlbumsCache: AppleMusicArtistAlbumsCache = AppleMusicArtistAlbumsCache(),
         trackCountCache: AppleMusicPlaylistTrackCountCache = AppleMusicPlaylistTrackCountCache(),
-        editor: AppleMusicLibraryEditor = AppleMusicLibraryEditor(),
+        editor: AppleMusicLibraryEditor? = nil,
         catalogMatches: AppleMusicCatalogMatches = AppleMusicCatalogMatches()
     ) {
         self.source = source
         self.catalogMatches = catalogMatches
         self.artistAlbumsCache = artistAlbumsCache
         self.trackCountCache = trackCountCache
-        self.editor = editor
+        // The source's own Apple Music API: Liked Songs come from it (#1268).
+        self.editor = editor ?? AppleMusicLibraryEditor(cloud: source.cloudLibrary)
     }
 
     private var libraryOwnerName: String {
@@ -418,62 +425,40 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
             applyingPendingEdits(toPlaylistTracks: tracks, playlistID: playlistID, isComplete: isComplete))
     }
 
+    /// Liked Songs are Favourite Songs (#1268), read from Apple Music in one go: there is no
+    /// earlier page to hand over, so the protocol's first-page variant reads the same.
     func currentUserSavedTracks(limit: Int, maxPages: Int?) async throws -> MusicSavedTracksResult {
-        try await savedTracks(limit: limit, maxPages: maxPages, firstPage: nil)
-    }
-
-    func currentUserSavedTracks(
-        limit: Int,
-        maxPages: Int?,
-        firstPage: @escaping @Sendable (MusicSavedTracksResult) async -> Void
-    ) async throws -> MusicSavedTracksResult {
-        try await savedTracks(limit: limit, maxPages: maxPages, firstPage: firstPage)
-    }
-
-    private func savedTracks(
-        limit: Int,
-        maxPages: Int?,
-        firstPage: (@Sendable (MusicSavedTracksResult) async -> Void)?
-    ) async throws -> MusicSavedTracksResult {
-        let pageSize = max(limit, Self.librarySongsPageSize)
         let cap = maxPages.map { min(Self.maxLibrarySongs, max(1, $0) * max(1, limit)) } ?? Self.maxLibrarySongs
-        // Songs of an album saved moments ago that couldn't be read then (#760), read alongside
-        // the library. The list waits for them at most as long as for its ratings; a slower read
-        // carries on and the next read of Liked Songs has them.
-        let albumSongsShown: Task<Void, Never>? =
-            editor.pending.albumIDsAwaitingSongs.isEmpty
-            ? nil : Task { [editor] in await editor.showSongsOfSavedAlbums() }
-        var songs: [Song] = []
-        var read = 0
-        while read < cap {
-            try Task.checkCancellation()
-            let requested = min(pageSize, cap - read)
-            let page = try await source.librarySongs(limit: requested, offset: read)
-            read += page.count
-            // MusicKit lists songs that are only in a playlist among the library's songs; they
-            // aren't liked (#401).
-            songs.append(contentsOf: page.filter(source.isInLibrary))
-            if page.count < requested { break }
-            if read == page.count, let firstPage {
-                // More pages follow: hand over what is read so far.
-                await lookUpRatings(songs)
-                let shown = applyingPendingEdits(toLibrarySongs: songs, isComplete: false)
-                await firstPage(
-                    MusicSavedTracksResult(
-                        tracks: AppleMusicItemMapping.playlistItems(shown), totalAvailable: shown.count))
-            }
-        }
-        // Both waits run side by side, so the list waits at most one deadline for the two.
-        async let ratingsLookedUp: Void = lookUpRatings(songs)
-        if let albumSongsShown {
-            await AppleMusicContentRatings.first(of: albumSongsShown, or: ratingsDeadline)
-        }
-        await ratingsLookedUp
-        let tracks = applyingPendingEdits(toLibrarySongs: songs, isComplete: read < cap)
+        // Albums removed before Music on this Mac had their songs are finished once it has them
+        // (#1269); the read doesn't wait for it.
+        editor.finishAlbumRemovalsAlongside()
+        let songs = Array(try await editor.favouriteSongs().prefix(cap))
+        await lookUpRatings(songs)
+        let tracks = applyingPendingEdits(toFavourites: songs)
         return MusicSavedTracksResult(
             tracks: AppleMusicItemMapping.playlistItems(tracks),
             totalAvailable: tracks.count
         )
+    }
+
+    /// The albums in the library, newest added first (#1268). Albums removed from here moments
+    /// ago that the library on this Mac still lists are left out.
+    func currentUserSavedAlbums() async throws -> [MusicAlbum] {
+        // An album whose removal waits for Music on this Mac stays left out, and is finished
+        // alongside once Music has its songs (#1269).
+        editor.finishAlbumRemovalsAlongside()
+        var albums: [Album] = []
+        while albums.count < Self.maxLibraryAlbums {
+            try Task.checkCancellation()
+            let page = try await source.libraryAlbums(limit: Self.libraryAlbumsPageSize, offset: albums.count)
+            albums += page
+            if page.count < Self.libraryAlbumsPageSize { break }
+        }
+        return
+            albums
+            .filter { !editor.pending.isRemovedAlbum($0.id.rawValue) }
+            .sorted { (albumAddedDate($0) ?? .distantPast) > (albumAddedDate($1) ?? .distantPast) }
+            .map(AppleMusicItemMapping.album)
     }
 
     /// Gives the saved songs among `songs` their catalog release's rating before they're
