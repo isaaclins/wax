@@ -509,7 +509,7 @@ final class ListDetailViewsTests: XCTestCase {
         )
         let store = pinnedStore()
         let addToQueue: (String) async -> Void = { _ in }
-        let openArtist: (ArtistTapTarget) -> Void = { _ in }
+        let openArtist: @MainActor (ArtistTapTarget, TrackRowViewModel) -> Void = { _, _ in }
         let menus: [(String, AnyView, Bool)] = [
             (
                 "playlist",
@@ -613,7 +613,7 @@ final class ListDetailViewsTests: XCTestCase {
                 )
             }
             return AnyView(
-                TrackOpsMenuItems(targets: rows, browserViewModel: browserViewModel, openArtist: { _ in })
+                TrackOpsMenuItems(targets: rows, browserViewModel: browserViewModel, openArtist: { _, _ in })
                     .pinnedItemsStore(store))
         }
         let most = TrackOpsMenuItems.mostArtistsToOpen
@@ -660,9 +660,11 @@ final class ListDetailViewsTests: XCTestCase {
         isOnAlbumPage: Bool = false
     ) -> AnyView {
         AnyView(
-            TrackOpsMenuItems(targets: targets, browserViewModel: browser, isOnAlbumPage: isOnAlbumPage)
-                .pinnedItemsStore(pinnedStore())
-                .environment(\.songNavigation, log.navigation))
+            TrackOpsMenuItems(
+                targets: targets, browserViewModel: browser, openArtist: log.navigation.openArtist,
+                openAlbum: log.navigation.openAlbum, isOnAlbumPage: isOnAlbumPage
+            )
+            .pinnedItemsStore(pinnedStore()))
     }
 
     private func browser(_ api: MockBrowsingAPI = MockBrowsingAPI(playlistResults: [], trackResults: [:]))
@@ -683,6 +685,30 @@ final class ListDetailViewsTests: XCTestCase {
 
         try menu.inspect().find(button: SpotiglassL10n.string("browser.track.goToAlbum")).tap()
         XCTAssertEqual(log.albums.map(\.0), [AlbumTapTarget(id: nil, name: "Days Before Rodeo")])
+    }
+
+    /// The browser hands its song navigation down through the environment. The menu SwiftUI
+    /// really draws gets it: Go to Album there opens the album with the song it was on. The
+    /// tests around it hand the menu its navigation as a plain value instead, since an offline
+    /// inspection can lose an environment value on another machine (#1286).
+    func testTheMenuOpensTheAlbumThroughTheBrowsersNavigation() throws {
+        defer { ViewTestHost.tearDownAll() }
+        let song = savedAppleMusicSong()
+        let log = NavigationLog()
+        let menu = TrackOpsMenuItems(targets: [song], browserViewModel: browser())
+            .pinnedItemsStore(pinnedStore())
+            .environment(\.songNavigation, log.navigation)
+        let controller = ViewTestHost.host(menu, size: CGSize(width: 400, height: 600))
+        let window = try XCTUnwrap(controller.view.window)
+        window.makeKeyAndOrderFront(nil)
+
+        XCTAssertTrue(
+            try AppKitTestSupport.pressAccessibilityButton(
+                titled: SpotiglassL10n.string("browser.track.goToAlbum"), in: window),
+            "the menu has no Go to Album: it didn't get the browser's navigation")
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { !log.albums.isEmpty }), "Go to Album opened nothing")
+        XCTAssertEqual(log.albums.map(\.0), [AlbumTapTarget(id: nil, name: "Days Before Rodeo")])
+        XCTAssertEqual(log.albums.map(\.1), [song.id])
     }
 
     /// Once the song's own artists are read, the menu lists each of them to pick from, with IDs.

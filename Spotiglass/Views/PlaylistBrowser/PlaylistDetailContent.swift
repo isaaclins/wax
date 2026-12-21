@@ -608,10 +608,13 @@ struct TrackOpsMenuItems: View {
     /// Starts a library continuation using the row as its seed. The browser
     /// host injects queue orchestration so this menu stays reusable.
     let onRequestLibraryContinuation: ((TrackRowViewModel) -> Void)?
-    /// Opens an artist from Go to Artist; without it the browser's ``SongNavigation`` does.
-    let openArtist: ((ArtistTapTarget) -> Void)?
-    /// Opens the album from Go to Album; without it the browser's ``SongNavigation`` does.
-    let openAlbum: ((AlbumTapTarget) -> Void)?
+    /// Opens an artist from Go to Artist, with the song it was named on; without it the
+    /// browser's ``SongNavigation`` from the environment does. Handed in, the menu takes it as
+    /// a plain value a test can see, where an offline inspection can lose an environment value.
+    let openArtist: (@MainActor (ArtistTapTarget, TrackRowViewModel) -> Void)?
+    /// Opens the album from Go to Album, with the song it was clicked on; without it the
+    /// browser's ``SongNavigation`` does.
+    let openAlbum: (@MainActor (AlbumTapTarget, TrackRowViewModel) -> Void)?
     /// On an album's own page Go to Album would lead to the page already open (#1049).
     let isOnAlbumPage: Bool
     /// Adds all playable target rows to the queue. Queue rows leave this nil
@@ -632,8 +635,8 @@ struct TrackOpsMenuItems: View {
         sourcePlaylistID: String? = nil,
         onRequestCreatePlaylist: (([TrackRowViewModel]) -> Void)? = nil,
         onRequestLibraryContinuation: ((TrackRowViewModel) -> Void)? = nil,
-        openArtist: ((ArtistTapTarget) -> Void)? = nil,
-        openAlbum: ((AlbumTapTarget) -> Void)? = nil,
+        openArtist: (@MainActor (ArtistTapTarget, TrackRowViewModel) -> Void)? = nil,
+        openAlbum: (@MainActor (AlbumTapTarget, TrackRowViewModel) -> Void)? = nil,
         isOnAlbumPage: Bool = false,
         addToQueue: ((String) async -> Void)? = nil,
         hasPlaybackDevice: Bool = false,
@@ -720,13 +723,11 @@ struct TrackOpsMenuItems: View {
     }
 
     private var goToArtist: (@MainActor (ArtistTapTarget, TrackRowViewModel) -> Void)? {
-        if let openArtist { return { target, _ in openArtist(target) } }
-        return songNavigation?.openArtist
+        openArtist ?? songNavigation?.openArtist
     }
 
     private var goToAlbum: (@MainActor (AlbumTapTarget, TrackRowViewModel) -> Void)? {
-        if let openAlbum { return { album, _ in openAlbum(album) } }
-        return songNavigation?.openAlbum
+        openAlbum ?? songNavigation?.openAlbum
     }
 
     /// The artists of the targets, each once. A song listed without its artists' IDs lists the
