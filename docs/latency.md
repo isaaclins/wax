@@ -99,14 +99,16 @@ as it does between two clicks. When the input came and the Mac's four performanc
 with other work, macOS often woke it on an efficiency core and moved it to a performance core only
 17-20 ms later. In that run, at a load average of 6-22, 13 of 16 timed tries of ⌥⌘P after a click
 and the pop-out's Play/Pause spent their first 17-20 ms on an efficiency core. The one ⌥⌘P try that
-ran on a performance core the whole way needed 12 ms of work (28.9 ms with the frame), the others 20-28 ms.
-An interaction that needs 20-30 ms of work before its first frame has no room left then, which is
-why its checked time goes over 50 ms in some runs and not in others; less work is what fixes it.
+ran on a performance core the whole way needed 12 ms of work (28.9 ms with the frame), the others
+20-28 ms. An interaction that needs 20-30 ms of work before its first frame has no room left then,
+which is why its checked time goes over 50 ms in some runs and not in others; less work is what
+fixes it.
 
 `--only` still runs `menu.firstShortcut` first, as a full run does, and leaves it out of the report
-unless it is one of the ids or didn't get through (no key window, or it never showed). Without it, the first menu shortcut's one-time cost landed on the first
-try of whatever came first: the menu bar's first action loads a framework for its donations
-(12-20 ms, most of it waiting for the disk), which made `--only menu.pinAfterClick`'s first try 54 ms.
+unless it is one of the ids or didn't get through (no key window, or it never showed). Without it,
+the first menu shortcut's one-time cost landed on the first try of whatever came first: the menu
+bar's first action loads a framework for its donations (12-20 ms, most of it waiting for the disk),
+which made `--only menu.pinAfterClick`'s first try 54 ms.
 
 Another app on the same desktop (a test run's window) can take the keyboard in the middle of a run.
 Before each try the app takes its window back: it asks the app in front to pass activation on
