@@ -2,6 +2,22 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.277] - 2026-12-21
+
+### Fixed
+
+- A removal that Music on this Mac never finished stayed marked as removed indefinitely. Wax kept asking Music for that album's songs on every check while the app was open. Those retries now back off over time, so Music is asked about the album about 29 times a day instead of every few seconds. ([#1284](https://github.com/isaaclins/wax/issues/1284), [#1313](https://github.com/isaaclins/wax/pull/1313))
+
+### New
+
+- When an album removal could not finish because Music on this Mac never got the album, the album page gave no reason. After an hour, the album page says that Music on this Mac doesn't have the album, and says what to do about it. ([#1284](https://github.com/isaaclins/wax/issues/1284), [#1313](https://github.com/isaaclins/wax/pull/1313))
+
+### Behind the scenes
+
+- Screenshot-mode launches sometimes got no window at all when started in the background, because window state saved by an earlier killed run was restored empty. Screenshot mode launches without restoring saved window state, so a background launch gets its window. ([#1273](https://github.com/isaaclins/wax/issues/1273), [#1310](https://github.com/isaaclins/wax/pull/1310))
+- The latency probe counted a try as a failure when another app took the keyboard just before the input, which failed a full latency run on the lyrics hold-and-release check. A try that loses the keyboard at that moment is redone, as other lost-focus tries already were. ([#1309](https://github.com/isaaclins/wax/issues/1309), [#1312](https://github.com/isaaclins/wax/pull/1312))
+- A full test run could sit silently on the latency step for about 20 minutes until its 40-minute limit killed it. The latency step now fails within its time limits when no try gets through, names the step it was stuck on, and says where it was if it is stopped from outside. ([#1305](https://github.com/isaaclins/wax/issues/1305), [#1308](https://github.com/isaaclins/wax/pull/1308))
+
 ## [0.8.276] - 2026-12-21
 
 ### Fixed
