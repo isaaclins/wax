@@ -2143,10 +2143,10 @@ final class InteractionLatencyProbe {
     }
 
     /// The sidebar's list and the row of its second-to-last playlist. The sidebar's rows aren't in
-    /// the in-app accessibility tree, so the row is found by place: playlists are its last rows,
-    /// and the last one is the long playlist the scroll step opens. `nil` while the sidebar is
-    /// hidden: the list at the window's left edge is then the page's, and a click there picks a
-    /// song instead of opening a playlist (#688).
+    /// the in-app accessibility tree, so the row is found by place: playlists are its last rows
+    /// apart from the Albums section after them (#1268), and the last playlist is the long one the
+    /// scroll step opens. `nil` while the sidebar is hidden: the list at the window's left edge is
+    /// then the page's, and a click there picks a song instead of opening a playlist (#688).
     private func sidebarPlaylistRow() -> (list: NSTableView, index: Int)? {
         guard browser?.isSidebarShown == true, let window else { return nil }
         let windowWidth = window.contentLayoutRect.width
@@ -2160,7 +2160,12 @@ final class InteractionLatencyProbe {
                 case let frame = list.convert(list.bounds, to: nil),
                 frame.minX < 20, frame.width < windowWidth * 0.5
             {
-                return (list, list.numberOfRows - 2)
+                // The second-to-last playlist: the Albums section (#1268) comes after Playlists, its
+                // header a row of its own, and a click there opens an album, not a playlist.
+                let albums = SavedAlbumsSidebarSectionContent.unpinned(
+                    browser?.savedAlbums ?? [], isPinned: pinnedStore.isPinned(id:))
+                let albumRows = albums.isEmpty ? 0 : albums.count + 1
+                return (list, list.numberOfRows - 2 - albumRows)
             }
             queue.append(contentsOf: view.subviews)
         }

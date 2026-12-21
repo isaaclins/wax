@@ -122,7 +122,6 @@ private struct NowPlayingLikeHeart: View {
     let key: LikedSongsHub.Key
     let shown: MusicTrack?
     let placement: NowPlayingLikeButton.Placement
-    @State private var confirmsRemoval = false
     @Environment(\.likedSongsAnnouncer) private var announce
     @Environment(\.nowPlayingLikeRequests) private var requests
     /// Which heart this is, so a failed click's note shows here and not at the same song's heart
@@ -179,29 +178,10 @@ private struct NowPlayingLikeHeart: View {
                     }
             }
         }
-        .alert(
-            SpotiglassL10n.string("libraryRemoval.confirm.songs.title"),
-            isPresented: $confirmsRemoval
-        ) {
-            Button(SpotiglassL10n.string("libraryRemoval.confirm.remove"), role: .destructive) {
-                // A removal, not a toggle: the song may have left Liked Songs from another
-                // window's heart while this box was open (#1003).
-                edit { await hub.set(key, isSaved: false, shown: shown, from: id) }
-            }
-            Button(SpotiglassL10n.string("playlist.detail.newPlaylist.cancel"), role: .cancel) {}
-        } message: {
-            Text(SpotiglassL10n.string("libraryRemoval.confirm.songs.message"))
-        }
     }
 
     private func click() {
-        guard let isLiked else { return }
-        // Removing an Apple Music song deletes it from the library and every playlist: ask first,
-        // as the song menu does.
-        if isLiked, hub.removalNeedsConfirmation(key.service) {
-            confirmsRemoval = true
-            return
-        }
+        guard isLiked != nil else { return }
         edit { await hub.toggle(key, shown: shown, from: id) }
     }
 

@@ -230,9 +230,9 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(api.calls.count, count * 2)
     }
 
-    /// In Apple Music's Liked Songs the removal runs after the question: Delete during it asks
-    /// nothing and sends nothing more.
-    func testDeleteWhileAConfirmedLikedSongsRemovalRunsSendsNothingMore() async throws {
+    /// Delete again in Liked Songs while the first removal still waits for the service sends
+    /// nothing more (#1066).
+    func testDeleteWhileALikedSongsRemovalRunsSendsNothingMore() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         let gate = LibraryEditsGate()
         api.removeGate = gate
@@ -241,21 +241,15 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         let removal = try XCTUnwrap(
             viewModel.deleteKeyRemoval(of: [song], onPage: SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID))
 
-        await viewModel.start(removal).value
-        let pending = try XCTUnwrap(viewModel.pendingLibraryRemoval)
-        viewModel.pendingLibraryRemoval = nil
-        let confirmed = Task { await viewModel.confirmLibraryRemoval(pending) }
+        let first = viewModel.start(removal)
         let started = await AppKitTestSupport.settle(until: { !viewModel.songRemovalsInFlight.isEmpty })
-        XCTAssertTrue(started, "the confirmed removal never started")
+        XCTAssertTrue(started, "the removal never started")
 
         await viewModel.start(removal).value
-        XCTAssertNotNil(viewModel.pendingLibraryRemoval, "Delete asks again, as the menu's Remove does")
-        let again = try XCTUnwrap(viewModel.pendingLibraryRemoval)
-        viewModel.pendingLibraryRemoval = nil
-        await viewModel.confirmLibraryRemoval(again)
         gate.open()
-        await confirmed.value
+        await first.value
 
+        XCTAssertNil(viewModel.pendingLibraryRemoval, "an unlike never asks (#1268)")
         XCTAssertEqual(api.calls.filter { $0.hasPrefix("removeSavedTracks") }, ["removeSavedTracks(699902614)"])
         XCTAssertTrue(viewModel.songRemovalsInFlight.isEmpty)
     }
@@ -291,55 +285,29 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertNil(noEdits.deleteKeyRemoval(of: songs, onPage: "-1"))
     }
 
-    /// In Liked Songs Delete is Remove from Liked Songs, with the question Apple Music asks before
-    /// taking songs out of the library, and nothing goes before it's answered.
-    func testDeleteInLikedSongsAsksBeforeRemovingFromTheLibrary() async throws {
-        let api = LibraryEditsMockAPI(edits: .all)
-        let viewModel = await makeViewModel(api)
-        let song = row("699902614", position: 1)
-        let liked = PlaylistDetailViewModel(
-            playlist: PlaylistRowViewModel(likedSongsOwnerName: "You", totalTrackCount: 1, artworkURL: nil),
-            tracks: [song])
+    /// #1268: in Liked Songs Delete and ⌘Delete are Remove from Liked Songs, and neither asks:
+    /// an unlike takes the songs only out of Liked Songs, also in Apple Music (`.all` edits).
+    func testDeleteInLikedSongsRemovesWithoutAsking() async throws {
+        for withCommand in [false, true] {
+            let api = LibraryEditsMockAPI(edits: .all)
+            let viewModel = await makeViewModel(api)
+            let song = row("699902614", position: 1)
+            let liked = PlaylistDetailViewModel(
+                playlist: PlaylistRowViewModel(likedSongsOwnerName: "You", totalTrackCount: 1, artworkURL: nil),
+                tracks: [song])
 
-        let delete = try XCTUnwrap(try listDelete(onPageOf: liked, viewModel: viewModel), "Liked Songs has no Delete")
-        delete([song.id], false)
+            let delete = try XCTUnwrap(
+                try listDelete(onPageOf: liked, viewModel: viewModel), "Liked Songs has no Delete")
+            delete([song.id], withCommand)
 
-        let happened = await AppKitTestSupport.settle(until: { viewModel.pendingLibraryRemoval != nil })
-        XCTAssertTrue(happened, "Delete in Liked Songs didn't ask first")
-        XCTAssertEqual(api.calls, [], "nothing is removed before the question is answered")
-        guard case .songs(let asked) = try XCTUnwrap(viewModel.pendingLibraryRemoval) else {
-            return XCTFail("Delete in Liked Songs asked about something else")
+            let happened = await AppKitTestSupport.settle(until: { viewModel.trackMutationToast != nil })
+            XCTAssertTrue(happened, "Delete in Liked Songs removed nothing, ⌘: \(withCommand)")
+            XCTAssertNil(viewModel.pendingLibraryRemoval, "Delete asked first, ⌘: \(withCommand)")
+            XCTAssertEqual(api.calls.filter { $0.hasPrefix("removeSavedTracks") }, ["removeSavedTracks(699902614)"])
+            XCTAssertEqual(
+                viewModel.trackMutationToast?.text,
+                SpotiglassL10n.format("playlist.mutation.removedFromLikedSongs", Int64(1)))
         }
-        XCTAssertEqual(asked.map(\.id), [song.id])
-        let pending = try XCTUnwrap(viewModel.pendingLibraryRemoval)
-        viewModel.pendingLibraryRemoval = nil
-        await viewModel.confirmLibraryRemoval(pending)
-        XCTAssertEqual(api.calls, ["removeSavedTracks(699902614)"])
-    }
-
-    // MARK: - ⌘Delete (#1092)
-
-    /// The report: in Apple Music's Liked Songs, ⌘Delete did nothing, so the question came every
-    /// time songs left the library. ⌘Delete now takes them out at once, as in the Music app, with
-    /// the same removal and message the answered question gives.
-    func testCommandDeleteInLikedSongsRemovesWithoutAsking() async throws {
-        let api = LibraryEditsMockAPI(edits: .all)
-        let viewModel = await makeViewModel(api)
-        let song = row("699902614", position: 1)
-        let liked = PlaylistDetailViewModel(
-            playlist: PlaylistRowViewModel(likedSongsOwnerName: "You", totalTrackCount: 1, artworkURL: nil),
-            tracks: [song])
-
-        let delete = try XCTUnwrap(try listDelete(onPageOf: liked, viewModel: viewModel), "Liked Songs has no Delete")
-        delete([song.id], true)
-
-        let happened = await AppKitTestSupport.settle(until: { viewModel.trackMutationToast != nil })
-        XCTAssertTrue(happened, "⌘Delete in Liked Songs removed nothing")
-        XCTAssertNil(viewModel.pendingLibraryRemoval, "⌘Delete still asked first")
-        XCTAssertEqual(api.calls.filter { $0.hasPrefix("removeSavedTracks") }, ["removeSavedTracks(699902614)"])
-        XCTAssertEqual(
-            viewModel.trackMutationToast?.text,
-            SpotiglassL10n.format("playlist.mutation.removedFromLikedSongs", Int64(1)))
     }
 
     /// In my own playlist ⌘Delete is Delete: the same single removal.
@@ -626,9 +594,10 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         try XCTUnwrap(PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).first { $0.title == title })
     }
 
-    /// Right-click a song on the open album page, Save to Library, then Remove: the check
-    /// follows each at once, where it stayed as loaded until the album opened again.
-    func testSavingAndRemovingASongOnAnAlbumPageMovesItsCheckAtOnce() async throws {
+    /// Right-click a song on the open album page and like it: its check shows at once, where it
+    /// stayed as loaded until the album opened again. An unlike leaves the song in the library
+    /// (#1268), so its check stays.
+    func testALikeOnAnAlbumPageChecksTheSongAtOnceAndAnUnlikeKeepsTheCheck() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         let viewModel = await openAlbum(api, saved: ["101"])
         XCTAssertEqual(markedSongs(viewModel), ["Song 101"])
@@ -638,16 +607,17 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(api.calls.last, "saveTracks(102)")
         XCTAssertEqual(markedSongs(viewModel), ["Song 101", "Song 102"])
 
-        await viewModel.unfavoriteRows([try albumRow(viewModel, "Song 101")], confirmed: true)
+        await viewModel.unfavoriteRows([try albumRow(viewModel, "Song 101")])
 
         XCTAssertEqual(api.calls.last, "removeSavedTracks(101)")
-        XCTAssertEqual(markedSongs(viewModel), ["Song 102"])
+        XCTAssertEqual(markedSongs(viewModel), ["Song 101", "Song 102"])
+        XCTAssertEqual(viewModel.savedTrackState(for: "101"), false, "the heart shows the unlike")
     }
 
-    /// The heart likes a song while its album page is open, and that page's song menu removes it
-    /// before the like came back (#989): the removal goes out last, and the page's check ends
-    /// off, though the like's news reached the page after the menu had moved the check.
-    func testAHeartLikeThenASongMenuRemovalOnTheAlbumPageLeavesTheCheckOff() async throws {
+    /// The heart likes a song while its album page is open, and that page's song menu unlikes it
+    /// before the like came back (#989): the unlike goes out last and wins. The like put the song
+    /// in the library and the unlike leaves it there (#1268), so the page's check stays on.
+    func testAHeartLikeThenASongMenuUnlikeOnTheAlbumPageEndsUnlikedAndChecked() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         let viewModel = await openAlbum(api, saved: [])
         api.knownStatuses["102"] = false
@@ -660,7 +630,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         let liking = Task { await hub.toggle(key) }
         await settle { hub.isLiked(key) == true }
         let row = try albumRow(viewModel, "Song 102")
-        let removing = Task { await viewModel.unfavoriteRows([row], confirmed: true) }
+        let removing = Task { await viewModel.unfavoriteRows([row]) }
         await settle { hub.isLiked(key) == false }
         gate.open()
         await liking.value
@@ -668,7 +638,8 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         await settle { false }
 
         XCTAssertEqual(api.calls, ["saveTracks(102)", "removeSavedTracks(102)"])
-        XCTAssertEqual(markedSongs(viewModel), [])
+        XCTAssertEqual(hub.isLiked(key), false)
+        XCTAssertEqual(markedSongs(viewModel), ["Song 102"])
     }
 
     /// Add to Liked Songs twice on an album page's unchecked song, the second while the first
@@ -747,48 +718,26 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(markedSongs(viewModel), ["Song 102"])
     }
 
-    /// Apple Music removes each song on its own, so the one that stayed can be any of them
-    /// (#1270): exactly that one keeps its check, and the toast says how many went.
-    func testARemovalThatLeftSomeSongsKeepsExactlyThoseChecked() async throws {
+    /// Apple Music unlikes each song on its own, so the one that stayed liked can be any of them
+    /// (#1270): exactly that one is asked again, the others show unliked, and the toast says how
+    /// many went. Every song stays in the library (#1268), so every check stays.
+    func testAnUnlikeThatLeftSomeSongsShowsExactlyTheOthersUnliked() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         let viewModel = await openAlbum(api, saved: ["101", "102", "103"])
         api.error = MusicLibraryPartialEditError(
-            step: "remove from library", completed: 2, total: 3,
-            underlying: AppleMusicLibraryEditError.notInMusicYet, unchangedIDs: ["101"])
+            step: "unlike", completed: 2, total: 3, underlying: URLError(.timedOut), unchangedIDs: ["101"])
 
-        await viewModel.unfavoriteRows(
-            [
-                try albumRow(viewModel, "Song 101"), try albumRow(viewModel, "Song 102"),
-                try albumRow(viewModel, "Song 103"),
-            ],
-            confirmed: true)
+        await viewModel.unfavoriteRows([
+            try albumRow(viewModel, "Song 101"), try albumRow(viewModel, "Song 102"),
+            try albumRow(viewModel, "Song 103"),
+        ])
 
-        XCTAssertEqual(markedSongs(viewModel), ["Song 101"])
-        XCTAssertEqual(
-            viewModel.trackMutationToast?.text,
-            SpotiglassL10n.format(
-                "playlist.mutation.partialRemoveFromLikedSongs", Int64(2), Int64(3),
-                SpotiglassL10n.string("appleMusic.edit.error.notInMusicYet")))
-    }
-
-    /// Removed on an album page moments after it was saved, and Music never got it (#1270): the
-    /// song is in the library again, so its check comes back on the open album page.
-    func testASongMusicNeverGotIsCheckedAgainOnTheOpenAlbum() async throws {
-        let api = LibraryEditsMockAPI(edits: .all)
-        let viewModel = await openAlbum(api, saved: ["101", "102"])
-        let hub = LikedSongsHub { $0 == .appleMusic ? api : nil }
-        viewModel.followLikedSongs(hub, service: .appleMusic)
-        await viewModel.unfavoriteRows([try albumRow(viewModel, "Song 102")], confirmed: true)
-        XCTAssertEqual(markedSongs(viewModel), ["Song 101"])
-
-        NotificationCenter.default.post(
-            name: AppleMusicWaitingRemovals.musicNeverGotThem, object: nil,
-            userInfo: [AppleMusicWaitingRemovals.countKey: 1, AppleMusicWaitingRemovals.idsKey: ["102"]])
-        for _ in 0..<200 where markedSongs(viewModel) != ["Song 101", "Song 102"] {
-            await Task.yield()
-        }
-
-        XCTAssertEqual(markedSongs(viewModel), ["Song 101", "Song 102"])
+        XCTAssertEqual(markedSongs(viewModel), ["Song 101", "Song 102", "Song 103"])
+        XCTAssertEqual(viewModel.savedTrackState(for: "102"), false)
+        XCTAssertEqual(viewModel.savedTrackState(for: "103"), false)
+        XCTAssertNotEqual(viewModel.savedTrackState(for: "101"), false, "the one that stayed is asked again")
+        let toast = try XCTUnwrap(viewModel.trackMutationToast?.text)
+        XCTAssertTrue(toast.contains("2") && toast.contains("3"), toast)
     }
 
     func testAFailedAlbumRemovalPutsTheChecksBack() async {
@@ -1121,24 +1070,14 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
 
     // MARK: - Removing from the library asks first
 
-    /// In Apple Music, Liked Songs are the library, and a song deleted from the library leaves
-    /// every playlist on every device. The unlike must not run before the user confirms.
-    func testUnlikeAsksFirstWhenRemovingEmptiesPlaylists() async throws {
+    /// #1268: in Apple Music an unlike only takes the love off, so the songs stay in the library
+    /// and in every playlist: it goes out at once, without the question an album removal asks.
+    func testUnlikeGoesOutWithoutAsking() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         let viewModel = await makeViewModel(api)
-        let song = row("699902614", position: 1)
 
-        await viewModel.unfavoriteRows([song])
-        XCTAssertEqual(api.calls, [], "nothing is removed before the confirmation")
-        guard case .songs(let rows) = try XCTUnwrap(viewModel.pendingLibraryRemoval) else {
-            return XCTFail("expected the songs confirmation")
-        }
-        XCTAssertEqual(rows.map(\.id), [song.id])
+        await viewModel.unfavoriteRows([row("699902614", position: 1)])
 
-        // As in the app: the alert's dismissal clears the pending removal before the button's task runs.
-        let removal = try XCTUnwrap(viewModel.pendingLibraryRemoval)
-        viewModel.pendingLibraryRemoval = nil
-        await viewModel.confirmLibraryRemoval(removal)
         XCTAssertNil(viewModel.pendingLibraryRemoval)
         XCTAssertEqual(api.calls, ["removeSavedTracks(699902614)"])
         XCTAssertEqual(viewModel.savedTrackState(for: "699902614"), false)
@@ -1159,20 +1098,10 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         ]
         try cache.saveTracks(kept, playlistID: "pl1", snapshotID: "applemusic", cachedAt: Date())
 
-        await viewModel.unfavoriteRows([row("699902614", position: 1)], confirmed: true)
+        await viewModel.unfavoriteRows([row("699902614", position: 1)])
 
         XCTAssertEqual(api.calls, ["removeSavedTracks(699902614)"])
         XCTAssertNil(try cache.loadTracksIgnoringAge(playlistID: "pl1", snapshotID: "applemusic"))
-    }
-
-    func testCancelledUnlikeRemovesNothing() async {
-        let api = LibraryEditsMockAPI(edits: .all)
-        let viewModel = await makeViewModel(api)
-
-        await viewModel.unfavoriteRows([row("699902614", position: 1)])
-        viewModel.pendingLibraryRemoval = nil
-
-        XCTAssertEqual(api.calls, [])
     }
 
     func testAlbumRemovalAsksFirstAndSavingDoesNot() async throws {
@@ -1201,9 +1130,10 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(api.calls.last, "saveAlbums(1440)")
     }
 
-    /// An album edit changes its songs' liked state; a song menu opened before must not keep
-    /// offering the opposite action.
-    func testAnAlbumEditForgetsTheCachedLikedStates() async throws {
+    /// Removing an album takes its songs out of the library (Apple Music), so a song menu opened
+    /// before must not keep offering what it knew. Adding one likes none of its songs (#1268): what
+    /// the menus knew stays.
+    func testOnlyAnAlbumRemovalForgetsTheCachedLikedStates() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         api.albumSaved = false
         let viewModel = await makeViewModel(api)
@@ -1212,12 +1142,14 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         await viewModel.loadSavedAlbumState(for: "1440")
 
         await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
+        XCTAssertEqual(viewModel.savedTrackState(for: "11"), true, "an add changes no like")
 
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World", confirmed: true)
         XCTAssertNil(viewModel.savedTrackState(for: "11"), "loads again from the library")
     }
 
-    /// The reverse: removing an album's songs from Liked Songs changes the album's state, so the
-    /// album menu loads it again instead of offering a removal that can't work.
+    /// The reverse: unliking an album's songs may change the album's state (a service that keeps
+    /// Liked Songs in the library), so the album menu loads it again instead of guessing.
     func testASongEditForgetsTheCachedAlbumStates() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         api.albumSaved = true
@@ -1226,9 +1158,6 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .remove)
 
         await viewModel.unfavoriteRows([row("11", position: 1)])
-        let removal = try XCTUnwrap(viewModel.pendingLibraryRemoval)
-        viewModel.pendingLibraryRemoval = nil
-        await viewModel.confirmLibraryRemoval(removal)
 
         XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .unavailable)
         api.albumSaved = false
@@ -1254,7 +1183,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(viewModel.playlistState.currentValue?.last?.trackCount, 10)
 
         api.trackCounts = ["-1": 9]
-        await viewModel.unfavoriteRows([row("699902614", position: 1)], confirmed: true)
+        await viewModel.unfavoriteRows([row("699902614", position: 1)])
         XCTAssertEqual(
             viewModel.playlistState.currentValue?.last?.trackCount, 10, "the row keeps its count while it is counted")
         await viewModel.playlistTrackCountTask?.value
@@ -1548,7 +1477,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(viewModel.savedTrackState(for: "1441154439"), true)
 
         api.knownStatuses = ["-1192152853020385209": false, "-30": true]
-        await viewModel.unfavoriteRows([row("1441154439", position: 1)], confirmed: true)
+        await viewModel.unfavoriteRows([row("1441154439", position: 1)])
 
         XCTAssertEqual(viewModel.savedTrackState(for: "-1192152853020385209"), false)
         XCTAssertEqual(viewModel.savedTrackStates["-30"], true, "an answer the provider agrees with stays")
@@ -1750,6 +1679,14 @@ final class LibraryEditsMockAPI: MusicBrowsingProvider {
     }
 
     func currentUserPlaylists(limit: Int) async throws -> [MusicPlaylistSummary] { playlists }
+
+    /// The albums the service lists for the sidebar's Albums section (#1268).
+    var savedAlbumsList: [MusicAlbum] = []
+    var savedAlbumsError: Error?
+    func currentUserSavedAlbums() async throws -> [MusicAlbum] {
+        if let savedAlbumsError { throw savedAlbumsError }
+        return savedAlbumsList
+    }
     func playlistTracks(playlistID: String, limit: Int, maxPages: Int) async throws -> [MusicPlaylistTrackItem] { [] }
     func currentUserSavedTracks(limit: Int, maxPages: Int?) async throws -> MusicSavedTracksResult {
         MusicSavedTracksResult(tracks: [], totalAvailable: 0)
@@ -1845,5 +1782,368 @@ extension PlaylistBrowserViewModel {
     /// answers (#1121).
     func removeRowsFromPlaylist(_ rows: [TrackRowViewModel], playlistID: String, playlistName: String) async {
         await startRemovingRowsFromPlaylist(rows, playlistID: playlistID, playlistName: playlistName).value
+    }
+}
+
+// MARK: - Saved albums in the sidebar (#1268)
+
+/// What #1268 was about: Add on an album page left the album nowhere to be found. The album now
+/// shows in the sidebar's Albums section at once, also while Apple Music's library on this Mac
+/// doesn't list it yet.
+@MainActor
+final class SavedAlbumsSidebarTests: XCTestCase {
+    private final class Clock: @unchecked Sendable {
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+    }
+
+    private let artwork = URL(string: "https://is1-ssl.mzstatic.com/image/thumb/computer-world/600x600bb.jpg")!
+
+    private func album(_ id: String, _ name: String, artist: String = "Kraftwerk") -> MusicAlbum {
+        MusicAlbum(id: id, name: name, artists: [artist], imageURL: nil, uri: "applemusic:album:\(id)")
+    }
+
+    private func makeViewModel(_ api: LibraryEditsMockAPI, clock: Clock = Clock()) async -> PlaylistBrowserViewModel {
+        let viewModel = PlaylistBrowserViewModel(api: api, cache: DisabledBrowsingCache(), now: { clock.now })
+        await viewModel.load()
+        await viewModel.savedAlbumsTask?.value
+        return viewModel
+    }
+
+    /// Opens the album page of "Computer World" (catalog ID 1440), not in the library yet.
+    private func openComputerWorld(_ viewModel: PlaylistBrowserViewModel, _ api: LibraryEditsMockAPI) async {
+        api.albumTracksByID["1440"] = [
+            MusicTrack(
+                id: "101", name: "Numbers", artists: ["Kraftwerk"], albumArtworkURL: nil, durationMilliseconds: 1000,
+                isExplicit: false, isPlayable: true, linkedFromID: nil, uri: "applemusic:song:101")
+        ]
+        await viewModel.selectAlbum(
+            id: "1440", displayTitle: "Computer World", displaySubtitle: "Kraftwerk", artworkURL: artwork)
+        await viewModel.loadSavedAlbumState(for: "1440")
+    }
+
+    func testTheSidebarListsTheServicesSavedAlbums() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express"), album("l2", "Autobahn")]
+        let viewModel = await makeViewModel(api)
+
+        XCTAssertEqual(viewModel.savedAlbums.map(\.name), ["Trans-Europe Express", "Autobahn"])
+    }
+
+    func testAnAlbumAddedOnItsPageShowsOnTopAtOnceAndStaysUntilTheLibraryListsIt() async throws {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        let viewModel = await makeViewModel(api)
+        await openComputerWorld(viewModel, api)
+
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
+
+        let added = try XCTUnwrap(viewModel.savedAlbums.first)
+        XCTAssertEqual(added.id, "1440")
+        XCTAssertEqual(added.name, "Computer World")
+        XCTAssertEqual(added.artists, ["Kraftwerk"])
+        XCTAssertEqual(added.imageURL, artwork)
+        XCTAssertEqual(added.uri, "applemusic:album:1440")
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "l1"])
+
+        // Apple Music's library on this Mac doesn't list it yet: it stays.
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "l1"])
+
+        // The library lists its copy under another ID: that one shows, once.
+        api.savedAlbumsList = [album("-77", "Computer World"), album("l1", "Trans-Europe Express")]
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["-77", "l1"])
+        XCTAssertTrue(viewModel.savedAlbumEdits.isEmpty, "the add reached the library")
+    }
+
+    /// Lets the main actor run what the press scheduled, until the condition holds.
+    private func settle(until condition: () -> Bool) async {
+        for _ in 0..<200 where !condition() {
+            await Task.yield()
+        }
+    }
+
+    /// The row shows with the button, before the service answers, and leaves again with it when
+    /// the save fails.
+    func testTheAlbumsSectionShowsTheAddBeforeTheAnswerAndUndoesAFailedOne() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        let viewModel = await makeViewModel(api)
+        await openComputerWorld(viewModel, api)
+        let gate = LibraryEditsGate()
+        api.albumGate = gate
+        api.error = URLError(.notConnectedToInternet)
+
+        let saving = Task { await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World") }
+        await settle { api.startedAlbumCalls == ["saveAlbums(1440)"] }
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .remove)
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "l1"], "the row shows with the button")
+
+        gate.open()
+        await saving.value
+        XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .add)
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"], "a failed save takes the row back out")
+    }
+
+    /// Removed, then added again while the removal is on its way. In Apple Music the removal
+    /// takes the album out of the library, and this Mac's library lists the add minutes later:
+    /// the album must stay in the section all along, not vanish until the library catches up.
+    func testAnAlbumRemovedAndAddedAgainAtOnceStaysInTheSection() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.albumSaved = true
+        api.savedAlbumsList = [album("1440", "Computer World"), album("l1", "Trans-Europe Express")]
+        let viewModel = await makeViewModel(api)
+        await openComputerWorld(viewModel, api)
+        let gate = LibraryEditsGate()
+        api.albumGate = gate
+
+        let removal = Task {
+            await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World", confirmed: true)
+        }
+        await settle { api.startedAlbumCalls == ["removeSavedAlbums(1440)"] }
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"])
+        let save = Task { await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World") }
+        await settle { viewModel.albumLibraryState(for: "1440") == .remove }
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "l1"], "the add shows at once")
+
+        // The removal reached the library; the add hasn't yet, and won't for minutes.
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        gate.open()
+        await removal.value
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "l1"], "a read between the two keeps it")
+        await save.value
+        await viewModel.savedAlbumsTask?.value
+
+        XCTAssertEqual(api.startedAlbumCalls, ["removeSavedAlbums(1440)", "saveAlbums(1440)"])
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "l1"], "it stays until the library lists it")
+    }
+
+    /// The same, with the removal answered before the add: this Mac's library still lists the
+    /// album from before the removal, which must not end the add either.
+    func testAnAlbumAddedAgainRightAfterItsRemovalStaysWhileTheLibraryCatchesUp() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.albumSaved = true
+        api.savedAlbumsList = [album("1440", "Computer World"), album("l1", "Trans-Europe Express")]
+        let viewModel = await makeViewModel(api)
+        await openComputerWorld(viewModel, api)
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World", confirmed: true)
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"], "the list from before still has it")
+
+        let gate = LibraryEditsGate()
+        api.albumGate = gate
+        let save = Task { await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World") }
+        await settle { api.startedAlbumCalls.last == "saveAlbums(1440)" }
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "l1"], "the add shows at once")
+
+        // Music's removal reaches the library; the add doesn't for minutes.
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "l1"])
+        gate.open()
+        await save.value
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "l1"])
+
+        api.savedAlbumsList = [album("-77", "Computer World"), album("l1", "Trans-Europe Express")]
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["-77", "l1"])
+        XCTAssertTrue(viewModel.savedAlbumEdits.isEmpty, "the add reached the library")
+    }
+
+    /// The add is answered too while this Mac's library still lists the album from before the
+    /// removal: that copy says nothing about the add, so the album stays once the removal reaches
+    /// the library, until the library lists it again.
+    func testAnAlbumAddedAgainAndAnsweredBeforeTheRemovalShowsStays() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.albumSaved = true
+        api.savedAlbumsList = [album("1440", "Computer World"), album("l1", "Trans-Europe Express")]
+        let viewModel = await makeViewModel(api)
+        await openComputerWorld(viewModel, api)
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World", confirmed: true)
+        await viewModel.savedAlbumsTask?.value
+
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "l1"], "still the copy from before")
+
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(
+            viewModel.savedAlbums.map(\.id), ["1440", "l1"], "the removal reached the library, the add not yet")
+
+        api.savedAlbumsList = [album("-77", "Computer World"), album("l1", "Trans-Europe Express")]
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["-77", "l1"])
+        XCTAssertTrue(viewModel.savedAlbumEdits.isEmpty)
+    }
+
+    /// Removing an album from its page leaves another artist's album of the same title listed.
+    func testRemovingAnAlbumKeepsAnotherArtistsAlbumOfTheSameTitle() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.albumSaved = true
+        api.savedAlbumsList = [
+            album("-77", "Computer World"), album("x", "Computer World", artist: "Someone Else"),
+        ]
+        let viewModel = await makeViewModel(api)
+        await openComputerWorld(viewModel, api)
+
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World", confirmed: true)
+
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["x"])
+    }
+
+    /// Opening the window again within the playlist list's cache time still reads the Albums
+    /// section: it isn't saved with the list.
+    func testTheAlbumsSectionLoadsWhenThePlaylistsComeFromTheCache() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        let saved = MusicPlaylistSummary(
+            id: "p.1", name: "Italian", ownerID: "me", ownerName: "You", imageURL: nil, trackCount: 2,
+            snapshotID: "applemusic")
+        let cache = MockBrowsingCache(cachedPlaylists: [saved], playlistListCacheAge: 60)
+        let viewModel = PlaylistBrowserViewModel(api: api, cache: cache)
+
+        await viewModel.load()
+        await viewModel.savedAlbumsTask?.value
+
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"])
+    }
+
+    /// Another account's albums don't stay in the section.
+    func testSigningOutClearsTheAlbumsSection() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        let viewModel = await makeViewModel(api)
+        await viewModel.loadSavedAlbumState(for: "999")
+        await viewModel.toggleAlbumInLibrary(albumID: "999", albumName: "Radio-Activity")
+
+        viewModel.forgetAccount()
+
+        XCTAssertEqual(viewModel.savedAlbums, [])
+        XCTAssertTrue(viewModel.savedAlbumEdits.isEmpty)
+    }
+
+    func testASameNamedAlbumOfAnotherArtistDoesntEndTheAdd() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await makeViewModel(api)
+        await openComputerWorld(viewModel, api)
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
+
+        api.savedAlbumsList = [album("x", "Computer World", artist: "Someone Else")]
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440", "x"])
+    }
+
+    func testAnAlbumAddedFromElsewhereShowsUnderItsName() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await makeViewModel(api)
+        await viewModel.loadSavedAlbumState(for: "999")
+
+        await viewModel.toggleAlbumInLibrary(albumID: "999", albumName: "Radio-Activity")
+
+        XCTAssertEqual(viewModel.savedAlbums.map(\.name), ["Radio-Activity"])
+        XCTAssertEqual(viewModel.savedAlbums.first?.uri, "spotify:album:999")
+    }
+
+    func testARemovedAlbumLeavesAtOnceAndStaysOutWhileTheListStillHasIt() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.albumSaved = true
+        api.savedAlbumsList = [album("-77", "Computer World"), album("l1", "Trans-Europe Express")]
+        let viewModel = await makeViewModel(api)
+        await viewModel.loadSavedAlbumState(for: "1440")
+
+        // Removed from the catalog album's page: the library lists it under another ID.
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World", confirmed: true)
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"])
+
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"], "the library on this Mac still lists it")
+
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"])
+        XCTAssertTrue(viewModel.savedAlbumEdits.isEmpty, "the removal reached the library")
+    }
+
+    func testAnEditTheListNeverShowsEndsAfterItsLifetime() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let clock = Clock()
+        let viewModel = await makeViewModel(api, clock: clock)
+        await openComputerWorld(viewModel, api)
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
+        await viewModel.savedAlbumsTask?.value
+
+        clock.now += PlaylistBrowserViewModel.savedAlbumEditLifetime - 1
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["1440"])
+
+        clock.now += 2
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+        XCTAssertEqual(viewModel.savedAlbums, [])
+    }
+
+    func testAFailedReadKeepsTheListTheSidebarHas() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        let viewModel = await makeViewModel(api)
+
+        api.savedAlbumsError = URLError(.notConnectedToInternet)
+        api.savedAlbumsList = []
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"])
+    }
+
+    func testAFailedAddPutsNothingInTheSidebar() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await makeViewModel(api)
+        await openComputerWorld(viewModel, api)
+        api.error = AppleMusicLibraryEditError.requestFailed
+
+        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
+
+        XCTAssertEqual(viewModel.savedAlbums, [])
+    }
+
+    /// A pinned album that is also in the library is listed once, by its pin: two rows with one
+    /// selection tag would both highlight.
+    func testAPinnedSavedAlbumIsListedByItsPinAlone() {
+        let saved = [album("l1", "Trans-Europe Express"), album("l2", "Autobahn")]
+        let pins = SavedAlbumsSidebarSectionContent.pins([album("l2", "Autobahn")])
+
+        let pinned = Set(pins.map(\.id))
+        XCTAssertEqual(SavedAlbumsSidebarSectionContent.unpinned(saved, isPinned: pinned.contains).map(\.id), ["l1"])
+        XCTAssertEqual(
+            SavedAlbumsSidebarSectionContent.unpinned(saved, isPinned: { _ in false }).map(\.id), ["l1", "l2"])
+    }
+
+    /// A click on an album of the section opens it like its pin would, also when nothing is pinned.
+    func testClickingASavedAlbumOpensIt() {
+        let pins = SavedAlbumsSidebarSectionContent.pins([album("l1", "Trans-Europe Express")])
+        let selection = SidebarSelection.pinnedItem(PinnedItem.id(forKind: .album, spotifyID: "l1"))
+
+        XCTAssertEqual(
+            PlaylistBrowserSidebarSelectionHandling.selectionChangeAction(
+                oldValue: .home, newValue: selection, pinnedItems: pins),
+            .activatePinned(pins[0]))
+        XCTAssertEqual(
+            PlaylistBrowserSidebarSelectionHandling.clickAction(
+                clicked: selection, currentSelection: selection, currentTarget: .sidebar(.home), pinnedItems: pins),
+            .activatePinned(pins[0]))
+        XCTAssertEqual(pins[0].kind, .album)
+        XCTAssertEqual(pins[0].subtitle, "Kraftwerk")
     }
 }

@@ -173,6 +173,73 @@ final class SpotifyAPIClientSavedTracksPaginationTests: XCTestCase {
         XCTAssertEqual(try requirement("DELETE", "/v1/me/library?uris=spotify:track:t1"), modify)
         XCTAssertEqual(try requirement("GET", "/v1/me/library/contains?uris=spotify:track:t1"), read)
         XCTAssertEqual(try requirement("GET", "/v1/me/tracks?limit=50"), read)
+        XCTAssertEqual(try requirement("GET", "/v1/me/albums?limit=50&offset=0"), read)
+    }
+
+    /// The sidebar's Albums section (#1268) lists "Your Library ▸ Albums": every page of
+    /// `GET /v1/me/albums`, mapped like a search album.
+    func testCurrentUserSavedAlbumsFollowsEveryPageOfMeAlbums() async throws {
+        func page(_ ids: [String], next: String?) -> QueueHTTPClient.Response {
+            let items = ids.map { id in
+                """
+                { "added_at": "2026-12-01T00:00:00Z", "album": {
+                    "id": "\(id)", "name": "Album \(id)", "uri": "spotify:album:\(id)",
+                    "artists": [{ "id": "artist-\(id)", "name": "Artist \(id)" }],
+                    "images": [{ "url": "https://i.scdn.co/image/\(id)", "width": 640, "height": 640 }] } }
+                """
+            }
+            return .json(
+                """
+                { "href": "https://api.spotify.com/v1/me/albums", "limit": 50, "offset": 0,
+                  "next": \(next.map { "\"\($0)\"" } ?? "null"), "previous": null, "total": 3,
+                  "items": [\(items.joined(separator: ","))] }
+                """)
+        }
+        let httpClient = QueueHTTPClient([
+            page(["a1", "a2"], next: "https://api.spotify.com/v1/me/albums?offset=2&limit=50"),
+            page(["a3"], next: nil),
+        ])
+        let client = SpotifyAPIClient(
+            tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: httpClient)
+
+        let albums = try await client.currentUserSavedAlbums()
+
+        XCTAssertEqual(albums.map(\.id), ["a1", "a2", "a3"])
+        XCTAssertEqual(albums.first?.name, "Album a1")
+        XCTAssertEqual(albums.first?.artists, ["Artist a1"])
+        XCTAssertEqual(albums.first?.artistRefs.first?.id, "artist-a1")
+        XCTAssertEqual(albums.first?.imageURL?.absoluteString, "https://i.scdn.co/image/a1")
+        XCTAssertEqual(albums.first?.uri, "spotify:album:a1")
+        XCTAssertEqual(
+            httpClient.requests.map { $0.url?.absoluteString },
+            [
+                "https://api.spotify.com/v1/me/albums?limit=50&offset=0",
+                "https://api.spotify.com/v1/me/albums?limit=50&offset=2",
+            ])
+    }
+
+    func testAnEmptyPageEndsTheSavedAlbumsRead() async throws {
+        let httpClient = QueueHTTPClient([
+            .json(
+                """
+                { "href": "https://api.spotify.com/v1/me/albums", "limit": 50, "offset": 0,
+                  "next": "https://api.spotify.com/v1/me/albums?offset=50&limit=50", "previous": null,
+                  "total": 9, "items": [{ "added_at": "2026-12-01T00:00:00Z", "album": null }] }
+                """),
+            .json(
+                """
+                { "href": "https://api.spotify.com/v1/me/albums", "limit": 50, "offset": 1,
+                  "next": "https://api.spotify.com/v1/me/albums?offset=99&limit=50", "previous": null,
+                  "total": 9, "items": [] }
+                """),
+        ])
+        let client = SpotifyAPIClient(
+            tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: httpClient)
+
+        let albums = try await client.currentUserSavedAlbums()
+
+        XCTAssertEqual(albums, [], "an item without an album is skipped")
+        XCTAssertEqual(httpClient.requests.count, 2)
     }
 
     func testMissingLibraryModifyScopeStopsAnUnlikeBeforeHTTP() async throws {

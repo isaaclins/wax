@@ -708,21 +708,6 @@
     "code": "let tracks = catalogIDs.isEmpty ? [] : ((try? await lookup.catalogTracks(ids: catalogIDs)) ?? [])"
   },
   {
-    "file": "Spotiglass/Services/AppleMusicLibraryEditor.swift",
-    "rule": "try-reason",
-    "code": "references.append((try? await withLibraryIDs(reference)) ?? reference)"
-  },
-  {
-    "file": "Spotiglass/Services/AppleMusicLibraryEditor.swift",
-    "rule": "try-reason",
-    "code": "try? await rate(reference, .love)"
-  },
-  {
-    "file": "Spotiglass/Services/AppleMusicLibraryEditor.swift",
-    "rule": "try-reason",
-    "code": "try? await rate(reference, nil)"
-  },
-  {
     "file": "Spotiglass/Services/LyricsTimingStore.swift",
     "rule": "try-reason",
     "code": "if let data = try? JSONEncoder().encode(next) {"

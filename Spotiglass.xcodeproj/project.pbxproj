@@ -82,7 +82,6 @@
 		F61300000000000000000002 /* AppleMusicAutoplaySource.swift in Sources */ = {isa = PBXBuildFile; fileRef = F61300000000000000000102 /* AppleMusicAutoplaySource.swift */; };
 		F61700000000000000000001 /* SpotifyAutoplaySource.swift in Sources */ = {isa = PBXBuildFile; fileRef = F61700000000000000000101 /* SpotifyAutoplaySource.swift */; };
 		SRC00000000000000000000B0 /* AppleMusicLibraryEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC00000000000000000800B0 /* AppleMusicLibraryEditor.swift */; };
-		F12700000000000000000001 /* AppleMusicWaitingRemovals.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12700000000000000000002 /* AppleMusicWaitingRemovals.swift */; };
 		C30000000000000000000003 /* SpotifyAPIError.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000013 /* SpotifyAPIError.swift */; };
 		C30000000000000000000004 /* SpotifyDTOs+Paging.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000014 /* SpotifyDTOs+Paging.swift */; };
 		C30000000000000000000005 /* SpotifyLocalCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000015 /* SpotifyLocalCache.swift */; };
@@ -665,7 +664,6 @@
 		F61300000000000000000102 /* AppleMusicAutoplaySource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicAutoplaySource.swift; sourceTree = "<group>"; };
 		F61700000000000000000101 /* SpotifyAutoplaySource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyAutoplaySource.swift; sourceTree = "<group>"; };
 		SRC00000000000000000800B0 /* AppleMusicLibraryEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicLibraryEditor.swift; sourceTree = "<group>"; };
-		F12700000000000000000002 /* AppleMusicWaitingRemovals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicWaitingRemovals.swift; sourceTree = "<group>"; };
 		C30000000000000000000013 /* SpotifyAPIError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyAPIError.swift; sourceTree = "<group>"; };
 		C30000000000000000000014 /* SpotifyDTOs+Paging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SpotifyDTOs+Paging.swift"; sourceTree = "<group>"; };
 		C30000000000000000000015 /* SpotifyLocalCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyLocalCache.swift; sourceTree = "<group>"; };
@@ -1276,7 +1274,6 @@
 				F61300000000000000000102 /* AppleMusicAutoplaySource.swift */,
 				F61700000000000000000101 /* SpotifyAutoplaySource.swift */,
 				SRC00000000000000000800B0 /* AppleMusicLibraryEditor.swift */,
-				F12700000000000000000002 /* AppleMusicWaitingRemovals.swift */,
 				C30000000000000000000019 /* SpotifyAPIClient+CurrentUser.swift */,
 				C3000000000000000000001a /* SpotifyAPIClient+Playlists.swift */,
 				C3000000000000000000001e /* SpotifyAPIClient+Library.swift */,
@@ -2126,7 +2123,6 @@
 				F61300000000000000000002 /* AppleMusicAutoplaySource.swift in Sources */,
 				F61700000000000000000001 /* SpotifyAutoplaySource.swift in Sources */,
 				SRC00000000000000000000B0 /* AppleMusicLibraryEditor.swift in Sources */,
-				F12700000000000000000001 /* AppleMusicWaitingRemovals.swift in Sources */,
 				C30000000000000000000009 /* SpotifyAPIClient+CurrentUser.swift in Sources */,
 				C3000000000000000000000a /* SpotifyAPIClient+Playlists.swift in Sources */,
 				C3000000000000000000000e /* SpotifyAPIClient+Library.swift in Sources */,

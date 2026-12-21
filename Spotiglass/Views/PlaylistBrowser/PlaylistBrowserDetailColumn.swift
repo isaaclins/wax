@@ -1,4 +1,3 @@
-import Combine
 import SwiftUI
 
 /// The page and, while the queue is open, the queue panel beside it.
@@ -107,7 +106,6 @@ struct QueuePanelColumn: View {
 
 struct PlaylistBrowserMainDetailColumn: View {
     @ObservedObject var viewModel: PlaylistBrowserViewModel
-    @Environment(\.appearsActive) private var appearsActive
     /// Not observed: the actions use them, and each track row reads by itself whether it is the
     /// playing one. Observing them re-rendered the whole detail column, every visible row
     /// included, on each play/pause and each new track (#422).
@@ -242,18 +240,6 @@ struct PlaylistBrowserMainDetailColumn: View {
         // Over every state, loading and errors included: a toast set while the page loads
         // used to wait for the rows and show up late (#608).
         .toast($viewModel.trackMutationToast)
-        // Songs whose removal never reached the library (#1270): the window in use says so, once.
-        .onReceive(
-            viewModel.likedSongsHub?.removalsStayedChanged.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()
-        ) { _ in
-            tellRemovalsStayed()
-        }
-        .onChange(of: appearsActive) { tellRemovalsStayed() }
-        .onAppear { tellRemovalsStayed() }
-    }
-
-    private func tellRemovalsStayed() {
-        viewModel.tellRemovalsStayed(isActiveWindow: appearsActive)
     }
 
     private func playlistRow(id: String) -> PlaylistRowViewModel? {

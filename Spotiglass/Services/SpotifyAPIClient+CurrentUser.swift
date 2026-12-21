@@ -79,6 +79,30 @@ extension SpotifyAPIClient {
         return MusicSavedTracksResult(tracks: results, totalAvailable: totalAvailable)
     }
 
+    /// Upper bound for pages of saved albums, 50 each; only stops a runaway.
+    static let maxSavedAlbumPages = 100
+
+    /// The albums in "Your Library" (`GET /v1/me/albums`), newest saved first as Spotify lists
+    /// them, for the sidebar's Albums section (#1268).
+    func currentUserSavedAlbums() async throws -> [MusicAlbum] {
+        var albums: [MusicAlbum] = []
+        var offset = 0
+        for _ in 0..<Self.maxSavedAlbumPages {
+            try Task.checkCancellation()
+            let page: SpotifyPagingDTO<SpotifySavedAlbumDTO> = try await send(
+                path: "/v1/me/albums",
+                queryItems: [
+                    URLQueryItem(name: "limit", value: "50"),
+                    URLQueryItem(name: "offset", value: String(offset)),
+                ]
+            )
+            albums += page.items.compactMap { $0.album?.domainModel() }
+            guard page.next != nil, !page.items.isEmpty else { break }
+            offset += page.items.count
+        }
+        return albums
+    }
+
     /// Artists followed by the current user (`GET /v1/me/following`). The
     /// endpoint uses an `after` cursor rather than offset pagination, so each
     /// page is followed defensively up to the caller's cap or `longestPaging`.
