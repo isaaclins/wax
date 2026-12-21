@@ -376,6 +376,27 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
     }
 
+    /// A 101-song smart playlist whose only unloved song (the 22nd) the spread doesn't reach
+    /// would beat the real 100-song Favourite Songs on length; the songs it has beyond it are
+    /// checked, each one, so it doesn't.
+    func testALongerPlaylistWithAnUnlovedSongTheSpreadMissesIsntFavouriteSongs() async throws {
+        let lovedIDs = (0..<101).filter { $0 != 21 }.map { "i.s\($0)" }
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.smart"] = try (0..<101).map {
+            try AppleMusicFixtures.song(id: "i.s\($0)", title: "Song \($0)")
+        }
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try lovedIDs.map { try AppleMusicFixtures.song(id: $0, title: $0) }
+        cloud.lovedIDs = Set(lovedIDs)
+        XCTAssertFalse(
+            AppleMusicLibraryEditor.restSample(try XCTUnwrap(cloud.songsByPlaylist["p.smart"])).map(\.id.rawValue)
+                .contains("i.s21"), "the spread alone misses it")
+
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.count, 100)
+        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+    }
+
     /// A longer playlist is checked on a spread that ends with its last song.
     func testTheSpreadOverALongPlaylistEndsWithItsLastSong() throws {
         let songs = try (0..<1000).map { try AppleMusicFixtures.song(id: "i.s\($0)", title: "Song \($0)") }

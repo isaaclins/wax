@@ -248,7 +248,7 @@ struct AppleMusicLibraryEditor: Sendable {
             if !songs.isEmpty, try await areAllLoved(songs.prefix(Self.favouritesSample)) { return songs }
             pending.recordFavouritesCloudID(nil)
         }
-        var found: (cloudID: String, songs: [Song])?
+        var candidates: [(cloudID: String, songs: [Song])] = []
         for cloudID in try await cloud.readOnlyPlaylistIDs() where cloudID != known {
             // Its first page tells: a long smart playlist that isn't it isn't read whole.
             let firstPage = try await cloud.playlistTracks(cloudPlaylistID: cloudID, maxPages: 1)
@@ -264,13 +264,29 @@ struct AppleMusicLibraryEditor: Sendable {
             if songs.count > Self.favouritesSample {
                 guard try await areAllLoved(Self.restSample(songs)) else { continue }
             }
-            // A smart playlist of loved songs only ("Top 25 Most Played", all loved) passes as
-            // well, but Favourite Songs holds every loved song: the longest one is it.
-            if songs.count > found?.songs.count ?? 0 { found = (cloudID, songs) }
+            candidates.append((cloudID, songs))
         }
-        guard let found else { return [] }
-        pending.recordFavouritesCloudID(found.cloudID)
-        return found.songs
+        // A smart playlist of loved songs only ("Top 25 Most Played", all loved) passes as well,
+        // but Favourite Songs holds every loved song, so it is the longest of them. A longer one
+        // that isn't it holds a song that isn't loved, among the songs the shorter ones lack:
+        // those are checked, each one, before a longer playlist wins.
+        let ranked = candidates.sorted { $0.songs.count > $1.songs.count }
+        for (index, candidate) in ranked.enumerated() {
+            let shorter = ranked[(index + 1)...].map(\.songs)
+            guard try await holdsOnlyLovedSongsBeyond(shorter, candidate.songs) else { continue }
+            pending.recordFavouritesCloudID(candidate.cloudID)
+            return candidate.songs
+        }
+        return []
+    }
+
+    /// Whether every song of `songs` that one of the shorter playlists lacks is loved.
+    private func holdsOnlyLovedSongsBeyond(_ shorter: [[Song]], _ songs: [Song]) async throws -> Bool {
+        for other in shorter {
+            let theirs = Set(other.map(\.id.rawValue))
+            guard try await areAllLoved(songs.filter { !theirs.contains($0.id.rawValue) }[...]) else { return false }
+        }
+        return true
     }
 
     /// The songs after the first ``favouritesSample`` to check: all of them up to one page, else
