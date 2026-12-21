@@ -2063,7 +2063,8 @@ extension QueuePanelTests {
 
 extension QueuePanelTests {
     private func hostedQueueWithPlayingSong(
-        playbackAPI: SpotifyPlaybackControlling = MockPlaybackAPI(), deviceReady: Bool = false
+        playbackAPI: SpotifyPlaybackControlling = MockPlaybackAPI(), deviceReady: Bool = false, upNext: Int = 3,
+        trackOpsMenuItems: (([QueueItem]) -> AnyView)? = nil
     ) async throws -> (table: NSTableView, window: NSWindow, playing: Int) {
         let session = PlaybackSessionViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: playbackAPI, webCommander: MockWebPlaybackCommander()))
@@ -2074,12 +2075,14 @@ extension QueuePanelTests {
         queue.nowPlayingItem = QueueItem(
             id: "queue:current", name: "Midnight City", subtitle: "M83", albumArtURL: nil,
             durationMilliseconds: 1, uri: "spotify:track:current")
-        queue.upcomingItems = (0..<3).map { index in
+        queue.upcomingItems = (0..<upNext).map { index in
             QueueItem(
                 id: "queue:rest:occurrence:\(index)", name: "Song \(index)", subtitle: "Artist", albumArtURL: nil,
                 durationMilliseconds: 1, uri: "spotify:track:\(index)")
         }
-        let view = QueuePanelView(queueViewModel: queue, playbackViewModel: session, openArtist: { _ in })
+        let view = QueuePanelView(
+            queueViewModel: queue, playbackViewModel: session, openArtist: { _ in },
+            trackOpsMenuItems: trackOpsMenuItems)
         let window = try XCTUnwrap(
             ViewTestHost.host(view, size: CGSize(width: 420, height: 640), takesClicks: true).view.window)
         window.orderFrontRegardless()
@@ -2087,8 +2090,8 @@ extension QueuePanelTests {
         await AppKitTestSupport.settle()
         let table = try XCTUnwrap(
             AppKitTestSupport.tables(in: window.contentView).first, "the queue's list has no table")
-        // "Now playing", the playing song, "Up next", its three songs.
-        XCTAssertEqual(table.numberOfRows, 6)
+        // "Now playing", the playing song, "Up next", its songs.
+        XCTAssertEqual(table.numberOfRows, 3 + upNext)
         return (table, window, 1)
     }
 
@@ -2142,6 +2145,67 @@ extension QueuePanelTests {
         try press(up: false, on: table, in: window)
         await AppKitTestSupport.settle()
         XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: firstUpNext), "↓ didn't go back to Up next")
+    }
+
+    /// Moving the selection builds no row's song and menu again (#1261). Every row of the queue
+    /// ran its whole body again for each click or arrow key, and the panel's header with them,
+    /// which made selecting the playing song take 50-60 ms. Replays ↑ from the first song of Up
+    /// next onto the playing song, as `queue.upToPlaying` in the latency probe does.
+    func testMovingTheSelectionBuildsNoRowAgain() async throws {
+        let (table, window, playing) = try await hostedQueueWithPlayingSong(upNext: 12)
+        defer {
+            ViewBodyTally.counts = nil
+            window.close()
+        }
+        let firstUpNext = playing + 2
+        table.selectRowIndexes(IndexSet(integer: firstUpNext), byExtendingSelection: false)
+        window.makeFirstResponder(table)
+        await AppKitTestSupport.settle()
+
+        ViewBodyTally.counts = [:]
+        try press(up: true, on: table, in: window)
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: playing), "↑ didn't reach the playing song")
+        let counts = ViewBodyTally.counts ?? [:]
+
+        XCTAssertNil(counts["QueuePanelHeader"], "the queue's header ran again for a selection change")
+        // The rows the selection moved between change only their background; no row builds its
+        // song and menu again.
+        let rerun = counts.keys.filter { $0.hasPrefix("QueueRowContent:") }.sorted()
+        XCTAssertTrue(rerun.isEmpty, "rows built their song and menu again for a selection change: \(rerun)")
+    }
+
+    /// A row that doesn't run again for a selection change (#1261) still opens its menu for the
+    /// selection of the moment: the selected songs while it is one of them, else itself.
+    func testARowsMenuActsOnTheSelectionOfTheMoment() async throws {
+        let (table, window, playing) = try await hostedQueueWithPlayingSong(
+            upNext: 4,
+            trackOpsMenuItems: { items in AnyView(Button("acts on " + items.map(\.name).joined(separator: ", ")) {}) })
+        defer { window.close() }
+        let first = playing + 2
+        func menuTitle(ofRow row: Int, line: UInt = #line) throws -> String? {
+            let rect = table.rect(ofRow: row)
+            let event = try XCTUnwrap(
+                NSEvent.mouseEvent(
+                    with: .rightMouseDown, location: table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1),
+                line: line)
+            return table.menu(for: event)?.items.map(\.title).first { $0.hasPrefix("acts on ") }
+        }
+
+        table.selectRowIndexes(IndexSet([first, first + 1]), byExtendingSelection: false)
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(try menuTitle(ofRow: first), "acts on Song 0, Song 1")
+
+        table.selectRowIndexes(IndexSet([first, first + 2]), byExtendingSelection: false)
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(try menuTitle(ofRow: first), "acts on Song 0, Song 2", "the menu kept the earlier selection")
+        XCTAssertEqual(try menuTitle(ofRow: first + 1), "acts on Song 1", "a song left out of the selection")
+
+        table.selectRowIndexes(IndexSet(integer: first + 3), byExtendingSelection: false)
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(try menuTitle(ofRow: first), "acts on Song 0", "the menu kept the earlier selection")
     }
 
     /// Selected, the playing song shows the list's blue alone: its own grey tint stepped aside.
