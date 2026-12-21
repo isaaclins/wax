@@ -291,7 +291,11 @@ struct AppleMusicLibraryEditor: Sendable {
         for (index, candidate) in ranked.enumerated() {
             let shorter = ranked[(index + 1)...].map(\.songs)
             guard try await holdsOnlyLovedSongsBeyond(shorter, candidate.songs) else { continue }
-            pending.recordFavouritesCloudID(candidate.cloudID)
+            // As long as another one holds just as many, they can't be told apart yet (a smart
+            // playlist of loved songs that holds every one of them): neither is remembered, and
+            // the next read looks again, until a favourite only Favourite Songs takes tells.
+            let tied = ranked.contains { $0.cloudID != candidate.cloudID && $0.songs.count == candidate.songs.count }
+            pending.recordFavouritesCloudID(tied ? nil : candidate.cloudID)
             return candidate.songs
         }
         return []
@@ -317,12 +321,15 @@ struct AppleMusicLibraryEditor: Sendable {
         return ArraySlice((0..<count).map { rest[first + Int((Double($0) * span / Double(count - 1)).rounded())] })
     }
 
-    /// A song unliked here moments ago that Favourite Songs still lists isn't loved any more, and
-    /// doesn't count against the playlist: Favourite Songs drops it a little later. Without this,
-    /// Liked Songs read right after an unlike found no Favourite Songs and showed nothing.
+    /// A song liked or unliked here moments ago isn't asked about: its rating says what it was
+    /// just set to, not whether the playlist is Favourite Songs. Favourite Songs drops an unliked
+    /// song a little later (without this, Liked Songs read right after an unlike found no
+    /// Favourite Songs and showed nothing), and a like is sent by the catalog song, which the
+    /// library song's rating may not show yet.
     private func areAllLoved(_ songs: ArraySlice<Song>) async throws -> Bool {
         let ids = songs.filter { song in
-            !pending.wasUnlovedMomentsAgo(AppleMusicSongIdentity(encoding: song).keys(itemID: song.id.rawValue))
+            pending.isLoved(AppleMusicSongIdentity(encoding: song).keys(itemID: song.id.rawValue), readCanTell: false)
+                == nil
         }.map(\.id.rawValue)
         guard !ids.isEmpty else { return true }
         let loved = try await cloud.lovedSongIDs(libraryIDs: ids, catalogIDs: [])

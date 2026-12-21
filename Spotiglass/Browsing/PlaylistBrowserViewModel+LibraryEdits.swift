@@ -1067,6 +1067,8 @@ extension PlaylistBrowserViewModel {
     /// service answers.
     func noteSavedAlbumEdit(albumID: String, albumName: String, isSaved: Bool) {
         let known = shownAlbum(albumID) ?? listedSavedAlbums.first { $0.id == albumID }
+        // Added again while the list still has the copy the removal is taking out.
+        let followsRemoval = isSaved && savedAlbumEdits[albumID].map { $0.album == nil } == true
         let album = isSaved ? known : nil
         savedAlbumEdits[albumID] = SavedAlbumEdit(
             album: isSaved
@@ -1077,7 +1079,8 @@ extension PlaylistBrowserViewModel {
                 : nil,
             name: albumName,
             artist: known?.artists.first,
-            at: now()
+            at: now(),
+            awaitsRemovalInList: followsRemoval
         )
         showSavedAlbums()
     }
@@ -1101,18 +1104,26 @@ extension PlaylistBrowserViewModel {
     /// list has it (by ID, or by title and artist: Apple Music lists the library copy under
     /// another ID); a removed one stays out while the list still has it. Only a list read after
     /// the service answered the press can end its edit: one from before (an album removed moments
-    /// ago, still listed) says nothing about it.
+    /// ago, still listed) says nothing about it. An album added again right after its removal
+    /// was answered is still listed from before the removal: its add ends only once the list has
+    /// shown the album gone, then back.
     func showSavedAlbums() {
         let cutoff = now().addingTimeInterval(-Self.savedAlbumEditLifetime)
         let listed = listedSavedAlbums
         let isListed: (String, SavedAlbumEdit) -> Bool = { id, edit in
             listed.contains { $0.id == id || Self.isSameAlbum($0, as: edit) }
         }
-        savedAlbumEdits = savedAlbumEdits.filter { id, edit in
-            guard edit.at >= cutoff else { return false }
-            guard edit.answered else { return true }
-            return edit.album == nil ? isListed(id, edit) : !isListed(id, edit)
+        var kept: [String: SavedAlbumEdit] = [:]
+        for (id, var edit) in savedAlbumEdits where edit.at >= cutoff {
+            let listedNow = isListed(id, edit)
+            if edit.awaitsRemovalInList, !listedNow { edit.awaitsRemovalInList = false }
+            guard edit.answered, !edit.awaitsRemovalInList else {
+                kept[id] = edit
+                continue
+            }
+            if edit.album == nil ? listedNow : !listedNow { kept[id] = edit }
         }
+        savedAlbumEdits = kept
         // An add shows on top, so the list's own copy of it (from before a removal that is going
         // out) doesn't show twice.
         let laidOver = savedAlbumEdits
@@ -1157,6 +1168,9 @@ struct SavedAlbumEdit {
     let at: Date
     /// Whether the service answered the press: only then can its list show the edit arrived.
     var answered = false
+    /// An add right after a removal of the album: the list shows the copy the removal takes out
+    /// until the removal reaches it, which says nothing about the add.
+    var awaitsRemovalInList = false
 }
 
 /// One album's saves and removals still going out (#1069): the last one sent, which the next

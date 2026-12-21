@@ -267,17 +267,10 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         XCTAssertEqual(cloud.reads.filter { $0 == "playlistTracks(p.old)" }.count, 1, "not read twice")
     }
 
-    /// A smart playlist of loved songs only that held exactly the favourites when Favourite Songs
-    /// was looked for can be the one remembered. A song I like later that it doesn't take shows
-    /// from the like for a while; once that like ends without the remembered playlist ever listing
-    /// the song, Favourite Songs is looked for again, and the longer one wins.
-    func testALikeTheRememberedPlaylistNeverListsMakesItLookAgain() async throws {
-        final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_800_000_000) }
-        let clock = Clock()
-        pending = AppleMusicPendingLibraryEdits(now: { clock.now })
-        editor = AppleMusicLibraryEditor(
-            lookup: lookup, cloud: cloud, musicApp: musicApp, pending: pending,
-            songReferences: AppleMusicSongReferenceRegistry())
+    /// A smart playlist of loved songs only that holds exactly my favourites can't be told from
+    /// Favourite Songs. Neither is remembered: once I favourite a song (here, in Music or on my
+    /// phone) the smart playlist doesn't take, the next read finds the longer Favourite Songs.
+    func testATieIsntRememberedSoALaterFavouriteFindsFavouriteSongs() async throws {
         let first = [
             try AppleMusicFixtures.song(id: "i.fav0", title: "Favourite 0"),
             try AppleMusicFixtures.song(id: "i.fav1", title: "Favourite 1"),
@@ -286,36 +279,37 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         cloud.songsByPlaylist["p.smart"] = first
         cloud.songsByPlaylist["p.xYUMXrPzza"] = first
         cloud.lovedIDs = ["i.fav0", "i.fav1"]
-        // The tie went to the smart playlist.
-        pending.recordFavouritesCloudID("p.smart")
 
-        // Liked here; Favourite Songs takes it, the smart playlist doesn't.
-        pending.recordLovedSong(Self.track(id: "i.fav2", name: "Favourite 2"), keys: ["i.fav2"])
+        let tied = try await editor.favouriteSongs()
+        XCTAssertEqual(tied.count, 2)
+        XCTAssertNil(pending.lastFavouritesCloudID, "a tie isn't remembered")
+
+        // Favourited on my phone; Favourite Songs takes it, the smart playlist doesn't.
         cloud.songsByPlaylist["p.xYUMXrPzza"] =
             first + [try AppleMusicFixtures.song(id: "i.fav2", title: "Favourite 2")]
         cloud.lovedIDs.insert("i.fav2")
-        let meanwhile = try await editor.favouriteSongs()
-        XCTAssertEqual(meanwhile.count, 2, "the remembered playlist still passes its check")
-
-        clock.now += AppleMusicPendingLibraryEdits.maxAge + 60
         let songs = try await editor.favouriteSongs()
 
         XCTAssertEqual(songs.map(\.id.rawValue), ["i.fav0", "i.fav1", "i.fav2"])
         XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
     }
 
-    /// A like Favourite Songs lists ends there, and the remembered playlist stays.
-    func testALikeFavouriteSongsListsKeepsTheRememberedPlaylist() async throws {
-        final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_800_000_000) }
-        let clock = Clock()
-        pending = AppleMusicPendingLibraryEdits(now: { clock.now })
-        pending.recordFavouritesCloudID("p.xYUMXrPzza")
-        pending.recordLovedSong(Self.track(id: "i.fav2", name: "Favourite 2"), keys: ["i.fav2"])
-        _ = pending.applied(toFavourites: [(Self.track(id: "i.fav2", name: "Favourite 2"), Set(["i.fav2"]))])
+    /// A like goes out by the catalog song. Favourite Songs lists it at the top at once, while the
+    /// library song's own rating may not say loved yet: Favourite Songs is still recognised.
+    func testASongLikedMomentsAgoDoesntHideFavouriteSongs() async throws {
+        lookup.catalogTracksByID["699902614"] = Self.track(
+            id: "699902614", name: "Computer Love", artist: "Kraftwerk", album: "Computer World (Remastered)")
+        try await editor.saveSongs(ids: ["699902614"])
+        cloud.readOnlyIDs = ["p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = [
+            try AppleMusicFixtures.song(id: "i.computerlove", title: "Computer Love", catalogID: "699902614"),
+            try AppleMusicFixtures.song(id: "i.fav1", title: "Favourite 1"),
+        ]
+        cloud.lovedIDs = ["i.fav1"]
 
-        clock.now += AppleMusicPendingLibraryEdits.maxAge + 60
+        let songs = try await editor.favouriteSongs()
 
-        XCTAssertEqual(pending.isLoved(["i.fav2"]), true)
+        XCTAssertEqual(songs.map(\.id.rawValue), ["i.computerlove", "i.fav1"])
         XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
     }
 
