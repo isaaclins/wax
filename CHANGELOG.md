@@ -2,6 +2,18 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.282] - 2026-12-22
+
+### Fixed
+
+- After an update that removes the old equalizer driver at launch, the equalizer could go quiet while music kept playing unfiltered. It only came back at the next song or output change. The equalizer rebuilds itself within a few seconds of the Mac's sound service coming back. ([#1237](https://github.com/isaaclins/wax/issues/1237), [#1254](https://github.com/isaaclins/wax/pull/1254))
+
+### Behind the scenes
+
+- Test sessions asked the Mac's audio service for its outputs, so a slow or stalled audio service could hang the full test run for minutes. Test sessions no longer ask the Mac's audio service anything, so a stalled audio service can't hang them. ([#1257](https://github.com/isaaclins/wax/issues/1257), [#1331](https://github.com/isaaclins/wax/pull/1331))
+- Closing a sidebar with a custom look logged a SwiftUI warning about publishing changes from within view updates. Closing a sidebar with a custom look no longer logs that warning. ([#1249](https://github.com/isaaclins/wax/issues/1249), [#1300](https://github.com/isaaclins/wax/pull/1300))
+- Release pushes that only changed the version, release notes and changelog reran the 25 minute latency benchmark on code it had already timed. Release-only pushes skip the latency benchmark and the Release test bundle build, while code changes still run every check. ([#1264](https://github.com/isaaclins/wax/issues/1264), [#1266](https://github.com/isaaclins/wax/pull/1266))
+
 ## [0.8.281] - 2026-12-22
 
 ### Fixed
