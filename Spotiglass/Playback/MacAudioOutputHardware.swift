@@ -407,9 +407,9 @@ final class AudioOutputTrace: @unchecked Sendable {
 /// Core Audio's block listeners don't come off when added from Swift: `AudioObjectRemovePropertyListenerBlock` returns
 /// `noErr` and the block keeps being called (measured on macOS 26, also when the very same stored block is passed to
 /// both calls; #1253), so every listener the app "removed" lived on. The function listener API matches by function and
-/// client data, and its removal works. On top, `remove()` takes the listener out of ``Registry`` first and waits for a
-/// call of `onChange` that is running on another thread: a notification Core Audio had already sent never reaches
-/// `onChange` after it.
+/// client data, and its removal works. On top, `remove()` first cancels the listener, waiting for a call of `onChange`
+/// that is running on another thread, and then takes it out of ``Registry``: a notification Core Audio had already sent
+/// never reaches `onChange` after it.
 final class CoreAudioPropertyListener {
     /// What `AudioObjectAddPropertyListener` returned: anything but `noErr` means `onChange` is never called.
     let status: OSStatus
