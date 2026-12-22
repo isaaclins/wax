@@ -588,6 +588,62 @@ final class WindowResizeCostTests: XCTestCase {
         )
     }
 
+    /// Why the re-render tests above wait for the panel to really leave before they open it again
+    /// (#1226): a close that hasn't landed when the queue opens again folds into no change, the
+    /// panel never leaves and never draws again, and the open looked like the panel "never came on
+    /// screen". That is what a busy Mac did after a fixed number of run-loop turns. Waiting until
+    /// SwiftUI took the panel off screen makes the next open draw it every time. Hosted without
+    /// animations like the tests above, so the last open can't land on a panel still sliding out
+    /// (#1225).
+    func testAQueueOpenedAgainBeforeItsCloseLandedNeverDrawsAgain() async throws {
+        _ = try await hostBrowser(on: .home, animated: false)
+        let flag = StoredFlag.queuePanelVisible
+        flag.isOn = false
+        ViewBodyTally.onScreen = [:]
+        defer {
+            flag.isOn = false
+            ViewBodyTally.onScreen = nil
+        }
+        let panelBodies = { ViewBodyTally.counts?["QueuePanelView"] ?? 0 }
+        let panelOnScreen = { ViewBodyTally.onScreen?["QueuePanelView"] != nil }
+        ViewBodyTally.counts = [:]
+        flag.isOn = true
+        let opened = await AppKitTestSupport.settle(until: { panelOnScreen() && panelBodies() > 0 })
+        XCTAssertTrue(opened, "the queue panel never came on screen")
+        await AppKitTestSupport.settle()
+
+        // The close still pending when the queue opens again, as on the busy Mac.
+        var before = panelBodies()
+        flag.isOn = false
+        flag.isOn = true
+        await AppKitTestSupport.settle()
+        XCTAssertTrue(panelOnScreen(), "the panel left though the queue ended up open")
+        XCTAssertEqual(panelBodies(), before, "a close and open that folded together drew the panel again")
+
+        // The close waited for: the next open draws the panel.
+        flag.isOn = false
+        let closed = await AppKitTestSupport.settle(until: { !panelOnScreen() })
+        XCTAssertTrue(closed, "the queue panel never left the screen")
+        before = panelBodies()
+        flag.isOn = true
+        let shown = await AppKitTestSupport.settle(until: { panelOnScreen() && panelBodies() > before })
+        XCTAssertTrue(shown, "the queue panel never came on screen after the close landed")
+    }
+
+    /// A view that was already on screen when counting started and leaves afterwards doesn't push
+    /// its count below zero (#1226): -1 would make the next appearance read 0, still "on screen",
+    /// and a test waiting for the view to leave would wait out its whole timeout.
+    func testAViewThatAppearedBeforeCountingLeavesWithoutAGhostOnScreen() {
+        ViewBodyTally.onScreen = [:]
+        defer { ViewBodyTally.onScreen = nil }
+        ViewBodyTally.disappeared("QueuePanelView")
+        XCTAssertNil(ViewBodyTally.onScreen?["QueuePanelView"])
+        ViewBodyTally.appeared("QueuePanelView")
+        XCTAssertEqual(ViewBodyTally.onScreen?["QueuePanelView"], 1)
+        ViewBodyTally.disappeared("QueuePanelView")
+        XCTAssertNil(ViewBodyTally.onScreen?["QueuePanelView"], "the view left, so it isn't on screen")
+    }
+
     /// What the browser does when the queue opens or closes runs from the flag's change signal
     /// now, not from a redraw of the browser (#673): the queue still starts and stops loading, and
     /// the toolbar's Refresh still knows whether the queue is open.
@@ -639,19 +695,27 @@ final class WindowResizeCostTests: XCTestCase {
         let flag = StoredFlag.queuePanelVisible
         flag.isOn = false
         defer { flag.isOn = false }
+        ViewBodyTally.onScreen = [:]
+        defer { ViewBodyTally.onScreen = nil }
         let panelBodies = { ViewBodyTally.counts?["QueuePanelView"] ?? 0 }
+        let panelOnScreen = { ViewBodyTally.onScreen?["QueuePanelView"] != nil }
         func toggle(_ visible: Bool) async {
             let before = panelBodies()
             flag.isOn = visible
-            if visible {
-                // The queue has to show each time, so a toggle that does nothing can't pass.
-                let shown = await AppKitTestSupport.settle(until: { panelBodies() > before })
-                XCTAssertTrue(shown, "the queue panel never came on screen", file: file, line: line)
-            }
-            // Every update the toggle started lands before the next press. The browser is hosted
-            // without animations, so the panel is fully in or out by then: with the queue's
+            // Waits for the panel to really come or go, not for a number of run-loop turns: on a
+            // busy Mac a close could still be pending after them, and SwiftUI then folded that
+            // close and the next open into no change, so the open never drew the panel (#1226).
+            // The queue has to show each time, so a toggle that does nothing can't pass.
+            let followed = await AppKitTestSupport.settle(until: {
+                visible ? panelOnScreen() && panelBodies() > before : !panelOnScreen()
+            })
+            XCTAssertTrue(
+                followed, "the queue panel never \(visible ? "came on screen" : "left the screen")",
+                file: file, line: line)
+            // Every other update the toggle started lands before the next press. The browser is
+            // hosted without animations, so the panel is fully in or out by then: with the queue's
             // slide still running, a press that opened it again kept the closing panel and never
-            // drew a new one, whenever the run loop hadn't finished the slide (#1225).
+            // drew a new one (#1225).
             await AppKitTestSupport.settle()
         }
         // The first time the page takes the narrower width, its list measures its rows at that
