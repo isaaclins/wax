@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.286] - 2026-12-22
+
+### Fixed
+
+- With a look of your own and Full Keyboard Access on, the focus ring on a song in search results was cut off at the top or bottom when the row sat at the edge of the visible results, such as the last row after scrolling to the end. The whole focus ring shows on rows at the top and bottom edges of search results, in light and dark. ([#1304](https://github.com/isaaclins/wax/issues/1304), [#1319](https://github.com/isaaclins/wax/pull/1319))
+
 ## [0.8.285] - 2026-12-22
 
 ### Fixed
