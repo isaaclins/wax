@@ -421,6 +421,55 @@ final class QueueRemovalTests: XCTestCase {
         XCTAssertThrowsError(try view.inspect().find(button: SpotiglassL10n.string("queue.clear")))
     }
 
+    /// Right-clicks the panel's row of `uri` with the rows of `selected` selected, and picks `item`.
+    private func pick(_ item: String, onRowOf uri: String, selected: [String], in h: Harness) async throws {
+        let view = QueuePanelView(queueViewModel: h.queue, playbackViewModel: h.session, openArtist: { _ in })
+        let window = try XCTUnwrap(
+            ViewTestHost.host(view, size: CGSize(width: 420, height: 900), takesClicks: true).view.window)
+        window.orderFrontRegardless()
+        await AppKitTestSupport.settle()
+        let table = try XCTUnwrap(AppKitTestSupport.tables(in: window.contentView).first)
+        // "Now playing", the playing song, "Up next", its songs.
+        let uris = [nil, h.queue.nowPlayingItem?.uri, nil] + h.queue.upcomingItems.map(\.uri)
+        XCTAssertEqual(table.numberOfRows, uris.count)
+        let rows = try selected.map { try XCTUnwrap(uris.firstIndex(of: $0)) }
+        table.selectRowIndexes(IndexSet(rows), byExtendingSelection: false)
+        await AppKitTestSupport.settle()
+
+        let rect = table.rect(ofRow: try XCTUnwrap(uris.firstIndex(of: uri)))
+        let event = try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: .rightMouseDown, location: table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        let menu = try XCTUnwrap(table.menu(for: event), "the row has no menu")
+        let titles = menu.items.map(\.title)
+        menu.performActionForItem(at: try XCTUnwrap(titles.firstIndex(of: item), "\(item) isn't in \(titles)"))
+    }
+
+    /// Play Now in the menu of several selected songs plays the first of them in the queue's order,
+    /// whichever was clicked, as Return and the song lists do (#1328).
+    func testPlayNowOnASelectionPlaysItsFirstSong() async throws {
+        let h = try await playing(songs)
+        try await pick(
+            SpotiglassL10n.string("queue.playNow"), onRowOf: songs[4], selected: [songs[2], songs[4]], in: h)
+        let plays = await AppKitTestSupport.settle(until: { h.player.readState().current?.uri == self.songs[2] })
+        XCTAssertTrue(plays, "plays \(h.player.readState().current?.uri ?? "nothing")")
+    }
+
+    /// Remove in the playing song's menu, with upcoming songs selected along with it, takes out just
+    /// those: the playing song stays, and so does every song that wasn't selected (#1328).
+    func testRemoveOnTheSelectedPlayingSongTakesOutTheSelectedUpcomingOnes() async throws {
+        let h = try await playing(songs)
+        try await pick(
+            SpotiglassL10n.format("queue.remove.selection", Int64(2)), onRowOf: songs[0],
+            selected: [songs[0], songs[2], songs[4]], in: h)
+        let left = [songs[1], songs[3], songs[5], songs[6], songs[7]]
+        let removed = await AppKitTestSupport.settle(until: { h.player.upcomingURIs == left })
+        XCTAssertTrue(removed, "up next: \(h.player.upcomingURIs)")
+        XCTAssertEqual(h.player.readState().current?.uri, songs[0], "the playing song keeps playing")
+    }
+
     // MARK: - ⌘Z
 
     /// Two removals, then the Undo button of the second: ⌘Z still offers the first one. Before,

@@ -53,6 +53,10 @@ scripts/screenshots.sh shot equalizer Settings   # capture the window whose titl
 scripts/screenshots.sh stop                      # quit, stop the mock, remove all state
 ```
 
+`stop` ends the process in `build/screenshot-mode/mock.pid` only when it is this checkout's mock: if
+the mock ended by itself, macOS may have given its number to another program (#1327).
+`scripts/screenshots.sh mock-pid` prints that process, or nothing when the mock isn't running.
+
 Options for `start`: `--light` for the light appearance, `--look '<json>'` to start with a look of
 your own saved (as in the settings file, e.g. `'{"colors":[{"hue":0.05,"reach":0.8}],"transparency":0.6,"grain":0.45}'`;
 `scripts/latency-test.sh` passes it on), `--now-playing "<title>"` to play

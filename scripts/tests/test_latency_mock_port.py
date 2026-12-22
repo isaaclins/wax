@@ -16,6 +16,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -74,6 +75,36 @@ class LatencyMockPortTests(unittest.TestCase):
         return subprocess.run([str(self.checkout / 'scripts' / 'latency-test.sh'), *args],
                               capture_output=True, text=True, env=dict(self.env, **env), timeout=60)
 
+    def start_process(self, *command):
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        return process
+
+    def start_mock_of(self, checkout):
+        """A process with the command line `screenshots.sh start` gives that checkout's mock."""
+        mock = checkout / 'scripts' / 'screenshot-mode' / 'mock_spotify.py'
+        mock.parent.mkdir(parents=True, exist_ok=True)
+        mock.write_text('import time\nprint("up", flush=True)\ntime.sleep(60)\n')
+        work = checkout / 'build' / 'screenshot-mode'
+        work.mkdir(parents=True, exist_ok=True)
+        process = self.start_process(sys.executable, str(mock), '--port', '1',
+                                     '--cache', str(work.resolve() / 'library-cache.json'))
+        self.assertEqual(process.stdout.readline(), 'up\n')
+        return process
+
+    def write_mock_pid(self, pid):
+        work = self.checkout / 'build' / 'screenshot-mode'
+        work.mkdir(parents=True, exist_ok=True)
+        (work / 'mock.pid').write_text(f'{pid}\n')
+        return work / 'mock.pid'
+
+    def stop_screenshot_mode(self):
+        result = subprocess.run([str(self.checkout / 'scripts' / 'screenshots.sh'), 'stop'],
+                                capture_output=True, text=True, env=self.env, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def assert_reached_the_build_on_its_own_port(self, result):
         output = result.stdout + result.stderr
         self.assertNotIn('is taken', output)
@@ -100,19 +131,15 @@ class LatencyMockPortTests(unittest.TestCase):
         self.assertEqual(self.port_file.read_text().strip(), given)
 
     def test_a_screenshot_session_open_in_this_checkout_is_refused_and_left_running(self):
-        session = subprocess.Popen(['sleep', '60'])
-        self.addCleanup(session.wait)
-        self.addCleanup(session.send_signal, signal.SIGTERM)
-        work = self.checkout / 'build' / 'screenshot-mode'
-        work.mkdir(parents=True)
-        (work / 'mock.pid').write_text(f'{session.pid}\n')
+        session = self.start_mock_of(self.checkout)
+        pid_file = self.write_mock_pid(session.pid)
 
         result = self.run_latency_test()
 
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('screenshot mode is running in this checkout', result.stderr)
         self.assertIsNone(session.poll(), "the run's cleanup stopped the session it found")
-        self.assertTrue((work / 'mock.pid').exists())
+        self.assertTrue(pid_file.exists())
         self.assertFalse(self.port_file.exists())
 
     def test_this_checkouts_screenshot_app_running_without_its_mock_is_refused_and_left_running(self):
@@ -137,10 +164,53 @@ class LatencyMockPortTests(unittest.TestCase):
     def test_a_mock_pid_left_from_a_finished_session_does_not_block_the_run(self):
         gone = subprocess.Popen(['true'])
         gone.wait()
-        work = self.checkout / 'build' / 'screenshot-mode'
-        work.mkdir(parents=True)
-        (work / 'mock.pid').write_text(f'{gone.pid}\n')
+        self.write_mock_pid(gone.pid)
         self.assert_reached_the_build_on_its_own_port(self.run_latency_test())
+
+    # #1327: the mock ended by itself and macOS gave its number to another process.
+
+    def test_stop_leaves_an_unrelated_process_with_the_mocks_old_number_running(self):
+        unrelated = self.start_process('sleep', '60')
+        pid_file = self.write_mock_pid(unrelated.pid)
+        self.stop_screenshot_mode()
+        self.assert_still_running(unrelated)
+        self.assertFalse(pid_file.exists(), 'the stale file stayed')
+
+    def test_stop_leaves_another_checkouts_mock_running(self):
+        other = self.start_mock_of(self.checkout.parent / 'other checkout')
+        pid_file = self.write_mock_pid(other.pid)
+        self.stop_screenshot_mode()
+        self.assert_still_running(other)
+        self.assertFalse(pid_file.exists(), 'the stale file stayed')
+
+    def test_stop_ends_this_checkouts_mock(self):
+        mock = self.start_mock_of(self.checkout)
+        pid_file = self.write_mock_pid(mock.pid)
+        self.stop_screenshot_mode()
+        self.assertEqual(mock.wait(timeout=10), -signal.SIGTERM)
+        self.assertFalse(pid_file.exists())
+
+    @unittest.skipUnless(sys.platform == 'darwin', "macOS's ps and its locale")
+    def test_stop_ends_the_mock_of_a_checkout_with_an_accent_in_its_path(self):
+        renamed = self.checkout.with_name('café')
+        self.checkout.rename(renamed)
+        self.checkout = renamed
+        self.env['LC_ALL'] = 'C'
+        mock = self.start_mock_of(self.checkout)
+        self.write_mock_pid(mock.pid)
+        self.stop_screenshot_mode()
+        self.assertEqual(mock.wait(timeout=10), -signal.SIGTERM)
+
+    def test_an_unrelated_process_with_the_mocks_old_number_does_not_block_the_run(self):
+        unrelated = self.start_process('sleep', '60')
+        self.write_mock_pid(unrelated.pid)
+        self.assert_reached_the_build_on_its_own_port(self.run_latency_test())
+        self.assert_still_running(unrelated)
+
+    def assert_still_running(self, process):
+        # A signal that was sent ends it within this wait; one that never came lets it time out.
+        with self.assertRaises(subprocess.TimeoutExpired, msg='stop killed a process that is not its mock'):
+            process.wait(timeout=1)
 
 
 if __name__ == '__main__':

@@ -2,6 +2,49 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.286] - 2026-12-22
+
+### Fixed
+
+- With a look of your own and Full Keyboard Access on, the focus ring on a song in search results was cut off at the top or bottom when the row sat at the edge of the visible results, such as the last row after scrolling to the end. The whole focus ring shows on rows at the top and bottom edges of search results, in light and dark. ([#1304](https://github.com/isaaclins/wax/issues/1304), [#1319](https://github.com/isaaclins/wax/pull/1319))
+
+## [0.8.285] - 2026-12-22
+
+### Fixed
+
+- Clicking the song that is playing in the queue, or pressing ↑ onto it, took over 50 ms on a busy Mac. Both now take about 30 ms and stay under 44 ms even when the Mac is under heavy load. ([#1328](https://github.com/isaaclins/wax/issues/1328), [#1335](https://github.com/isaaclins/wax/pull/1335))
+- The queue's title and song count, and the ∞ button and Autoplay line below them, stayed in the old language after you switched the app's language. They change to the new language as soon as you switch it. ([#1328](https://github.com/isaaclins/wax/issues/1328), [#1335](https://github.com/isaaclins/wax/pull/1335))
+- VoiceOver's show-menu action on a queue row found no menu to open. It opens the row's menu, as it does in the song lists. ([#1328](https://github.com/isaaclins/wax/issues/1328), [#1335](https://github.com/isaaclins/wax/pull/1335))
+
+### New
+
+- The menu of the playing song in the queue had no Remove, even when upcoming songs were selected with it. Remove now appears there and takes out the selected upcoming songs. ([#1328](https://github.com/isaaclins/wax/issues/1328), [#1335](https://github.com/isaaclins/wax/pull/1335))
+
+### Improved
+
+- With several songs selected, Play Now in the menu played the song under the pointer. It plays the first selected song, as Return and the song lists do. ([#1328](https://github.com/isaaclins/wax/issues/1328), [#1335](https://github.com/isaaclins/wax/pull/1335))
+- A queue row that had its menu opened showed no outline around it. That row gets the same outline as rows in the song lists. ([#1328](https://github.com/isaaclins/wax/issues/1328), [#1335](https://github.com/isaaclins/wax/pull/1335))
+
+### Behind the scenes
+
+- Screenshot mode's stop could end an unrelated process if the mock had already exited and macOS had reused its process number. The latency test also treated any process behind a stale mock file as an open session. Stop ends only this checkout's mock, and the latency test ignores stale mock files. ([#1327](https://github.com/isaaclins/wax/issues/1327), [#1334](https://github.com/isaaclins/wax/pull/1334))
+
+## [0.8.284] - 2026-12-22
+
+### Fixed
+
+- With Full Keyboard Access on, the song row you had tabbed to in search results showed no focus ring, so you couldn't tell which row Return would play. This happened with both the Wax look and a look of your own. The focused song row in search results now gets a ring that follows its rounded shape, macOS's ring with the Wax look and the look's accent color with a look of your own. ([#1227](https://github.com/isaaclins/wax/issues/1227), [#1301](https://github.com/isaaclins/wax/pull/1301))
+
+## [0.8.283] - 2026-12-22
+
+### Fixed
+
+- With a look of your own and Full Keyboard Access on, a focused song row could show macOS's blue focus ring instead of the look's color. Focused song rows show their ring in the look's accent color, and no ring appears where macOS draws none, such as in search results. ([#1224](https://github.com/isaaclins/wax/issues/1224), [#1228](https://github.com/isaaclins/wax/pull/1228))
+
+### Behind the scenes
+
+- A unit test for the equalizer looked up its new private audio device right after creating it. On some CI runners Core Audio had not published the device yet, so the lookup returned nothing and main's unit tests failed. The test waits for Core Audio to publish the device before looking it up, and it passed 100 out of 100 runs. ([#1339](https://github.com/isaaclins/wax/pull/1339))
+
 ## [0.8.282] - 2026-12-22
 
 ### Fixed

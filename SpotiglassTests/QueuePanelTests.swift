@@ -2064,7 +2064,8 @@ extension QueuePanelTests {
 extension QueuePanelTests {
     private func hostedQueueWithPlayingSong(
         playbackAPI: SpotifyPlaybackControlling = MockPlaybackAPI(), deviceReady: Bool = false, upNext: Int = 3,
-        trackOpsMenuItems: (([QueueItem]) -> AnyView)? = nil
+        trackOpsMenuItems: (([QueueItem]) -> AnyView)? = nil, settingsStore: SpotiglassSettingsStore? = nil,
+        queueMade: (QueueViewModel) -> Void = { _ in }
     ) async throws -> (table: NSTableView, window: NSWindow, playing: Int) {
         let session = PlaybackSessionViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: playbackAPI, webCommander: MockWebPlaybackCommander()))
@@ -2083,8 +2084,10 @@ extension QueuePanelTests {
         let view = QueuePanelView(
             queueViewModel: queue, playbackViewModel: session, openArtist: { _ in },
             trackOpsMenuItems: trackOpsMenuItems)
+        queueMade(queue)
+        let content = settingsStore.map { AnyView(view.spotiglassLanguage($0)) } ?? AnyView(view)
         let window = try XCTUnwrap(
-            ViewTestHost.host(view, size: CGSize(width: 420, height: 640), takesClicks: true).view.window)
+            ViewTestHost.host(content, size: CGSize(width: 420, height: 640), takesClicks: true).view.window)
         window.orderFrontRegardless()
         window.setContentSize(NSSize(width: 420, height: 640))
         await AppKitTestSupport.settle()
@@ -2168,11 +2171,46 @@ extension QueuePanelTests {
         XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: playing), "↑ didn't reach the playing song")
         let counts = ViewBodyTally.counts ?? [:]
 
-        XCTAssertNil(counts["QueuePanelHeader"], "the queue's header ran again for a selection change")
-        // The rows the selection moved between change only their background; no row builds its
-        // song and menu again.
+        // Before #1328 the whole panel ran and the list was handed every row again: enough work to
+        // take the selection over 50 ms on a busy Mac.
+        for view in ["QueuePanelView", "QueuePanelHeader", "QueueList", "QueueListRows"] {
+            XCTAssertNil(counts[view], "\(view) ran again for a selection change")
+        }
         let rerun = counts.keys.filter { $0.hasPrefix("QueueRowContent:") }.sorted()
-        XCTAssertTrue(rerun.isEmpty, "rows built their song and menu again for a selection change: \(rerun)")
+        XCTAssertTrue(rerun.isEmpty, "rows built their song again for a selection change: \(rerun)")
+        // Only the rows the selection moved between change, and only their background.
+        XCTAssertEqual(
+            counts.keys.filter { $0.hasPrefix("QueueRowBackground:") }.sorted(),
+            ["QueueRowBackground:queue:current:selected", "QueueRowBackground:queue:rest:occurrence:0:not selected"])
+    }
+
+    /// The parts of the queue that don't run again for a selection change still follow a switch of
+    /// the app's language (#1328).
+    func testTheQueuesTitlesFollowALanguageSwitch() async throws {
+        let store = try ViewTestHost.makeSettingsStore()
+        SpotiglassL10n.settingsStore = store
+        defer { SpotiglassL10n.settingsStore = nil }
+        try store.mutate { $0.appearance.language = .english }
+        let (_, window, _) = try await hostedQueueWithPlayingSong(settingsStore: store)
+        defer {
+            ViewBodyTally.counts = nil
+            window.close()
+        }
+        ViewBodyTally.counts = [:]
+        try store.mutate { $0.appearance.language = .german }
+        await AppKitTestSupport.settle()
+        for view in ["QueuePanelHeader", "QueueListRows", "QueueAutoplayButton", "QueueAutoplayStatusLine"] {
+            XCTAssertNotNil(ViewBodyTally.counts?[view], "\(view) kept the old language")
+        }
+        let german = ["queue.shuffle.off", "queue.nowPlaying", "queue.upNext"].map {
+            SpotiglassL10n.string($0, locale: Locale(identifier: "de"))
+        }
+        let shown = try AppKitTestSupport.settledAccessibilityElements(in: window) { elements in
+            german.allSatisfy { title in elements.contains { $0.contains(title) } }
+        }
+        for title in german {
+            XCTAssertTrue(shown.contains { $0.contains(title) }, "\(title) isn't shown: \(shown)")
+        }
     }
 
     /// A row that doesn't run again for a selection change (#1261) still opens its menu for the
@@ -2206,6 +2244,78 @@ extension QueuePanelTests {
         table.selectRowIndexes(IndexSet(integer: first + 3), byExtendingSelection: false)
         await AppKitTestSupport.settle()
         XCTAssertEqual(try menuTitle(ofRow: first), "acts on Song 0", "the menu kept the earlier selection")
+    }
+
+    /// The queue changing clears the selection in the list itself too: rows are known by their place,
+    /// so a kept selection would point at another song.
+    func testAChangedQueueClearsTheListsSelection() async throws {
+        var made: QueueViewModel?
+        let (table, window, playing) = try await hostedQueueWithPlayingSong(queueMade: { made = $0 })
+        defer { window.close() }
+        let queue = try XCTUnwrap(made)
+        table.selectRowIndexes(IndexSet(integer: playing + 2), byExtendingSelection: false)
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: playing + 2))
+
+        queue.upcomingItems = (0..<3).map { index in
+            QueueItem(
+                id: "queue:rest:occurrence:\(index)", name: "Next \(index)", subtitle: "Artist", albumArtURL: nil,
+                durationMilliseconds: 1, uri: "spotify:track:next\(index)")
+        }
+        let cleared = await AppKitTestSupport.settle(until: { table.selectedRowIndexes.isEmpty })
+        XCTAssertTrue(cleared, "the list kept \(table.selectedRowIndexes) selected, another song by now")
+    }
+
+    /// VoiceOver's show-menu on a row opens the list's menu for that row, now that the rows have no
+    /// menu of their own (#1328).
+    func testVoiceOversShowMenuOpensTheMenuOfItsRow() async throws {
+        let application = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+        guard AppKitTestSupport.axAttribute(application, kAXWindowsAttribute) != nil else {
+            throw XCTSkip("The test host has no accessibility tree in this environment.")
+        }
+        let (_, window, _) = try await hostedQueueWithPlayingSong(
+            trackOpsMenuItems: { items in AnyView(Button("acts on " + items.map(\.name).joined(separator: ", ")) {}) })
+        defer { window.close() }
+        window.title = "AXTestQueueMenu"
+        window.makeKeyAndOrderFront(nil)
+
+        var opened: [String] = []
+        let popUpMenu = TrackListTableFocus.popUpMenu
+        TrackListTableFocus.popUpMenu = { menu, _, _ in
+            opened += menu.items.map(\.title).filter { $0.hasPrefix("acts on ") }
+        }
+        defer { TrackListTableFocus.popUpMenu = popUpMenu }
+
+        for name in ["Midnight City", "Song 1"] {
+            var row: AXUIElement?
+            let found = await AppKitTestSupport.settle(until: {
+                row = Self.rowOfferingShowMenu(named: name, inWindowTitled: window.title)
+                return row != nil
+            })
+            XCTAssertTrue(found, "the row of \(name) offers no show-menu action")
+            guard let row else { continue }
+            opened = []
+            XCTAssertEqual(AXUIElementPerformAction(row, kAXShowMenuAction as CFString), .success)
+            _ = await AppKitTestSupport.settle(until: { !opened.isEmpty })
+            XCTAssertEqual(opened, ["acts on \(name)"], "show-menu on the row of \(name)")
+        }
+    }
+
+    private static func rowOfferingShowMenu(named name: String, inWindowTitled title: String) -> AXUIElement? {
+        func find(_ element: AXUIElement) -> AXUIElement? {
+            var actions: CFArray?
+            if (AppKitTestSupport.axAttribute(element, kAXDescriptionAttribute) as? String ?? "").contains(name),
+                AXUIElementCopyActionNames(element, &actions) == .success,
+                (actions as? [String] ?? []).contains(kAXShowMenuAction)
+            {
+                return element
+            }
+            let children = AppKitTestSupport.axAttribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+            return children.lazy.compactMap(find).first
+        }
+        let application = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+        let windows = AppKitTestSupport.axAttribute(application, kAXWindowsAttribute) as? [AXUIElement] ?? []
+        return windows.first { AppKitTestSupport.axAttribute($0, kAXTitleAttribute) as? String == title }.flatMap(find)
     }
 
     /// Selected, the playing song shows the list's blue alone: its own grey tint stepped aside.

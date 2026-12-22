@@ -230,6 +230,8 @@ class ScreenshotMode(Scratch):
         write_tool(self.bin, 'sleep', 'exit 0')
         result = self.run_script('start')
         pid = self.checkout / 'build/screenshot-mode/mock.pid'
+        self.mock_pid = pid.read_text().strip() if pid.exists() else None
+        self.found_mock_pid = self.run_script('mock-pid').stdout.strip()
         if pid.exists():
             subprocess.run(['kill', pid.read_text().strip()], capture_output=True)
         return result, self.opens.read_text().splitlines() if self.opens.exists() else []
@@ -244,6 +246,12 @@ class ScreenshotMode(Scratch):
         self.assertEqual(len(opens), 1, opens)
         self.assertTrue(opens[0].endswith('--args -spotify.clientID screenshot-mode -ApplePersistenceIgnoreState YES'),
                         opens[0])
+
+    def test_the_mock_a_launch_started_is_recognised_as_this_checkouts(self):
+        # #1327: `stop` ends only a process it recognises by the command line `start` gave it.
+        self.launch_with('7 Wax\\n')
+        self.assertTrue(self.mock_pid)
+        self.assertEqual(self.found_mock_pid, self.mock_pid)
 
     def placed_the_window(self):
         return self.osascripts.exists() and 'set position of window 1' in self.osascripts.read_text()
