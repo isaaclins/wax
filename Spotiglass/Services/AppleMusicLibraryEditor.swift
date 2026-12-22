@@ -308,8 +308,12 @@ struct AppleMusicLibraryEditor: Sendable {
         // is no other playlist: a search now would settle on a shorter one of loved songs (#1293).
         let isCatchingUp = pending.favouritesAreCatchingUp(unloved: unloved)
         if !unloved.isEmpty {
-            let holdsLovedSongs = head.contains { !unloved.contains($0.id.rawValue) }
-            return holdsLovedSongs && isCatchingUp ? lists : nil
+            guard isCatchingUp else { return nil }
+            if head.contains(where: { !unloved.contains($0.id.rawValue) }) { return lists }
+            // None of its first songs is loved: many unliked at once, or it isn't Favourite Songs.
+            // The songs after them tell.
+            let rest = Self.restSample(first.songs)
+            return try await unlovedIDs(rest).count < rest.count ? lists : nil
         }
         // One lists a loved song another doesn't: a search tells them apart now.
         guard apart.isEmpty else { return nil }

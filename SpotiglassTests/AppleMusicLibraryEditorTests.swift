@@ -582,6 +582,54 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
     }
 
+    /// I unlike my 20 newest favourites on my phone at once, so none of the first songs Favourite
+    /// Songs still lists is loved. The ones after them are: a shorter playlist doesn't take over.
+    func testManyUnlikesElsewhereAtOnceDontHandLikedSongsToAShorterLovedPlaylist() async throws {
+        cloud.readOnlyIDs = ["p.oldest", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.oldest"] = try favourites(30..<40)
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(0..<40)
+        cloud.lovedIDs = Set((0..<40).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+
+        cloud.lovedIDs = Set((20..<40).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(20..<40)
+        let caughtUp = try await editor.favouriteSongs()
+        XCTAssertEqual(caughtUp.count, 20)
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+    }
+
+    /// The hourly comparison a missing like causes keeps the playlist, but not a fresh hour for
+    /// the unloved song it lists.
+    func testAComparisonDoesntRestartAnUnlovedSongsHour() async throws {
+        let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_800_000_000))
+        makeEditor(now: { clock.withLock { $0 } })
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.smart"] = try favourites(0..<10)
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(0..<9)
+        cloud.lovedIDs = Set((0..<10).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+        pending.recordLovedSong(nil, keys: ["i.elsewhere"])
+
+        // Half an hour in, the unlike is first seen; at the hour the missing like compares.
+        clock.withLock { $0 += AppleMusicPendingLibraryEdits.favouritesCatchUp / 2 }
+        cloud.lovedIDs.remove("i.fav9")
+        _ = try await editor.favouriteSongs()
+        clock.withLock { $0 += AppleMusicPendingLibraryEdits.favouritesCatchUp / 2 }
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = []
+        cloud.reads = []
+        _ = try await editor.favouriteSongs()
+        XCTAssertTrue(cloud.reads.contains("readOnlyPlaylistIDs"), "compared")
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.smart"])
+
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(0..<9)
+        clock.withLock { $0 += AppleMusicPendingLibraryEdits.favouritesCatchUp / 2 }
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+    }
+
     /// 3000 favourites and a small playlist of loved songs: choosing takes one ratings read of 25
     /// songs, not one for every 25 of the 2990 songs it lacks.
     func testChoosingBetweenLovedPlaylistsStaysFastWithThousandsOfFavourites() async throws {

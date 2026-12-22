@@ -800,10 +800,11 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     /// What a search through all playlists found; empty when Favourite Songs isn't known.
     func recordFavourites(_ lists: [AppleMusicFavouritesList]) {
         locked {
+            // The same ones kept after a comparison: an unloved song's hour goes on.
+            if Set(favouritesCloudIDs) != Set(lists.map(\.cloudID)) { unlovedFavourites = [:] }
             favouritesCloudIDs = lists.map(\.cloudID)
             tiedFavouriteIDs = Set(lists.count > 1 ? lists[0].songs.map(\.id.rawValue) : [])
             favouritesComparedAt = now()
-            unlovedFavourites = [:]
         }
     }
 
