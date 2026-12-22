@@ -11,6 +11,7 @@
 #   scripts/screenshots.sh key <keycode> [cmd] [shift] [alt] [ctrl]    press a shortcut, e.g. `key 40 cmd` = ⌘K
 #   scripts/screenshots.sh appearance <light|dark>                    switch the macOS appearance live
 #   scripts/screenshots.sh stop                                       quit app, stop mock, remove all state
+#   scripts/screenshots.sh mock-pid                                   print the process of this checkout's running mock
 #
 # Between `shot`s, drive the app by hand, with `key`, or with cliclick for clicks and typing.
 set -euo pipefail
@@ -33,7 +34,7 @@ SYSTEM_WORK="${SYSTEM_WORK%/}/wax-screenshot-mode-$(printf '%s' "$ROOT" | shasum
 FAKE_HOME="$SYSTEM_WORK/home"
 WINDOW_FRAME="${WINDOW_FRAME:-120, 80, 1320, 860}"   # x, y, width, height in points
 
-usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
 # --with-apple-music runs under the real bundle id (MusicKit issues its developer token for that id
 # only), so the real app's defaults domain is saved at start and put back at stop.
@@ -52,6 +53,19 @@ SERVICES_SUITE="com.isaaclins.spotiglass.screenshots.services"
 # Never `| head` or `| grep -q` here: under pipefail the writer's SIGPIPE when they stop reading
 # early fails the pipe with 141, and an assignment from it ends the script (#1023).
 app_pid() { pgrep -f "$APP/Contents/MacOS/Wax" | sed -n 1p; }
+# The mock's process, or nothing when it isn't running. mock.pid alone doesn't say: once the mock is
+# gone, macOS can give its number to any other process, and `stop` would kill that one (#1327). So
+# the process has to be the mock, started with this checkout's cache.
+mock_pid() {
+    local pid command
+    pid="$(cat "$WORK/mock.pid" 2>/dev/null)" || return 0
+    [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 0
+    # In a UTF-8 locale: in the C one, ps rewrites every accented letter of the checkout's path.
+    command="$(LC_ALL=en_US.UTF-8 ps -ww -o command= -p "$pid" 2>/dev/null)" || return 0
+    if [[ "$command" == *"mock_spotify.py --port "*" --cache $(mock_cache)"* ]]; then echo "$pid"; fi
+}
+# With symlinks resolved, so it reads the same whichever path the checkout was entered by.
+mock_cache() { echo "$(cd "$WORK" && pwd -P)/library-cache.json"; }
 # Stops when another checkout owns the backups.
 refuse_if_owned_elsewhere() {
     local owner; owner="$(state_owner)"
@@ -208,7 +222,7 @@ start() {
 JSON
 
     echo "==> starting mock on 127.0.0.1:$PORT"
-    python3 scripts/screenshot-mode/mock_spotify.py --port "$PORT" --cache "$WORK/library-cache.json" \
+    python3 scripts/screenshot-mode/mock_spotify.py --port "$PORT" --cache "$(mock_cache)" \
         ${now_playing:+--now-playing "$now_playing"} ${long_playlist:+--long-playlist "$long_playlist"} >"$WORK/mock.log" 2>&1 &
     echo $! >"$WORK/mock.pid"
     for _ in $(seq 1 120); do
@@ -454,7 +468,9 @@ stop() {
         done
         if kill -0 "$pid" 2>/dev/null; then kill -9 "$pid" 2>/dev/null || true; fi
     fi
-    [ -f "$WORK/mock.pid" ] && { kill "$(cat "$WORK/mock.pid")" 2>/dev/null || true; rm -f "$WORK/mock.pid"; }
+    local mock; mock="$(mock_pid)"
+    [ -z "$mock" ] || kill "$mock" 2>/dev/null || true
+    rm -f "$WORK/mock.pid"
     defaults delete "$BUNDLE_ID" >/dev/null 2>&1 || true
     defaults delete "$SERVICES_SUITE" >/dev/null 2>&1 || true
     # Each backup goes only once its restore worked, so a failed one can be retried, and one failing
@@ -521,5 +537,6 @@ case "${1:-}" in
     restore) shift; restore_check "$@" ;;
     appearance) shift; appearance "$@" ;;
     stop) stop ;;
+    mock-pid) mock_pid ;;
     *) usage ;;
 esac

@@ -778,13 +778,17 @@ private struct TrackListRowKeyboardFocus: ViewModifier {
     /// Returns whether the row was activated.
     let activate: () -> Bool
 
+    private static let ringShape = RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
+
     func body(content: Content) -> some View {
         if isOn {
             content
+                // macOS's ring (Wax look) follows the row's rounded highlight, not its square bounds.
+                .contentShape(.focusEffect, Self.ringShape)
                 // With a look of your own the ring takes the look's accent instead of macOS blue,
-                // in the shape of the row's own highlight. Search results' stack switches focus
-                // effects off for its rows, so there neither ring shows (#1224).
-                .focusable(withLookRing: RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous))
+                // in the shape of the row's own highlight (#1224), also inside search results'
+                // stack (#1227).
+                .focusable(withLookRing: Self.ringShape)
                 // Return activates the focused row. Space is deliberately left alone: it
                 // is the global play/pause binding, and swallowing it here would change
                 // what that key does depending on which row happens to hold focus.
@@ -841,9 +845,10 @@ struct TrackRowMenuContent<Items: View>: View {
     }
 }
 
-/// VoiceOver's show-menu on a row of a ``TrackListView``: the row has no menu of its own, so the
-/// table opens its menu for the row (#729). A row with its own menu has the action already.
-private struct TrackListRowShowMenuAccessibility: ViewModifier {
+/// VoiceOver's show-menu on a row of a ``TrackListView`` or of the queue (#1328): the row has no
+/// menu of its own, so the table opens its menu for the row (#729). A row with its own menu has the
+/// action already.
+struct TrackListRowShowMenuAccessibility: ViewModifier {
     let tableMenus: TrackListTableFocus?
     let trackID: String
 
