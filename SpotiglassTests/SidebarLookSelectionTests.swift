@@ -16,7 +16,7 @@ final class SidebarLookSelectionTests: XCTestCase {
         @Published var selection: String? = "b"
         @Published var look: AppLook?
         @Published var showsSidebar = true
-        var rows = ["a", "b", "c"]
+        @Published var rows = ["a", "b", "c"]
         let highlight: SidebarLookHighlight
 
         /// `highlight`: another sidebar's, for one shown in its place.
@@ -350,6 +350,52 @@ final class SidebarLookSelectionTests: XCTestCase {
                 XCTAssertEqual(rowStyles(in: table), [style], "scrolled to row \(row)")
             }
         }
+    }
+
+    /// A row that joined a shown list (a new playlist) comes with the table's own highlight, and
+    /// nothing says so. Pressed, it selects at once but the selection only counts as changed when
+    /// the mouse comes up: it may not show the system blue until then.
+    func testARowAddedToAShownListIsNeverBlueWhilePressed() throws {
+        try XCTSkipIf(
+            ProcessInfo.processInfo.environment["WAX_POSTED_CLICKS_DONT_SELECT"] == "1",
+            "posted clicks don't select rows here, see LongListScrollCostTests")
+        let model = Model()
+        model.look = sunset
+        let window = show(model, key: true)
+        let table = try table(in: window)
+        // The list already has the keyboard, so the press doesn't move it, which would refresh too.
+        XCTAssertTrue(window.makeFirstResponder(table))
+        waitUntil("the look's highlight is in the selected row") { self.highlight(in: table) != nil }
+        model.rows.append("new")
+        waitUntil("the list shows its new row") {
+            table.numberOfRows == 4 && table.rowView(atRow: 3, makeIfNecessary: false) != nil
+        }
+        runWhatIsQueued()
+
+        let rect = table.rect(ofRow: 3)
+        let point = table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+        func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(
+                NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                    pressure: type == .leftMouseDown ? 1 : 0))
+        }
+        let up = try mouse(.leftMouseUp)
+        var pressed: (row: Int, styles: Set<NSTableView.SelectionHighlightStyle>)?
+        // Runs while the table follows the mouse, and only then lets go.
+        let whilePressed = Timer(timeInterval: 0.02, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                if pressed == nil { pressed = (table.selectedRow, self.rowStyles(in: table)) }
+                NSApp.postEvent(up, atStart: false)
+            }
+        }
+        RunLoop.main.add(whilePressed, forMode: .eventTracking)
+        table.mouseDown(with: try mouse(.leftMouseDown))
+        whilePressed.invalidate()
+
+        XCTAssertEqual(pressed?.row, 3, "the new row is selected while it is pressed")
+        XCTAssertEqual(pressed?.styles, [.none], "and doesn't show the system blue")
     }
 
     // MARK: #1249: a sidebar going away clears its rows' highlight once, after SwiftUI's update

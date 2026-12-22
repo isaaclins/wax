@@ -309,10 +309,24 @@ final class SidebarLookSelectionAnchor: NSView {
         let refreshNow: @Sendable (Notification) -> Void = { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
-        // A sidebar list's table is an outline view, which posts it under a name of its own.
+        // A sidebar list's table is an outline view, which posts these under names of its own.
+        let isOutline = newTable is NSOutlineView
+        let selectionIsChanging =
+            isOutline ? NSOutlineView.selectionIsChangingNotification : NSTableView.selectionIsChangingNotification
         let selectionDidChange =
-            newTable is NSOutlineView
-            ? NSOutlineView.selectionDidChangeNotification : NSTableView.selectionDidChangeNotification
+            isOutline ? NSOutlineView.selectionDidChangeNotification : NSTableView.selectionDidChangeNotification
+        // A pressed row is selected at once, but that only counts as a change when the mouse comes
+        // up. A row that joined the list since the last refresh (a new playlist) still has the
+        // table's own highlight, and nothing announces it: it goes off before the press is drawn.
+        observers.append(
+            center.addObserver(
+                forName: selectionIsChanging, object: newTable, queue: .main,
+                using: { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self, self.look != nil, let table = self.table else { return }
+                        Self.setHighlightStyle(.none, ofRowsIn: table)
+                    }
+                }))
         // The highlight moves at once. The table can post this inside SwiftUI's update of the list
         // (a selection set from code, the selected playlist removed), where the rows' highlight may
         // not change, so the rows are told just after: for a click or a key, still before the
