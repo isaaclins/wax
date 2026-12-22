@@ -359,6 +359,50 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
     }
 
+    /// A song liked from Wax is loved by its catalog ID. Long after, with the like no longer
+    /// pending (here: after a relaunch), its library song may still not read as loved: the
+    /// catalog song's rating counts, and Liked Songs doesn't turn empty (#1295).
+    func testAnOldLikeThatOnlyTheCatalogSongShowsDoesntHideFavouriteSongs() async throws {
+        try await editor.saveSongs(ids: ["699902614"])
+        XCTAssertTrue(cloud.calls.contains("rate(love,699902614,catalog)"), "the like went out by catalog ID")
+        cloud.lovedIDs.insert("i.fav1")
+        cloud.readOnlyIDs = ["p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = [
+            try AppleMusicFixtures.song(id: "i.computerlove", title: "Computer Love", catalogID: "699902614"),
+            try AppleMusicFixtures.song(id: "i.fav1", title: "Favourite 1", catalogID: "1001"),
+        ]
+        let laterPending = AppleMusicPendingLibraryEdits()
+        let later = AppleMusicLibraryEditor(lookup: lookup, cloud: cloud, musicApp: musicApp, pending: laterPending)
+
+        cloud.reads = []
+        let songs = try await later.favouriteSongs()
+
+        XCTAssertEqual(songs.map(\.id.rawValue), ["i.computerlove", "i.fav1"])
+        XCTAssertEqual(laterPending.lastFavouritesCloudID, "p.xYUMXrPzza")
+        XCTAssertEqual(
+            cloud.reads.filter { $0.hasPrefix("lovedSongIDs") },
+            [
+                "lovedSongIDs(library:i.computerlove,i.fav1 catalog:)",
+                "lovedSongIDs(library: catalog:699902614)",
+            ],
+            "only the song in doubt is asked about again")
+    }
+
+    /// Neither the library song nor its catalog song is loved: the playlist isn't Favourite Songs.
+    func testASongLovedUnderNeitherIDStillRulesAPlaylistOut() async throws {
+        cloud.readOnlyIDs = ["p.mix"]
+        cloud.songsByPlaylist["p.mix"] = [
+            try AppleMusicFixtures.song(id: "i.a", title: "Loved", catalogID: "1001"),
+            try AppleMusicFixtures.song(id: "i.b", title: "Not loved", catalogID: "1002"),
+        ]
+        cloud.lovedIDs = ["i.a", "1001"]
+
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs, [])
+        XCTAssertNil(pending.lastFavouritesCloudID)
+    }
+
     /// Unliking the newest favourite, then Liked Songs reads again at once (what the browser does
     /// after an unlike): Favourite Songs still lists the song though its love is gone. That is the
     /// lag, not another playlist: Liked Songs keeps the other favourites instead of turning empty.
