@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.283] - 2026-12-22
+
+### Fixed
+
+- With a look of your own and Full Keyboard Access on, a focused song row could show macOS's blue focus ring instead of the look's color. Focused song rows show their ring in the look's accent color, and no ring appears where macOS draws none, such as in search results. ([#1224](https://github.com/isaaclins/wax/issues/1224), [#1228](https://github.com/isaaclins/wax/pull/1228))
+
+### Behind the scenes
+
+- A unit test for the equalizer looked up its new private audio device right after creating it. On some CI runners Core Audio had not published the device yet, so the lookup returned nothing and main's unit tests failed. The test waits for Core Audio to publish the device before looking it up, and it passed 100 out of 100 runs. ([#1339](https://github.com/isaaclins/wax/pull/1339))
+
 ## [0.8.282] - 2026-12-22
 
 ### Fixed
