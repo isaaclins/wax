@@ -42,14 +42,21 @@ struct SpotiglassGlassButtonStyle: ButtonStyle {
 
     /// A selected pill's title color: the one that reads on ``selectedTint(appearsActive:look:)``.
     static func selectedTitle(appearsActive: Bool, look: AppLook? = nil) -> Color {
-        SpotiglassDesign.onAccent(appearsActive: appearsActive, look: look)
+        appearsActive ? SpotiglassDesign.onAccent(look: look) : backgroundSelectedTitle
     }
 
-    /// What a selected pill's glass is tinted with: the accent (or my own look's), subdued in a
-    /// background window.
+    /// What a selected pill's glass is tinted with: the accent (or my own look's), and in a
+    /// background window the grey macOS gives a selection there.
     static func selectedTint(appearsActive: Bool, look: AppLook? = nil) -> Color {
-        SpotiglassDesign.accent(appearsActive: appearsActive, look: look)
+        appearsActive ? SpotiglassDesign.accent(appearsActive: true, look: look) : backgroundSelectedTint
     }
+
+    /// In a background window macOS 27 leaves the tint's color out and draws every accent as the
+    /// same grey: dark in dark mode, light in light mode. A title picked for the accent is wrong
+    /// there (black on dark grey, #1243), so both come from the system's own pair for a selection
+    /// in a window that isn't active, which reads whether or not the tint is drawn.
+    private static let backgroundSelectedTint = Color(nsColor: .unemphasizedSelectedContentBackgroundColor)
+    private static let backgroundSelectedTitle = Color(nsColor: .unemphasizedSelectedTextColor)
 
     func makeBody(configuration: Configuration) -> some View {
         SpotiglassGlassButtonBody(
@@ -113,8 +120,7 @@ struct SpotiglassGlassButtonFace<Label: View>: View {
 
     /// The title is the primary color, as on the top bar, wherever the button sits: a Settings
     /// row hands its trailing controls the secondary color, which made "Save preset…" read as
-    /// disabled. The selected pill's title is the color that reads on the accent, which turns
-    /// white in a background window. A color the call site sets on its label still wins
+    /// disabled. The selected pill's title is the color that reads on its tint. A color the call site sets on its label still wins
     /// (Shuffle's glyph when it is on, the lyrics' white).
     private var title: some View {
         label

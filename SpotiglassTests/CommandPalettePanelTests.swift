@@ -610,13 +610,11 @@ final class CommandPalettePanelTests: XCTestCase {
                     label = NSColor(SpotiglassGlassButtonStyle.selectedTitle(appearsActive: active)).usingColorSpace(
                         .sRGB)
                 }
-                // The bar is that the label never disappears, whatever accent this Mac has: the
-                // title turns dark only on a fill brighter than luminance 0.5, so any accent keeps
-                // at least about 1.9:1, and the bug (a white title on the white background-window
-                // tint) was 1:1.
+                // Whatever accent this Mac has, the title reads at 3:1 (#1243). The bug (a white
+                // title on the white background-window tint) was 1:1.
                 let ratio = try XCTUnwrap(label).contrastRatio(with: XCTUnwrap(fill))
                 XCTAssertGreaterThanOrEqual(
-                    ratio, 1.5, "label unreadable on the selected chip (\(name.rawValue), active \(active))")
+                    ratio, 3, "label unreadable on the selected chip (\(name.rawValue), active \(active))")
             }
         }
     }

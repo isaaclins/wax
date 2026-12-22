@@ -229,7 +229,6 @@ struct LookAccents {
     let inactiveAccentColor: Color
     /// A label on the accent fill, picked by the fill's own luminance.
     let onAccent: Color
-    let onInactiveAccent: Color
     /// The lighter top of an icon tile.
     let tileTop: Color
     /// The keyboard focus ring: the accent, as see-through as the system's ring (#1220).
@@ -275,7 +274,6 @@ struct LookAccents {
         focusRing = ring(live)
         inactiveFocusRing = ring(inactive)
         onAccent = label(on: live)
-        onInactiveAccent = label(on: inactive)
         tileTop = Color(
             nsColor: NSColor(name: nil) { appearance in
                 LookPaint.accentTop(look, dark: appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)

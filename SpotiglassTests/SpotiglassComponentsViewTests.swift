@@ -187,56 +187,65 @@ final class SpotiglassComponentsViewTests: XCTestCase {
         }
     }
 
-    /// The selected pill's fill is `controlAccentColor`, and in a background window that color
-    /// with its saturation taken out. With orange or green the white title sat at about 2:1
-    /// (#1243). These are the colors macOS 26 resolves `controlAccentColor` to for each accent
-    /// in System Settings, light and dark (read with `-AppleAccentColor <n>`, graphite with
-    /// `-AppleAquaColorVariant 6`), so the test checks what the pill really draws on.
+    /// With orange or green the selected pill's white title sat at about 2:1 (#1243). `accent` is
+    /// what macOS resolves `controlAccentColor` to for each accent in System Settings, `drawn` the
+    /// color its glass really has on screen, which is lighter (both read on macOS 27).
     func testSelectedPillTitleReadsOnEveryMacAccent() throws {
-        func luminance(_ color: NSColor) throws -> CGFloat {
-            let rgb = try XCTUnwrap(color.usingColorSpace(.sRGB))
-            func linear(_ component: CGFloat) -> CGFloat {
-                component <= 0.03928 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
-            }
-            return 0.2126 * linear(rgb.redComponent)
-                + 0.7152 * linear(rgb.greenComponent)
-                + 0.0722 * linear(rgb.blueComponent)
-        }
-        func contrast(_ first: NSColor, _ second: NSColor) throws -> CGFloat {
-            let one = try luminance(first)
-            let two = try luminance(second)
-            return (max(one, two) + 0.05) / (min(one, two) + 0.05)
-        }
         func srgb(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> NSColor {
             NSColor(srgbRed: red, green: green, blue: blue, alpha: 1)
         }
-
-        let accents: [(name: String, light: NSColor, dark: NSColor)] = [
-            ("red", srgb(0.8784, 0.2196, 0.2431), srgb(1, 0.3216, 0.3412)),
-            ("orange", srgb(0.9686, 0.5098, 0.1059), srgb(0.9686, 0.5098, 0.1059)),
-            ("yellow", srgb(1, 0.7804, 0.1490), srgb(1, 0.7765, 0)),
-            ("green", srgb(0.3843, 0.7294, 0.2745), srgb(0.3843, 0.7294, 0.2745)),
-            ("blue", srgb(0, 0.4784, 1), srgb(0, 0.4784, 1)),
-            ("purple", srgb(0.5843, 0.2392, 0.5882), srgb(0.6471, 0.3137, 0.6549)),
-            ("pink", srgb(0.9686, 0.3098, 0.6196), srgb(0.9686, 0.3098, 0.6196)),
-            ("graphite", srgb(0.5961, 0.5961, 0.5961), srgb(0.5490, 0.5490, 0.5490)),
+        let blue = srgb(0, 0.4784, 1)
+        let fills: [(name: String, accent: NSColor, drawn: NSColor)] = [
+            ("red, light", srgb(0.8784, 0.2196, 0.2431), srgb(0.90, 0.30, 0.30)),
+            ("red, dark", srgb(1, 0.3216, 0.3412), srgb(1, 0.46, 0.45)),
+            ("orange, light", srgb(0.9686, 0.5098, 0.1059), srgb(0.97, 0.57, 0.13)),
+            ("orange, dark", srgb(0.9686, 0.5098, 0.1059), srgb(0.98, 0.60, 0.18)),
+            ("yellow, light", srgb(1, 0.7804, 0.1490), srgb(0.99, 0.80, 0.18)),
+            ("yellow, dark", srgb(1, 0.7765, 0), srgb(1, 0.81, 0)),
+            ("green, light", srgb(0.3843, 0.7294, 0.2745), srgb(0.44, 0.75, 0.34)),
+            ("green, dark", srgb(0.3843, 0.7294, 0.2745), srgb(0.47, 0.77, 0.37)),
+            ("blue, light", blue, srgb(0, 0.56, 0.99)),
+            ("blue, dark", blue, srgb(0, 0.58, 1)),
+            ("purple, light", srgb(0.5843, 0.2392, 0.5882), srgb(0.65, 0.33, 0.64)),
+            ("purple, dark", srgb(0.6471, 0.3137, 0.6549), srgb(0.72, 0.43, 0.72)),
+            ("pink, light", srgb(0.9686, 0.3098, 0.6196), srgb(0.98, 0.40, 0.67)),
+            ("pink, dark", srgb(0.9686, 0.3098, 0.6196), srgb(0.98, 0.46, 0.70)),
+            ("graphite, light", srgb(0.5961, 0.5961, 0.5961), srgb(0.80, 0.79, 0.79)),
+            ("graphite, dark", srgb(0.5490, 0.5490, 0.5490), srgb(0.58, 0.57, 0.57)),
         ]
-        for accent in accents {
-            for (mode, active) in [("light", accent.light), ("dark", accent.dark)] {
-                let background = SpotiglassDesign.subduedForInactiveWindow(active)
-                for (window, fill) in [("active", active), ("background", background)] {
-                    let label = SpotiglassDesign.contrastingLabel(on: fill)
-                    let ratio = try contrast(label, fill)
-                    XCTAssertGreaterThanOrEqual(
-                        ratio, SpotiglassDesign.minimumLabelContrast,
-                        "\(accent.name), \(mode), \(window) window: the title only reaches \(ratio):1")
-                }
+        for fill in fills {
+            let label = SpotiglassDesign.contrastingLabel(on: fill.accent)
+            for (surface, color) in [("accent", fill.accent), ("drawn glass", fill.drawn)] {
+                let ratio = try label.contrastRatio(with: color)
+                XCTAssertGreaterThanOrEqual(ratio, 3, "\(fill.name), \(surface): the title only reaches \(ratio):1")
             }
         }
 
         // The default blue keeps the white title macOS itself puts on the accent.
-        XCTAssertEqual(SpotiglassDesign.contrastingLabel(on: accents[4].light), .white)
-        XCTAssertEqual(SpotiglassDesign.contrastingLabel(on: accents[4].dark), .white)
+        XCTAssertEqual(SpotiglassDesign.contrastingLabel(on: blue), .white)
+    }
+
+    /// In a background window macOS draws the selected pill as one grey, whatever the accent or
+    /// look: a dark one in dark mode, a light one in light mode (read on macOS 27). The title has
+    /// to read on that grey, not on the accent it no longer shows (#1243).
+    func testSelectedPillTitleReadsOnTheGreyOfABackgroundWindow() throws {
+        let looks = [nil, AppLook(colors: [LookColor(hue: 0.15, reach: 0.9)])]
+        let drawn: [(NSAppearance.Name, NSColor)] = [
+            (.aqua, NSColor(srgbRed: 0.87, green: 0.85, blue: 0.83, alpha: 1)),
+            (.darkAqua, NSColor(srgbRed: 0.49, green: 0.46, blue: 0.46, alpha: 1)),
+        ]
+        for look in looks {
+            for (name, grey) in drawn {
+                var title: NSColor?
+                try XCTUnwrap(NSAppearance(named: name)).performAsCurrentDrawingAppearance {
+                    title = NSColor(SpotiglassGlassButtonStyle.selectedTitle(appearsActive: false, look: look))
+                        .usingColorSpace(.sRGB)
+                }
+                let ratio = try XCTUnwrap(title).contrastRatio(with: grey)
+                XCTAssertGreaterThanOrEqual(ratio, 4, "\(name.rawValue): the title only reaches \(ratio):1")
+                XCTAssertEqual(try XCTUnwrap(title).brightnessComponent, name == .darkAqua ? 1 : 0, accuracy: 0.01)
+            }
+        }
     }
 }
 
