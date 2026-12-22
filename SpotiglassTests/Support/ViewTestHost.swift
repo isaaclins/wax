@@ -248,7 +248,9 @@ enum ViewTestHost {
     /// the windows out, which runs their pending SwiftUI updates (and starts the `.task`s an
     /// update changed), then lets the main actor run what those updates started. Each pass ends
     /// the moment its work is done, however busy the machine, so a check that something did NOT
-    /// happen runs after the view had its chance to do it.
+    /// happen runs after the view had its chance to do it. For something that must happen, wait
+    /// for it with ``AppKitTestSupport/settle(until:timeout:)``: SwiftUI can deliver it later than
+    /// any number of passes (#1348).
     static func renderPendingUpdates(passes: Int = 3) async {
         for _ in 0..<passes {
             for window in windows {

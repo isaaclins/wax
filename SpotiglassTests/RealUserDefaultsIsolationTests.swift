@@ -100,20 +100,67 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
         XCTAssertEqual(leaked, [], "Persisting volume must not touch the real preferences domain.")
     }
 
+    /// Hosts `probe`, waits for the marker its view writes through `@AppStorage` to land, and
+    /// returns the keys whose marker reached `domain`.
+    ///
+    /// The view writes when SwiftUI delivers its `onAppear`, however late that is on a busy Mac,
+    /// so this waits for the marker itself and not for a number of passes (#1348). A leaked marker
+    /// ends the wait too: it never arrives in the test store.
+    @MainActor
+    private func keysLeakedByHosting(_ probe: some View, marker: String, into domain: UserDefaults) async -> [String] {
+        await keysLeaked(into: domain, markers: [AppStorageProbe.key: marker]) {
+            ViewTestHost.host(probe)
+            let landed = await AppKitTestSupport.settle(until: {
+                [ViewTestHost.appStorageDefaults, domain].contains {
+                    $0.string(forKey: AppStorageProbe.key) == marker
+                }
+            })
+            XCTAssertTrue(landed, "The hosted view never wrote its marker.")
+        }
+    }
+
     @MainActor
     func testHostedAppStorageWritesDoNotReachTheRealDomain() async {
+        defer { ViewTestHost.tearDownAll() }
         let marker = uniqueStringMarker()
 
-        let leaked = await keysLeaked(into: .standard, markers: [AppStorageProbe.key: marker]) {
-            ViewTestHost.host(AppStorageProbe(marker: marker))
-            await ViewTestHost.renderPendingUpdates()
-        }
+        let leaked = await keysLeakedByHosting(AppStorageProbe(marker: marker), marker: marker, into: .standard)
 
+        XCTAssertEqual(leaked, [], "Hosted @AppStorage must bind to the test suite, not the real domain.")
         XCTAssertEqual(
             ViewTestHost.appStorageDefaults.string(forKey: AppStorageProbe.key), marker,
             "The hosted view must have written through @AppStorage for this to prove anything.")
-        XCTAssertEqual(leaked, [], "Hosted @AppStorage must bind to the test suite, not the real domain.")
-        ViewTestHost.tearDownAll()
+    }
+
+    /// Replays #1348: the view writes its marker many turns of the main queue after it was hosted,
+    /// as on a busy Mac. The check used to look after three.
+    @MainActor
+    func testAHostedAppStorageWriteThatComesLateIsWaitedFor() async {
+        defer { ViewTestHost.tearDownAll() }
+        let marker = uniqueStringMarker()
+
+        let leaked = await keysLeakedByHosting(
+            AppStorageProbe(marker: marker, turnsBeforeWriting: 50), marker: marker, into: .standard)
+
+        XCTAssertEqual(leaked, [])
+        XCTAssertEqual(ViewTestHost.appStorageDefaults.string(forKey: AppStorageProbe.key), marker)
+    }
+
+    /// A hosted view bound to the real domain, on time or late, is still caught.
+    @MainActor
+    func testAHostedAppStorageWriteIntoTheRealDomainIsCaught() async {
+        defer { ViewTestHost.tearDownAll() }
+        for turns in [0, 50] {
+            // Stands in for the real domain, which a test may not write.
+            let realDomain = makeEphemeralDefaults()
+            let marker = uniqueStringMarker()
+
+            let leaked = await keysLeakedByHosting(
+                AppStorageProbe(marker: marker, turnsBeforeWriting: turns).defaultAppStorage(realDomain),
+                marker: marker, into: realDomain)
+
+            XCTAssertEqual(leaked, [AppStorageProbe.key], "written after \(turns) turns")
+        }
     }
 
     /// Replays #1281: a session test built with the default (shared) pending edits records an
@@ -159,14 +206,24 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
         XCTAssertTrue(AppleMusicPendingLibraryEdits.sharedDefaults(runningUnitTests: false) === UserDefaults.standard)
     }
 
-    /// A hosted view that writes `marker` through `@AppStorage` once it appears.
+    /// A hosted view that writes `marker` through `@AppStorage` once it appears, or
+    /// `turnsBeforeWriting` turns of the main queue later.
     private struct AppStorageProbe: View {
         static let key = "wax.tests.appStorageIsolationProbe"
         let marker: String
+        var turnsBeforeWriting = 0
         @AppStorage(Self.key) private var stored = ""
 
         var body: some View {
-            Text("probe").onAppear { stored = marker }
+            Text("probe").onAppear { write(after: turnsBeforeWriting) }
+        }
+
+        private func write(after turns: Int) {
+            guard turns > 0 else {
+                stored = marker
+                return
+            }
+            DispatchQueue.main.async { write(after: turns - 1) }
         }
     }
 
