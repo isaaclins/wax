@@ -583,6 +583,7 @@ Back stays listed with #675: its checked time was 30-42 across those runs, and a
 40. On CI's runner the change gave medians of 27-52 for ⌘F, 23-29 for Back and 35-62 for a sidebar click over
 four runs, so their `ci` times are the slowest of those with half again on top: 78, 43 and 93 (were 104, 79
 and 129). A pick's medians there swung from 44 to 161 with the same code, so its 168 stays.
+
 After #1325 (2026-12-22, Release, four runs, load 5-18): ⌘L from Home shows the album's loading page
 at 24-25 / 25-37 ms (median / checked), from 66 / 80. Four things were in the way:
 
@@ -596,6 +597,7 @@ at 24-25 / 25-37 ms (median / checked), from 66 / 80. Four things were in the wa
 
 A try now and then still waits up to 15 ms before Wax gets the key: a stack sample showed the main
 thread asleep then, with the event still on its way.
+
 ¶ After #796's first part (2026-12-02, two Release runs at load 13-23; in the second, another app
 held the key window for three tries of each step, so only the first has a checked time): a settings edit no longer
 re-runs the app's scenes and rebuilds the menu bar (an unrelated setting took 59 ms, now 33-35),

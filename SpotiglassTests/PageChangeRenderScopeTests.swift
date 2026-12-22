@@ -258,6 +258,37 @@ final class PageChangeRenderScopeTests: XCTestCase {
         XCTAssertTrue(followed, "the menu bar still offers to pin a song that isn't on screen")
     }
 
+    /// A playlist's row takes no songs while its own page is open, and takes them again after; only
+    /// that row runs for it. Refresh in the toolbar goes busy with the page.
+    func testTheOpenPlaylistsRowAndRefreshFollowThePageOnTheirOwn() async throws {
+        let (browser, _, _) = try await hostBrowserAtHome()
+        browser.currentUserID = PlaylistBrowsingTestFixtures.playlist(id: "p2", name: "Daily").ownerID
+        await AppKitTestSupport.settle()
+
+        ViewBodyTally.counts = [:]
+        await browser.selectSidebar(.playlist("p2"))
+        var followed = await AppKitTestSupport.settle(until: {
+            ViewBodyTally.counts?["PlaylistRowSongDrop:p2:false"] != nil
+        })
+        XCTAssertTrue(followed, "the open playlist's row still takes its own songs")
+
+        let open = try XCTUnwrap(browser.detailState.currentValue)
+        ViewBodyTally.counts = [:]
+        browser.detailState = .refreshing(open)
+        followed = await AppKitTestSupport.settle(until: {
+            ViewBodyTally.counts?["UnifiedRefreshToolbarButton:busy"] != nil
+        })
+        XCTAssertTrue(followed, "Refresh doesn't show that the page is refreshing")
+
+        ViewBodyTally.counts = [:]
+        browser.detailState = .loaded(.home)
+        followed = await AppKitTestSupport.settle(until: {
+            ViewBodyTally.counts?["PlaylistRowSongDrop:p2:true"] != nil
+        })
+        XCTAssertTrue(followed, "the row takes no songs after its page closed")
+        XCTAssertNil(ViewBodyTally.counts?["PlaylistRowSongDrop:p1:true"], "another playlist's row ran too")
+    }
+
     /// The sidebar's rename of an empty playlist waits for its page to say it is empty (#478), and
     /// the sidebar doesn't observe the page.
     func testARenameWaitingForAnEmptyPageAnnouncesThePage() {

@@ -278,7 +278,11 @@ private struct PlaylistRowSongDrop: ViewModifier {
 
     @ViewBuilder
     private func row(_ content: Content) -> some View {
-        if !isOpen, viewModel.acceptsSongDrops(playlistID: playlistID) {
+        let takesSongs = !isOpen && viewModel.acceptsSongDrops(playlistID: playlistID)
+        #if DEBUG
+            let _ = ViewBodyTally.record("PlaylistRowSongDrop:\(playlistID):\(takesSongs)")
+        #endif
+        if takesSongs {
             content
                 // Read from the drag pasteboard, not the item providers: for a song dragged out
                 // of a track list, the providers SwiftUI hands the drop carry no types at all, so

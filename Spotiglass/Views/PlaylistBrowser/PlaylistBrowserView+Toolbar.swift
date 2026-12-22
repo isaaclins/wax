@@ -24,6 +24,9 @@ struct UnifiedRefreshToolbarButton: View {
     let refresh: () async -> Void
 
     var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("UnifiedRefreshToolbarButton:\(isBusy ? "busy" : "idle")")
+        #endif
         Button {
             Task { await refresh() }
         } label: {
