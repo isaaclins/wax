@@ -1098,7 +1098,8 @@ extension PlaylistBrowserViewModel {
     }
 
     /// The Albums section's one line: a sign-in without the permission asks to reconnect, an
-    /// expired one to sign in again, anything else says the albums didn't load.
+    /// expired one to sign in again, anything else says the albums didn't load. Each has a way out,
+    /// also a refusal that other pages show without Retry.
     static func savedAlbumsErrorMessage(for error: Error) -> ErrorMessage {
         var message = displayError(for: error)
         switch error as? SpotifyAPIError {
@@ -1106,9 +1107,10 @@ extension PlaylistBrowserViewModel {
             message.messageText = LocalizedText(SpotiglassL10n.string("browser.albums.reconnect"))
             message.action = .reauthenticate
         case .unauthorized:
-            break
+            message.action = .reauthenticate
         default:
             message.messageText = LocalizedText(SpotiglassL10n.string("browser.albums.loadFailed"))
+            message.action = .retry
         }
         return message
     }

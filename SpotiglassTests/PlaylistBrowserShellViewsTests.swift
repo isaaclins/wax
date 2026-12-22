@@ -195,6 +195,13 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         ViewTestHost.host(reconnect)
         XCTAssertNoThrow(try reconnect.inspect().find(button: SpotiglassL10n.string("auth.reconnect.button")))
         XCTAssertThrowsError(try reconnect.inspect().find(button: SpotiglassL10n.string("browser.retry")))
+
+        // Other pages show these without a button; here the line would be a dead end.
+        let refused = SpotifyAPIError.forbidden(message: nil, details: nil)
+        XCTAssertEqual(PlaylistBrowserViewModel.savedAlbumsErrorMessage(for: refused).action, .retry)
+        XCTAssertEqual(
+            PlaylistBrowserViewModel.savedAlbumsErrorMessage(for: SpotifyAPIError.unauthorized).action,
+            .reauthenticate)
     }
 
     /// #846: while Spotify answered "busy" (503) and the sign-in was paused, Home's rows showed the
