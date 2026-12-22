@@ -311,8 +311,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `player.volume` | Click in the volume slider (the volume is set) | 48-55 | 55-62 | #798 |
 | `player.volumeKey` | ⌘↑ or ⌘↓ turns the volume up or down a step (the slider moves) | 23 | 24 | new in #1063 |
 | `page.artistFromSong` | Click the artist under the song in the player bar (the artist's page opens) | 52-55 | 59-64 | #798 |
-| `queue.clickPlaying` | Click the playing song in the queue (it shows selected). The list refused to select it before, and a double-click gesture on every queue row held each click back until macOS knew it wasn't the first of two. Since #1261 a selection change builds no queue row's song and menu again, since #1328 it doesn't run the list at all ※ | never → 382 → 41 → 41-44 → 38-41 → 27-29 | never → 397 → 48 → 46-57 → 41-55 → 28-35 | new in #1218 (#1215), fixed in #1261 and #1328 |
-| `queue.upToPlaying` | ↑ from the first song of Up next in the queue (the playing song shows selected) ※ | never → 39-41 → 40-47 → 36-40 → 26-27 | never → 41-53 → 45-55 → 37-50 → 27-35 | new in #1218 (#1215), fixed in #1261 and #1328 |
+| `queue.clickPlaying` | Click the playing song in the queue (it shows selected). The list refused to select it before, and a double-click gesture on every queue row held each click back until macOS knew it wasn't the first of two. Since #1261 a selection change builds no queue row's song and menu again, since #1328 it doesn't run the list at all ※ | never → 382 → 41 → 41-44 → 39-40 → 38-41 → 27-29 | never → 397 → 48 → 46-57 → 40-43 → 41-55 → 28-35 | new in #1218 (#1215), fixed in #1261 and #1328 |
+| `queue.upToPlaying` | ↑ from the first song of Up next in the queue (the playing song shows selected) ※ | never → 39-41 → 40-47 → 37-39 → 36-40 → 26-27 | never → 41-53 → 45-55 → 40-46 → 37-50 → 27-35 | new in #1218 (#1215), fixed in #1261 and #1328 |
 | `queue.playNow` | Play Now on a song in the queue (the bar shows it starting) | 29 | 33-36 | |
 | `switcher.open` | Click the service switcher (its list opens) | 21-22 | 26-27 | |
 | `service.switch` | ⌃1 / ⌃2 switches to the other service (it shows with its sidebar's playlists) | 81-95 | 92-102 | #939 |
@@ -357,7 +357,8 @@ its rows run; the table shows the selection by itself and only the backgrounds o
 moves between are drawn again. The rows' right-click menu is the list's, as in the song lists. A
 trace of ↑ shows about 11 ms of main-thread work. The last two times in the table are from Release
 runs on the Mac mini on 2026-12-22 taking turns: main (nine runs, load 11-44) and this change (four runs,
-load 8-27).
+load 8-27). Three more in a row at a load of 43-48 the same evening: checked 31.0, 43.4 and 31.2 ms for
+the click, 30.9, 32.9 and 29.7 ms for ↑.
 
 ◊ From one Release run of 0.8.209 on the Mac mini under load 15-24 on 2026-12-09. The Dock draws its menu and takes the click itself, out of the app's reach, so the probe builds the menu the way the Dock asks for it and runs the chosen item; the Dock's own open animation isn't timed.
 

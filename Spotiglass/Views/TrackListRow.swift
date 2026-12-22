@@ -838,8 +838,9 @@ struct TrackRowMenuContent<Items: View>: View {
     }
 }
 
-/// VoiceOver's show-menu on a row of a ``TrackListView`` or of the queue (#1328): the row has no menu of its own, so the
-/// table opens its menu for the row (#729). A row with its own menu has the action already.
+/// VoiceOver's show-menu on a row of a ``TrackListView`` or of the queue (#1328): the row has no
+/// menu of its own, so the table opens its menu for the row (#729). A row with its own menu has the
+/// action already.
 struct TrackListRowShowMenuAccessibility: ViewModifier {
     let tableMenus: TrackListTableFocus?
     let trackID: String

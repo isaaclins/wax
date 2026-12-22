@@ -127,8 +127,8 @@ struct QueuePanelView: View {
 /// traversal and no row semantics for VoiceOver (#112, #123).
 ///
 /// A click or an arrow key runs neither this view nor its rows: only the backgrounds of the rows it
-/// moves between follow it, through ``selectionFeed``. The
-/// menu is the list's, not each row's, as in ``TrackListView`` (#1328).
+/// moves between follow it, through ``selectionFeed``. The menu is the list's, not each row's, as in
+/// ``TrackListView`` (#1328).
 private struct QueueList: View {
     @ObservedObject var queueViewModel: QueueViewModel
     /// Handed to the rows, not observed here.
@@ -517,8 +517,14 @@ private struct QueuePanelHeader: View, Equatable {
 /// (#613): accent coloured while on. Hidden where the service offers no suggestions.
 struct QueueAutoplayButton: View {
     @ObservedObject var autoplay: QueueAutoplay
+    /// The app's language: a switch runs it again, so its help and label follow it (#548).
+    @Environment(\.spotiglassLocale) private var locale
 
     var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("QueueAutoplayButton")
+        #endif
+        let _ = locale
         if autoplay.isAvailable {
             Button {
                 autoplay.setEnabled(!autoplay.isEnabled)
@@ -555,8 +561,14 @@ extension QueueAutoplayButton {
 /// Always one line: the status changes on every new song, and the list below mustn't move.
 struct QueueAutoplayStatusLine: View {
     @ObservedObject var autoplay: QueueAutoplay
+    /// The app's language: a switch runs it again, so its line follows it (#548).
+    @Environment(\.spotiglassLocale) private var locale
 
     var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("QueueAutoplayStatusLine")
+        #endif
+        let _ = locale
         if let key = Self.key(for: autoplay.status, service: autoplay.service), autoplay.isEnabled {
             let text = SpotiglassL10n.string(key)
             Text(text)
@@ -585,11 +597,10 @@ struct QueueRowView: View {
     let item: QueueItem
     let isCurrent: Bool
     let isPlaying: Bool
-    /// Whether the list has the row selected: the list paints that, and the row adds a tint only once
-    /// the list paints it grey (#1214).
-    var isSelected = false
-    /// Where a row of the queue reads whether it is selected, instead of `isSelected`: a click or an
-    /// arrow key then runs only the backgrounds of the rows it moves between (#1328).
+    /// Where the row reads whether the list has it selected, which only its background shows: the list
+    /// paints the selection, and the row adds a tint only once the list paints it grey (#1214). A click
+    /// or an arrow key runs only the backgrounds of the rows it moves between (#1328). `nil` for a row
+    /// outside a list, which is never selected.
     var listSelection: TrackListRowSelection? = nil
     let onSelect: () -> Void
     let openArtist: (ArtistTapTarget) -> Void
@@ -608,7 +619,7 @@ struct QueueRowView: View {
         .equatable()
         .listRowBackground(
             QueueRowBackground(
-                isSelected: isSelected, listSelection: listSelection, isCurrent: isCurrent, isHovering: isHovering)
+                listSelection: listSelection, isCurrent: isCurrent, isHovering: isHovering)
         )
         .onHover { isHovering = $0 }
     }
@@ -625,7 +636,6 @@ struct QueueRowView: View {
 /// A queue row's background, following the list's selection by itself: a selection change runs this
 /// for the rows it selects or leaves and nothing else of the queue (#1328).
 private struct QueueRowBackground: View {
-    let isSelected: Bool
     let listSelection: TrackListRowSelection?
     let isCurrent: Bool
     let isHovering: Bool
@@ -636,7 +646,7 @@ private struct QueueRowBackground: View {
                 value: { listSelection.isSelected }, changes: listSelection.changes,
                 content: { highlight(isSelected: $0, rowID: listSelection.trackID) })
         } else {
-            QueueRowView.highlight(isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering)
+            QueueRowView.highlight(isSelected: false, isCurrent: isCurrent, isHovering: isHovering)
         }
     }
 

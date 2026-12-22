@@ -2188,6 +2188,8 @@ extension QueuePanelTests {
     /// the app's language (#1328).
     func testTheQueuesTitlesFollowALanguageSwitch() async throws {
         let store = try ViewTestHost.makeSettingsStore()
+        SpotiglassL10n.settingsStore = store
+        defer { SpotiglassL10n.settingsStore = nil }
         try store.mutate { $0.appearance.language = .english }
         let (_, window, _) = try await hostedQueueWithPlayingSong(settingsStore: store)
         defer {
@@ -2197,8 +2199,17 @@ extension QueuePanelTests {
         ViewBodyTally.counts = [:]
         try store.mutate { $0.appearance.language = .german }
         await AppKitTestSupport.settle()
-        for view in ["QueuePanelHeader", "QueueListRows"] {
+        for view in ["QueuePanelHeader", "QueueListRows", "QueueAutoplayButton", "QueueAutoplayStatusLine"] {
             XCTAssertNotNil(ViewBodyTally.counts?[view], "\(view) kept the old language")
+        }
+        let german = ["queue.shuffle.off", "queue.nowPlaying", "queue.upNext"].map {
+            SpotiglassL10n.string($0, locale: Locale(identifier: "de"))
+        }
+        let shown = try AppKitTestSupport.settledAccessibilityElements(in: window) { elements in
+            german.allSatisfy { title in elements.contains { $0.contains(title) } }
+        }
+        for title in german {
+            XCTAssertTrue(shown.contains { $0.contains(title) }, "\(title) isn't shown: \(shown)")
         }
     }
 

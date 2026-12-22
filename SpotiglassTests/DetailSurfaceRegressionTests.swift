@@ -215,11 +215,14 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                     albumID: nil, durationMilliseconds: 180_000, uri: "spotify:track:q\($0)", artistTapTargets: [])
             }
             var selection: Set<String> = ["q3"]
+            let feed = TrackListSelectionFeed()
+            feed.store(selection)
             let view = List(selection: Binding(get: { selection }, set: { selection = $0 })) {
                 Section("Now playing") {
                     // Right in the section, as the queue has it: the row is the list's own (#1215).
                     QueueRowView(
-                        item: items[0], isCurrent: true, isPlaying: true, isSelected: selection.contains("q1"),
+                        item: items[0], isCurrent: true, isPlaying: true,
+                        listSelection: TrackListRowSelection(feed: feed, trackID: items[0].id),
                         onSelect: {}, openArtist: { _ in }
                     )
                     .tag(items[0].id)
@@ -227,7 +230,8 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                 Section("Up next") {
                     ForEach(items.dropFirst()) { item in
                         QueueRowView(
-                            item: item, isCurrent: false, isPlaying: false, isSelected: selection.contains(item.id),
+                            item: item, isCurrent: false, isPlaying: false,
+                            listSelection: TrackListRowSelection(feed: feed, trackID: item.id),
                             onSelect: {}, openArtist: { _ in }
                         )
                         .tag(item.id)
@@ -383,10 +387,13 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                 id: "q\($0)", name: "Song \($0)", subtitle: "Artist", albumArtURL: nil, albumName: nil,
                 albumID: nil, durationMilliseconds: 180_000, uri: "spotify:track:q\($0)", artistTapTargets: [])
         }
+        let feed = TrackListSelectionFeed()
+        feed.store([selected])
         return List(selection: .constant(Set([selected]))) {
             Section("Now playing") {
                 QueueRowView(
-                    item: items[0], isCurrent: true, isPlaying: true, isSelected: selected == "q1",
+                    item: items[0], isCurrent: true, isPlaying: true,
+                    listSelection: TrackListRowSelection(feed: feed, trackID: items[0].id),
                     onSelect: {}, openArtist: { _ in }
                 )
                 .tag(items[0].id)
@@ -394,7 +401,8 @@ final class DetailSurfaceRegressionTests: XCTestCase {
             Section("Up next") {
                 ForEach(items.dropFirst()) { item in
                     QueueRowView(
-                        item: item, isCurrent: false, isPlaying: false, isSelected: selected == item.id,
+                        item: item, isCurrent: false, isPlaying: false,
+                        listSelection: TrackListRowSelection(feed: feed, trackID: item.id),
                         onSelect: {}, openArtist: { _ in }
                     )
                     .tag(item.id)
