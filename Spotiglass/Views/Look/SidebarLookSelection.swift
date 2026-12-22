@@ -128,9 +128,8 @@ extension View {
 /// draws it.
 struct SidebarLookSelection: NSViewRepresentable {
     let look: AppLook?
-    /// The list's selection. A selection set from code (a page opened from the palette, Home or
-    /// Search) posts no table notification and its key-value observing is silent too, so the
-    /// highlight follows the selection the list is given.
+    /// The list's selection: which row's label sits on the highlight. The highlight itself moves
+    /// when the table says its selection changed; a new value here only refreshes once more after.
     let selection: AnyHashable?
     /// Told which row sits on the full accent, for the rows' labels.
     let highlight: SidebarLookHighlight
@@ -336,7 +335,7 @@ final class SidebarLookSelectionAnchor: NSView {
                 forName: selectionDidChange, object: newTable, queue: .main,
                 using: { [weak self] _ in
                     MainActor.assumeIsolated {
-                        guard let self else { return }
+                        guard let self, self.look != nil else { return }
                         self.withoutTellingRows { self.refresh() }
                         self.refreshBeforeTheFrame()
                     }
