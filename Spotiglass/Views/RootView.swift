@@ -271,9 +271,8 @@ private final class SceneHostActivationProbeView: NSView {
         observeWindowIfNeeded()
     }
 
-    /// Just after, still before the next key press: at launch SwiftUI puts this view into the window,
-    /// and makes the window key, inside its update, where what the app's scenes and menus observe
-    /// may not change (#1341).
+    /// Just after: at launch SwiftUI puts this view into the window, and makes the window key, inside
+    /// its update, where what the app's scenes and menus observe may not change (#1341).
     private func activateSoonIfKey(_ window: NSWindow) {
         guard window.isKeyWindow else { return }
         DispatchQueue.main.async { [weak self, weak window] in

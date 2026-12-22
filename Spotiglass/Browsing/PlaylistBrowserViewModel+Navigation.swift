@@ -53,6 +53,7 @@ extension PlaylistBrowserViewModel {
     }
 
     func registerNavigationTransition(to target: BrowserNavigationTarget) {
+        navigation.dropListPick()
         if isPerformingBackNavigation {
             currentNavigationTarget = target
             syncCanNavigateBack()

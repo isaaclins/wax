@@ -588,6 +588,15 @@ final class BrowserNavigationState: ObservableObject {
             }
         }
     }
+    /// A page opened meanwhile is the later choice, also one that leaves ``sidebarSelection`` as it
+    /// is: an album keeps the sidebar on the row it was opened from.
+    func dropListPick() {
+        guard listPick != nil else { return }
+        // The list goes back to the row that stays selected.
+        objectWillChange.send()
+        listPick = nil
+    }
+
     /// The row the list picked and the selection it replaces, until ``sidebarSelection`` has it.
     private var listPick: (row: SidebarSelection?, replaced: SidebarSelection?)?
 }

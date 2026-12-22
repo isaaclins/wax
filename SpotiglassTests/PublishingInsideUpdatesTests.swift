@@ -236,6 +236,22 @@ final class PublishingInsideUpdatesTests: XCTestCase {
         XCTAssertEqual(navigation.sidebarSelection, .search)
     }
 
+    /// An album leaves the sidebar on its row, so the selection alone doesn't tell it was opened.
+    func testAnAlbumOpenedMeanwhileWinsOverTheListsPick() async {
+        let browser = PlaylistBrowserViewModel(
+            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
+            cache: MockBrowsingCache())
+        browser.sidebarSelection = .home
+        browser.navigation.listSelection = .likedSongs
+        await browser.selectAlbum(id: "album", displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil)
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(browser.sidebarSelection, .home)
+        XCTAssertEqual(browser.navigation.listSelection, .home, "the list is back on the row that stays selected")
+        guard case .album("album", _, _, _)? = browser.currentNavigationTarget else {
+            return XCTFail("the album is no longer the open page")
+        }
+    }
+
     func testGoingBackToTheRowTheListJustLeftChangesNothing() {
         let navigation = BrowserNavigationState()
         navigation.sidebarSelection = .home
