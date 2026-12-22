@@ -122,7 +122,7 @@ extension View {
 
 /// Draws a sidebar list's selected row in the look's accent while a look of your own is worn
 /// (#1216). Put it behind the `List` (like ``TrackListTableFocus/Probe``): it finds the list's
-/// table, switches the table's own highlight off and puts a highlight into the selected row
+/// table, switches its rows' own highlight off and puts a highlight into the selected row
 /// instead, below the row's content. The table keeps its selection, so the keyboard, VoiceOver and
 /// clicks work as before. With the Wax look it does nothing at all and the list stays as macOS
 /// draws it.
@@ -180,8 +180,6 @@ final class SidebarLookSelectionAnchor: NSView {
     /// Where the rows read which of them sits on the full accent.
     var rowHighlight: SidebarLookHighlight?
     private weak var table: NSTableView?
-    /// The table's highlight before it was switched off, put back with the Wax look.
-    private var tableHighlight: NSTableView.SelectionHighlightStyle?
     private let highlight = SidebarLookHighlightView()
     private var observers: [NSObjectProtocol] = []
     private var firstResponderWatch: NSKeyValueObservation?
@@ -240,16 +238,15 @@ final class SidebarLookSelectionAnchor: NSView {
             restore()
             return
         }
-        if tableHighlight == nil { tableHighlight = table.selectionHighlightStyle }
-        // Re-set each time: the list may set its own style again when it updates.
-        if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
 
         let row = table.selectedRow
-        // A new style drops the table's row views until its next layout, which nothing announces
-        // (a sidebar opened with a look already worn): a selected row on screen gets its view now.
-        // One scrolled away has none; scrolling it back in refreshes.
+        // A selected row on screen gets its view now if the table hasn't made it yet. One scrolled
+        // away has none; scrolling it back in refreshes.
         let onScreen = row >= 0 && table.rows(in: table.visibleRect).contains(row)
-        guard row >= 0, let rowView = table.rowView(atRow: row, makeIfNecessary: onScreen) else {
+        let selectedRowView = row >= 0 ? table.rowView(atRow: row, makeIfNecessary: onScreen) : nil
+        // Each time: scrolling brings in rows with the table's own highlight.
+        Self.setHighlightStyle(.none, ofRowsIn: table)
+        guard let rowView = selectedRowView else {
             highlight.removeFromSuperview()
             setHighlightedRow(nil)
             return
@@ -267,6 +264,19 @@ final class SidebarLookSelectionAnchor: NSView {
         highlight.onRemoved = { [weak self] in self?.scheduleRefresh() }
         highlight.fill = SidebarLookSelectionPaint.resolved(
             SidebarLookSelectionPaint.fill(look, state: state), in: window.effectiveAppearance)
+    }
+
+    /// Switches the highlight macOS draws in the table's rows off or on, row by row, those not
+    /// selected too, so the next one to be selected never shows it. Not on the table: given a new
+    /// style it reloads, selects the same rows again and posts that as a change, and the list
+    /// answers by writing the selection it already has, which publishes inside SwiftUI's update
+    /// (#1332).
+    private static func setHighlightStyle(
+        _ style: NSTableView.SelectionHighlightStyle, ofRowsIn table: NSTableView
+    ) {
+        table.enumerateAvailableRowViews { rowView, _ in
+            if rowView.selectionHighlightStyle != style { rowView.selectionHighlightStyle = style }
+        }
     }
 
     /// Runs `body` without telling the rows which one is on the full accent.
@@ -299,13 +309,17 @@ final class SidebarLookSelectionAnchor: NSView {
         let refreshNow: @Sendable (Notification) -> Void = { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
+        // A sidebar list's table is an outline view, which posts it under a name of its own.
+        let selectionDidChange =
+            newTable is NSOutlineView
+            ? NSOutlineView.selectionDidChangeNotification : NSTableView.selectionDidChangeNotification
         // The highlight moves at once. The table can post this inside SwiftUI's update of the list
         // (a selection set from code, the selected playlist removed), where the rows' highlight may
         // not change, so the rows are told just after: for a click or a key, still before the
         // frame is drawn, so the label changes with the highlight.
         observers.append(
             center.addObserver(
-                forName: NSTableView.selectionDidChangeNotification, object: newTable, queue: .main,
+                forName: selectionDidChange, object: newTable, queue: .main,
                 using: { [weak self] _ in
                     MainActor.assumeIsolated {
                         guard let self else { return }
@@ -340,8 +354,7 @@ final class SidebarLookSelectionAnchor: NSView {
     private func restore() {
         highlight.removeFromSuperview()
         setHighlightedRow(nil)
-        if let table, let tableHighlight { table.selectionHighlightStyle = tableHighlight }
-        tableHighlight = nil
+        if let table { Self.setHighlightStyle(table.selectionHighlightStyle, ofRowsIn: table) }
     }
 
     func detach() {
@@ -356,9 +369,6 @@ final class SidebarLookSelectionAnchor: NSView {
     func dismantle() {
         let rows = rowHighlight
         rowHighlight = nil
-        // Nor is the table's own highlight put back: the list goes away with the anchor behind
-        // it, and a list told to change its highlight publishes, even after the update.
-        tableHighlight = nil
         detach()
         guard let rows, rows.row != nil else { return }
         DispatchQueue.main.async { [weak self] in

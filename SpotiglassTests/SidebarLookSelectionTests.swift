@@ -16,6 +16,7 @@ final class SidebarLookSelectionTests: XCTestCase {
         @Published var selection: String? = "b"
         @Published var look: AppLook?
         @Published var showsSidebar = true
+        var rows = ["a", "b", "c"]
         let highlight: SidebarLookHighlight
 
         /// `highlight`: another sidebar's, for one shown in its place.
@@ -37,7 +38,7 @@ final class SidebarLookSelectionTests: XCTestCase {
                 List(selection: $model.selection) {
                     // The rows read the highlight, as in both sidebars, so SwiftUI notices a change
                     // to it published inside its update.
-                    ForEach(["a", "b", "c"], id: \.self) { Text($0).sidebarRowLabelOnLook(tag: $0).tag($0) }
+                    ForEach(model.rows, id: \.self) { Text($0).sidebarRowLabelOnLook(tag: $0).tag($0) }
                 }
                 .listStyle(.sidebar)
                 .environment(\.sidebarLookHighlight, model.highlight)
@@ -118,6 +119,13 @@ final class SidebarLookSelectionTests: XCTestCase {
         }
     }
 
+    /// The highlight styles macOS draws the table's rows with, each once.
+    private func rowStyles(in table: NSTableView) -> Set<NSTableView.SelectionHighlightStyle> {
+        var styles: Set<NSTableView.SelectionHighlightStyle> = []
+        table.enumerateAvailableRowViews { rowView, _ in styles.insert(rowView.selectionHighlightStyle) }
+        return styles
+    }
+
     private func srgb(_ color: NSColor) -> [CGFloat] {
         let rgb = color.usingColorSpace(.sRGB) ?? color
         return [rgb.redComponent, rgb.greenComponent, rgb.blueComponent, rgb.alphaComponent]
@@ -145,7 +153,7 @@ final class SidebarLookSelectionTests: XCTestCase {
 
         model.look = sunset
         waitUntil("the look's highlight is in the selected row") { self.highlight(in: table) != nil }
-        XCTAssertEqual(table.selectionHighlightStyle, .none, "the system's blue highlight is off")
+        XCTAssertEqual(rowStyles(in: table), [.none], "the system's blue highlight is off")
         let drawn = try XCTUnwrap(highlight(in: table), "the selected row has the look's highlight")
         // The window isn't key in a test run, so it is the background window's gray.
         XCTAssertEqual(
@@ -162,9 +170,9 @@ final class SidebarLookSelectionTests: XCTestCase {
 
         model.look = nil
         waitUntil("the Wax look puts the system highlight back") {
-            table.selectionHighlightStyle == systemStyle && self.highlights(in: table).isEmpty
+            self.rowStyles(in: table) == [systemStyle] && self.highlights(in: table).isEmpty
         }
-        XCTAssertEqual(table.selectionHighlightStyle, systemStyle, "the Wax look gets the system highlight back")
+        XCTAssertEqual(table.selectionHighlightStyle, systemStyle, "the table's own style was never touched")
         XCTAssertNil(highlight(in: table))
     }
 
@@ -262,6 +270,88 @@ final class SidebarLookSelectionTests: XCTestCase {
         XCTAssertNil(model.highlight.row)
     }
 
+    // MARK: #1332: showing a sidebar with a look on publishes nothing
+
+    /// Switching the table's own highlight off made the list write the selection it already had
+    /// into its binding, inside SwiftUI's update.
+    func testShowingASidebarWithALookPublishesNothing() throws {
+        let model = Model()
+        model.look = sunset
+        var published = 0
+        let watches = [model.objectWillChange, model.highlight.objectWillChange].map { $0.sink { published += 1 } }
+        defer { for watch in watches { watch.cancel() } }
+
+        let window = show(model)
+        let table = try table(in: window)
+        waitUntil("the look's highlight is in the selected row") { self.highlight(in: table) != nil }
+        runWhatIsQueued()
+        XCTAssertEqual(rowStyles(in: table), [.none], "the system's highlight is off")
+        XCTAssertEqual(published, 0, "nothing is selected by showing the sidebar, so nothing is published")
+    }
+
+    /// Changing the look under a shown sidebar switches the rows' own highlight off and on again,
+    /// and leaves the selection alone.
+    func testChangingTheLookOfAShownSidebarDoesntWriteItsSelection() throws {
+        let model = Model()
+        let window = show(model)
+        let table = try table(in: window)
+        let systemStyle = table.selectionHighlightStyle
+        var written: [String?] = []
+        let watch = model.$selection.dropFirst().sink { written.append($0) }
+        defer { watch.cancel() }
+
+        for look in [sunset, nil, sunset] {
+            model.look = look
+            waitUntil("the rows' own highlight follows the look") {
+                self.rowStyles(in: table) == [look == nil ? systemStyle : .none]
+            }
+            runWhatIsQueued()
+        }
+        XCTAssertEqual(written, [], "the look changed, not the selection")
+    }
+
+    /// The rows' own highlight is off row by row, so a newly selected row has to get the look's in
+    /// the same pass of the list, before anything is drawn.
+    func testTheHighlightMovesWithTheSelectionBeforeAnythingIsDrawn() throws {
+        let model = Model()
+        model.look = sunset
+        let window = show(model)
+        let table = try table(in: window)
+        waitUntil("the look's highlight is in the selected row") { self.highlight(in: table) != nil }
+        runWhatIsQueued()
+
+        model.selection = "c"
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertEqual(table.selectedRow, 2, "the list selected the row")
+        XCTAssertNotNil(highlight(in: table), "the highlight moved along at once")
+        XCTAssertEqual(rowStyles(in: table), [.none])
+    }
+
+    /// The table recycles the views of rows scrolled away: none may come back with the other
+    /// look's highlight style.
+    func testRowsScrolledInFollowTheLook() throws {
+        let model = Model()
+        model.rows = (0..<200).map { "row \($0)" }
+        model.selection = "row 1"
+        model.look = sunset
+        let window = show(model)
+        let table = try table(in: window)
+        let systemStyle = table.selectionHighlightStyle
+
+        for look in [sunset, nil, sunset, nil] {
+            model.look = look
+            let style = look == nil ? systemStyle : .none
+            waitUntil("the rows on screen follow the look") { self.rowStyles(in: table) == [style] }
+            for row in [40, 120, 199, 60, 0] {
+                table.scrollRowToVisible(row)
+                window.displayIfNeeded()
+                runWhatIsQueued()
+                XCTAssertNotNil(table.rowView(atRow: row, makeIfNecessary: false), "row \(row) is on screen")
+                XCTAssertEqual(rowStyles(in: table), [style], "scrolled to row \(row)")
+            }
+        }
+    }
+
     // MARK: #1249: a sidebar going away clears its rows' highlight once, after SwiftUI's update
 
     func testDismantlingASidebarClearsTheRowsHighlightOnceOutsideTheUpdate() throws {
@@ -297,9 +387,6 @@ final class SidebarLookSelectionTests: XCTestCase {
         waitUntil("the rows' highlight is cleared") { model.highlight.row == nil }
         runWhatIsQueued()
         XCTAssertEqual(published, 1, "the highlight is cleared once")
-        // A list told to change its highlight publishes, inside the update or after it: the one
-        // going away keeps the style the look gave it.
-        XCTAssertEqual(table.selectionHighlightStyle, .none, "the list going away isn't told to change its highlight")
     }
 
     /// A sidebar shown in the place of one going away, sharing its rows' highlight, says which row
