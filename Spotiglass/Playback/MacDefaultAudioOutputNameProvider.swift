@@ -8,6 +8,14 @@ protocol MacDefaultAudioOutputProviding: AnyObject {
     func stopListening()
 }
 
+/// No output to name or to follow, for a session that doesn't read the Mac's own outputs
+/// (``PlaybackSessionViewModel/readsMacAudioHardware``).
+final class NoMacAudioOutput: MacDefaultAudioOutputProviding {
+    var currentOutputDisplayName: String { "" }
+    func startListening(_ onChange: @escaping () -> Void) {}
+    func stopListening() {}
+}
+
 /// Reads the system default **output** device name and notifies when it changes (e.g. Control Center output switch).
 final class MacDefaultAudioOutputNameProvider: MacDefaultAudioOutputProviding {
     private(set) var listener: CoreAudioPropertyListener?

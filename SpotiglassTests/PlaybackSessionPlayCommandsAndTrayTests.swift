@@ -541,6 +541,45 @@ final class PlaybackSessionPlayCommandsAndTrayTests: XCTestCase {
         viewModel.refreshTrayOutputSymbol()
         XCTAssertEqual(viewModel.trayOutputSymbolName, "headphones")
     }
+
+    /// A Spotify Autoplay test hung a full run (#1257): the session it built asks macOS's audio
+    /// service about the Mac's outputs, on the main thread, when it is built, when its player is
+    /// ready and after reads of the player, and on a busy Mac the answer most likely never came.
+    /// A session built the way tests build it, taken through those steps, never asks.
+    func testASessionBuiltInATestNeverAsksTheMacsAudioService() async {
+        let session = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()),
+            clock: ManualPlaybackClock())
+        XCTAssertTrue(session.macAudioOutput is NoMacAudioOutput, "the default output's name is never read")
+        // A read of the Mac's outputs would replace these.
+        session.macAudioOutputDevices = [Self.noRealOutput]
+        session.systemDefaultOutputDeviceID = Self.noRealOutput.id
+
+        session.handle(.ready(deviceID: "device-1"))
+        await session.syncTransportFromSpotify()
+        await session.appBecameActive()
+        session.handleMacAudioOutputChange()
+
+        XCTAssertEqual(session.macAudioOutputDevices, [Self.noRealOutput], "the outputs were never listed")
+        XCTAssertEqual(session.systemDefaultOutputDeviceID, Self.noRealOutput.id, "nor the default one read")
+        XCTAssertNil(session.hardwareDevicesListener, "nothing listens for outputs coming and going")
+    }
+
+    /// The app's own sessions still list the Mac's outputs and follow them.
+    func testASessionThatReadsTheMacsOutputsListsAndFollowsThem() {
+        let session = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()),
+            readsMacAudioHardware: true)
+        XCTAssertTrue(session.macAudioOutput is MacDefaultAudioOutputNameProvider)
+        XCTAssertNotNil(session.hardwareDevicesListener, "it follows outputs coming and going")
+
+        session.macAudioOutputDevices = [Self.noRealOutput]
+        session.refreshMacAudioOutputDevices()
+        XCTAssertFalse(session.macAudioOutputDevices.contains(Self.noRealOutput), "the list is the Mac's own")
+    }
+
+    /// An output no Mac has.
+    private static let noRealOutput = MacAudioOutputDevice(id: AudioDeviceID(0x7FFF_FFF0), name: "No Real Output")
 }
 
 private final class MockMacAudioOutputProvider: MacDefaultAudioOutputProviding {
