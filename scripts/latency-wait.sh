@@ -11,6 +11,9 @@
 # about 3 minutes at worst. Fails with the step that got stuck, or when the app quit without a report.
 # On CI the job's own timeout-minutes still caps the run.
 #
+# The app is launched before its pid is looked up, so an empty <app pid> means it already quit
+# (#1251). It used to switch the check for a gone app off, and the wait sat out its limits.
+#
 # Steps that keep starting are no progress by themselves: once steps run, the app also writes how
 # many tries got through (their result showed) and what last kept one from it. With no try through
 # for LATENCY_STEP_LIMIT seconds the run fails too, with the step it is on and that problem. Steps
@@ -25,7 +28,7 @@
 set -euo pipefail
 
 report="${1:?report path}"
-pid="${2:-}"
+pid="${2?app pid (empty when the app is already gone)}"
 limit="${LATENCY_STEP_LIMIT:-300}"
 launch_limit="${LATENCY_LAUNCH_LIMIT:-120}"
 progress="$report.progress"
@@ -39,6 +42,8 @@ main_thread() {
         | sed -n 's/^[ +!:|]*[0-9][0-9]* //p' | sed 's/  (in .*//' | tail -n 6 | sed 's/^/    /' || true
 }
 
+alive() { [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }
+
 # Where the run is, for every way this ends without a report.
 where() {
     local line="${step:-the launch} ($((SECONDS - step_at)) s on it"
@@ -51,7 +56,7 @@ problem() {
 stuck() {
     echo "latency: $1, stopping" >&2
     problem
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    if alive; then
         echo "  the app's main thread is in:" >&2
         main_thread "$pid" >&2
     fi
@@ -75,13 +80,11 @@ while [ ! -f "$report" ]; do
     [ "$current" = "$step" ] || step_at=$SECONDS
     step="$current"
     [ "$tries" = "$through" ] || { through="$tries"; through_at=$SECONDS; }
-    [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && break
+    alive || break
     if [ -z "$step" ] && [ $((SECONDS - step_at)) -ge "$launch_limit" ]; then
         echo "latency: the app showed no window in $launch_limit s (the probe never started), stopping" >&2
-        if [ -n "$pid" ]; then
-            echo "  its main thread is in:" >&2
-            main_thread "$pid" >&2
-        fi
+        echo "  its main thread is in:" >&2
+        main_thread "$pid" >&2
         exit 1
     fi
     [ $((SECONDS - step_at)) -lt "$limit" ] || stuck "${step:-the launch} took over $limit s"
