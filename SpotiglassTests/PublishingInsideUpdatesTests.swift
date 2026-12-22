@@ -1,0 +1,219 @@
+import AppKit
+import OSLog
+import SwiftUI
+import XCTest
+
+@testable import Spotiglass
+
+/// Launching, selecting a sidebar row and moving an equalizer band with the arrow keys changed what
+/// views observe inside SwiftUI's own update, which SwiftUI calls undefined behavior and logs as
+/// "Publishing changes from within view updates is not allowed" (#1341). These read that warning
+/// from the log of the test's own process.
+@MainActor
+final class PublishingInsideUpdatesTests: XCTestCase {
+    override func tearDown() {
+        ViewTestHost.tearDownAll()
+        super.tearDown()
+    }
+
+    /// The "Publishing changes" warnings SwiftUI logs while `body` runs.
+    private func warnings(during body: () async throws -> Void) async throws -> [String] {
+        let logger = Logger(subsystem: "com.isaaclins.spotiglass.tests", category: "PublishingInsideUpdates")
+        let start = "start \(UUID().uuidString)"
+        let end = "end \(UUID().uuidString)"
+        let store = try OSLogStore(scope: .currentProcessIdentifier)
+        let position = store.position(date: Date().addingTimeInterval(-1))
+        logger.error("\(start, privacy: .public)")
+        try await body()
+        logger.error("\(end, privacy: .public)")
+
+        var messages: [String] = []
+        // Both marks have to be readable: the log is complete between them then.
+        let isComplete = await AppKitTestSupport.settle(until: {
+            messages = ((try? store.getEntries(at: position)) ?? AnySequence([])).map(\.composedMessage)
+            return messages.contains(start) && messages.contains(end)
+        })
+        XCTAssertTrue(isComplete, "the log never showed what this test wrote to it")
+        let between = messages.drop { $0 != start }.prefix { $0 != end }
+        return between.filter { $0.contains("Publishing changes from within view updates") }
+    }
+
+    private func press(_ key: Int, in window: NSWindow) throws {
+        let scalar = try XCTUnwrap(UnicodeScalar(key))
+        let keyCodes = [NSUpArrowFunctionKey: 126, NSDownArrowFunctionKey: 125]
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: type, location: .zero, modifierFlags: [.function, .numericPad],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: String(scalar), charactersIgnoringModifiers: String(scalar), isARepeat: false,
+                    keyCode: UInt16(try XCTUnwrap(keyCodes[key]))))
+            window.sendEvent(event)
+        }
+    }
+
+    /// The window reports itself key, as the real one is, so the views take keys and clicks.
+    private func show(_ view: some View, size: CGSize) throws -> NSWindow {
+        let window = try XCTUnwrap(ViewTestHost.host(view, size: size, takesClicks: true).view.window)
+        window.makeKeyAndOrderFront(nil)
+        AppKitTestSupport.settle()
+        return window
+    }
+
+    /// The check itself: a value published in a view's body is caught.
+    func testAPublishInsideAnUpdateIsSeen() async throws {
+        final class Model: ObservableObject { @Published var value = 0 }
+        struct Publisher: View {
+            @ObservedObject var model: Model
+            var body: some View {
+                if model.value == 0 { model.value = 1 }
+                return Text(verbatim: "\(model.value)")
+            }
+        }
+        let seen = try await warnings { _ = try show(Publisher(model: Model()), size: CGSize(width: 100, height: 100)) }
+        XCTAssertFalse(seen.isEmpty)
+    }
+
+    /// The window is key before SwiftUI puts the probe that follows it in there, inside its update.
+    func testLaunchingPublishesNothingInsideAnUpdate() async throws {
+        /// Observes the registry, as the app's scenes and menus do.
+        struct Observer<Content: View>: View {
+            @ObservedObject var registry: SpotiglassSceneRegistry
+            let content: Content
+            var body: some View { content }
+        }
+        let settings = try ViewTestHost.makeSettingsStore()
+        let registry = SpotiglassSceneRegistry()
+        let root = RootView(
+            keymapStore: CommandPaletteKeymapStore(settingsStore: settings),
+            sceneRegistry: registry,
+            playbackHosts: .forTests(spotify: SpotiglassPlaybackHost.standIn()),
+            serviceStore: MusicServiceStore(
+                storage: InMemoryMusicServiceSelectionStorage(services: [.spotify], active: .spotify)),
+            appleMusicSession: AppleMusicSession()
+        )
+        .environmentObject(settings)
+        .environmentObject(
+            AuthViewModel(
+                settings: SpotifyAuthSettings(defaults: makeEphemeralDefaults()),
+                refreshTokenStore: MemoryOnlyRefreshTokenStore(), initialState: .signedOut)
+        )
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+
+        let seen = try await warnings {
+            _ = try show(Observer(registry: registry, content: root), size: CGSize(width: 720, height: 520))
+            let isActive = await AppKitTestSupport.settle(until: { registry.activeScene != nil })
+            XCTAssertTrue(isActive, "the window never became the active one")
+        }
+        XCTAssertEqual(seen, [])
+    }
+
+    func testSelectingASidebarRowPublishesNothingInsideAnUpdate() async throws {
+        let browser = PlaylistBrowserViewModel(
+            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
+            cache: MockBrowsingCache())
+        let sidebar = PlaylistBrowserSidebar(
+            viewModel: browser,
+            navigation: browser.navigation,
+            playbackViewModel: PlaybackSessionViewModel(
+                provider: SpotifyPlaybackProvider(
+                    playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander())),
+            libraryRowOrder: [LibrarySidebarOrder.homeToken],
+            likedSongsStubRow: PlaylistRowViewModel(
+                likedSongsOwnerDisplay: "You", totalTrackCount: nil, artworkURL: nil),
+            playlistSummaryFromRow: { row in
+                MusicPlaylistSummary(
+                    id: row.id, name: row.title, ownerID: "o", ownerName: row.owner, imageURL: nil, trackCount: 0,
+                    snapshotID: row.snapshotID)
+            },
+            onLibraryAppear: {},
+            onSidebarListSelectionChange: { _, _ in },
+            moveLibraryRows: { _, _ in },
+            pinDroppedTransfers: { _ in false },
+            pinDroppedTransfersAtLibraryRow: { _, _ in false }
+        )
+        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        let window = try show(sidebar, size: CGSize(width: 280, height: 480))
+        let table = try XCTUnwrap(AppKitTestSupport.tables(in: window.contentView).first)
+        XCTAssertTrue(window.makeFirstResponder(table))
+        let seen = try await warnings {
+            // From no row to the first two, Search and Home.
+            for expected in [SidebarSelection.search, .home] {
+                try press(NSDownArrowFunctionKey, in: window)
+                let row = table.selectedRow
+                let followed = await AppKitTestSupport.settle(until: { browser.sidebarSelection == expected })
+                XCTAssertTrue(followed, "the selection never followed the key")
+                await AppKitTestSupport.settle()
+                XCTAssertGreaterThan(row, 0)
+                XCTAssertEqual(table.selectedRow, row, "the list stays on the row the key picked")
+            }
+        }
+        XCTAssertEqual(seen, [])
+    }
+
+    func testMovingABandWithTheKeyboardPublishesNothingInsideAnUpdate() async throws {
+        let store = try ViewTestHost.makeSettingsStore()
+        try store.mutate { $0.equalizer.enabled = true }
+        let window = try show(
+            EqualizerSettingsView(settingsStore: store, engine: AudioEqualizerEngine()),
+            size: CGSize(width: 980, height: 900))
+        // The bands are the first controls that take the keyboard without macOS's keyboard navigation.
+        window.selectNextKeyView(nil)
+        await AppKitTestSupport.settle()
+        let before = store.settings.equalizer.bands
+        let seen = try await warnings {
+            // Two in one go, as a held key on a busy Mac sends them: each one counts.
+            try press(NSUpArrowFunctionKey, in: window)
+            try press(NSUpArrowFunctionKey, in: window)
+            let moved = await AppKitTestSupport.settle(
+                until: { store.settings.equalizer.bands != before })
+            XCTAssertTrue(moved, "the key never moved the band")
+            await AppKitTestSupport.settle()
+        }
+        XCTAssertEqual(
+            store.settings.equalizer.bands.filter { $0 != 0 }, [2 * EqualizerSettingsView.bandGainStep],
+            "one band moved by both presses")
+        XCTAssertEqual(seen, [])
+    }
+
+    // MARK: - What the sidebar's list picks
+
+    func testTheListReadsItsPickAtOnceAndTheSelectionFollows() {
+        let navigation = BrowserNavigationState()
+        navigation.sidebarSelection = .home
+        navigation.listSelection = .search
+        XCTAssertEqual(navigation.listSelection, .search, "the list never goes back to the old row")
+        XCTAssertEqual(navigation.sidebarSelection, .home, "nothing observed changes inside the update")
+
+        navigation.listSelection = .likedSongs
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { navigation.sidebarSelection != .home }))
+        XCTAssertEqual(navigation.sidebarSelection, .likedSongs, "the last pick counts")
+        XCTAssertEqual(navigation.listSelection, .likedSongs)
+    }
+
+    func testAPageOpenedMeanwhileWinsOverTheListsPick() {
+        let navigation = BrowserNavigationState()
+        navigation.sidebarSelection = .home
+        navigation.listSelection = .likedSongs
+        navigation.sidebarSelection = .search
+        XCTAssertEqual(navigation.listSelection, .search)
+        runWhatIsQueued()
+        XCTAssertEqual(navigation.sidebarSelection, .search)
+    }
+
+    func testGoingBackToTheRowTheListJustLeftChangesNothing() {
+        let navigation = BrowserNavigationState()
+        navigation.sidebarSelection = .home
+        navigation.listSelection = .search
+        navigation.listSelection = .home
+        runWhatIsQueued()
+        XCTAssertEqual(navigation.sidebarSelection, .home)
+        XCTAssertEqual(navigation.listSelection, .home)
+    }
+
+    private func runWhatIsQueued() {
+        var ran = false
+        DispatchQueue.main.async { ran = true }
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { ran }))
+    }
+}

@@ -560,6 +560,36 @@ final class BrowserNavigationState: ObservableObject {
     @PublishedWhenChanged var sidebarSelection: SidebarSelection?
     @PublishedWhenChanged var canNavigateBack = false
     @PublishedWhenChanged var breadcrumbPath: [BrowserBreadcrumb] = []
+
+    /// ``sidebarSelection`` for the sidebar's list. The list writes a clicked row, or one reached
+    /// with the arrow keys, inside SwiftUI's update, where nothing observed may change (#1341).
+    /// ``sidebarSelection`` follows just after, still before the frame is drawn; the list reads
+    /// the new row at once, so it never goes back to the old one in between.
+    var listSelection: SidebarSelection? {
+        get {
+            guard let listPick, listPick.replaced == sidebarSelection else { return sidebarSelection }
+            return listPick.row
+        }
+        set {
+            // Its own echo of a selection made elsewhere, or a return to the row it just left:
+            // there is nothing to change, and a pick still on its way is off.
+            guard newValue != sidebarSelection else {
+                listPick = nil
+                return
+            }
+            let isOnItsWay = listPick != nil
+            listPick = (newValue, sidebarSelection)
+            guard !isOnItsWay else { return }
+            DispatchQueue.main.async { [self] in
+                guard let pick = listPick else { return }
+                listPick = nil
+                // A page opened from elsewhere meanwhile is the later choice.
+                if pick.replaced == sidebarSelection { sidebarSelection = pick.row }
+            }
+        }
+    }
+    /// The row the list picked and the selection it replaces, until ``sidebarSelection`` has it.
+    private var listPick: (row: SidebarSelection?, replaced: SidebarSelection?)?
 }
 
 /// The rows selected in the detail table (``PlaylistBrowserViewModel/selectedDetailTrackIDs``),

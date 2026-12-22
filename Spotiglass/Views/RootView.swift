@@ -281,7 +281,12 @@ private final class SceneHostActivationProbeView: NSView {
         // never becomes key, and a Dock click must still find it (#439).
         SpotiglassMainWindows.add(window)
         if window.isKeyWindow {
-            activate(window)
+            // Just after: SwiftUI puts this view into the window inside its update, where what the
+            // app's scenes and menus observe may not change (#1341).
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, let window, self.window === window, window.isKeyWindow else { return }
+                activate(window)
+            }
         }
         keyWindowObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didBecomeKeyNotification,

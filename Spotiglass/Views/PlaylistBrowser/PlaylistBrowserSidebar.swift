@@ -50,7 +50,7 @@ struct PlaylistBrowserSidebar: View {
             let _ = ViewBodyTally.record("PlaylistBrowserSidebar")
         #endif
         ScrollViewReader { proxy in
-            List(selection: $navigation.sidebarSelection) {
+            List(selection: $navigation.listSelection) {
                 Section {
                     // First in Library, like Spotify's Search at the top of its sidebar. Pins and
                     // Home follow in the order the user dragged them into (pins above Home by

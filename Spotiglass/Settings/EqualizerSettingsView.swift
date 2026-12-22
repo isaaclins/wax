@@ -575,14 +575,20 @@ private struct CenterOriginGainFader: View {
         // With a look of your own the ring takes the look's accent instead of macOS blue (#1220).
         .focusable(withLookRing: RoundedRectangle(cornerRadius: 3, style: .continuous))
         .onKeyPress(keys: EqualizerSettingsView.bandGainKeyboardKeys) { press in
-            guard
-                let adjusted = EqualizerSettingsView.bandGainKeyboardAdjustment(
+            func adjusted() -> Double? {
+                EqualizerSettingsView.bandGainKeyboardAdjustment(
                     value: value,
                     key: press.key,
                     modifiers: press.modifiers
                 )
-            else { return .ignored }
-            value = adjusted
+            }
+            guard adjusted() != nil else { return .ignored }
+            // SwiftUI runs this inside its update, where the settings may not change (#1341): the
+            // band moves just after, still before the frame is drawn. From the value it has then,
+            // so of two presses in one go neither is lost.
+            DispatchQueue.main.async {
+                if let gain = adjusted() { value = gain }
+            }
             return .handled
         }
         .accessibilityElement()
