@@ -90,6 +90,7 @@ struct PlaylistBrowserSidebar: View {
                             SavedAlbumsSidebarSectionContent(albums: albums, viewModel: viewModel)
                         } header: {
                             Text(SpotiglassL10n.string("browser.albums"))
+                                .waxFontWhenPicked(.subheadline.weight(.semibold))
                         }
                     }
                 }

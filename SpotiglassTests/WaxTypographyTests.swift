@@ -368,16 +368,73 @@ final class WaxTypographyTests: XCTestCase {
         XCTAssertEqual(Self.titledSectionLines(picker.components(separatedBy: "\n")), [])
     }
 
-    /// "<line>: <code>" for each `Section("…")`/`Section(SpotiglassL10n…)` that isn't inside a Picker.
+    /// A header or footer written out as its own Text still has to take the pick: a bare
+    /// `Text(...)` there draws in the system's style.
+    func testAWrittenOutHeaderWithoutThePickIsCaught() {
+        let bare = """
+            Section {
+                rows
+            } header: {
+                Text(SpotiglassL10n.string("browser.albums"))
+            }
+            """
+        let picked = """
+            Section {
+                rows
+            } header: {
+                Text(SpotiglassL10n.string("browser.albums"))
+                    .waxFontWhenPicked(.subheadline.weight(.semibold))
+            } footer: {
+                Text(
+                    SpotiglassL10n.string("settings.eq.hint")
+                )
+                .waxFont(.caption)
+            }
+            """
+        let ownView = """
+            Section {
+                rows
+            } header: {
+                PlaylistsSidebarSectionHeader(playlistState: state)
+            }
+            """
+        XCTAssertEqual(Self.titledSectionLines(bare.components(separatedBy: "\n")), ["3: } header: {"])
+        XCTAssertEqual(Self.titledSectionLines(picked.components(separatedBy: "\n")), [])
+        XCTAssertEqual(Self.titledSectionLines(ownView.components(separatedBy: "\n")), [])
+    }
+
+    /// "<line>: <code>" for each `Section("…")`/`Section(SpotiglassL10n…)` that isn't inside a Picker,
+    /// and each `header:`/`footer:` block whose Text never takes the pick.
     private static func titledSectionLines(_ lines: [String]) -> [String] {
         var found: [String] = []
         for (index, line) in lines.enumerated() {
             let code = line.trimmingCharacters(in: .whitespaces)
+            if code == "} header: {" || code == "} footer: {" {
+                if headerBlockSkipsThePick(lines, from: index) { found.append("\(index + 1): \(code)") }
+                continue
+            }
             guard code.hasPrefix("Section(\"") || code.hasPrefix("Section(SpotiglassL10n") else { continue }
             if enclosingOpeners(lines, at: index).contains(where: { $0.contains("Picker(") }) { continue }
             found.append("\(index + 1): \(code)")
         }
         return found
+    }
+
+    /// Whether the header or footer block opened on line `index` shows a Text with no `.waxFont`.
+    private static func headerBlockSkipsThePick(_ lines: [String], from index: Int) -> Bool {
+        var depth = 1
+        var body: [String] = []
+        scan: for line in lines.dropFirst(index + 1) {
+            let code = line.trimmingCharacters(in: .whitespaces)
+            if code.hasPrefix("//") { continue }
+            // A `} footer: {` closes this block before it opens the next one.
+            for character in code where character == "{" || character == "}" {
+                depth += character == "{" ? 1 : -1
+                if depth == 0 { break scan }
+            }
+            body.append(code)
+        }
+        return body.contains { $0.hasPrefix("Text(") } && !body.contains { $0.contains(".waxFont") }
     }
 
     /// The lines that open the blocks `index` sits in, innermost first.
