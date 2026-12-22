@@ -125,10 +125,17 @@ private struct TrackStackKeyboard: ViewModifier {
     @Binding var selection: TrackStackSelection
     let play: (String) -> Void
     @FocusState private var isFocused: Bool
+    /// Whether focus effects are on where the stack sits, read outside its own
+    /// `focusEffectDisabled`.
+    @Environment(\.isFocusEffectEnabled) private var rowsShowFocusEffects
 
     func body(content: Content) -> some View {
         ScrollViewReader { proxy in
             content
+                // The rows show their ring as they would outside the stack: macOS's with the Wax
+                // look, the look's own otherwise (#1227). Only the stack's ring around all of them
+                // stays off; `focusEffectDisabled` below would turn the rows' off too.
+                .environment(\.isFocusEffectEnabled, rowsShowFocusEffects)
                 // Edit as well as activate, so Edit > Select All (⌘A) reaches the stack.
                 .focusable(interactions: [.activate, .edit])
                 .focusEffectDisabled()

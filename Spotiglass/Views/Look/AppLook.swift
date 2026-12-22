@@ -460,9 +460,9 @@ extension SpotiglassDesign {
 /// (#1220): the system's ring is switched off there and the same ring drawn in its place. With the
 /// Wax look the system's ring shows exactly as before. Use it in place of `.focusable()`.
 ///
-/// Where a container switched focus effects off for what it holds (the stack of search results,
-/// whose rows take the keyboard one by one), macOS draws no ring, and neither does the look
-/// (#1224).
+/// Where a container switched focus effects off for what it holds, macOS draws no ring, and
+/// neither does the look (#1224). Search results' stack switches off only its own ring, so its
+/// rows show theirs (#1227).
 struct LookFocusable<RingShape: InsettableShape>: ViewModifier {
     let shape: RingShape
     @Environment(\.waxCustomLook) private var look
@@ -475,8 +475,8 @@ struct LookFocusable<RingShape: InsettableShape>: ViewModifier {
             // `@FocusState` binding, which made every Tab between the bands a frame slower (#656).
             .overlay { LookFocusRing(shape: shape, isEffectEnabled: isFocusEffectEnabled) }
             .focusable()
-            // `false` adds nothing to a container that switched focus effects off: inside search
-            // results' stack the system's ring stays off with the Wax look too.
+            // `false` adds nothing to a container that switched focus effects off: inside such a
+            // container the system's ring stays off with the Wax look too.
             .focusEffectDisabled(look != nil)
     }
 }
@@ -509,6 +509,20 @@ extension View {
     /// See ``LookFocusable``.
     func focusable<RingShape: InsettableShape>(withLookRing shape: RingShape) -> some View {
         modifier(LookFocusable(shape: shape))
+    }
+}
+
+/// A vertical scroll view with room at its sides for the look's ring around what it holds, which
+/// stands ``LookFocusRing/outset`` out of its view: a scroll view cuts off what reaches past it, so
+/// a full-width row's ring lost its sides (#1227). The content stays where it was.
+struct LookRingRoomScrollView<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView {
+            content.padding(.horizontal, LookFocusRing<Rectangle>.outset)
+        }
+        .padding(.horizontal, -LookFocusRing<Rectangle>.outset)
     }
 }
 
