@@ -250,7 +250,7 @@ Mac gets it under 40.
 
 ## In CI
 
-CI runs `scripts/latency-test.sh --ci` on every push to `main` and right away on pull requests from forks (job "Interaction latency (Release)", see [ci-and-releases.md](ci-and-releases.md)). For a pull request from this repo it runs on my own Mac before merge, with the rest of the full tests.
+CI runs `scripts/latency-test.sh --ci` on every push to `main` and right away on pull requests from forks (job "Interaction latency (Release)", see [ci-and-releases.md](ci-and-releases.md)). For a pull request from this repo it runs on my own Mac before merge, with the rest of the full tests. The one push to `main` it skips is a release commit that changes only version numbers, release notes, the changelog and the appcast, and only when the run on the merge it ships passed this job (#1264).
 GitHub's macOS runners are 2-4 times slower than a Mac: play/pause takes about 80 ms there and ⌘K
 200-290 ms, so the 50 ms line can't be checked on them. Instead every interaction has its median
 on that runner under `ci` in the baseline file, and the job fails when its median gets more than
