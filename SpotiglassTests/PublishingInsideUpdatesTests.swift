@@ -74,17 +74,27 @@ final class PublishingInsideUpdatesTests: XCTestCase {
         XCTAssertFalse(seen.isEmpty)
     }
 
-    /// The window is key before SwiftUI puts the probe that follows it in there, inside its update.
-    func testLaunchingPublishesNothingInsideAnUpdate() async throws {
-        /// Observes the registry, as the app's scenes and menus do.
-        struct Observer<Content: View>: View {
-            @ObservedObject var registry: SpotiglassSceneRegistry
-            let content: Content
-            var body: some View { content }
+    /// Observes the registry, as the app's scenes and menus do, and makes the window key again
+    /// inside SwiftUI's update when `becomesKey` turns on.
+    private struct Launch<Content: View>: View {
+        final class Model: ObservableObject { @Published var becomesKey = false }
+        struct KeyInsideTheUpdate: NSViewRepresentable {
+            let becomesKey: Bool
+            func makeNSView(context: Context) -> NSView { NSView() }
+            func updateNSView(_ view: NSView, context: Context) {
+                guard becomesKey, let window = view.window else { return }
+                NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+            }
         }
+        @ObservedObject var registry: SpotiglassSceneRegistry
+        @ObservedObject var model: Model
+        let content: Content
+        var body: some View { content.background(KeyInsideTheUpdate(becomesKey: model.becomesKey)) }
+    }
+
+    private func mainWindow(_ registry: SpotiglassSceneRegistry) throws -> some View {
         let settings = try ViewTestHost.makeSettingsStore()
-        let registry = SpotiglassSceneRegistry()
-        let root = RootView(
+        return RootView(
             keymapStore: CommandPaletteKeymapStore(settingsStore: settings),
             sceneRegistry: registry,
             playbackHosts: .forTests(spotify: SpotiglassPlaybackHost.standIn()),
@@ -99,11 +109,36 @@ final class PublishingInsideUpdatesTests: XCTestCase {
                 refreshTokenStore: MemoryOnlyRefreshTokenStore(), initialState: .signedOut)
         )
         .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+    }
 
+    /// The window is key before SwiftUI puts the probe that follows it in there, inside its update.
+    func testLaunchingPublishesNothingInsideAnUpdate() async throws {
+        let registry = SpotiglassSceneRegistry()
+        let view = Launch(registry: registry, model: .init(), content: try mainWindow(registry))
         let seen = try await warnings {
-            _ = try show(Observer(registry: registry, content: root), size: CGSize(width: 720, height: 520))
+            _ = try show(view, size: CGSize(width: 720, height: 520))
             let isActive = await AppKitTestSupport.settle(until: { registry.activeScene != nil })
             XCTAssertTrue(isActive, "the window never became the active one")
+        }
+        XCTAssertEqual(seen, [])
+    }
+
+    /// What a launch from the Finder or the Dock does: the window becomes key inside the update,
+    /// after the probe is in it.
+    func testAWindowBecomingKeyInsideAnUpdatePublishesNothingThere() async throws {
+        let registry = SpotiglassSceneRegistry()
+        let model = Launch<AnyView>.Model()
+        let view = Launch(registry: registry, model: model, content: AnyView(try mainWindow(registry)))
+        _ = try show(view, size: CGSize(width: 720, height: 520))
+        // Another window's scene is the active one until this window becomes key.
+        let other = SpotiglassSceneHost(commandPaletteManager: CommandPaletteManager())
+        await AppKitTestSupport.settle()
+        registry.activate(other)
+
+        let seen = try await warnings {
+            model.becomesKey = true
+            let isActive = await AppKitTestSupport.settle(until: { registry.activeScene !== other })
+            XCTAssertTrue(isActive, "the window that became key never became the active one")
         }
         XCTAssertEqual(seen, [])
     }
