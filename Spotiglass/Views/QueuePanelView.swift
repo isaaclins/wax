@@ -12,21 +12,6 @@ struct QueuePanelView: View {
     /// Looks up what the menus of the rows on screen show, such as whether a song is in Liked
     /// Songs, before a right-click opens one (#728).
     let prepareMenus: (@MainActor ([TrackRowViewModel]) -> Void)?
-    @State private var rowsOnScreen = TrackListRealizedRows()
-
-    /// Drives the list's own selection, which is what makes the rows reachable
-    /// with the arrow keys and gives them a de-emphasized highlight when the
-    /// panel is not focused. Return plays the first selected row (#123); several rows can be
-    /// selected like in every other track list (click, shift-click, command-click, command-A),
-    /// and Delete takes them out of the queue (#628).
-    @State private var selectedItemIDs: Set<QueueItem.ID> = []
-    /// A click on a row could select it without focusing the list (a row's double-click gesture
-    /// took the mouse-down then), which left the selection grey and the keys unheard (#628).
-    @FocusState private var isListFocused: Bool
-    /// Watches the list's mouse-downs for a double-click on a selected row, as the playlist's list
-    /// does. A double-click gesture on each row held every single click back until macOS knew it
-    /// wasn't the first of two, so a click took about 380 ms to show its selection (#1215).
-    @State private var tableFocus = TrackListTableFocus()
     @Environment(\.undoManager) private var undoManager
 
     init(
@@ -41,13 +26,6 @@ struct QueuePanelView: View {
         self.openArtist = openArtist
         self.trackOpsMenuItems = trackOpsMenuItems
         self.prepareMenus = prepareMenus
-    }
-
-    /// Looks the row's song up for its menu once the row is on screen (#728).
-    private func preparesMenu(of item: QueueItem) -> PreparesTrackMenu {
-        PreparesTrackMenu(
-            uri: item.uri, track: { TrackRowViewModel(queueItem: item) }, rowsOnScreen: rowsOnScreen,
-            prepareMenus: prepareMenus)
     }
 
     var body: some View {
@@ -68,22 +46,27 @@ struct QueuePanelView: View {
                     )
             }
 
-            queueList
-                // Floats over the top of the list, right under Clear: at the panel's bottom the
-                // player bar floating over that edge covered it. Over the list, so nothing
-                // moves when it comes and goes.
-                .overlay(alignment: .top) {
-                    if let removal = queueViewModel.lastRemoval {
-                        QueueRemovalNotice(removal: removal) {
-                            undo(removal)
-                        } dismiss: {
-                            queueViewModel.dismissRemovalNotice()
-                        }
-                        .padding(.horizontal, SpotiglassDesign.Layout.panelMargin)
-                        .padding(.top, SpotiglassDesign.spacingXS)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+            // Its own view: a selection change runs neither this panel nor the list's rows again (#1328).
+            QueueList(
+                queueViewModel: queueViewModel, playbackViewModel: playbackViewModel, openArtist: openArtist,
+                trackOpsMenuItems: trackOpsMenuItems, prepareMenus: prepareMenus,
+                remove: { ids in remove { await queueViewModel.removeItems(withIDs: ids) } }, moveRows: moveRows
+            )
+            // Floats over the top of the list, right under Clear: at the panel's bottom the
+            // player bar floating over that edge covered it. Over the list, so nothing
+            // moves when it comes and goes.
+            .overlay(alignment: .top) {
+                if let removal = queueViewModel.lastRemoval {
+                    QueueRemovalNotice(removal: removal) {
+                        undo(removal)
+                    } dismiss: {
+                        queueViewModel.dismissRemovalNotice()
                     }
+                    .padding(.horizontal, SpotiglassDesign.Layout.panelMargin)
+                    .padding(.top, SpotiglassDesign.spacingXS)
+                    .transition(.move(edge: .top).combined(with: .opacity))
                 }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: queueViewModel.lastError?.id)
@@ -116,75 +99,6 @@ struct QueuePanelView: View {
         .padding(.horizontal, SpotiglassDesign.Layout.panelMargin)
     }
 
-    /// One list owns the whole queue, so it also owns the scrolling. The panel
-    /// used to be a `ScrollView` wrapping plain stacks, which meant the rows had
-    /// no selection, no keyboard traversal and no row semantics for VoiceOver
-    /// (#112, #123).
-    @ViewBuilder
-    private var queueList: some View {
-        let _ = tableFocus.setDoubleClick { playFirstSelected() }
-        List(selection: $selectedItemIDs) {
-            nowPlayingSection
-            upNextSection
-        }
-        .listStyle(.inset)
-        .scrollContentBackground(.hidden)
-        .background(QueueListHeaders())
-        .background(TrackListTableFocus.Probe(focus: tableFocus))
-        .focused($isListFocused)
-        .onChange(of: selectedItemIDs) {
-            if !selectedItemIDs.isEmpty { isListFocused = true }
-        }
-        .onKeyPress(.return) {
-            playFirstSelected() ? .handled : .ignored
-        }
-        .onDeleteCommand {
-            removeSelection(including: nil)
-        }
-        // Rows are known by their place in the queue, so once the queue changed (a song ended,
-        // a removal) a kept selection would point at other songs. Polls that find the same
-        // queue keep it.
-        .onChange(of: queueViewModel.upcomingItems.map(\.uri)) {
-            selectedItemIDs = []
-        }
-    }
-
-    /// Plays the first selected row: Return, and a double-click (whose first click selected the
-    /// row alone). `false` when there is nothing to play.
-    @discardableResult
-    private func playFirstSelected() -> Bool {
-        guard let item = selectedItemsInOrder.first, item.playableURI != nil else { return false }
-        Task { await queueViewModel.playItem(item) }
-        return true
-    }
-
-    /// The selected rows in list order, the playing row first.
-    private var selectedItemsInOrder: [QueueItem] {
-        ([queueViewModel.nowPlayingItem].compactMap { $0 } + queueViewModel.upcomingItems)
-            .filter { selectedItemIDs.contains($0.id) }
-    }
-
-    /// The rows a right-click on `item` acts on: the whole selection when the row is part of
-    /// it, else the row alone, like a Finder or Music list.
-    private func menuTargets(for item: QueueItem) -> [QueueItem] {
-        selectedItemIDs.contains(item.id) && selectedItemIDs.count > 1 ? selectedItemsInOrder : [item]
-    }
-
-    /// The upcoming rows Remove takes out for a right-click on `item` (or the selection for
-    /// the Delete key, `item` nil).
-    private func removalIDs(for item: QueueItem?) -> Set<QueueItem.ID> {
-        let targets = item.map(menuTargets(for:)) ?? selectedItemsInOrder
-        let upcoming = Set(queueViewModel.upcomingItems.map(\.id))
-        return Set(targets.map(\.id)).intersection(upcoming)
-    }
-
-    private func removeSelection(including item: QueueItem?) {
-        let ids = removalIDs(for: item)
-        guard queueViewModel.canEditQueue, !ids.isEmpty else { return }
-        selectedItemIDs.subtract(ids)
-        remove { await queueViewModel.removeItems(withIDs: ids) }
-    }
-
     /// Runs a removal and offers its Undo in the Edit menu (⌘Z) too.
     private func remove(_ removal: @escaping () async -> QueueRemovalReceipt?) {
         QueueRemovalUndo.run(on: windowUndoManager, queue: queueViewModel, removal)
@@ -205,20 +119,206 @@ struct QueuePanelView: View {
         guard let move = queueViewModel.startMove(fromOffsets: offsets, toOffset: destination) else { return }
         QueueMoveUndo.run(on: windowUndoManager, queue: queueViewModel, move)
     }
+}
+
+/// The queue's list. One list owns the whole queue, so it also owns the scrolling. The panel used to
+/// be a `ScrollView` wrapping plain stacks, which meant the rows had no selection, no keyboard
+/// traversal and no row semantics for VoiceOver (#112, #123).
+///
+/// It holds the selection, so a click or an arrow key runs this view and not the panel around it.
+/// The rows follow the selection through ``selectionFeed`` and aren't built again for it, and the
+/// menu is the list's, not each row's, as in ``TrackListView`` (#1328).
+private struct QueueList: View {
+    @ObservedObject var queueViewModel: QueueViewModel
+    /// Handed to the rows, not observed here.
+    let playbackViewModel: PlaybackSessionViewModel
+    let openArtist: (ArtistTapTarget) -> Void
+    let trackOpsMenuItems: (([QueueItem]) -> AnyView)?
+    let prepareMenus: (@MainActor ([TrackRowViewModel]) -> Void)?
+    /// Takes the songs with these ids out of the queue, with its ⌘Z.
+    let remove: (Set<QueueItem.ID>) -> Void
+    /// The rows a drag moved: the list hands over the dragged row, or the selection it is part of.
+    let moveRows: (IndexSet, Int) -> Void
+
+    /// Drives the list's own selection, which is what makes the rows reachable
+    /// with the arrow keys and gives them a de-emphasized highlight when the
+    /// panel is not focused. Return plays the first selected row (#123); several rows can be
+    /// selected like in every other track list (click, shift-click, command-click, command-A),
+    /// and Delete takes them out of the queue (#628).
+    @State private var selectedItemIDs: Set<QueueItem.ID> = []
+    /// The selection as the rows' backgrounds read it.
+    @State private var selectionFeed = TrackListSelectionFeed()
+    /// Gives the list the keyboard once a click selected a row (#628), and watches its mouse-downs
+    /// for a double-click on a selected row, as the playlist's list does. A double-click gesture on
+    /// each row held every single click back until macOS knew it wasn't the first of two, so a click
+    /// took about 380 ms to show its selection (#1215).
+    @State private var tableFocus = TrackListTableFocus()
+    @State private var rowsOnScreen = TrackListRealizedRows()
+
+    var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("QueueList")
+        #endif
+        let _ = selectionFeed.store(selectedItemIDs)
+        let _ = tableFocus.setDoubleClick { playFirstSelected() }
+        let _ = tableFocus.setRowOfTrack(rowOfItem)
+        List(selection: $selectedItemIDs) {
+            // Without `.equatable()`, which made the list take both sections for one row; SwiftUI
+            // compares an Equatable view by itself.
+            QueueListRows(
+                queueViewModel: queueViewModel, playbackViewModel: playbackViewModel, selectionFeed: selectionFeed,
+                rowsOnScreen: rowsOnScreen, openArtist: openArtist, prepareMenus: prepareMenus, moveRows: moveRows
+            )
+        }
+        .listStyle(.inset)
+        .scrollContentBackground(.hidden)
+        .background(QueueListHeaders())
+        .background(TrackListTableFocus.Probe(focus: tableFocus))
+        .environment(\.trackListTableMenus, tableFocus)
+        // The list's own menu: a row's was built on every mouse-down to find out whether the row
+        // wanted the click (#689).
+        .contextMenu(forSelectionType: QueueItem.ID.self) { ids in
+            menu(for: menuTargets(handed: ids))
+        }
+        .onChange(of: selectedItemIDs) {
+            if !selectedItemIDs.isEmpty { tableFocus.focusTable() }
+            selectionFeed.announce()
+        }
+        .onKeyPress(.return) {
+            playFirstSelected() ? .handled : .ignored
+        }
+        .onDeleteCommand {
+            removeRows(selectedItemsInOrder)
+        }
+        // Rows are known by their place in the queue, so once the queue changed (a song ended,
+        // a removal) a kept selection would point at other songs. Polls that find the same
+        // queue keep it.
+        .onChange(of: queueViewModel.upcomingItems.map(\.uri)) {
+            selectedItemIDs = []
+        }
+    }
+
+    /// The table's row of the song with an id: "Now playing", the playing song (or the line saying
+    /// nothing plays), "Up next", then its songs.
+    private func rowOfItem(_ id: QueueItem.ID) -> Int? {
+        if queueViewModel.nowPlayingItem?.id == id { return 1 }
+        return queueViewModel.upcomingItems.firstIndex { $0.id == id }.map { $0 + 3 }
+    }
+
+    /// Plays the first selected row: Return, and a double-click (whose first click selected the
+    /// row alone). `false` when there is nothing to play.
+    @discardableResult
+    private func playFirstSelected() -> Bool {
+        guard let item = selectedItemsInOrder.first, item.playableURI != nil else { return false }
+        Task { await queueViewModel.playItem(item) }
+        return true
+    }
+
+    /// The selected rows in list order, the playing row first.
+    private var selectedItemsInOrder: [QueueItem] {
+        items(withIDs: selectedItemIDs)
+    }
+
+    private func items(withIDs ids: Set<QueueItem.ID>) -> [QueueItem] {
+        ([queueViewModel.nowPlayingItem].compactMap { $0 } + queueViewModel.upcomingItems)
+            .filter { ids.contains($0.id) }
+    }
+
+    /// The rows a right-click acts on: the whole selection when the clicked row is part of it, else
+    /// that row alone, like a Finder or Music list. The list hands over only the selected rows it
+    /// has on screen (#902).
+    private func menuTargets(handed ids: Set<QueueItem.ID>) -> [QueueItem] {
+        items(withIDs: !ids.isEmpty && ids.isSubset(of: selectedItemIDs) ? selectedItemIDs : ids)
+    }
+
+    /// Play Now, Remove and the shared track actions for the rows a right-click acts on.
+    @ViewBuilder
+    private func menu(for targets: [QueueItem]) -> some View {
+        if let first = targets.first {
+            if first.playableURI != nil {
+                Button(SpotiglassL10n.string("queue.playNow")) {
+                    Task { await queueViewModel.playItem(first) }
+                }
+            }
+            if !upcomingIDs(of: targets).isEmpty {
+                Divider()
+                removeMenuItem(for: targets)
+            }
+            if let trackOpsMenuItems {
+                Divider()
+                trackOpsMenuItems(targets)
+            }
+        }
+    }
 
     /// Remove for the queue's own rows: the item when the service can, else a line saying it
     /// can't, so there's no Remove that does nothing (Spotify, #628).
     @ViewBuilder
-    private func removeMenuItem(for item: QueueItem) -> some View {
+    private func removeMenuItem(for targets: [QueueItem]) -> some View {
         if queueViewModel.canEditQueue {
-            let count = removalIDs(for: item).count
-            Button(SpotiglassL10n.format("queue.remove.selection", Int64(count))) {
-                removeSelection(including: item)
+            Button(SpotiglassL10n.format("queue.remove.selection", Int64(upcomingIDs(of: targets).count))) {
+                removeRows(targets)
             }
             .keyboardShortcut(.delete, modifiers: [])
         } else {
             Text(SpotiglassL10n.format("queue.remove.unavailable", queueViewModel.provider.service.displayName))
         }
+    }
+
+    /// The rows Remove takes out: the upcoming ones, never the playing one.
+    private func upcomingIDs(of items: [QueueItem]) -> Set<QueueItem.ID> {
+        Set(items.map(\.id)).intersection(queueViewModel.upcomingItems.map(\.id))
+    }
+
+    private func removeRows(_ items: [QueueItem]) {
+        let ids = upcomingIDs(of: items)
+        guard queueViewModel.canEditQueue, !ids.isEmpty else { return }
+        selectedItemIDs.subtract(ids)
+        remove(ids)
+    }
+}
+
+/// The two sections of ``QueueList``. Equal while it shows the same models, so a selection change
+/// doesn't run it again; the models it observes still do (#1328).
+private struct QueueListRows: View, Equatable {
+    @ObservedObject var queueViewModel: QueueViewModel
+    @ObservedObject var playbackViewModel: PlaybackSessionViewModel
+    let selectionFeed: TrackListSelectionFeed
+    let rowsOnScreen: TrackListRealizedRows
+    let openArtist: (ArtistTapTarget) -> Void
+    let prepareMenus: (@MainActor ([TrackRowViewModel]) -> Void)?
+    let moveRows: (IndexSet, Int) -> Void
+    /// The app's language: a switch runs it again, so its titles follow it (#548).
+    @Environment(\.spotiglassLocale) private var locale
+
+    var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("QueueListRows")
+        #endif
+        let _ = locale
+        nowPlayingSection
+        upNextSection
+    }
+
+    /// Looks the row's song up for its menu once the row is on screen (#728).
+    private func preparesMenu(of item: QueueItem) -> PreparesTrackMenu {
+        PreparesTrackMenu(
+            uri: item.uri, track: { TrackRowViewModel(queueItem: item) }, rowsOnScreen: rowsOnScreen,
+            prepareMenus: prepareMenus)
+    }
+
+    private func row(_ item: QueueItem, isCurrent: Bool) -> some View {
+        QueueRowView(
+            item: item,
+            isCurrent: isCurrent,
+            isPlaying: isCurrent && queueViewModel.isPlaybackPlaying,
+            listSelection: TrackListRowSelection(feed: selectionFeed, trackID: item.id),
+            onSelect: {
+                Task { await queueViewModel.playItem(item) }
+            },
+            openArtist: openArtist
+        )
+        .modifier(preparesMenu(of: item))
     }
 
     /// The playing row sits right in the section, tagged as the list's row itself: tagged inside
@@ -228,36 +328,12 @@ struct QueuePanelView: View {
     private var nowPlayingSection: some View {
         Section(SpotiglassL10n.string("queue.nowPlaying")) {
             if let item = queueViewModel.nowPlayingItem {
-                QueueRowView(
-                    item: item,
-                    isCurrent: true,
-                    isPlaying: queueViewModel.isPlaybackPlaying,
-                    isSelected: selectedItemIDs.contains(item.id),
-                    onSelect: {
-                        Task { await queueViewModel.playItem(item) }
-                    },
-                    openArtist: openArtist,
-                    trackOpsMenuItems: trackOpsMenuItems.map { builder in
-                        { builder(menuTargets(for: item)) }
-                    },
-                    menuTargetIDs: menuTargets(for: item).map(\.id),
-                    canEditQueue: queueViewModel.canEditQueue
-                )
-                .modifier(preparesMenu(of: item))
-                .id("now-playing-row:\(item.id)")
-                .tag(item.id)
-                .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                row(item, isCurrent: true)
+                    .id("now-playing-row:\(item.id)")
+                    .tag(item.id)
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
             } else {
-                Text(SpotiglassL10n.string("queue.nothingPlaying"))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(SpotiglassDesign.spacingM)
-                    .background(
-                        .secondary.opacity(0.08),
-                        in: RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
-                    )
-                    .transition(.opacity)
+                emptyLine(SpotiglassL10n.string("queue.nothingPlaying"))
             }
         }
         .animation(.smooth(duration: 0.3), value: queueViewModel.nowPlayingItem?.id)
@@ -267,51 +343,26 @@ struct QueuePanelView: View {
     private var upNextSection: some View {
         Section(SpotiglassL10n.string("queue.upNext")) {
             if queueViewModel.upcomingItems.isEmpty {
-                Text(upNextEmptyMessage)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(SpotiglassDesign.spacingM)
-                    .background(
-                        .secondary.opacity(0.08),
-                        in: RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
-                    )
-                    .transition(.opacity)
+                emptyLine(upNextEmptyMessage)
             } else {
                 ForEach(queueViewModel.upcomingItems) { item in
-                    QueueRowView(
-                        item: item,
-                        isCurrent: false,
-                        isPlaying: false,
-                        isSelected: selectedItemIDs.contains(item.id),
-                        onSelect: {
-                            Task { await queueViewModel.playItem(item) }
-                        },
-                        openArtist: openArtist,
-                        removeMenuItem: { AnyView(removeMenuItem(for: item)) },
-                        trackOpsMenuItems: trackOpsMenuItems.map { builder in
-                            { builder(menuTargets(for: item)) }
-                        },
-                        menuTargetIDs: menuTargets(for: item).map(\.id),
-                        canEditQueue: queueViewModel.canEditQueue
-                    )
-                    .modifier(preparesMenu(of: item))
-                    .tag(item.id)
-                    // Called when a drag picks the row up: the drop finds the grabbed songs again
-                    // even when one ends meanwhile (#1104).
-                    .itemProvider(
-                        queueViewModel.canEditQueue
-                            ? {
-                                queueViewModel.noteDragStarted()
-                                return NSItemProvider()
-                            } : nil
-                    )
-                    .transition(
-                        .asymmetric(
-                            insertion: .opacity.combined(with: .move(edge: .top)),
-                            removal: .opacity.combined(with: .scale(scale: 0.96))
+                    row(item, isCurrent: false)
+                        .tag(item.id)
+                        // Called when a drag picks the row up: the drop finds the grabbed songs again
+                        // even when one ends meanwhile (#1104).
+                        .itemProvider(
+                            queueViewModel.canEditQueue
+                                ? {
+                                    queueViewModel.noteDragStarted()
+                                    return NSItemProvider()
+                                } : nil
                         )
-                    )
+                        .transition(
+                            .asymmetric(
+                                insertion: .opacity.combined(with: .move(edge: .top)),
+                                removal: .opacity.combined(with: .scale(scale: 0.96))
+                            )
+                        )
                 }
                 // Drag one row, or the selection, to another place, with the list's insertion
                 // line (#1059). Spotify's Web API can't reorder its queue: no drag there.
@@ -321,11 +372,29 @@ struct QueuePanelView: View {
         .animation(.spring(response: 0.36, dampingFraction: 0.86), value: queueViewModel.upcomingItems.map(\.id))
     }
 
+    private func emptyLine(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(SpotiglassDesign.spacingM)
+            .background(
+                .secondary.opacity(0.08),
+                in: RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
+            )
+            .transition(.opacity)
+    }
+
     private var upNextEmptyMessage: String {
         if playbackViewModel.repeatMode == .track {
             return SpotiglassL10n.string("queue.upNext.empty.repeat")
         }
         return SpotiglassL10n.string("queue.upNext.empty.default")
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.queueViewModel === rhs.queueViewModel && lhs.playbackViewModel === rhs.playbackViewModel
+            && lhs.selectionFeed === rhs.selectionFeed && lhs.rowsOnScreen === rhs.rowsOnScreen
     }
 }
 
@@ -336,11 +405,14 @@ private struct QueuePanelHeader: View, Equatable {
     @ObservedObject var playbackViewModel: PlaybackSessionViewModel
     /// Clear: takes the upcoming songs out, with its ⌘Z.
     let clear: () -> Void
+    /// The app's language: a switch runs it again, so its title and count follow it (#548).
+    @Environment(\.spotiglassLocale) private var locale
 
     var body: some View {
         #if DEBUG
             let _ = ViewBodyTally.record("QueuePanelHeader")
         #endif
+        let _ = locale
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
             headerRow
             // The panel's whole width, on one line, so its height stays the same while the
@@ -487,31 +559,28 @@ struct QueueRowView: View {
     /// Whether the list has the row selected: the list paints that, and the row adds a tint only once
     /// the list paints it grey (#1214).
     var isSelected = false
+    /// Where a row of the queue reads whether it is selected, instead of `isSelected`: a click or an
+    /// arrow key then runs only the backgrounds of the rows it moves between (#1328).
+    var listSelection: TrackListRowSelection? = nil
     let onSelect: () -> Void
     let openArtist: (ArtistTapTarget) -> Void
-    /// Remove from Queue for an upcoming row; `nil` for the playing one.
-    var removeMenuItem: (() -> AnyView)? = nil
-    let trackOpsMenuItems: (() -> AnyView)?
-    /// The songs its menu acts on (the selection when the row is part of it) and whether Remove
-    /// can take them out: what the menu shows besides the row's own song (#1261).
-    var menuTargetIDs: [QueueItem.ID] = []
-    var canEditQueue = false
 
     @State private var isHovering = false
     @Environment(\.spotiglassLocale) private var locale
 
     var body: some View {
-        // Everything but the background, apart: a click or an arrow key in the list changes only
-        // the background of the rows it moves between, and no row builds its song and menu again
-        // for it (#1261). The background stays out here: set inside a view compared on its own,
-        // the list never saw it.
+        // Everything but the background, apart: the pointer coming onto the row changes only its
+        // background. The background stays out here: set inside a view compared on its own, the
+        // list never saw it change (#1261).
         QueueRowContent(
             item: item, isCurrent: isCurrent, isPlaying: isPlaying, onSelect: onSelect, openArtist: openArtist,
-            removeMenuItem: removeMenuItem, trackOpsMenuItems: trackOpsMenuItems, menuTargetIDs: menuTargetIDs,
-            canEditQueue: canEditQueue, locale: locale
+            locale: locale
         )
         .equatable()
-        .listRowBackground(Self.highlight(isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering))
+        .listRowBackground(
+            QueueRowBackground(
+                isSelected: isSelected, listSelection: listSelection, isCurrent: isCurrent, isHovering: isHovering)
+        )
         .onHover { isHovering = $0 }
     }
 
@@ -524,22 +593,43 @@ struct QueueRowView: View {
     }
 }
 
+/// A queue row's background, following the list's selection by itself: a selection change runs this
+/// for the rows it selects or leaves and nothing else of the queue (#1328).
+private struct QueueRowBackground: View {
+    let isSelected: Bool
+    let listSelection: TrackListRowSelection?
+    let isCurrent: Bool
+    let isHovering: Bool
+
+    var body: some View {
+        if let listSelection {
+            PlaybackValueReader(
+                value: { listSelection.isSelected }, changes: listSelection.changes,
+                content: { highlight(isSelected: $0, rowID: listSelection.trackID) })
+        } else {
+            QueueRowView.highlight(isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering)
+        }
+    }
+
+    private func highlight(isSelected: Bool, rowID: String) -> TableRowHighlight {
+        #if DEBUG
+            ViewBodyTally.record("QueueRowBackground:\(rowID):\(isSelected ? "selected" : "not selected")")
+        #endif
+        return QueueRowView.highlight(isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering)
+    }
+}
+
 /// A queue row apart from its background: its song (artwork marked while it plays, title, artists,
-/// length), its menu and what VoiceOver reads. Equal while those stay the same. Every queue row ran
-/// all of this again for each click or arrow key in the list, because its closures are new each
-/// time the list runs: selecting the playing song took over 50 ms (#1261). The closures read the
-/// queue and the selection as they run, so a kept row still acts on the queue of the moment; what
-/// its menu lists is in ``menuTargetIDs``, which is compared.
+/// length) and what VoiceOver reads. Equal while those stay the same: its closures are new each time
+/// the list's rows run, and they read the queue as they run (#1261). Its menu is the list's.
 struct QueueRowContent: View, Equatable {
     let item: QueueItem
     let isCurrent: Bool
     let isPlaying: Bool
     let onSelect: () -> Void
     let openArtist: (ArtistTapTarget) -> Void
-    let removeMenuItem: (() -> AnyView)?
-    let trackOpsMenuItems: (() -> AnyView)?
-    let menuTargetIDs: [QueueItem.ID]
-    let canEditQueue: Bool
+    /// The list that opens the row's menu for VoiceOver's show-menu (#729).
+    @Environment(\.trackListTableMenus) private var tableMenus
     /// The app's language: a switch runs it again, so a nameless artist follows it (#548).
     let locale: Locale
 
@@ -584,20 +674,9 @@ struct QueueRowContent: View, Equatable {
                 accessibilityLabel: SpotiglassL10n.string("queue.playNow")
             )
         )
-        .contextMenu {
-            if item.playableURI != nil {
-                Button(SpotiglassL10n.string("queue.playNow"), action: onSelect)
-            }
-            if let removeMenuItem {
-                Divider()
-                removeMenuItem()
-            }
-            if let trackOpsMenuItems {
-                Divider()
-                trackOpsMenuItems()
-            }
-        }
         .accessibilityElement(children: .combine)
+        // VoiceOver's show-menu on a row whose menu is the list's.
+        .modifier(TrackListRowShowMenuAccessibility(tableMenus: tableMenus, trackID: item.id))
         .accessibilityLabel(
             String(format: SpotiglassL10n.string("queue.item.accessibility"), item.name, item.subtitleInAppLanguage)
         )
@@ -640,9 +719,7 @@ struct QueueRowContent: View, Equatable {
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.item == rhs.item && lhs.isCurrent == rhs.isCurrent && lhs.isPlaying == rhs.isPlaying
-            && lhs.menuTargetIDs == rhs.menuTargetIDs && lhs.canEditQueue == rhs.canEditQueue
-            && (lhs.removeMenuItem == nil) == (rhs.removeMenuItem == nil)
-            && (lhs.trackOpsMenuItems == nil) == (rhs.trackOpsMenuItems == nil) && lhs.locale == rhs.locale
+            && lhs.locale == rhs.locale
     }
 }
 

@@ -671,15 +671,13 @@ final class MainWindowLanguageSwitchTests: XCTestCase {
 
         for item in [linked, plain] {
             let row = QueueRowView(
-                item: item, isCurrent: false, isPlaying: false, onSelect: {}, openArtist: { _ in },
-                trackOpsMenuItems: nil)
+                item: item, isCurrent: false, isPlaying: false, onSelect: {}, openArtist: { _ in })
             XCTAssertTrue(try texts(in: row).contains(german), "The queue row kept the old language: \(item.id)")
             let label = try row.inspect().find(ViewType.HStack.self).accessibilityLabel().string()
             XCTAssertTrue(label.hasSuffix(german), "VoiceOver read the old language: \(label)")
         }
         let link = try QueueRowView(
-            item: linked, isCurrent: false, isPlaying: false, onSelect: {}, openArtist: { _ in },
-            trackOpsMenuItems: nil
+            item: linked, isCurrent: false, isPlaying: false, onSelect: {}, openArtist: { _ in }
         ).inspect().find(ViewType.Button.self) { button in
             (try? button.accessibilityLabel().string()) == SpotiglassL10n.format("queue.openArtist", german)
         }

@@ -220,7 +220,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                     // Right in the section, as the queue has it: the row is the list's own (#1215).
                     QueueRowView(
                         item: items[0], isCurrent: true, isPlaying: true, isSelected: selection.contains("q1"),
-                        onSelect: {}, openArtist: { _ in }, trackOpsMenuItems: nil
+                        onSelect: {}, openArtist: { _ in }
                     )
                     .tag(items[0].id)
                 }
@@ -228,7 +228,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                     ForEach(items.dropFirst()) { item in
                         QueueRowView(
                             item: item, isCurrent: false, isPlaying: false, isSelected: selection.contains(item.id),
-                            onSelect: {}, openArtist: { _ in }, trackOpsMenuItems: nil
+                            onSelect: {}, openArtist: { _ in }
                         )
                         .tag(item.id)
                     }
@@ -387,7 +387,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
             Section("Now playing") {
                 QueueRowView(
                     item: items[0], isCurrent: true, isPlaying: true, isSelected: selected == "q1",
-                    onSelect: {}, openArtist: { _ in }, trackOpsMenuItems: nil
+                    onSelect: {}, openArtist: { _ in }
                 )
                 .tag(items[0].id)
             }
@@ -395,7 +395,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                 ForEach(items.dropFirst()) { item in
                     QueueRowView(
                         item: item, isCurrent: false, isPlaying: false, isSelected: selected == item.id,
-                        onSelect: {}, openArtist: { _ in }, trackOpsMenuItems: nil
+                        onSelect: {}, openArtist: { _ in }
                     )
                     .tag(item.id)
                 }
