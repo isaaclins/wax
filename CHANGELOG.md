@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.280] - 2026-12-22
+
+### New
+
+- Wax always drew its text in the same system font, and there was no way to change it. Settings had no font choice at all. You can pick the font Wax uses across the whole app, from System, Rounded, Serif or Mono, or any font installed on your Mac. System stays the default. ([#1206](https://github.com/isaaclins/wax/issues/1206), [#1211](https://github.com/isaaclins/wax/pull/1211))
+
 ## [0.8.279] - 2026-12-22
 
 ### Fixed
