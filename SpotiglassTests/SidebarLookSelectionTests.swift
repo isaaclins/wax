@@ -297,6 +297,9 @@ final class SidebarLookSelectionTests: XCTestCase {
         waitUntil("the rows' highlight is cleared") { model.highlight.row == nil }
         runWhatIsQueued()
         XCTAssertEqual(published, 1, "the highlight is cleared once")
+        // A list told to change its highlight publishes, inside the update or after it: the one
+        // going away keeps the style the look gave it.
+        XCTAssertEqual(table.selectionHighlightStyle, .none, "the list going away isn't told to change its highlight")
     }
 
     /// A sidebar shown in the place of one going away, sharing its rows' highlight, says which row

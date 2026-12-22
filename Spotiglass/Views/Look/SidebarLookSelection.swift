@@ -356,6 +356,9 @@ final class SidebarLookSelectionAnchor: NSView {
     func dismantle() {
         let rows = rowHighlight
         rowHighlight = nil
+        // Nor is the table's own highlight put back: the list goes away with the anchor behind
+        // it, and a list told to change its highlight publishes, even after the update.
+        tableHighlight = nil
         detach()
         guard let rows, rows.row != nil else { return }
         DispatchQueue.main.async { [weak self] in
