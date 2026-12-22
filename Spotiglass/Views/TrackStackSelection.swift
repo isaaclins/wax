@@ -168,6 +168,9 @@ struct TrackStackRow<Row: View>: View {
         // is the global play/pause binding, and swallowing it here would change
         // what that key does depending on which row happens to hold focus.
         .onKeyPress(.return) { activate() ? .handled : .ignored }
+        // The place with the keyboard and the row in it are one element for VoiceOver.
+        .accessibilityElement(children: .combine)
+        .accessibilityHidden(!isNearView)
     }
 }
 
@@ -222,6 +225,9 @@ private struct TrackStackKeyboard: ViewModifier {
                 // stays off; `focusEffectDisabled` below would turn the rows' off too.
                 .environment(\.isFocusEffectEnabled, rowsShowFocusEffects)
                 .environment(\.trackStackScrollProxy, proxy)
+                // Without an element of its own for the stack, VoiceOver isn't told which row in it has
+                // the keyboard, only that the window has it.
+                .accessibilityElement(children: .contain)
                 // Edit as well as activate, so Edit > Select All (⌘A) reaches the stack.
                 .focusable(interactions: [.activate, .edit])
                 .focusEffectDisabled()
