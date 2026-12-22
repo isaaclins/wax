@@ -303,18 +303,19 @@ struct AppleMusicLibraryEditor: Sendable {
         var seen = ids.dropFirst().reduce(ids[0]) { $0.intersection($1) }
         let apart = lists.flatMap(\.songs).filter { seen.insert($0.id.rawValue).inserted }
         let head = first.songs.prefix(Self.favouritesSample)
-        let unloved = try await unlovedIDs(head).union(unlovedIDs(Self.spread(apart[...])))
+        var unloved = try await unlovedIDs(head).union(unlovedIDs(Self.spread(apart[...])))
+        var holdsLovedSongs = head.contains { !unloved.contains($0.id.rawValue) }
+        if !holdsLovedSongs {
+            // Many unliked at once, or it isn't Favourite Songs: the songs after them tell.
+            let rest = Self.restSample(first.songs)
+            let unlovedRest = try await unlovedIDs(rest)
+            holdsLovedSongs = unlovedRest.count < rest.count
+            unloved.formUnion(unlovedRest)
+        }
         // Unliked on another device, a song stays listed for a while after its love is gone. That
         // is no other playlist: a search now would settle on a shorter one of loved songs (#1293).
         let isCatchingUp = pending.favouritesAreCatchingUp(unloved: unloved)
-        if !unloved.isEmpty {
-            guard isCatchingUp else { return nil }
-            if head.contains(where: { !unloved.contains($0.id.rawValue) }) { return lists }
-            // None of its first songs is loved: many unliked at once, or it isn't Favourite Songs.
-            // The songs after them tell.
-            let rest = Self.restSample(first.songs)
-            return try await unlovedIDs(rest).count < rest.count ? lists : nil
-        }
+        if !unloved.isEmpty { return holdsLovedSongs && isCatchingUp ? lists : nil }
         // One lists a loved song another doesn't: a search tells them apart now.
         guard apart.isEmpty else { return nil }
         return lists.count > 1 ? pending.recordTiedFavourites(lists) : lists

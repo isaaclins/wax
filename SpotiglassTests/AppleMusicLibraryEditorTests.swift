@@ -601,6 +601,29 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
     }
 
+    /// The 21st unloved song, seen below the first 20, moves up when they are dropped. Its hour
+    /// started when it was first seen, not when it moved up.
+    func testAnUnlovedSongBelowTheFirstOnesKeepsItsHourWhenItMovesUp() async throws {
+        let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_800_000_000))
+        makeEditor(now: { clock.withLock { $0 } })
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.smart"] = try favourites(0..<40)
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(21..<40)
+        cloud.lovedIDs = Set((0..<40).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+
+        cloud.lovedIDs = Set((21..<40).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+        clock.withLock { $0 += AppleMusicPendingLibraryEdits.favouritesCatchUp / 2 }
+        cloud.songsByPlaylist["p.smart"] = try favourites(20..<40)
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.smart"], "may be catching up")
+
+        clock.withLock { $0 += AppleMusicPendingLibraryEdits.favouritesCatchUp / 2 }
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+    }
+
     /// The hourly comparison a missing like causes keeps the playlist, but not a fresh hour for
     /// the unloved song it lists.
     func testAComparisonDoesntRestartAnUnlovedSongsHour() async throws {
