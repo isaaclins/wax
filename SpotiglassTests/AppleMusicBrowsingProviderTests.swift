@@ -2745,6 +2745,44 @@ final class AppleMusicSelectionAndSessionTests: XCTestCase {
         XCTAssertEqual(session.state, .authorized)
     }
 
+    /// Allow Access reads the permission too: its old answer doesn't overturn a newer refresh (#1349).
+    @MainActor
+    func testAnOldAllowAccessReadDoesNotOverturnANewerRefresh() async {
+        let authorization = MockAppleMusicAuthorization(status: .denied, canPlay: true)
+        authorization.holdsNextStatusRead = true
+        let session = AppleMusicSession(authorization: authorization, clock: ManualPlaybackClock())
+        let asking = Task { await session.requestAccess() }
+        var held = authorization.heldStatusReads.stream.makeAsyncIterator()
+        await held.next()
+
+        authorization.status = .authorized
+        await session.refresh()
+        authorization.answerStatusRead()
+        await asking.value
+        XCTAssertEqual(session.state, .authorized)
+        XCTAssertEqual(authorization.requestCount, 0)
+    }
+
+    /// Wax coming to the front while Allow Access still reads the permission doesn't swallow the
+    /// system prompt (#1349).
+    @MainActor
+    func testARefreshDuringAllowAccessDoesNotSwallowThePrompt() async {
+        let authorization = MockAppleMusicAuthorization(
+            status: .notDetermined, afterRequest: .authorized, canPlay: true)
+        authorization.holdsNextStatusRead = true
+        let session = AppleMusicSession(authorization: authorization, clock: ManualPlaybackClock())
+        let asking = Task { await session.requestAccess() }
+        var held = authorization.heldStatusReads.stream.makeAsyncIterator()
+        await held.next()
+
+        await session.refreshOnReturn()
+        XCTAssertEqual(session.state, .needsPermission)
+        authorization.answerStatusRead()
+        await asking.value
+        XCTAssertEqual(authorization.requestCount, 1)
+        XCTAssertEqual(session.state, .authorized)
+    }
+
     /// The fixture guard that keeps tests from asking the privacy service (#1349).
     func testAFixtureWithADatabaseIDInItsPlayParametersIsRefused() {
         let json = """

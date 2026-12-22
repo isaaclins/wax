@@ -298,10 +298,7 @@ private struct AppleMusicAccountSection: View {
     /// whole sign-in, so it is asked right away and, once allowed, Apple Music joins the service
     /// menu without moving any window. This also works with every main window closed.
     private func addAppleMusic() async {
-        await session.refresh()
-        if session.state == .needsPermission {
-            await session.requestAccess()
-        }
+        await session.requestAccess()
         // Signed out of Music still counts: access is allowed, and the window says to sign in.
         guard session.state == .authorized || session.state == .signedOut else { return }
         store.completeAddition(of: .appleMusic)

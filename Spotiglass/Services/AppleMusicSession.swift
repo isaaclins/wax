@@ -103,13 +103,16 @@ final class AppleMusicSession: ObservableObject {
         await readAndApply(reusingRecentSignIn: true)
     }
 
-    private func readAndApply(reusingRecentSignIn: Bool = false) async {
+    /// Returns the permission it read, also when a newer refresh's answer counts instead.
+    @discardableResult
+    private func readAndApply(reusingRecentSignIn: Bool = false) async -> MusicAuthorization.Status {
         applyGeneration += 1
         let generation = applyGeneration
         let status = await authorization.currentStatus()
         // A newer refresh started during the read, and its answer counts.
-        guard generation == applyGeneration else { return }
+        guard generation == applyGeneration else { return status }
         await apply(status, reusingRecentSignIn: reusingRecentSignIn)
+        return status
     }
 
     /// How long a confirmed sign-in is trusted when Wax comes back to the front.
@@ -130,13 +133,11 @@ final class AppleMusicSession: ObservableObject {
         musicAppBundleID, "com.apple.systempreferences", "com.apple.AppStore", "com.apple.TV",
     ]
 
-    /// Shows the system prompt when the user has not answered it yet.
+    /// Like ``refresh()``, and shows the system prompt when the user has not answered it yet.
+    /// It goes by the permission it read itself, not by ``state``: another refresh can overtake
+    /// the read, and the prompt the user asked for must still come (#1349).
     func requestAccess() async {
-        let current = await authorization.currentStatus()
-        guard current == .notDetermined else {
-            await apply(current)
-            return
-        }
+        guard await readAndApply() == .notDetermined else { return }
         await apply(await authorization.requestAuthorization())
     }
 
