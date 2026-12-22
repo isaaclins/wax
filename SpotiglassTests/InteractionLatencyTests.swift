@@ -238,6 +238,20 @@ final class InteractionLatencyTests: XCTestCase {
         XCTAssertTrue(clock.ranOut(launch(window: true, library: nil, player: "idle"), now: 90))
     }
 
+    /// A stage ready for the first time starts the limit over even while another one went again:
+    /// the window shows at 80 s and closes at 100 s, the library loads at 160 s. Counting what is
+    /// still missing saw two then as before and ended at 170 s.
+    func testAStageReadyForTheFirstTimeCountsWhileAnotherWentAgain() {
+        var clock = InteractionLatency.LaunchClock(limit: 90, now: 0)
+        XCTAssertFalse(clock.ranOut(launch(window: false, library: "loading", player: "idle"), now: 0))
+        XCTAssertFalse(clock.ranOut(launch(window: true, library: "loading", player: "idle"), now: 80))
+        XCTAssertFalse(clock.ranOut(launch(window: false, library: "loading", player: "idle"), now: 100))
+        XCTAssertFalse(clock.ranOut(launch(window: false, library: nil, player: "idle"), now: 160))
+        XCTAssertFalse(clock.ranOut(launch(window: true, library: nil, player: "idle"), now: 200))
+        XCTAssertFalse(clock.ranOut(launch(window: true, library: nil, player: "idle"), now: 249))
+        XCTAssertTrue(clock.ranOut(launch(window: true, library: nil, player: "idle"), now: 250))
+    }
+
     /// `scripts/latency-wait.sh` reads the step from the first line, the tries through from
     /// "tries through: ", and the last problem from one line (#1305).
     func testTheProgressFileGivesTheWaitTheStepTheTriesThroughAndTheLastProblemOnItsOwnLines() {

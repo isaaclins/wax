@@ -128,26 +128,29 @@ enum InteractionLatency {
 
     /// The probe's limit for the launch (#1229). On a busy Mac the window, the library and the
     /// player can each take a while, and one limit for all three stopped launches that kept
-    /// moving. Each time one more of them is ready the limit starts over; a launch that sits on
-    /// the same thing for `limit` seconds ends. Something that was ready and went again (the
-    /// window closed) starts nothing over, so a launch going back and forth still ends.
+    /// moving. Each time one of them is ready for the first time the limit starts over; a launch
+    /// that sits on the same thing for `limit` seconds ends. Something that was ready and went
+    /// again (the window closed) starts nothing over when it comes back, so a launch going back
+    /// and forth still ends.
     struct LaunchClock {
+        static let stages = ["window", "library", "player"]
         let limit: Double
         private(set) var deadline: Double
-        private var fewestWaitedFor: Int
+        private var everReady: Set<String>?
 
         init(limit: Double, now: Double) {
             self.limit = limit
             deadline = now + limit
-            fewestWaitedFor = .max
         }
 
-        /// True once the launch has sat on the same stage for the whole limit.
+        /// True once the launch has gone `limit` seconds without a stage ready for the first time.
         mutating func ranOut(_ state: LaunchState, now: Double) -> Bool {
-            let waiting = state.waitingFor.count
-            if waiting < fewestWaitedFor {
-                if fewestWaitedFor != .max { deadline = now + limit }
-                fewestWaitedFor = waiting
+            let ready = Set(Self.stages).subtracting(state.waitingFor)
+            if let everReady {
+                if !ready.isSubset(of: everReady) { deadline = now + limit }
+                self.everReady = everReady.union(ready)
+            } else {
+                everReady = ready
             }
             return now >= deadline
         }
