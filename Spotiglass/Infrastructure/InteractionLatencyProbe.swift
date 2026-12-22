@@ -1871,7 +1871,7 @@ final class InteractionLatencyProbe {
                 } else {
                     libraryShown = false
                 }
-                return (window.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false, libraryShown)
+                return (InteractionLatency.LaunchWatch.isOrderedIn(window), libraryShown)
             }
         )
     }
