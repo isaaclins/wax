@@ -4,6 +4,7 @@ import Dispatch
 @MainActor
 extension PlaybackSessionViewModel {
     func installAudioHardwareDevicesListener() {
+        guard readsMacAudioHardware else { return }
         removeAudioHardwareDevicesListenerForTeardown()
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDevices,
@@ -31,6 +32,7 @@ extension PlaybackSessionViewModel {
     }
 
     func refreshMacAudioOutputDevices() {
+        guard readsMacAudioHardware else { return }
         macAudioOutputDevices = MacAudioOutputHardware.enumerateOutputDevices()
         systemDefaultOutputDeviceID = MacAudioOutputHardware.defaultOutputDeviceID()
     }
