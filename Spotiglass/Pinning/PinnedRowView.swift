@@ -26,7 +26,7 @@ struct PinnedRowView: View {
                     // The badge explains the state, so it must be the most
                     // legible thing in the row, not the least (#144).
                     Text(SpotiglassL10n.string(unavailableKeys.badge, locale: spotiglassLocale))
-                        .font(.caption2.weight(.medium))
+                        .waxFont(.caption2.weight(.medium))
                         .foregroundStyle(Color.primary)
                         .padding(SpotiglassDesign.Layout.badgeInsets)
                         .background(.quaternary, in: Capsule())
@@ -178,14 +178,14 @@ struct PinnedItemDragPill: View {
                 .foregroundStyle(.spotiglassAccent)
             VStack(alignment: .leading, spacing: SpotiglassDesign.spacingHalf) {
                 Text(item.localizedTitle(locale: spotiglassLocale))
-                    .font(.caption.weight(.semibold))
+                    .waxFont(.caption.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if !item.localizedSubtitle(locale: spotiglassLocale).trimmingCharacters(in: .whitespacesAndNewlines)
                     .isEmpty
                 {
                     Text(item.localizedSubtitle(locale: spotiglassLocale))
-                        .font(.caption2)
+                        .waxFont(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)

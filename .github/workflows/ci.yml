@@ -268,10 +268,64 @@ jobs:
           COVERAGE_ALLOWLIST=scripts/coverage-allowlist.json \
             ./scripts/check-coverage-per-file.sh "$GITHUB_WORKSPACE/build/ci-cov.xcresult"
 
+  release-check:
+    name: Release-only push check
+    # A release pushes one commit after the merge it ships, changing only the
+    # version and build numbers, release notes, changelog and appcast. The
+    # merge's own run already timed that code, so the latency job below skips
+    # such a push instead of repeating 25 minutes for it (#1264). The script
+    # compares the files the push changed, never the commit title, and says
+    # `false` for anything it can't tell for sure. It also needs the run on
+    # the commit before the push to have passed the latency job: a waiting
+    # run on main is cancelled when a newer push arrives (#1210 and #1217
+    # were), and a failed one must not turn green behind its release. Runs on
+    # main wait for each other, so that run has finished. Pushes to main only.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      release_only: ${{ steps.check.outputs.release_only }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Every commit, but file contents only when git needs them.
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Look up the latency job on the commit before the push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        # No run or an API error leaves no file, and the script says `false`.
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$BEFORE&event=push&branch=main" \
+            -q '.workflow_runs[0].id // empty') || run=
+          if [ -n "$run" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" > "$RUNNER_TEMP/before-jobs.json" \
+              || rm -f "$RUNNER_TEMP/before-jobs.json"
+          fi
+
+      - name: Compare the push with the commit before it
+        id: check
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: python3 scripts/ci_release_only.py "$BEFORE" "$AFTER" "$RUNNER_TEMP/before-jobs.json" >> "$GITHUB_OUTPUT"
+
   latency:
     name: Interaction latency (Release)
-    # Runs when the unit tests run: see the note on the test job.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    needs: release-check
+    # Runs when the unit tests run (see the note on the test job), except on a
+    # push the release check above proved holds only a release. When that
+    # check is skipped (pull requests, manual runs) or fails, this still runs.
+    if: >-
+      !cancelled()
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
+      && needs.release-check.outputs.release_only != 'true'
     # Every interaction shows its result within 50 ms (#656). The Release app runs on the sample
     # library of screenshot mode and presses each shortcut and clicks each control itself. This
     # runner is 2-4 times slower than a Mac, so the job fails when an interaction gets clearly

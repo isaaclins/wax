@@ -2,6 +2,49 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.282] - 2026-12-22
+
+### Fixed
+
+- After an update that removes the old equalizer driver at launch, the equalizer could go quiet while music kept playing unfiltered. It only came back at the next song or output change. The equalizer rebuilds itself within a few seconds of the Mac's sound service coming back. ([#1237](https://github.com/isaaclins/wax/issues/1237), [#1254](https://github.com/isaaclins/wax/pull/1254))
+
+### Behind the scenes
+
+- Test sessions asked the Mac's audio service for its outputs, so a slow or stalled audio service could hang the full test run for minutes. Test sessions no longer ask the Mac's audio service anything, so a stalled audio service can't hang them. ([#1257](https://github.com/isaaclins/wax/issues/1257), [#1331](https://github.com/isaaclins/wax/pull/1331))
+- Closing a sidebar with a custom look logged a SwiftUI warning about publishing changes from within view updates. Closing a sidebar with a custom look no longer logs that warning. ([#1249](https://github.com/isaaclins/wax/issues/1249), [#1300](https://github.com/isaaclins/wax/pull/1300))
+- Release pushes that only changed the version, release notes and changelog reran the 25 minute latency benchmark on code it had already timed. Release-only pushes skip the latency benchmark and the Release test bundle build, while code changes still run every check. ([#1264](https://github.com/isaaclins/wax/issues/1264), [#1266](https://github.com/isaaclins/wax/pull/1266))
+
+## [0.8.281] - 2026-12-22
+
+### Fixed
+
+- Parts of the app kept reacting to audio output changes after they had stopped watching for them. Each switch between outputs could trigger those old watchers again. Stopped watchers stay stopped, so they no longer react to output changes. ([#1253](https://github.com/isaaclins/wax/issues/1253), [#1256](https://github.com/isaaclins/wax/pull/1256))
+
+### Behind the scenes
+
+- The default-output test kept reacting to real audio changes after it had stopped, so an output change anywhere on the Mac could crash the whole test run. The test follows its own mute setting instead of the real default output, and it counts calls instead of crashing when one is extra. ([#1253](https://github.com/isaaclins/wax/issues/1253), [#1256](https://github.com/isaaclins/wax/pull/1256))
+- The latency test gave up on a busy Mac's launch that was still making progress. The window, library and player all shared one time limit, and the timeout did not say what the launch was waiting for. Each launch stage gets its own time limit, so a slow launch that keeps moving gets through, and a stuck one names the stage it is waiting for. ([#1229](https://github.com/isaaclins/wax/issues/1229), [#1247](https://github.com/isaaclins/wax/pull/1247))
+
+## [0.8.280] - 2026-12-22
+
+### New
+
+- Wax always drew its text in the same system font, and there was no way to change it. Settings had no font choice at all. You can pick the font Wax uses across the whole app, from System, Rounded, Serif or Mono, or any font installed on your Mac. System stays the default. ([#1206](https://github.com/isaaclins/wax/issues/1206), [#1211](https://github.com/isaaclins/wax/pull/1211))
+
+## [0.8.279] - 2026-12-22
+
+### Fixed
+
+- With a look of your own, the keyboard focus ring on the equalizer's bands stayed macOS blue, while the band fills, the switch and the preamp slider already used the look's accent. The focus ring on the equalizer's bands uses the look's accent color in light and dark, and turns gray when the window is in the background. ([#1220](https://github.com/isaaclins/wax/issues/1220), [#1221](https://github.com/isaaclins/wax/pull/1221))
+- With a look of your own, the color handles, transparency slider and grain slider in Edit Look also had a macOS blue focus ring. Their focus rings use the look's accent color too. ([#1220](https://github.com/isaaclins/wax/issues/1220), [#1221](https://github.com/isaaclins/wax/pull/1221))
+
+### Behind the scenes
+
+- The queue re-render tests sometimes failed with "the queue panel never came on screen" when a close was still pending as the next open started. Each toggle in the test waits until the panel really appears or disappears, instead of a fixed number of run loop turns. ([#1226](https://github.com/isaaclins/wax/issues/1226), [#1225](https://github.com/isaaclins/wax/issues/1225), [#1245](https://github.com/isaaclins/wax/pull/1245))
+- The latency check measured a real change from Home to an album only in its first try, so the other tries reported one frame. Every try starts on Home's page and times the real change to the album. ([#1316](https://github.com/isaaclins/wax/issues/1316), [#1325](https://github.com/isaaclins/wax/issues/1325), [#1329](https://github.com/isaaclins/wax/pull/1329))
+- The latency test stopped with "port 43900 is taken" whenever screenshot mode was running in another checkout on the same Mac. The latency test picks a free port for its own mock and stops only its own run during cleanup. ([#1274](https://github.com/isaaclins/wax/issues/1274), [#1326](https://github.com/isaaclins/wax/pull/1326))
+- The main branch stopped building on GitHub's Xcode 26 runner after a recent change, because the compiler could not handle one expression in the launch code. The launch code discards that result explicitly, so the build passes on Xcode 26 again. ([#1323](https://github.com/isaaclins/wax/pull/1323))
+
 ## [0.8.278] - 2026-12-21
 
 ### Fixed

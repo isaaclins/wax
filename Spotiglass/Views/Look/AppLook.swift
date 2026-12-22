@@ -232,6 +232,9 @@ struct LookAccents {
     let onInactiveAccent: Color
     /// The lighter top of an icon tile.
     let tileTop: Color
+    /// The keyboard focus ring: the accent, as see-through as the system's ring (#1220).
+    let focusRing: NSColor
+    let inactiveFocusRing: NSColor
 
     init(_ look: AppLook) {
         let live = LookPaint.makeDynamicAccent(look)
@@ -255,9 +258,22 @@ struct LookAccents {
                     return label
                 })
         }
+        func ring(_ accent: NSColor) -> NSColor {
+            NSColor(name: nil) { appearance in
+                var resolved = accent
+                appearance.performAsCurrentDrawingAppearance {
+                    let system = NSColor.keyboardFocusIndicatorColor
+                    let ringAlpha = system.usingColorSpace(.sRGB)?.alphaComponent ?? 0.5
+                    resolved = (accent.usingColorSpace(.sRGB) ?? accent).withAlphaComponent(ringAlpha)
+                }
+                return resolved
+            }
+        }
         accent = live
         accentColor = Color(nsColor: live)
         inactiveAccentColor = Color(nsColor: inactive)
+        focusRing = ring(live)
+        inactiveFocusRing = ring(inactive)
         onAccent = label(on: live)
         onInactiveAccent = label(on: inactive)
         tileTop = Color(
@@ -410,6 +426,79 @@ struct SpotiglassTintStyle: ShapeStyle {
     func resolve(in environment: EnvironmentValues) -> Color {
         guard let look = environment.waxCustomLook else { return SpotiglassDesign.controlAccent }
         return SpotiglassDesign.accent(appearsActive: environment.appearsActive, look: look)
+    }
+}
+
+/// The keyboard focus ring of the app's own controls (#1220): the system's ring color with the Wax
+/// look, and the look's accent with a look of your own, as see-through as the system's ring. macOS
+/// paints the ring `.focusable()` draws in the system accent itself, and `.tint` doesn't reach it.
+/// Edit Look's own rings turn gray in it while the window is in the background, like the other
+/// accents; the equalizer's ring (``LookFocusRing``) is gone there instead, as the system's is.
+struct SpotiglassFocusRingStyle: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> Color {
+        Color(
+            nsColor: SpotiglassDesign.focusRingNSColor(
+                appearsActive: environment.appearsActive, look: environment.waxCustomLook))
+    }
+}
+
+extension ShapeStyle where Self == SpotiglassFocusRingStyle {
+    /// See ``SpotiglassFocusRingStyle``.
+    static var spotiglassFocusRing: SpotiglassFocusRingStyle { SpotiglassFocusRingStyle() }
+}
+
+extension SpotiglassDesign {
+    /// See ``SpotiglassFocusRingStyle``. Nil is the Wax look.
+    static func focusRingNSColor(appearsActive: Bool, look: AppLook?) -> NSColor {
+        guard let look else { return .keyboardFocusIndicatorColor }
+        let accents = LookAccentCache.shared.accents(look)
+        return appearsActive ? accents.focusRing : accents.inactiveFocusRing
+    }
+}
+
+/// Makes a view focusable, with our own ring in the look's accent while a look of your own is worn
+/// (#1220): the system's ring is switched off there and the same ring drawn in its place. With the
+/// Wax look the system's ring shows exactly as before. Use it in place of `.focusable()`.
+struct LookFocusable<RingShape: InsettableShape>: ViewModifier {
+    let shape: RingShape
+    @Environment(\.waxCustomLook) private var look
+
+    func body(content: Content) -> some View {
+        content
+            // Inside the focusable view, so the ring reads its focus from the environment: no
+            // `@FocusState` binding, which made every Tab between the bands a frame slower (#656).
+            .overlay { LookFocusRing(shape: shape) }
+            .focusable()
+            .focusEffectDisabled(look != nil)
+    }
+}
+
+/// The ring ``LookFocusable`` draws: as wide as the system's and standing as far out of the view,
+/// and like the system's ring gone while the window is in the background.
+struct LookFocusRing<RingShape: InsettableShape>: View {
+    let shape: RingShape
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.waxCustomLook) private var look
+    @Environment(\.appearsActive) private var appearsActive
+
+    /// The system ring's width and how far it stands out of the view's frame, measured on its ring
+    /// around the equalizer's bands.
+    static var lineWidth: CGFloat { 4 }
+    static var outset: CGFloat { 3.5 }
+
+    var body: some View {
+        if look != nil, isFocused, appearsActive {
+            shape.strokeBorder(.spotiglassFocusRing, lineWidth: Self.lineWidth)
+                .padding(-Self.outset)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+extension View {
+    /// See ``LookFocusable``.
+    func focusable<RingShape: InsettableShape>(withLookRing shape: RingShape) -> some View {
+        modifier(LookFocusable(shape: shape))
     }
 }
 

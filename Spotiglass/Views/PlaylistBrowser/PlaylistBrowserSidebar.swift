@@ -65,6 +65,7 @@ struct PlaylistBrowserSidebar: View {
                     }
                 } header: {
                     Text(SpotiglassL10n.string("browser.library"))
+                        .waxFontWhenPicked(.subheadline.weight(.semibold))
                 }
                 Section {
                     PlaylistsSidebarSectionContent(
@@ -89,6 +90,7 @@ struct PlaylistBrowserSidebar: View {
                             SavedAlbumsSidebarSectionContent(albums: albums, viewModel: viewModel)
                         } header: {
                             Text(SpotiglassL10n.string("browser.albums"))
+                                .waxFontWhenPicked(.subheadline.weight(.semibold))
                         }
                     }
                 }
@@ -180,14 +182,14 @@ struct PlaylistBrowserSidebar: View {
         if store.didFailToBind && !signInPaused {
             HStack(spacing: SpotiglassDesign.spacingXS) {
                 Text(SpotiglassL10n.string("browser.pinned.loadFailed"))
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 Button(SpotiglassL10n.string("browser.retry")) {
                     retryPinnedBinding?()
                 }
                 .buttonStyle(.link)
-                .font(.caption)
+                .waxFont(.caption)
             }
         }
         // The pins file could not be fully read; this names the copy kept of it (#597), with
@@ -195,10 +197,10 @@ struct PlaylistBrowserSidebar: View {
         if let notice = store.fileNotice {
             if let keptCopy = store.copyNamedInFileNotice {
                 BannerLine(notice.message, actionsBelow: true) {
-                    Button(SpotiglassL10n.string("settings.file.reveal")) {
+                    Button(waxTitle: SpotiglassL10n.string("settings.file.reveal")) {
                         NSWorkspace.shared.activateFileViewerSelecting([keptCopy])
                     }
-                    Button(SpotiglassL10n.string("settings.file.dismiss")) {
+                    Button(waxTitle: SpotiglassL10n.string("settings.file.dismiss")) {
                         store.dismissKeptCopyNotice()
                     }
                 }

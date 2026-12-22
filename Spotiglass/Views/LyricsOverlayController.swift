@@ -680,6 +680,7 @@ struct LyricsOverlayLayer: View {
                     .environmentObject(settingsStore)
                     .environment(\.locale, settingsStore.appLocale)
                     .environment(\.spotiglassLocale, settingsStore.appLocale)
+                    .waxTypography(settingsStore)
                     // Its own hosting view: the look is handed down like the language, not left to
                     // SwiftUI carrying the window's environment across (#1205).
                     .modifier(WaxLookEnvironment(settingsStore: settingsStore))

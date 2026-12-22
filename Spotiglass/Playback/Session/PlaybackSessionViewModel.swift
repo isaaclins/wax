@@ -347,12 +347,17 @@ final class PlaybackSessionViewModel: ObservableObject {
     /// The music service's player. Everything the session sends or reads goes through it.
     let provider: any MusicPlaybackProvider
     let macAudioOutput: MacDefaultAudioOutputProviding
+    /// Whether the session asks macOS's audio service about the Mac's own outputs: their list, the
+    /// default one and its name, and outputs coming and going. The main thread waits for each
+    /// answer. Off under the unit-test host: hundreds of tests build sessions, and on a busy Mac
+    /// one of them most likely waited for an answer until its time ran out (#1257).
+    let readsMacAudioHardware: Bool
     /// Backing store for the persisted playback volume. Production uses
     /// `.standard`; tests inject an ephemeral suite so a test run cannot
     /// overwrite the real user's stored volume.
     private let defaults: UserDefaults
     /// Core Audio listener; accessed from `deinit` for removal — must be `nonisolated(unsafe)`.
-    nonisolated(unsafe) var hardwareDevicesListener: AudioObjectPropertyListenerBlock?
+    nonisolated(unsafe) var hardwareDevicesListener: CoreAudioPropertyListener?
     var latestPlayerSnapshot: MusicPlaybackSnapshot?
     private var becameActiveObserver: NSObjectProtocol?
     private var resignedActiveObserver: NSObjectProtocol?
@@ -830,7 +835,8 @@ final class PlaybackSessionViewModel: ObservableObject {
 
     init(
         provider: any MusicPlaybackProvider,
-        macAudioOutput: MacDefaultAudioOutputProviding = MacDefaultAudioOutputNameProvider(),
+        macAudioOutput: MacDefaultAudioOutputProviding? = nil,
+        readsMacAudioHardware: Bool = !AppMetadata.isRunningUnitTests,
         defaults: UserDefaults = .standard,
         clock: any PlaybackClock = ContinuousClock(),
         pendingShuffleTimeout: Duration = .seconds(2),
@@ -861,6 +867,9 @@ final class PlaybackSessionViewModel: ObservableObject {
         volumeMatchTolerance: Double = 0.01
     ) {
         self.provider = provider
+        self.readsMacAudioHardware = readsMacAudioHardware
+        let macAudioOutput =
+            macAudioOutput ?? (readsMacAudioHardware ? MacDefaultAudioOutputNameProvider() : NoMacAudioOutput())
         self.macAudioOutput = macAudioOutput
         self.defaults = defaults
         self.clock = clock

@@ -46,7 +46,7 @@ enum SpotiglassSettingsSection: String, CaseIterable, Identifiable {
         case .appearance:
             [
                 "appearance", "language", "theme", "color", "scheme", "dark", "light", "lyrics", "text size",
-                "command palette", "blur", "offset",
+                "command palette", "blur", "offset", "font", "typeface",
             ]
         case .account:
             [
@@ -220,7 +220,7 @@ struct SpotiglassSettingsView: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
             Text(SpotiglassL10n.string("settings.search.noResults"))
-                .font(.callout)
+                .waxFont(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
@@ -302,11 +302,11 @@ struct SpotiglassSettingsView: View {
         if let notice = settingsStore.backupNotice {
             BannerLine(notice.message) {
                 if let copy = settingsStore.backupURL {
-                    Button(SpotiglassL10n.string("settings.file.reveal")) {
+                    Button(waxTitle: SpotiglassL10n.string("settings.file.reveal")) {
                         NSWorkspace.shared.activateFileViewerSelecting([copy])
                     }
                 }
-                Button(SpotiglassL10n.string("settings.file.dismiss")) {
+                Button(waxTitle: SpotiglassL10n.string("settings.file.dismiss")) {
                     settingsStore.dismissBackupNotice()
                 }
             }
@@ -335,7 +335,7 @@ struct SpotiglassSettingsView: View {
                 .shadow(color: iconColor.opacity(0.35), radius: SpotiglassDesign.spacingXS, x: 0, y: 2)
 
             L10nText(active.localizationKey, locale: settingsStore.appLocale)
-                .font(.title2.weight(.semibold))
+                .waxFont(.title2.weight(.semibold))
             Spacer()
         }
         .padding(.horizontal, SpotiglassDesign.spacingL)
@@ -356,19 +356,6 @@ private struct SettingsPaneContainer<Content: View>: View {
     var body: some View {
         content
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
-    }
-}
-
-extension View {
-    /// Rebuilds a segmented picker whose option titles are translated when the language
-    /// changes. SwiftUI updates its own text views by itself, but the AppKit segmented
-    /// control behind such a picker keeps the option titles it was created with, so
-    /// Appearance went on showing "Hell / Dunkel" after a switch to English (#460).
-    /// Only the picker is rebuilt, not the pane: rebuilding the pane would also take
-    /// keyboard focus off the language picker the user just changed and drop any sheet
-    /// open in it.
-    func rebuildsOnLanguageChange(_ language: AppLanguage) -> some View {
-        id(language)
     }
 }
 
@@ -402,7 +389,7 @@ struct SettingsSidebarRow: View {
                 )
 
             L10nText(section.localizationKey, locale: settingsStore.appLocale)
-                .font(.body)
+                .waxFont(.body)
                 .foregroundStyle(.primary)
 
             Spacer(minLength: 0)
@@ -559,14 +546,14 @@ struct SettingsAccountRow: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let name {
                     Text(name)
-                        .font(.body.weight(.semibold))
+                        .waxFont(.body.weight(.semibold))
                         .lineLimit(1)
                     L10nText("settings.account.section")
-                        .font(.caption)
+                        .waxFont(.caption)
                         .foregroundStyle(.secondary)
                 } else {
                     L10nText("settings.account.section")
-                        .font(.body.weight(.semibold))
+                        .waxFont(.body.weight(.semibold))
                 }
             }
             Spacer(minLength: 0)

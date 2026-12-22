@@ -33,6 +33,7 @@ struct HotkeyRecorderField: NSViewRepresentable {
 
     func updateNSView(_ nsView: RecorderKeyContainerView, context: Context) {
         context.coordinator.parent = self
+        nsView.typeface = context.environment.waxTypeface
         nsView.coordinator = context.coordinator
         nsView.conflictingShortcut = conflictingShortcut
         nsView.showsProblem = showsProblem
@@ -304,8 +305,17 @@ final class RecorderKeyContainerView: NSView, FocusedKeyEventOwner {
     private static let capHeight: CGFloat = 18
     private static let capMinWidth: CGFloat = 20
     private static let capSpacing: CGFloat = 3
-    private static let capFont = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize + 1, weight: .medium)
-    private static let promptFont = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize + 1)
+    private static func capFont(_ typeface: WaxTypeface) -> NSFont {
+        typeface.nsFont(size: NSFont.smallSystemFontSize + 1, weight: .medium)
+    }
+    private static func promptFont(_ typeface: WaxTypeface) -> NSFont {
+        typeface.nsFont(size: NSFont.smallSystemFontSize + 1)
+    }
+
+    /// The font picked in Settings › Appearance (#1206), passed in by the SwiftUI field.
+    var typeface: WaxTypeface = .standard {
+        didSet { if typeface != oldValue { refresh() } }
+    }
     static let clearSize: CGFloat = 18
     static let inset: CGFloat = 6
 
@@ -459,22 +469,20 @@ final class RecorderKeyContainerView: NSView, FocusedKeyEventOwner {
 
     // MARK: Drawing
 
-    private static let promptAttributes: [NSAttributedString.Key: Any] = [.font: promptFont]
-    private static let capAttributes: [NSAttributedString.Key: Any] = [.font: capFont]
-
-    private static func capWidths(_ chips: [String]) -> [CGFloat] {
-        chips.map { max(capMinWidth, ($0 as NSString).size(withAttributes: capAttributes).width + 10) }
+    private static func capWidths(_ chips: [String], typeface: WaxTypeface) -> [CGFloat] {
+        let attributes: [NSAttributedString.Key: Any] = [.font: capFont(typeface)]
+        return chips.map { max(capMinWidth, ($0 as NSString).size(withAttributes: attributes).width + 10) }
     }
 
     /// Width the content takes inside the field. The field has one width in
     /// every row and language, so the widest state has to fit with the insets
     /// and the clear control beside saved keys (checked per language in tests).
-    static func contentWidth(for content: RecorderFieldContent) -> CGFloat {
+    static func contentWidth(for content: RecorderFieldContent, typeface: WaxTypeface = .standard) -> CGFloat {
         switch content {
         case .prompt(let text):
-            return (text as NSString).size(withAttributes: promptAttributes).width
+            return (text as NSString).size(withAttributes: [.font: promptFont(typeface)]).width
         case .keys(let chips):
-            return capWidths(chips).reduce(0, +) + capSpacing * CGFloat(max(0, chips.count - 1))
+            return capWidths(chips, typeface: typeface).reduce(0, +) + capSpacing * CGFloat(max(0, chips.count - 1))
         }
     }
 
@@ -482,8 +490,8 @@ final class RecorderKeyContainerView: NSView, FocusedKeyEventOwner {
     /// A long chord in a long language (⌃⌥⇧⌘ plus "Leertaste") is wider than
     /// the field; scaling it down keeps every cap on the field and clear of the
     /// clear control instead of spilling over it (checked per language in tests).
-    static func keysScale(for chips: [String], in width: CGFloat) -> CGFloat {
-        let natural = contentWidth(for: .keys(chips))
+    static func keysScale(for chips: [String], in width: CGFloat, typeface: WaxTypeface = .standard) -> CGFloat {
+        let natural = contentWidth(for: .keys(chips), typeface: typeface)
         guard natural > width, natural > 0 else { return 1 }
         return width / natural
     }
@@ -516,20 +524,27 @@ final class RecorderKeyContainerView: NSView, FocusedKeyEventOwner {
         switch content {
         case .prompt(let text):
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: Self.promptFont,
+                .font: Self.promptFont(typeface),
                 .foregroundColor: isRecording ? accent : NSColor.secondaryLabelColor,
             ]
             let size = (text as NSString).size(withAttributes: attributes)
-            let origin = NSPoint(x: area.midX - Self.contentWidth(for: content) / 2, y: area.midY - size.height / 2)
-            (text as NSString).draw(at: origin, withAttributes: attributes)
+            // A wide font can make the prompt longer than the field: it shrinks to fit, like the keys.
+            let scale = size.width > area.width && size.width > 0 ? area.width / size.width : 1
+            NSGraphicsContext.saveGraphicsState()
+            let transform = NSAffineTransform()
+            transform.translateX(by: area.midX, yBy: area.midY)
+            transform.scale(by: scale)
+            transform.concat()
+            (text as NSString).draw(at: NSPoint(x: -size.width / 2, y: -size.height / 2), withAttributes: attributes)
+            NSGraphicsContext.restoreGraphicsState()
         case .keys(let chips):
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: Self.capFont,
+                .font: Self.capFont(typeface),
                 .foregroundColor: problem ? NSColor.systemOrange : NSColor.labelColor,
             ]
-            let widths = Self.capWidths(chips)
-            let natural = Self.contentWidth(for: content)
-            let scale = Self.keysScale(for: chips, in: area.width)
+            let widths = Self.capWidths(chips, typeface: typeface)
+            let natural = Self.contentWidth(for: content, typeface: typeface)
+            let scale = Self.keysScale(for: chips, in: area.width, typeface: typeface)
             NSGraphicsContext.saveGraphicsState()
             // Draw at natural size around the content's centre, scaled to fit.
             let transform = NSAffineTransform()

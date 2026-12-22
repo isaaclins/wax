@@ -15,38 +15,60 @@ final class SidebarLookSelectionTests: XCTestCase {
     private final class Model: ObservableObject {
         @Published var selection: String? = "b"
         @Published var look: AppLook?
-        let highlight = SidebarLookHighlight()
+        @Published var showsSidebar = true
+        let highlight: SidebarLookHighlight
+
+        /// `highlight`: another sidebar's, for one shown in its place.
+        init(highlight: SidebarLookHighlight? = nil) {
+            self.highlight = highlight ?? SidebarLookHighlight()
+        }
+    }
+
+    /// Stands in for the key window: a test window is never key.
+    private final class KeyWindow: NSWindow {
+        override var isKeyWindow: Bool { true }
     }
 
     private struct Sidebar: View {
         @ObservedObject var model: Model
 
         var body: some View {
-            List(selection: $model.selection) {
-                ForEach(["a", "b", "c"], id: \.self) { Text($0).tag($0) }
+            if model.showsSidebar {
+                List(selection: $model.selection) {
+                    // The rows read the highlight, as in both sidebars, so SwiftUI notices a change
+                    // to it published inside its update.
+                    ForEach(["a", "b", "c"], id: \.self) { Text($0).sidebarRowLabelOnLook(tag: $0).tag($0) }
+                }
+                .listStyle(.sidebar)
+                .environment(\.sidebarLookHighlight, model.highlight)
+                .environment(\.waxCustomLook, model.look)
+                .background(
+                    SidebarLookSelection(look: model.look, selection: model.selection, highlight: model.highlight))
+            } else {
+                Color.clear
             }
-            .listStyle(.sidebar)
-            .background(SidebarLookSelection(look: model.look, selection: model.selection, highlight: model.highlight))
         }
     }
 
-    private var window: NSWindow?
+    private var windows: [NSWindow] = []
 
     override func tearDown() {
-        window?.orderOut(nil)
-        window = nil
+        for window in windows { window.orderOut(nil) }
+        windows = []
         super.tearDown()
     }
 
-    private func show(_ model: Model, appearance: NSAppearance.Name = .aqua) -> NSWindow {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 240, height: 200), styleMask: [.titled], backing: .buffered,
-            defer: false)
+    private func show(_ model: Model, appearance: NSAppearance.Name = .aqua, key: Bool = false) -> NSWindow {
+        let frame = NSRect(x: 0, y: 0, width: 240, height: 200)
+        let window =
+            key
+            ? KeyWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+            : NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: appearance)
         window.contentView = NSHostingView(rootView: Sidebar(model: model))
         window.orderFront(nil)
-        self.window = window
+        windows.append(window)
         waitUntil("the list shows its selected row") {
             (try? self.table(in: window)).map {
                 $0.selectedRow >= 0 && $0.rowView(atRow: $0.selectedRow, makeIfNecessary: false) != nil
@@ -63,6 +85,14 @@ final class SidebarLookSelectionTests: XCTestCase {
             RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
         }
         XCTAssertTrue(condition(), "timed out: \(what)")
+    }
+
+    /// Runs the main loop until every block queued on the main queue so far has run (the main
+    /// queue runs them in order): a signal, not a fixed time.
+    private func runWhatIsQueued() {
+        let ran = expectation(description: "the main queue has run what was queued before")
+        DispatchQueue.main.async { ran.fulfill() }
+        wait(for: [ran], timeout: 10)
     }
 
     private func table(in window: NSWindow) throws -> NSTableView {
@@ -230,5 +260,71 @@ final class SidebarLookSelectionTests: XCTestCase {
         let table = try table(in: window)
         waitUntil("the look's highlight is in the selected row") { self.highlight(in: table) != nil }
         XCTAssertNil(model.highlight.row)
+    }
+
+    // MARK: #1249: a sidebar going away clears its rows' highlight once, after SwiftUI's update
+
+    func testDismantlingASidebarClearsTheRowsHighlightOnceOutsideTheUpdate() throws {
+        let model = Model()
+        model.look = sunset
+        let window = show(model)
+        let table = try table(in: window)
+        waitUntil("the look's highlight is in the selected row") { self.highlight(in: table) != nil }
+        // Let the scheduled refreshes run, then stand in for the key window, where the selected
+        // row sits on the full accent (a test window is never key).
+        runWhatIsQueued()
+        model.highlight.row = "b"
+
+        var insideUpdate = false
+        var publishedInsideUpdate = 0
+        var published = 0
+        let watch = model.highlight.objectWillChange.sink {
+            published += 1
+            if insideUpdate { publishedInsideUpdate += 1 }
+        }
+        defer { watch.cancel() }
+
+        // The sidebar goes away, as when Settings closes: SwiftUI dismantles the anchor and takes
+        // it out of the window in this one update.
+        insideUpdate = true
+        model.showsSidebar = false
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        insideUpdate = false
+        XCTAssertNil(table.window, "the sidebar is gone")
+        XCTAssertEqual(publishedInsideUpdate, 0, "nothing is published inside SwiftUI's update")
+
+        waitUntil("the rows' highlight is cleared") { model.highlight.row == nil }
+        runWhatIsQueued()
+        XCTAssertEqual(published, 1, "the highlight is cleared once")
+        // A list told to change its highlight publishes, inside the update or after it: the one
+        // going away keeps the style the look gave it.
+        XCTAssertEqual(table.selectionHighlightStyle, .none, "the list going away isn't told to change its highlight")
+    }
+
+    /// A sidebar shown in the place of one going away, sharing its rows' highlight, says which row
+    /// is on the full accent before the one going away clears it, even the same row: it keeps it.
+    func testASidebarGoingAwayLeavesTheHighlightASidebarInItsPlaceSet() throws {
+        let model = Model()
+        model.look = sunset
+        let window = show(model)
+        let table = try table(in: window)
+        waitUntil("the look's highlight is in the selected row") { self.highlight(in: table) != nil }
+
+        let replacement = Model(highlight: model.highlight)
+        replacement.look = sunset
+        let other = show(replacement, key: true)
+        let otherTable = try self.table(in: other)
+        other.makeFirstResponder(otherTable)
+        waitUntil("the sidebar in its place puts its selected row on the full accent") {
+            model.highlight.row == AnyHashable("b")
+        }
+
+        model.showsSidebar = false
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        XCTAssertNil(table.window, "the first sidebar is gone")
+        runWhatIsQueued()
+        XCTAssertEqual(model.highlight.row, AnyHashable("b"), "the sidebar in its place keeps its row")
     }
 }

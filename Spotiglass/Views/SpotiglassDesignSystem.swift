@@ -266,6 +266,10 @@ enum SpotiglassDesign {
         )
         /// Smallest width of a value readout beside a slider or field.
         static let valueLabelMinWidth: CGFloat = 48
+        /// The All Fonts list in Settings › Appearance (#1206).
+        static let fontListWidth: CGFloat = 280
+        static let fontListHeight: CGFloat = 360
+        static let fontListRowHeight: CGFloat = 24
 
         // MARK: Readable widths
 
@@ -328,8 +332,8 @@ enum SpotiglassDesign {
         static let pinKind = Font.caption.weight(.semibold)
         static let settingsHeaderIcon = Font.body.weight(.semibold)
         static let settingsSidebarIcon = Font.caption.weight(.semibold)
-        static let appearanceSliderSmall = Font.caption.weight(.semibold)
-        static let appearanceSliderLarge = Font.title3.weight(.semibold)
+        static let appearanceSliderSmall = WaxFontSpec.caption.weight(.semibold)
+        static let appearanceSliderLarge = WaxFontSpec.title3.weight(.semibold)
     }
 
     // MARK: - Settings chrome
@@ -860,7 +864,7 @@ struct WaxShortcutCap: View {
 
     var body: some View {
         Text(verbatim: shortcut.displayChips.joined())
-            .font(.callout.weight(.medium))
+            .waxFont(.callout.weight(.medium))
             .foregroundStyle(.secondary)
             .padding(.horizontal, WaxLook.capHorizontalPadding)
             .frame(height: WaxLook.capHeight)

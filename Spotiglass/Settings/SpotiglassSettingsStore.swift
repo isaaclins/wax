@@ -266,6 +266,12 @@ final class SpotiglassSettingsStore: ObservableObject {
             disk: disk.appearance.lyricsTextScale,
             field: "appearance.lyricsTextScale"
         )
+        merged.appearance.font = choose(
+            local.appearance.font,
+            baseline: baseline.appearance.font,
+            disk: disk.appearance.font,
+            field: "appearance.font"
+        )
         merged.appearance.look = choose(
             local.appearance.look,
             baseline: baseline.appearance.look,
