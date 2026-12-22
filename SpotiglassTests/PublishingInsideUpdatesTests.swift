@@ -252,6 +252,25 @@ final class PublishingInsideUpdatesTests: XCTestCase {
         }
     }
 
+    /// A row's page opens a moment after the row is selected; a second key press can come first.
+    func testThePageOfTheRowBeforeDoesNotCancelTheListsNextPick() async {
+        let browser = PlaylistBrowserViewModel(
+            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
+            cache: MockBrowsingCache())
+        browser.sidebarSelection = .search
+        browser.navigation.listSelection = .likedSongs
+        await browser.selectSidebar(.search)
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(browser.sidebarSelection, .likedSongs)
+
+        // A pinned album's row, whose page is the album's.
+        browser.sidebarSelection = .pinnedItem("pin")
+        browser.navigation.listSelection = .home
+        await browser.selectAlbum(id: "album", displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil)
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(browser.sidebarSelection, .home)
+    }
+
     func testGoingBackToTheRowTheListJustLeftChangesNothing() {
         let navigation = BrowserNavigationState()
         navigation.sidebarSelection = .home
