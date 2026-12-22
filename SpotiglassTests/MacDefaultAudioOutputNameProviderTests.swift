@@ -216,7 +216,9 @@ final class MacDefaultAudioOutputNameProviderTests: XCTestCase {
         listener.waitsForRunningCall = { removalsWaiting.signal() }
 
         listener.simulateNotification()
-        started.wait()
+        guard started.wait(timeout: .now() + mustHappenTimeout) == .success else {
+            return XCTFail("the simulated notification never reached the closure")
+        }
         let removed = expectation(description: "both removals returned")
         removed.expectedFulfillmentCount = 2
         for name in ["first", "second"] {
