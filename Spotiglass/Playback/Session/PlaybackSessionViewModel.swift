@@ -352,7 +352,7 @@ final class PlaybackSessionViewModel: ObservableObject {
     /// overwrite the real user's stored volume.
     private let defaults: UserDefaults
     /// Core Audio listener; accessed from `deinit` for removal — must be `nonisolated(unsafe)`.
-    nonisolated(unsafe) var hardwareDevicesListener: AudioObjectPropertyListenerBlock?
+    nonisolated(unsafe) var hardwareDevicesListener: CoreAudioPropertyListener?
     var latestPlayerSnapshot: MusicPlaybackSnapshot?
     private var becameActiveObserver: NSObjectProtocol?
     private var resignedActiveObserver: NSObjectProtocol?
