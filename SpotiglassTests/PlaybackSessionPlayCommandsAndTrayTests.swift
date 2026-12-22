@@ -544,8 +544,8 @@ final class PlaybackSessionPlayCommandsAndTrayTests: XCTestCase {
 
     /// A Spotify Autoplay test hung a full run (#1257): the session it built asks macOS's audio
     /// service about the Mac's outputs, on the main thread, when it is built, when its player is
-    /// ready and after reads of the player, and on a busy Mac the answer took seconds, then never
-    /// came. A session built the way tests build it, taken through those steps, never asks.
+    /// ready and after reads of the player, and on a busy Mac the answer most likely never came.
+    /// A session built the way tests build it, taken through those steps, never asks.
     func testASessionBuiltInATestNeverAsksTheMacsAudioService() async {
         let session = PlaybackSessionViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()),

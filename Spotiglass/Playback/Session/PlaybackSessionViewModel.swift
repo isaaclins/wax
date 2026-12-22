@@ -350,7 +350,7 @@ final class PlaybackSessionViewModel: ObservableObject {
     /// Whether the session asks macOS's audio service about the Mac's own outputs: their list, the
     /// default one and its name, and outputs coming and going. The main thread waits for each
     /// answer. Off under the unit-test host: hundreds of tests build sessions, and on a busy Mac
-    /// one of them waited for an answer until its time ran out (#1257).
+    /// one of them most likely waited for an answer until its time ran out (#1257).
     let readsMacAudioHardware: Bool
     /// Backing store for the persisted playback volume. Production uses
     /// `.standard`; tests inject an ephemeral suite so a test run cannot
