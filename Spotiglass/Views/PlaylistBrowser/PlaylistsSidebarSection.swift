@@ -7,16 +7,17 @@ struct PlaylistsSidebarSectionHeader: View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
             // The sidebar's own header style, the same as Library's (#444).
             Text(SpotiglassL10n.string("browser.playlists"))
+                .waxFontWhenPicked(.subheadline.weight(.semibold))
             switch playlistState {
             case .staleCache:
                 // Why it's from before is the banner's job at the bottom of the list (#608);
                 // saying it here too showed the same failure twice.
                 Text(SpotiglassL10n.string("browser.cachedData"))
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.secondary)
             case .refreshing:
                 Text(SpotiglassL10n.string("browser.refreshing"))
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.secondary)
             default:
                 EmptyView()
@@ -217,7 +218,7 @@ struct PlaylistsSidebarSectionContent: View {
 
     private func playlistRenameEditor(playlist: PlaylistRowViewModel) -> some View {
         TextField("", text: $editedPlaylistName)
-            .font(.body)
+            .waxFont(.body)
             .textFieldStyle(.plain)
             .focused($isPlaylistNameFocused)
             .onSubmit { commitPlaylistName(for: playlist.id) }
@@ -291,7 +292,7 @@ private struct SidebarEmptyState: View {
     var body: some View {
         VStack(spacing: SpotiglassDesign.spacingS) {
             Text(title)
-                .font(.headline)
+                .waxFont(.headline)
             Text(message)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

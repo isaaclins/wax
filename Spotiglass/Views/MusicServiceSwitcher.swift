@@ -90,7 +90,7 @@ struct MusicServiceSwitcher: View {
             MusicServiceLogo(service: service, size: Self.logoSize)
                 .frame(width: SpotiglassDesign.Layout.sidebarRowArtworkSize)
             Text(service.displayName)
-                .font(.headline)
+                .waxFont(.headline)
                 .lineLimit(1)
             Image(systemName: "chevron.down")
                 .font(.caption2.weight(.semibold))
@@ -255,7 +255,7 @@ struct MusicServiceWelcomeView: View {
                             Image(systemName: "music.note")
                                 .symbolRenderingMode(.hierarchical)
                         }
-                        .font(.title2.weight(.semibold))
+                        .waxFont(.title2.weight(.semibold))
                         .labelStyle(.titleAndIcon)
 
                         Text(SpotiglassL10n.string("welcome.service.message"))
@@ -298,9 +298,9 @@ private struct MusicServiceChoiceButton: View {
             VStack(spacing: SpotiglassDesign.spacingS) {
                 MusicServiceLogo(service: service, size: SpotiglassDesign.Layout.serviceChoiceLogoSize)
                 Text(service.displayName)
-                    .font(.headline)
+                    .waxFont(.headline)
                 Text(detail)
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)

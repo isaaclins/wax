@@ -1017,6 +1017,28 @@ final class InteractionLatencyProbe {
                 finish: { $0.showMainWindowAgain() }
             ),
             Step(
+                id: "settings.font",
+                title: "Click another font in Settings",
+                prepare: { await $0.showAppearanceSettings() },
+                start: { probe in
+                    // Shown in the frame that shows the switch's new pick (#1206 asks for the first change).
+                    probe.clickAnotherFont { control, index in control.selectedSegment == index }
+                },
+                finish: { $0.showMainWindowAgain() },
+                done: { _ in SpotiglassL10n.settingsStore?.update { $0.appearance.font = .system } }
+            ),
+            Step(
+                id: "settings.font.everywhere",
+                title: "Click another font in Settings, until every window has it",
+                prepare: { await $0.showAppearanceSettings() },
+                start: { probe in
+                    // Shown once every window draws from the new font: the redraw of #796.
+                    probe.clickAnotherFont { _, _ in false }
+                },
+                finish: { $0.showMainWindowAgain() },
+                done: { _ in SpotiglassL10n.settingsStore?.update { $0.appearance.font = .system } }
+            ),
+            Step(
                 id: "settings.shortcut",
                 title: "Press a new shortcut in Settings' Keyboard page",
                 // Untimed: the field is clicked and records, as when you click it to change it.
@@ -2574,6 +2596,27 @@ final class InteractionLatencyProbe {
             guard let control = view as? NSSegmentedControl, control.segmentCount == names.count else { return false }
             return (0..<control.segmentCount).map { control.label(forSegment: $0) ?? "" } == names
         }.first as? NSSegmentedControl
+    }
+
+    /// Settings' Font switch (System, Rounded, Serif, Mono) on the Appearance page (#1206).
+    private func settingsFontSegments() -> NSSegmentedControl? {
+        let names = AppFontChoice.presets.map(\.displayName)
+        return views(in: settingsWindow?.contentView) { view in
+            guard let control = view as? NSSegmentedControl, control.segmentCount == names.count else { return false }
+            return (0..<control.segmentCount).map { control.label(forSegment: $0) ?? "" } == names
+        }.first as? NSSegmentedControl
+    }
+
+    /// Clicks Serif on Settings' Font switch, or System when Serif is in use. Shown when `shown`
+    /// says so, or once the store holds the new font.
+    private func clickAnotherFont(
+        shown: @escaping (NSSegmentedControl, Int) -> Bool
+    ) -> (() -> Bool)? {
+        guard let control = settingsFontSegments(), let store = SpotiglassL10n.settingsStore else { return nil }
+        let target: AppFontChoice = store.settings.appearance.font == .serif ? .system : .serif
+        guard let index = AppFontChoice.presets.firstIndex(of: target) else { return nil }
+        click(segment: index, of: control)
+        return { shown(control, index) || store.settings.appearance.font == target }
     }
 
     /// Clicks the middle of a segment, the segments sharing the control's width.

@@ -31,13 +31,13 @@ struct SidebarRow<Artwork: View, Title: View, Accessory: View>: View {
                 .frame(width: Self.artworkSize, height: Self.artworkSize)
             VStack(alignment: .leading, spacing: SpotiglassDesign.spacingHalf) {
                 title()
-                    .font(.body)
+                    .waxFont(.body)
                     .lineLimit(1)
                 if let subtitle {
                     // A count still loading (or unknown) leaves the line blank but keeps its
                     // height, so rows don't jump when the count arrives.
                     Text(subtitle.nonEmptyLine)
-                        .font(.caption)
+                        .waxFont(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }

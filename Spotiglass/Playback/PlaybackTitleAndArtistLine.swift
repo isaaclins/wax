@@ -186,7 +186,7 @@ struct PlaybackArtistLine: View {
                 ForEach(Array(targets.enumerated()), id: \.element.stableID) { index, target in
                     if index > 0 {
                         Text(SpotiglassL10n.string("common.comma"))
-                            .font(.caption)
+                            .waxFont(.caption)
                             .foregroundStyle(.secondary)
                             .accessibilityHidden(true)
                     }
@@ -194,7 +194,7 @@ struct PlaybackArtistLine: View {
                         openArtist(target)
                     } label: {
                         Text(target.name)
-                            .font(.caption)
+                            .waxFont(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             // Do not let the scroll view's viewport proposal

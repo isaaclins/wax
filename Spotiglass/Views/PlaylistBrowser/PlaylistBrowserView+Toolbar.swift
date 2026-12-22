@@ -84,7 +84,7 @@ struct PlaylistBrowserPrefetchProgressToolbarItem: View {
                 .frame(width: SpotiglassDesign.Layout.toolbarProgressWidth)
             }
             Text(progress.localizedStatusLabel)
-                .font(.caption)
+                .waxFont(.caption)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
             if progress.phase == .running {
@@ -239,7 +239,7 @@ struct LyricsToolbarTitle: View {
     var body: some View {
         Text(SpotiglassL10n.string("playback.controls.lyrics"))
             // The window title's font in the bar (macOS 26).
-            .font(.system(size: 15, weight: .semibold))
+            .waxFont(.system(size: 15, weight: .semibold))
             .foregroundStyle(.primary)
             .lineLimit(1)
             // The window's title started 12 pt further in than an item in its place.

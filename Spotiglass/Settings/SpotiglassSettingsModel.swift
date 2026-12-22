@@ -278,6 +278,8 @@ struct AppearanceSettings: Codable, Equatable {
     var lyricsTextSize: LyricsTextSize
     /// Continuous multiplier applied on top of the ``lyricsTextSize`` preset (1.0 = preset as-is).
     var lyricsTextScale: Double
+    /// The font every text in Wax is drawn in (#1206). System is what Wax always used.
+    var font: AppFontChoice
     /// The look made with Edit Look… (#1205). Nil is the Wax look, and stays out of the file, so
     /// someone who never opens the editor has the app exactly as before.
     var look: AppLook?
@@ -292,12 +294,14 @@ struct AppearanceSettings: Codable, Equatable {
         colorScheme: AppearanceColorScheme = .system,
         lyricsTextSize: LyricsTextSize = .medium,
         lyricsTextScale: Double = 1.0,
+        font: AppFontChoice = .system,
         look: AppLook? = nil
     ) {
         self.language = language
         self.colorScheme = colorScheme
         self.lyricsTextSize = lyricsTextSize
         self.lyricsTextScale = Self.clampedLyricsTextScale(lyricsTextScale)
+        self.font = font
         self.look = look?.clamped()
     }
 
@@ -335,6 +339,12 @@ struct AppearanceSettings: Codable, Equatable {
                 at: container.codingPath + [CodingKeys.lyricsTextScale],
                 "\(rawScale) is out of range, set to \(lyricsTextScale)")
         }
+        font = container.decodeRepairing(
+            AppFontChoice.self,
+            forKey: .font,
+            default: .system,
+            tracker: tracker
+        )
         look = container.decodeRepairingOptional(AppLook.self, forKey: .look, tracker: tracker)?.clamped()
     }
 
@@ -343,6 +353,7 @@ struct AppearanceSettings: Codable, Equatable {
         case colorScheme
         case lyricsTextSize
         case lyricsTextScale
+        case font
         case look
     }
 }

@@ -44,10 +44,10 @@ struct ImmersiveLyricsLeftColumnView: View {
 
     /// Title, artists and album. Repeat lives in the player bar, which stays visible under the
     /// lyrics (#438).
-    private func trackDetails(_ track: PlaybackNowPlaying, titleFont: Font) -> some View {
+    private func trackDetails(_ track: PlaybackNowPlaying, titleFont: WaxFontSpec) -> some View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingS) {
             Text(track.name)
-                .font(titleFont.weight(.bold))
+                .waxFont(titleFont.weight(.bold))
                 .foregroundStyle(.white)
                 .lineLimit(isCompact ? 2 : 3)
                 .multilineTextAlignment(.leading)
@@ -78,7 +78,7 @@ struct ImmersiveLyricsLeftColumnView: View {
 
     private func albumText(_ album: String) -> some View {
         Text(album)
-            .font(.caption)
+            .waxFont(.caption)
             .foregroundStyle(.white.opacity(0.5))
             .lineLimit(isCompact ? 1 : 2)
             .multilineTextAlignment(.leading)
@@ -94,7 +94,7 @@ struct ImmersiveLyricsArtistLineView: View {
     var body: some View {
         if track.artistTapTargets.isEmpty || !linksToArtists {
             Text(track.artistText)
-                .font(.subheadline)
+                .waxFont(.subheadline)
                 .foregroundStyle(.white.opacity(0.72))
                 .lineLimit(2)
         } else {
@@ -102,14 +102,14 @@ struct ImmersiveLyricsArtistLineView: View {
                 ForEach(Array(track.artistTapTargets.enumerated()), id: \.element.stableID) { index, target in
                     if index > 0 {
                         Text(SpotiglassL10n.string("common.comma"))
-                            .font(.subheadline)
+                            .waxFont(.subheadline)
                             .foregroundStyle(.white.opacity(0.72))
                     }
                     Button {
                         navigateToArtist(target)
                     } label: {
                         Text(target.name)
-                            .font(.subheadline)
+                            .waxFont(.subheadline)
                             .foregroundStyle(.white.opacity(0.72))
                             .lineLimit(2)
                     }
