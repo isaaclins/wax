@@ -35,9 +35,13 @@ final class SidebarLookSelectionTests: XCTestCase {
         var body: some View {
             if model.showsSidebar {
                 List(selection: $model.selection) {
-                    ForEach(["a", "b", "c"], id: \.self) { Text($0).tag($0) }
+                    // The rows read the highlight, as in both sidebars, so SwiftUI notices a change
+                    // to it published inside its update.
+                    ForEach(["a", "b", "c"], id: \.self) { Text($0).sidebarRowLabelOnLook(tag: $0).tag($0) }
                 }
                 .listStyle(.sidebar)
+                .environment(\.sidebarLookHighlight, model.highlight)
+                .environment(\.waxCustomLook, model.look)
                 .background(
                     SidebarLookSelection(look: model.look, selection: model.selection, highlight: model.highlight))
             } else {
