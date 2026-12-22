@@ -519,7 +519,7 @@ struct LookColorField: View {
         .overlay {
             if focused != nil {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
+                    .strokeBorder(.spotiglassFocusRing, lineWidth: 2)
                     .allowsHitTesting(false)
             }
         }
@@ -588,7 +588,7 @@ struct LookColorField: View {
             .overlay(Circle().strokeBorder(.black.opacity(0.14), lineWidth: 0.5).padding(-LookMetrics.hairline))
             .overlay {
                 if isChosen {
-                    Circle().strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
+                    Circle().strokeBorder(.spotiglassFocusRing, lineWidth: 2)
                         .padding(-LookMetrics.focusRingOutset)
                 }
             }
@@ -860,7 +860,7 @@ struct LookSlider: View {
                     .overlay(Capsule().strokeBorder(.black.opacity(0.22), lineWidth: 0.5))
                     .overlay {
                         if isFocused {
-                            Capsule().strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
+                            Capsule().strokeBorder(.spotiglassFocusRing, lineWidth: 2)
                                 .padding(-LookMetrics.focusRingOutset)
                         }
                     }
