@@ -38,8 +38,8 @@ while [ $# -gt 0 ]; do
 done
 
 # A screenshot session already open in this checkout is someone else's: refuse before the cleanup
-# below could stop it (#1274). A mock.pid whose process is gone, or is
-# some other process that got its number (#1327), is a leftover, not a session.
+# below could stop it (#1274). A mock.pid is a leftover, not a session, when its process is gone or
+# is some other process that got its number (#1327).
 if [ -n "$(scripts/screenshots.sh mock-pid)" ] \
     || pgrep -f "$PWD/build/screenshot-mode/Wax.app/Contents/MacOS/Wax" >/dev/null; then
     echo "latency-test: screenshot mode is running in this checkout; run 'scripts/screenshots.sh stop' first" >&2
