@@ -575,6 +575,22 @@ final class LookFocusRingTests: XCTestCase {
         }
     }
 
+    func testARingScrolledPartlyOutOfSearchResultsStaysCutOffPastItsRoom() throws {
+        // The room past the results' edges is the ring's outset and no more: a row with the
+        // keyboard scrolled partly above the results took its whole ring along over the filters.
+        let model = Model()
+        model.look = sunset
+        let view = showScrolledRows(model, appearance: .darkAqua, anchor: .bottom)
+        waitUntil("all three rows laid out") { model.rowFrames.count == ScrolledRows.tracks.count }
+        // Scrolled to the end, the second row reaches above the results' top edge.
+        model.focused = 2
+        let x = SearchRow.margin - LookFocusRing<Rectangle>.outset + LookFocusRing<Rectangle>.lineWidth / 2
+        let insideRoom = CGPoint(x: x, y: SearchRow.margin + 20)
+        try waitUntil("the ring's left edge beside the row") { !isBlack(try pixel(at: insideRoom, in: view)) }
+        let pastRoom = CGPoint(x: x, y: SearchRow.margin - 2 * LookFocusRing<Rectangle>.outset)
+        XCTAssertTrue(isBlack(try pixel(at: pastRoom, in: view)), "the ring shows above the results past its room")
+    }
+
     func testSearchResultsShowNothingButTheRingPastTheirEdges() throws {
         // The room for the ring is only around the ring: the rest of the results stays cut off at
         // the scroll view's edges, or a sliver of the row or heading scrolling away showed in the

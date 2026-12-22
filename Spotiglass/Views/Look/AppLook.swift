@@ -567,7 +567,9 @@ private struct LookRingRoomReport: ViewModifier {
     }
 }
 
-/// The scroll view's own bounds, and the band between each ring's outer edge and the view it rings.
+/// The scroll view's own bounds, and the band between each ring's outer edge and the view it rings,
+/// as far as it lies within the ring's outset of those bounds: a row scrolled partly out of view
+/// takes no more of its ring along than that.
 private struct LookRingRoomMask: View {
     let room: LookRingRoom
 
@@ -583,6 +585,7 @@ private struct LookRingRoomMask: View {
                 }
             }
         }
+        .clipShape(Rectangle().inset(by: -LookFocusRing<Rectangle>.outset))
     }
 }
 
