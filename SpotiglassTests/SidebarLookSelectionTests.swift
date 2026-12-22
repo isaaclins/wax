@@ -83,6 +83,14 @@ final class SidebarLookSelectionTests: XCTestCase {
         XCTAssertTrue(condition(), "timed out: \(what)")
     }
 
+    /// Runs the main loop until every block queued on the main queue so far has run (the main
+    /// queue runs them in order): a signal, not a fixed time.
+    private func runWhatIsQueued() {
+        let ran = expectation(description: "the main queue has run what was queued before")
+        DispatchQueue.main.async { ran.fulfill() }
+        wait(for: [ran], timeout: 10)
+    }
+
     private func table(in window: NSWindow) throws -> NSTableView {
         var stack: [NSView] = window.contentView.map { [$0] } ?? []
         while let view = stack.popLast() {
@@ -260,7 +268,7 @@ final class SidebarLookSelectionTests: XCTestCase {
         waitUntil("the look's highlight is in the selected row") { self.highlight(in: table) != nil }
         // Let the scheduled refreshes run, then stand in for the key window, where the selected
         // row sits on the full accent (a test window is never key).
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        runWhatIsQueued()
         model.highlight.row = "b"
 
         var insideUpdate = false
@@ -283,7 +291,7 @@ final class SidebarLookSelectionTests: XCTestCase {
         XCTAssertEqual(publishedInsideUpdate, 0, "nothing is published inside SwiftUI's update")
 
         waitUntil("the rows' highlight is cleared") { model.highlight.row == nil }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        runWhatIsQueued()
         XCTAssertEqual(published, 1, "the highlight is cleared once")
     }
 
@@ -309,7 +317,7 @@ final class SidebarLookSelectionTests: XCTestCase {
         window.contentView?.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
         XCTAssertNil(table.window, "the first sidebar is gone")
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        runWhatIsQueued()
         XCTAssertEqual(model.highlight.row, AnyHashable("b"), "the sidebar in its place keeps its row")
     }
 }
