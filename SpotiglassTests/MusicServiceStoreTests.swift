@@ -22,20 +22,12 @@ final class MusicServiceStoreTests: XCTestCase {
         return CommandPaletteKeymapStore(fileURL: url)
     }
 
-    private func makeDefaults() -> UserDefaults {
-        let name = "MusicServiceStoreTests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defaults.removePersistentDomain(forName: name)
-        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
-        return defaults
-    }
-
     // MARK: - First launch of this version
 
     /// An existing Spotify user (a saved client ID) lands straight in Spotify. Pins and caches are
     /// keyed by the Spotify account, not by the service list, so nothing else has to move.
     func testExistingSpotifySetupBecomesTheSpotifySpace() {
-        let defaults = makeDefaults()
+        let defaults = makeEphemeralDefaults()
         defaults.set("my-client-id", forKey: MusicServiceStore.legacySpotifyClientIDKey)
 
         let store = MusicServiceStore(storage: defaults)
@@ -50,7 +42,7 @@ final class MusicServiceStoreTests: XCTestCase {
 
     /// A fresh install has nothing set up and shows the welcome screen.
     func testFreshInstallStartsOnTheWelcomeScreen() {
-        let defaults = makeDefaults()
+        let defaults = makeEphemeralDefaults()
         defaults.set("", forKey: MusicServiceStore.legacySpotifyClientIDKey)
 
         let store = MusicServiceStore(storage: defaults)
@@ -62,7 +54,7 @@ final class MusicServiceStoreTests: XCTestCase {
 
     /// The old hidden developer switch carries over as an added Apple Music, next to Spotify.
     func testHiddenDeveloperSwitchCarriesOver() {
-        let defaults = makeDefaults()
+        let defaults = makeEphemeralDefaults()
         defaults.set("my-client-id", forKey: MusicServiceStore.legacySpotifyClientIDKey)
         defaults.set("appleMusic", forKey: MusicServiceStore.legacyDeveloperSwitchKey)
 
@@ -74,7 +66,7 @@ final class MusicServiceStoreTests: XCTestCase {
 
     /// Once saved, the list wins over the derivation, even when it says nothing is added.
     func testSavedChoiceIsRestored() {
-        let defaults = makeDefaults()
+        let defaults = makeEphemeralDefaults()
         defaults.set("my-client-id", forKey: MusicServiceStore.legacySpotifyClientIDKey)
         defaults.set(["appleMusic", "spotify"], forKey: MusicServiceStore.servicesKey)
         defaults.set("spotify", forKey: MusicServiceStore.activeKey)
@@ -103,7 +95,7 @@ final class MusicServiceStoreTests: XCTestCase {
     // MARK: - Switching
 
     func testSwitchingKeepsBothServicesAndPersists() {
-        let defaults = makeDefaults()
+        let defaults = makeEphemeralDefaults()
         defaults.set(["spotify", "appleMusic"], forKey: MusicServiceStore.servicesKey)
         defaults.set("spotify", forKey: MusicServiceStore.activeKey)
         let store = MusicServiceStore(storage: defaults)
@@ -539,7 +531,7 @@ final class MusicServiceStoreTests: XCTestCase {
     /// the sign-in, so the app-wide store has to add Spotify itself. It used to stay out of the
     /// service menu, ⌃2 and the palette, and the next launch skipped restoring it.
     func testSpotifySignInWithNoWindowAddsSpotify() async throws {
-        let defaults = makeDefaults()
+        let defaults = makeEphemeralDefaults()
         defaults.set("client", forKey: MusicServiceStore.legacySpotifyClientIDKey)
         let http = QueueHTTPClient([
             .json(

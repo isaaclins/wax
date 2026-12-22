@@ -50,16 +50,15 @@ final class SpotifyAuthModelsCoverageTests: XCTestCase {
     /// to `AuthViewModel.clientID` when it ends editing. That write used to save it, so a normal
     /// launch afterwards tried to sign in with an ID that doesn't exist.
     @MainActor
-    func testAClientIDFromALaunchArgumentIsNeverSaved() throws {
-        let suiteName = "SpotiglassTests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+    func testAClientIDFromALaunchArgumentIsNeverSaved() {
+        let suite = makeEphemeralDefaultsSuite()
+        let defaults = suite.defaults
         let launchArguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
         var withClientID = launchArguments
         withClientID["spotify.clientID"] = "screenshot-mode"
         defaults.setVolatileDomain(withClientID, forName: UserDefaults.argumentDomain)
         addTeardownBlock {
             defaults.setVolatileDomain(launchArguments, forName: UserDefaults.argumentDomain)
-            defaults.removePersistentDomain(forName: suiteName)
         }
 
         let auth = AuthViewModel(
@@ -74,14 +73,14 @@ final class SpotifyAuthModelsCoverageTests: XCTestCase {
         auth.clientID = " screenshot-mode "
 
         XCTAssertNil(
-            defaults.persistentDomain(forName: suiteName)?["spotify.clientID"],
+            defaults.persistentDomain(forName: suite.name)?["spotify.clientID"],
             "A client ID passed on the command line must stay out of the saved settings."
         )
         XCTAssertEqual(SpotifyAuthSettings(defaults: defaults).clientID, "screenshot-mode")
 
         // An ID the user types is still theirs to save.
         auth.clientID = "typed-id"
-        XCTAssertEqual(defaults.persistentDomain(forName: suiteName)?["spotify.clientID"] as? String, "typed-id")
+        XCTAssertEqual(defaults.persistentDomain(forName: suite.name)?["spotify.clientID"] as? String, "typed-id")
     }
 
     func testAuthenticatedSessionExpiryAndRefresh() {

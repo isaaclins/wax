@@ -3817,12 +3817,10 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
 
     /// A removal shown as done stays done: it is kept when Wax quits, read back for the same
     /// Apple Account (never for another), and outlasts the 12 hours other edits wait.
-    func testAWaitingRemovalIsKeptAcrossLaunchesForItsAccount() throws {
+    func testAWaitingRemovalIsKeptAcrossLaunchesForItsAccount() {
         final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_000_000) }
         let clock = Clock()
-        let suite = "wax-tests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeEphemeralDefaults()
         let keys: Set<String> = ["41", "flower in a hurricane|justice"]
         let removal = AlbumAwaitingRemoval(
             albumID: "6812476961",
@@ -3857,10 +3855,8 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
     }
 
     /// A removal made before Wax knew the account is kept once it knows it.
-    func testARemovalMadeBeforeTheAccountIsKnownIsKeptOnceItIs() throws {
-        let suite = "wax-tests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    func testARemovalMadeBeforeTheAccountIsKnownIsKeptOnceItIs() {
+        let defaults = makeEphemeralDefaults()
         let removal = AlbumAwaitingRemoval(
             albumID: "1830", songs: [.persistentID("000000000000000A")], keys: [["31"]], at: Date())
         let pending = AppleMusicPendingLibraryEdits(defaults: defaults)
@@ -3876,10 +3872,8 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
 
     /// Signing out of Music forgets the kept removals: another account must never have them
     /// carried out in its library.
-    func testSigningOutForgetsTheKeptRemovals() throws {
-        let suite = "wax-tests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    func testSigningOutForgetsTheKeptRemovals() {
+        let defaults = makeEphemeralDefaults()
         let pending = AppleMusicPendingLibraryEdits(defaults: defaults)
         pending.belong(toAccount: "account-a")
         pending.recordAlbumAwaitingRemoval(
