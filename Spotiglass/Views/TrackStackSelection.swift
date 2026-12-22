@@ -125,6 +125,52 @@ extension EnvironmentValues {
     @Entry fileprivate var trackStackScrollProxy: ScrollViewProxy? = nil
 }
 
+/// A track row's place in a stack outside a `List` (search results), which takes the keyboard for
+/// it. Every row's place is always there, at the height all track rows have, so Tab goes through
+/// all of them in order (#1337); the row itself is built only near the visible part of the scroll
+/// view. In a lazy stack Tab passed over the rows that didn't exist yet, and SwiftUI took the
+/// keyboard back from a row the stack had only just built.
+struct TrackStackRow<Row: View>: View {
+    let trackID: String
+    /// Return on the row; returns whether it was activated.
+    let activate: () -> Bool
+    @ViewBuilder let row: () -> Row
+    @State private var isNearView = false
+
+    /// How far outside the visible part a row is built already, so that scrolling doesn't uncover
+    /// an empty place.
+    private static var margin: CGFloat { 2 * TrackListRow.listRowHeight }
+
+    private var ringShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
+    }
+
+    var body: some View {
+        ZStack {
+            Color.clear
+            if isNearView { row() }
+        }
+        .frame(height: TrackListRow.listRowHeight)
+        .onGeometryChange(for: Bool.self) { place in
+            guard let visible = place.bounds(of: .scrollView(axis: .vertical)) else { return true }
+            return visible.minY < place.size.height + Self.margin && visible.maxY > -Self.margin
+        } action: {
+            isNearView = $0
+        }
+        .background { TrackStackFocusScroll(trackID: trackID) }
+        // macOS's ring (Wax look) follows the row's rounded highlight, not its square bounds.
+        .contentShape(.focusEffect, ringShape)
+        // With a look of your own the ring takes the look's accent instead of macOS blue,
+        // in the shape of the row's own highlight (#1224), also inside search results'
+        // stack (#1227).
+        .focusable(withLookRing: ringShape)
+        // Return activates the focused row. Space is deliberately left alone: it
+        // is the global play/pause binding, and swallowing it here would change
+        // what that key does depending on which row happens to hold focus.
+        .onKeyPress(.return) { activate() ? .handled : .ignored }
+    }
+}
+
 /// Scrolls a stacked track row wholly into view when Tab or Shift-Tab brings it the keyboard, as
 /// the arrow keys do for the row they reach: SwiftUI moves the focus but leaves a row half out of
 /// view where it is (#1320). Goes inside the focusable row, so it reads the focus from the

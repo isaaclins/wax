@@ -158,8 +158,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                     isCurrent: false,
                     isPlaying: false,
                     openArtist: { _ in },
-                    drawsRowHighlights: false,
-                    isKeyboardFocusable: false
+                    drawsRowHighlights: false
                 )
             }
         )
@@ -194,7 +193,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                     TrackListRow(
                         trackNumber: row.listPosition, track: row, playURI: { _ in }, togglePlayPause: {},
                         isCurrent: row.id == "t1", isPlaying: true, openArtist: { _ in },
-                        drawsRowHighlights: false, isKeyboardFocusable: false, handlesClicks: false)
+                        drawsRowHighlights: false, handlesClicks: false)
                 }
             )
             .pinnedItemsStore(pinnedStore())
@@ -338,7 +337,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                     TrackListRow(
                         trackNumber: row.listPosition, track: row, playURI: { _ in }, togglePlayPause: {},
                         isCurrent: row.id == "t1", isPlaying: true, openArtist: { _ in },
-                        drawsRowHighlights: false, isKeyboardFocusable: false, handlesClicks: false)
+                        drawsRowHighlights: false, handlesClicks: false)
                 }
             )
             .pinnedItemsStore(pinnedStore())
@@ -704,7 +703,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                     return TrackListRow(
                         trackNumber: row.listPosition, track: row, playURI: { _ in }, togglePlayPause: {},
                         isCurrent: false, isPlaying: false, openArtist: { _ in },
-                        drawsRowHighlights: false, isKeyboardFocusable: false, handlesClicks: false
+                        drawsRowHighlights: false, handlesClicks: false
                     )
                 },
                 rowActions: TrackListRowActions(
@@ -880,7 +879,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                         trackNumber: row.listPosition, track: row, playURI: { record.played.append($0) },
                         togglePlayPause: {}, isCurrent: false, isPlaying: false,
                         openArtist: { record.openedArtists.append($0.id) },
-                        drawsRowHighlights: false, isKeyboardFocusable: false, handlesClicks: false,
+                        drawsRowHighlights: false, handlesClicks: false,
                         // As with the pointer on the rows the test clicks: hover follows the real
                         // pointer, and a row's play button and artist links show only under it.
                         showsHoverControls: ["t2", "t3", "t4"].contains(row.id)
@@ -1014,7 +1013,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                         TrackListRow(
                             trackNumber: row.listPosition, track: row, playURI: { _ in }, togglePlayPause: {},
                             isCurrent: false, isPlaying: false, openArtist: { _ in },
-                            drawsRowHighlights: false, isKeyboardFocusable: false, handlesClicks: false
+                            drawsRowHighlights: false, handlesClicks: false
                         )
                     },
                     deleteSelection: hasDelete
@@ -1092,7 +1091,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                     TrackListRow(
                         trackNumber: row.listPosition, track: row, playURI: { _ in }, togglePlayPause: {},
                         isCurrent: false, isPlaying: false, openArtist: { _ in },
-                        drawsRowHighlights: false, isKeyboardFocusable: false, handlesClicks: false
+                        drawsRowHighlights: false, handlesClicks: false
                     )
                 },
                 rowActions: TrackListRowActions(

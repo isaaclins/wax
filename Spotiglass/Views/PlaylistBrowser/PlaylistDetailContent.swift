@@ -245,7 +245,6 @@ struct PlaylistDetailContent: View {
                                     isPlaying: mark.isPlaying,
                                     openArtist: openArtist,
                                     drawsRowHighlights: false,
-                                    isKeyboardFocusable: false,
                                     handlesClicks: false
                                 )
                             }
