@@ -1436,7 +1436,7 @@ final class InteractionLatencyProbe {
         var measurements: [InteractionLatency.Measurement] = []
         var setupFailure: String?
 
-        let launch = await waitForLaunch(timeout: 90)
+        let launch = await waitForLaunch(stageLimit: 90)
         if launch.isReady {
             // Keys reach the window and the menu bar only while the app is active. Launched from a
             // script it may start behind another app, and a polite activate() is turned down (#1240).
@@ -1558,8 +1558,9 @@ final class InteractionLatencyProbe {
     /// brought forward once everything was ready (#1230). So it takes the keyboard while it waits:
     /// launched with `open -g`, macOS turned the app's own activate() down in 10 of 10 runs, and
     /// only LaunchServices brought it forward (`takeKeyboardBack()`).
-    private func waitForLaunch(timeout: Double) async -> InteractionLatency.LaunchState {
-        let deadline = CACurrentMediaTime() + timeout
+    /// Each of them gets `stageLimit` seconds from the last one ready (#1229).
+    private func waitForLaunch(stageLimit: Double) async -> InteractionLatency.LaunchState {
+        var clock = InteractionLatency.LaunchClock(limit: stageLimit, now: CACurrentMediaTime())
         var reported: String?
         while true {
             let state = launchState
@@ -1567,8 +1568,7 @@ final class InteractionLatencyProbe {
                 reportProgress(state.progressLine)
                 reported = state.progressLine
             }
-            let now = CACurrentMediaTime()
-            if state.isReady || now >= deadline { return state }
+            if state.isReady || clock.ranOut(state, now: CACurrentMediaTime()) { return state }
             if window != nil { await takeKeyboardBack() }
             try? await Task.sleep(for: .milliseconds(20))  // try?: only cancelled when the app quits
         }
