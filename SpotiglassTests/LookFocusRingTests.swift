@@ -575,6 +575,34 @@ final class LookFocusRingTests: XCTestCase {
         }
     }
 
+    func testSearchResultsShowNothingButTheRingPastTheirEdges() throws {
+        // The room for the ring is only around the ring: the rest of the results stays cut off at
+        // the scroll view's edges, or a sliver of the row or heading scrolling away showed in the
+        // gap under the filters (#1304).
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 130), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(
+            rootView: LookRingRoomScrollView { Color.white.frame(height: 400) }
+                .defaultScrollAnchor(.center)
+                .frame(width: 160, height: 90)
+                .padding(20)
+                .background(Color.black))
+        window.contentView = host
+        window.orderFront(nil)
+        self.window = window
+        let inside = CGPoint(x: 100, y: 65)
+        try waitUntil("the content in the scroll view") { !isBlack(try pixel(at: inside, in: host)) }
+        let outset = LookFocusRing<Rectangle>.outset
+        for (edge, point) in [
+            ("top", CGPoint(x: 100, y: 20 - outset / 2)), ("bottom", CGPoint(x: 100, y: 110 + outset / 2)),
+            ("left", CGPoint(x: 20 - outset / 2, y: 65)), ("right", CGPoint(x: 180 + outset / 2, y: 65)),
+        ] {
+            XCTAssertTrue(isBlack(try pixel(at: point, in: host)), "the content shows past the \(edge) edge")
+        }
+    }
+
     /// A focusable row inside search results' real keyboard handling; reports whether focus effects
     /// are on inside the row, which is what decides whether macOS draws its ring there.
     private struct RowInResultsStack: View {

@@ -500,6 +500,7 @@ struct LookFocusRing<RingShape: InsettableShape>: View {
             shape.strokeBorder(.spotiglassFocusRing, lineWidth: Self.lineWidth)
                 .padding(-Self.outset)
                 .allowsHitTesting(false)
+                .modifier(LookRingRoomReport())
         }
     }
 }
@@ -514,17 +515,74 @@ extension View {
 /// A vertical scroll view that shows the look's ring around what it holds, which stands
 /// ``LookFocusRing/outset`` out of its view: a scroll view cuts off what reaches past it, so a
 /// full-width row's ring lost its sides (#1227), and a row at the top or bottom of what's in view,
-/// such as the last one scrolled to the end, lost its top or bottom (#1304). It draws that far past
-/// its edges instead, so the scroll view and its content keep their size and place. Room made by
+/// such as the last one scrolled to the end, lost its top or bottom (#1304). It clips to its own
+/// edges as any scroll view does, except in the band around each ring, so the ring shows past them
+/// and nothing else does. The scroll view and its content keep their size and place: room made by
 /// padding moved the content by half a point on a 1x screen, and at the top and bottom it made the
 /// rows' lazy stack build rows far below the window.
 struct LookRingRoomScrollView<Content: View>: View {
     @ViewBuilder let content: Content
+    @State private var room = LookRingRoom()
 
     var body: some View {
-        ScrollView { content }
+        ScrollView { content.environment(\.lookRingRoom, room) }
             .scrollClipDisabled()
-            .clipShape(Rectangle().inset(by: -LookFocusRing<Rectangle>.outset))
+            .coordinateSpace(.named(LookRingRoom.space))
+            .mask(alignment: .topLeading) { LookRingRoomMask(room: room) }
+    }
+}
+
+/// Where the look's rings inside a ``LookRingRoomScrollView`` stand, in its coordinate space. Only
+/// its mask reads them, so a ring that moves with the scrolling redraws the mask and nothing else.
+@MainActor @Observable
+final class LookRingRoom {
+    static let space = "LookRingRoomScrollView"
+    var rings: [UUID: CGRect] = [:]
+}
+
+extension EnvironmentValues {
+    @Entry var lookRingRoom: LookRingRoom? = nil
+}
+
+/// Tells the ``LookRingRoomScrollView`` the ring is in where it stands, while it shows.
+private struct LookRingRoomReport: ViewModifier {
+    @Environment(\.lookRingRoom) private var room
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        if let room {
+            content
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .named(LookRingRoom.space))
+                } action: { frame in
+                    // Outset padding leaves this view the size of the view it rings; the ring
+                    // reaches past that by its outset.
+                    let outset = LookFocusRing<Rectangle>.outset
+                    room.rings[id] = frame.insetBy(dx: -outset, dy: -outset)
+                }
+                .onDisappear { room.rings[id] = nil }
+        } else {
+            content
+        }
+    }
+}
+
+/// The scroll view's own bounds, and the band between each ring's outer edge and the view it rings.
+private struct LookRingRoomMask: View {
+    let room: LookRingRoom
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Rectangle()
+            ForEach(Array(room.rings.keys), id: \.self) { id in
+                if let ring = room.rings[id] {
+                    Rectangle()
+                        .strokeBorder(lineWidth: LookFocusRing<Rectangle>.outset)
+                        .frame(width: ring.width, height: ring.height)
+                        .offset(x: ring.minX, y: ring.minY)
+                }
+            }
+        }
     }
 }
 
