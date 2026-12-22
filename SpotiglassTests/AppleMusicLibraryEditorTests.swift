@@ -599,6 +599,24 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
             "the small one's songs, the long one's first songs and spread, and the comparison")
     }
 
+    /// Two songs liked here moments ago are in a smart playlist already and not yet in Favourite
+    /// Songs. They say nothing about either playlist; the unloved song next to them does.
+    func testSongsLikedMomentsAgoDontOutvoteAnUnlovedOne() async throws {
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        // 105 songs, so the check of a long playlist (a spread) passes over the unloved 23rd.
+        let smart = try favourites(0..<105)
+        cloud.songsByPlaylist["p.smart"] = smart
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites((0..<105).filter { ![22, 50, 51].contains($0) })
+        cloud.lovedIDs = Set((0..<105).filter { $0 != 22 }.map { "i.fav\($0)" })
+        XCTAssertFalse(AppleMusicLibraryEditor.restSample(smart).contains { $0.id.rawValue == "i.fav22" })
+        pending.recordLovedSong(nil, keys: ["i.fav50"])
+        pending.recordLovedSong(nil, keys: ["i.fav51"])
+
+        _ = try await editor.favouriteSongs()
+
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+    }
+
     /// A smart playlist sorted its own way that mirrors Favourite Songs: later reads go straight to
     /// the two, and once a new favourite is on top of one of them, that one's order is shown.
     func testAMirrorOfFavouriteSongsStaysFastAndKeepsItsOrder() async throws {

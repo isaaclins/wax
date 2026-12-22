@@ -357,13 +357,14 @@ struct AppleMusicLibraryEditor: Sendable {
     /// Whether `songs` can be Favourite Songs next to each shorter playlist. If a shorter one were
     /// Favourite Songs, no song it lacks would be loved, so a few of those songs tell, however
     /// long the lists are: one ratings read for each shorter playlist (#1293). Most of them
-    /// decide, since either playlist may be a song behind.
+    /// decide, since either playlist may be a song behind. Songs liked or unliked here moments ago
+    /// have no say, so they don't count towards that majority either.
     private func holdsLovedSongsBeyond(
         _ shorter: ArraySlice<AppleMusicFavouritesList>, _ songs: [Song]
     ) async throws -> Bool {
         for other in shorter {
             let theirs = Set(other.songs.map(\.id.rawValue))
-            let sample = Self.spread(songs.filter { !theirs.contains($0.id.rawValue) }[...])
+            let sample = Self.spread(ratingsCanTell(songs.filter { !theirs.contains($0.id.rawValue) }[...])[...])
             let unloved = try await unlovedIDs(sample)
             guard unloved.isEmpty || unloved.count * 2 < sample.count else { return false }
         }
@@ -387,28 +388,34 @@ struct AppleMusicLibraryEditor: Sendable {
         return ArraySlice((0..<count).map { songs[first + Int((Double($0) * span / Double(count - 1)).rounded())] })
     }
 
-    /// Which of these songs aren't loved.
+    /// Which of these songs aren't loved, of those whose rating can tell.
+    ///
+    /// A song whose library rating doesn't say loved is asked about by its catalog song before it
+    /// counts as not loved (#1295): a like from here sets the catalog song's rating.
+    private func unlovedIDs(_ songs: ArraySlice<Song>) async throws -> Set<String> {
+        let asked = ratingsCanTell(songs).map { (id: $0.id.rawValue, catalogID: AppleMusicSongIdentity(encoding: $0).catalogID) }
+        guard !asked.isEmpty else { return [] }
+        let loved = try await cloud.lovedSongIDs(libraryIDs: asked.map(\.id), catalogIDs: [])
+        let unconfirmed = asked.filter { !loved.contains($0.id) }
+        // A song with no catalog song has only the rating that was just read.
+        let catalogIDs = unconfirmed.compactMap(\.catalogID)
+        guard !catalogIDs.isEmpty else { return Set(unconfirmed.map(\.id)) }
+        let lovedInCatalog = try await cloud.lovedSongIDs(libraryIDs: [], catalogIDs: catalogIDs)
+        return Set(unconfirmed.filter { !($0.catalogID.map(lovedInCatalog.contains) ?? false) }.map(\.id))
+    }
+
+    /// The songs whose rating says something about the playlist they are in.
     ///
     /// A song liked or unliked here moments ago isn't asked about: its rating says what it was
     /// just set to, not whether the playlist is Favourite Songs. Favourite Songs drops an unliked
     /// song a little later (without this, Liked Songs read right after an unlike found no
     /// Favourite Songs and showed nothing), and a like is sent by the catalog song, which the
     /// library song's rating may not show yet.
-    ///
-    /// A song whose library rating doesn't say loved is asked about by its catalog song before it
-    /// counts as not loved (#1295): a like from here sets the catalog song's rating.
-    private func unlovedIDs(_ songs: ArraySlice<Song>) async throws -> Set<String> {
-        let asked = songs.map { (id: $0.id.rawValue, identity: AppleMusicSongIdentity(encoding: $0)) }
-            .filter { pending.isLoved($0.identity.keys(itemID: $0.id), readCanTell: false) == nil }
-        guard !asked.isEmpty else { return [] }
-        let loved = try await cloud.lovedSongIDs(libraryIDs: asked.map(\.id), catalogIDs: [])
-        let unconfirmed = asked.filter { !loved.contains($0.id) }
-        // A song with no catalog song has only the rating that was just read.
-        let catalogIDs = unconfirmed.compactMap(\.identity.catalogID)
-        guard !catalogIDs.isEmpty else { return Set(unconfirmed.map(\.id)) }
-        let lovedInCatalog = try await cloud.lovedSongIDs(libraryIDs: [], catalogIDs: catalogIDs)
-        return Set(
-            unconfirmed.filter { song in !(song.identity.catalogID.map(lovedInCatalog.contains) ?? false) }.map(\.id))
+    private func ratingsCanTell(_ songs: ArraySlice<Song>) -> [Song] {
+        songs.filter { song in
+            pending.isLoved(AppleMusicSongIdentity(encoding: song).keys(itemID: song.id.rawValue), readCanTell: false)
+                == nil
+        }
     }
 
     /// A like loves the song, and saves it to the library first when it isn't there, the way the
