@@ -53,7 +53,9 @@ The script waits as long as the steps keep coming: the app writes the step it st
 tries got through (their result showed) and what last kept one from it, and 5 minutes with no try
 through stop the run too, with the step it is on and that problem. Steps whose tries all failed,
 each just under 5 minutes, once ran on silently until the whole test run was killed (#1305). The
-limits are wall-clock time, and a run stopped from outside says the step it was on.
+limits are wall-clock time, and a run stopped from outside says the step it was on. An app that
+quits without a report ends the run at once, also when it quit before the script found its process
+(#1251).
 
 While it launches the app writes what it still waits for (the window, the library, the player),
 and a launch that never got ready says which in the report. Each of the three that gets ready for
