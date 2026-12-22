@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.284] - 2026-12-22
+
+### Fixed
+
+- With Full Keyboard Access on, the song row you had tabbed to in search results showed no focus ring, so you couldn't tell which row Return would play. This happened with both the Wax look and a look of your own. The focused song row in search results now gets a ring that follows its rounded shape, macOS's ring with the Wax look and the look's accent color with a look of your own. ([#1227](https://github.com/isaaclins/wax/issues/1227), [#1301](https://github.com/isaaclins/wax/pull/1301))
+
 ## [0.8.283] - 2026-12-22
 
 ### Fixed
