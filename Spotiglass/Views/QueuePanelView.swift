@@ -88,6 +88,7 @@ struct QueuePanelView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: queueViewModel.lastError?.id)
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: queueViewModel.lastRemoval?.id)
+        .tallyWhileOnScreen("QueuePanelView")
     }
 
     /// The panel shows at most `limit` upcoming tracks, and neither service reports how many

@@ -1,3 +1,5 @@
+import SwiftUI
+
 #if DEBUG
     /// Counts how often chosen view bodies run, so a test can tell what one change of the player
     /// re-renders (#422), and how often a list looks for its playing row. Debug builds only: release
@@ -19,11 +21,26 @@
             onScreen?[name, default: 0] += 1
         }
 
+        /// A view that came on screen before anyone counted is ignored when it leaves: counting it
+        /// down would leave -1 behind, and the next appearance would read 0 as still on screen
+        /// (#1226).
         static func disappeared(_ name: String) {
-            onScreen?[name, default: 0] -= 1
-            if onScreen?[name] == 0 {
-                onScreen?[name] = nil
-            }
+            guard let count = onScreen?[name] else { return }
+            onScreen?[name] = count > 1 ? count - 1 : nil
         }
     }
 #endif
+
+extension View {
+    /// Counts this view in ``ViewBodyTally/onScreen`` from the moment SwiftUI puts it on screen
+    /// until it takes it off, so a test can wait for a view to really come and go instead of for a
+    /// number of run-loop turns (#1226). Nothing in release builds.
+    func tallyWhileOnScreen(_ name: String) -> some View {
+        #if DEBUG
+            onAppear { ViewBodyTally.appeared(name) }
+                .onDisappear { ViewBodyTally.disappeared(name) }
+        #else
+            self
+        #endif
+    }
+}
