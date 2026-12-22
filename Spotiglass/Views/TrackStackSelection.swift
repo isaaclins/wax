@@ -120,6 +120,44 @@ extension View {
     }
 }
 
+extension EnvironmentValues {
+    /// Scrolls the stack a track row sits in (``View/trackStackKeyboard(order:selection:play:)``).
+    @Entry fileprivate var trackStackScrollProxy: ScrollViewProxy? = nil
+}
+
+/// Scrolls a stacked track row wholly into view when Tab or Shift-Tab brings it the keyboard, as
+/// the arrow keys do for the row they reach: SwiftUI moves the focus but leaves a row half out of
+/// view where it is (#1320). Goes inside the focusable row, so it reads the focus from the
+/// environment and only this view runs again when the focus moves.
+struct TrackStackFocusScroll: View {
+    let trackID: String
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.trackStackScrollProxy) private var proxy
+
+    /// Where to scroll for the row with its focus ring around it.
+    private var ringedRowID: String { "ringed \(trackID)" }
+
+    var body: some View {
+        Color.clear
+            .id(ringedRowID)
+            .padding(-LookFocusRing<Rectangle>.outset)
+            .onChange(of: isFocused) {
+                // A mouse press gives the row the keyboard for a moment too; scrolling then would
+                // move the row away under a double-click.
+                guard isFocused, !Self.isMousePress(NSApp.currentEvent) else { return }
+                // Without an anchor it scrolls only as far as needed, and not at all to a row in view.
+                proxy?.scrollTo(ringedRowID)
+            }
+    }
+
+    static func isMousePress(_ event: NSEvent?) -> Bool {
+        switch event?.type {
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown: true
+        default: false
+        }
+    }
+}
+
 private struct TrackStackKeyboard: ViewModifier {
     let order: [String]
     @Binding var selection: TrackStackSelection
@@ -136,6 +174,7 @@ private struct TrackStackKeyboard: ViewModifier {
                 // look, the look's own otherwise (#1227). Only the stack's ring around all of them
                 // stays off; `focusEffectDisabled` below would turn the rows' off too.
                 .environment(\.isFocusEffectEnabled, rowsShowFocusEffects)
+                .environment(\.trackStackScrollProxy, proxy)
                 // Edit as well as activate, so Edit > Select All (⌘A) reaches the stack.
                 .focusable(interactions: [.activate, .edit])
                 .focusEffectDisabled()

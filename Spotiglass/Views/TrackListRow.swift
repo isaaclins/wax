@@ -286,7 +286,9 @@ struct TrackListRow: View {
                 menuItems: trackOpsMenuItems
             )
         )
-        .modifier(TrackListRowKeyboardFocus(isOn: isKeyboardFocusable, activate: activateIfAvailable))
+        .modifier(
+            TrackListRowKeyboardFocus(isOn: isKeyboardFocusable, trackID: track.id, activate: activateIfAvailable)
+        )
         .accessibilityElement(children: .combine)
         // VoiceOver's show-menu (VO-Shift-M) on a row of a track table, whose menu is the table's.
         .modifier(TrackListRowShowMenuAccessibility(tableMenus: handlesClicks ? nil : tableMenus, trackID: track.id))
@@ -775,6 +777,7 @@ private struct TrackListRowActivationAccessibilityModifier: ViewModifier {
 /// (#910).
 private struct TrackListRowKeyboardFocus: ViewModifier {
     let isOn: Bool
+    let trackID: String
     /// Returns whether the row was activated.
     let activate: () -> Bool
 
@@ -783,6 +786,7 @@ private struct TrackListRowKeyboardFocus: ViewModifier {
     func body(content: Content) -> some View {
         if isOn {
             content
+                .background { TrackStackFocusScroll(trackID: trackID) }
                 // macOS's ring (Wax look) follows the row's rounded highlight, not its square bounds.
                 .contentShape(.focusEffect, Self.ringShape)
                 // With a look of your own the ring takes the look's accent instead of macOS blue,
