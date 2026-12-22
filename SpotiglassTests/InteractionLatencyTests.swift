@@ -210,6 +210,48 @@ final class InteractionLatencyTests: XCTestCase {
             "the launch never got ready, waiting for the player (connecting) (window key: yes, app active: yes)")
     }
 
+    private func launch(window: Bool, library: String?, player: String?) -> InteractionLatency.LaunchState {
+        InteractionLatency.LaunchState(
+            windowShown: window, windowIsKey: window, appIsActive: window, appInFront: nil,
+            library: library, player: player)
+    }
+
+    /// #1229: on a Mac with a load around 37 the launch hit its limit while it was still moving.
+    /// Each stage that gets ready starts the limit over, so a launch that takes longer than the
+    /// limit in all but never sits still gets through; it isn't one bigger limit.
+    func testALaunchThatKeepsMovingGetsEachStageItsOwnLimit() {
+        var clock = InteractionLatency.LaunchClock(limit: 90, now: 0)
+        XCTAssertFalse(clock.ranOut(launch(window: false, library: "loading", player: "idle"), now: 0))
+        XCTAssertFalse(clock.ranOut(launch(window: true, library: "loading", player: "idle"), now: 80))
+        XCTAssertFalse(clock.ranOut(launch(window: true, library: nil, player: "idle"), now: 160))
+        XCTAssertFalse(clock.ranOut(launch(window: true, library: nil, player: "idle"), now: 249))
+        XCTAssertTrue(clock.ranOut(launch(window: true, library: nil, player: "idle"), now: 250))
+    }
+
+    /// The limit still ends a launch that sits on one stage, and a stage that was ready and went
+    /// again (the window closed and came back) doesn't start it over.
+    func testALaunchThatGoesBackAndForthStillRunsOut() {
+        var clock = InteractionLatency.LaunchClock(limit: 90, now: 0)
+        XCTAssertFalse(clock.ranOut(launch(window: true, library: nil, player: "idle"), now: 0))
+        XCTAssertFalse(clock.ranOut(launch(window: false, library: nil, player: "idle"), now: 40))
+        XCTAssertFalse(clock.ranOut(launch(window: true, library: nil, player: "idle"), now: 80))
+        XCTAssertTrue(clock.ranOut(launch(window: true, library: nil, player: "idle"), now: 90))
+    }
+
+    /// A stage ready for the first time starts the limit over even while another one went again:
+    /// the window shows at 80 s and closes at 100 s, the library loads at 160 s. Counting what is
+    /// still missing saw two then as before and ended at 170 s.
+    func testAStageReadyForTheFirstTimeCountsWhileAnotherWentAgain() {
+        var clock = InteractionLatency.LaunchClock(limit: 90, now: 0)
+        XCTAssertFalse(clock.ranOut(launch(window: false, library: "loading", player: "idle"), now: 0))
+        XCTAssertFalse(clock.ranOut(launch(window: true, library: "loading", player: "idle"), now: 80))
+        XCTAssertFalse(clock.ranOut(launch(window: false, library: "loading", player: "idle"), now: 100))
+        XCTAssertFalse(clock.ranOut(launch(window: false, library: nil, player: "idle"), now: 160))
+        XCTAssertFalse(clock.ranOut(launch(window: true, library: nil, player: "idle"), now: 200))
+        XCTAssertFalse(clock.ranOut(launch(window: true, library: nil, player: "idle"), now: 249))
+        XCTAssertTrue(clock.ranOut(launch(window: true, library: nil, player: "idle"), now: 250))
+    }
+
     /// `scripts/latency-wait.sh` reads the step from the first line, the tries through from
     /// "tries through: ", and the last problem from one line (#1305).
     func testTheProgressFileGivesTheWaitTheStepTheTriesThroughAndTheLastProblemOnItsOwnLines() {

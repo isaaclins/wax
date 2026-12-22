@@ -1017,6 +1017,28 @@ final class InteractionLatencyProbe {
                 finish: { $0.showMainWindowAgain() }
             ),
             Step(
+                id: "settings.font",
+                title: "Click another font in Settings",
+                prepare: { await $0.showAppearanceSettings() },
+                start: { probe in
+                    // Shown in the frame that shows the switch's new pick (#1206 asks for the first change).
+                    probe.clickAnotherFont { control, index in control.selectedSegment == index }
+                },
+                finish: { $0.showMainWindowAgain() },
+                done: { _ in SpotiglassL10n.settingsStore?.update { $0.appearance.font = .system } }
+            ),
+            Step(
+                id: "settings.font.everywhere",
+                title: "Click another font in Settings, until every window has it",
+                prepare: { await $0.showAppearanceSettings() },
+                start: { probe in
+                    // Shown once every window draws from the new font: the redraw of #796.
+                    probe.clickAnotherFont { _, _ in false }
+                },
+                finish: { $0.showMainWindowAgain() },
+                done: { _ in SpotiglassL10n.settingsStore?.update { $0.appearance.font = .system } }
+            ),
+            Step(
                 id: "settings.shortcut",
                 title: "Press a new shortcut in Settings' Keyboard page",
                 // Untimed: the field is clicked and records, as when you click it to change it.
@@ -1414,7 +1436,7 @@ final class InteractionLatencyProbe {
         var measurements: [InteractionLatency.Measurement] = []
         var setupFailure: String?
 
-        let launch = await waitForLaunch(timeout: 90)
+        let launch = await waitForLaunch(stageLimit: 90)
         if launch.isReady {
             // Keys reach the window and the menu bar only while the app is active. Launched from a
             // script it may start behind another app, and a polite activate() is turned down (#1240).
@@ -1536,8 +1558,9 @@ final class InteractionLatencyProbe {
     /// brought forward once everything was ready (#1230). So it takes the keyboard while it waits:
     /// launched with `open -g`, macOS turned the app's own activate() down in 10 of 10 runs, and
     /// only LaunchServices brought it forward (`takeKeyboardBack()`).
-    private func waitForLaunch(timeout: Double) async -> InteractionLatency.LaunchState {
-        let deadline = CACurrentMediaTime() + timeout
+    /// Each of them gets `stageLimit` seconds from the last one ready (#1229).
+    private func waitForLaunch(stageLimit: Double) async -> InteractionLatency.LaunchState {
+        var clock = InteractionLatency.LaunchClock(limit: stageLimit, now: CACurrentMediaTime())
         var reported: String?
         while true {
             let state = launchState
@@ -1545,8 +1568,7 @@ final class InteractionLatencyProbe {
                 reportProgress(state.progressLine)
                 reported = state.progressLine
             }
-            let now = CACurrentMediaTime()
-            if state.isReady || now >= deadline { return state }
+            if state.isReady || clock.ranOut(state, now: CACurrentMediaTime()) { return state }
             if window != nil { await takeKeyboardBack() }
             try? await Task.sleep(for: .milliseconds(20))  // try?: only cancelled when the app quits
         }
@@ -2574,6 +2596,27 @@ final class InteractionLatencyProbe {
             guard let control = view as? NSSegmentedControl, control.segmentCount == names.count else { return false }
             return (0..<control.segmentCount).map { control.label(forSegment: $0) ?? "" } == names
         }.first as? NSSegmentedControl
+    }
+
+    /// Settings' Font switch (System, Rounded, Serif, Mono) on the Appearance page (#1206).
+    private func settingsFontSegments() -> NSSegmentedControl? {
+        let names = AppFontChoice.presets.map(\.displayName)
+        return views(in: settingsWindow?.contentView) { view in
+            guard let control = view as? NSSegmentedControl, control.segmentCount == names.count else { return false }
+            return (0..<control.segmentCount).map { control.label(forSegment: $0) ?? "" } == names
+        }.first as? NSSegmentedControl
+    }
+
+    /// Clicks Serif on Settings' Font switch, or System when Serif is in use. Shown when `shown`
+    /// says so, or once the store holds the new font.
+    private func clickAnotherFont(
+        shown: @escaping (NSSegmentedControl, Int) -> Bool
+    ) -> (() -> Bool)? {
+        guard let control = settingsFontSegments(), let store = SpotiglassL10n.settingsStore else { return nil }
+        let target: AppFontChoice = store.settings.appearance.font == .serif ? .system : .serif
+        guard let index = AppFontChoice.presets.firstIndex(of: target) else { return nil }
+        click(segment: index, of: control)
+        return { shown(control, index) || store.settings.appearance.font == target }
     }
 
     /// Clicks the middle of a segment, the segments sharing the control's width.

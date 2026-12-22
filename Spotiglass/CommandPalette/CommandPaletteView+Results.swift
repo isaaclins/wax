@@ -16,7 +16,7 @@ struct CommandPaletteResultsCardView: View {
             }
             if let error = viewModel.error {
                 Text(error.message)
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, SpotiglassDesign.spacingM)
                     .padding(.top, SpotiglassDesign.spacingS)
@@ -44,7 +44,7 @@ struct CommandPalettePrefetchProgressHeader: View {
             Image(systemName: progress.phase == .running ? "square.and.arrow.down.on.square" : "checkmark.circle.fill")
                 .foregroundStyle(.secondary)
             Text(label)
-                .font(.caption)
+                .waxFont(.caption)
                 .foregroundStyle(.secondary)
             if progress.phase == .running, progress.total > 0 {
                 ProgressView(
@@ -93,7 +93,7 @@ struct CommandPaletteResultsBodyView: View {
             // there is nothing to find (#595).
             if hasUserQuery, !onlyPrefix, !trimmed.isEmpty, !viewModel.isLoading, viewModel.error == nil {
                 Text(String(format: SpotiglassL10n.string("palette.noResults"), trimmed))
-                    .font(.callout)
+                    .waxFont(.callout)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, SpotiglassDesign.spacingXL)

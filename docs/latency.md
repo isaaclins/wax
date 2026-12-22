@@ -56,8 +56,11 @@ each just under 5 minutes, once ran on silently until the whole test run was kil
 limits are wall-clock time, and a run stopped from outside says the step it was on.
 
 While it launches the app writes what it still waits for (the window, the library, the player),
-and a launch that never got ready says which in the report. An app that shows no window within 2
-minutes stops the run with where its main thread is stuck. The app starts without the windows an
+and a launch that never got ready says which in the report. Each of the three that gets ready for
+the first time starts the probe's 90 s over, instead of 90 s for all of them: on a busy Mac a
+launch that kept moving still ran out (#1229). One that went again (the window closed) starts
+nothing over when it comes back. An app that shows no window within 2 minutes stops the run with
+where its main thread is stuck. The app starts without the windows an
 earlier run left for macOS to restore. A launch behind another app restored those and showed no
 window at all (#1273). Should a launch still come up without one, `scripts/screenshots.sh start`
 sends the reopen a Dock click sends and says it wasn't expected. Launched
@@ -247,7 +250,7 @@ Mac gets it under 40.
 
 ## In CI
 
-CI runs `scripts/latency-test.sh --ci` on every push to `main` and right away on pull requests from forks (job "Interaction latency (Release)", see [ci-and-releases.md](ci-and-releases.md)). For a pull request from this repo it runs on my own Mac before merge, with the rest of the full tests.
+CI runs `scripts/latency-test.sh --ci` on every push to `main` and right away on pull requests from forks (job "Interaction latency (Release)", see [ci-and-releases.md](ci-and-releases.md)). For a pull request from this repo it runs on my own Mac before merge, with the rest of the full tests. The one push to `main` it skips is a release commit that changes only version numbers, release notes, the changelog and the appcast, and only when the run on the merge it ships passed this job (#1264).
 GitHub's macOS runners are 2-4 times slower than a Mac: play/pause takes about 80 ms there and ⌘K
 200-290 ms, so the 50 ms line can't be checked on them. Instead every interaction has its median
 on that runner under `ci` in the baseline file, and the job fails when its median gets more than
@@ -319,6 +322,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `palette.pin` | ⌘↩ on a highlighted palette result (the pin is there) | 67-76 → 23-38 | 74-79 → 33-41 | #797 § |
 | `settings.colorScheme` | Click Light or Dark in Settings (the main window has turned) | 158-164 → 109-122 | 168-178 → 123 | #796¶ |
 | `settings.language` | Click another language in Settings (the app speaks it) | 157-169 → 109-112 | 162-177 → 119 | #796¶ |
+| `settings.font` | Click another font in Settings (the switch shows it; the windows follow right after) | 25-26 | 26-30 | new in #1206 |
+| `settings.font.everywhere` | Click another font in Settings (every window draws from it) | 74-85 | 91-106 | #796¶, new in #1206 |
 | `settings.shortcut` | Press a new shortcut in Settings' Keyboard page (the field shows it) | 94-96 → 21-29 | 102 → 36 | fixed in #815 |
 | `lyrics.holdLine` | Holding the lyrics, drag one line further (the next line is held) | 42-44 | 45-47 | |
 | `lyrics.holdRelease` | Let go of the held lyrics (the hold ends, the timing is saved) | 41-43 | 42-45 | |

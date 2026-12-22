@@ -152,7 +152,7 @@ struct ArtistDetailContent: View {
             header
             if !detail.tracks.isEmpty {
                 Text(SpotiglassL10n.string("browser.tracks"))
-                    .font(.title3.weight(.semibold))
+                    .waxFont(.title3.weight(.semibold))
                     .padding(.horizontal, SpotiglassDesign.Layout.insetListContentInset)
             }
         }
@@ -212,7 +212,7 @@ struct ArtistDetailContent: View {
         return TrackListTrailingSection(
             header: AnyView(
                 Text(SpotiglassL10n.string("browser.inYourLibrary"))
-                    .font(.title3.weight(.semibold))
+                    .waxFont(.title3.weight(.semibold))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, SpotiglassDesign.Layout.insetListContentInset)
                     .padding(
@@ -281,7 +281,7 @@ struct ArtistDetailContent: View {
 
             VStack(alignment: .leading, spacing: SpotiglassDesign.spacingS) {
                 Text(detail.artist.name)
-                    .font(.largeTitle.weight(.semibold))
+                    .waxFont(.largeTitle.weight(.semibold))
                     .lineLimit(2)
 
                 if let followers = detail.artist.followersTotal {
@@ -301,7 +301,7 @@ struct ArtistDetailContent: View {
 
                 if !detail.artist.genres.isEmpty {
                     Text(detail.artist.genres.prefix(6).joined(separator: " • "))
-                        .font(.caption)
+                        .waxFont(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
@@ -401,7 +401,7 @@ struct ArtistDetailContent: View {
             VStack(alignment: .leading, spacing: SpotiglassDesign.Layout.sectionTitleSpacing) {
                 if let title {
                     Text(title)
-                        .font(.title3.weight(.semibold))
+                        .waxFont(.title3.weight(.semibold))
                         .padding(.horizontal, SpotiglassDesign.Layout.insetListContentInset)
                 }
 
@@ -501,7 +501,7 @@ struct ArtistDetailContent: View {
                 }
 
             Text(album.title)
-                .font(.subheadline.weight(.medium))
+                .waxFont(.subheadline.weight(.medium))
                 .lineLimit(2)
                 .frame(width: SpotiglassDesign.Layout.cardWidth, alignment: .leading)
 
@@ -509,20 +509,20 @@ struct ArtistDetailContent: View {
                 HStack(spacing: SpotiglassDesign.spacingXS) {
                     if album.isExplicit {
                         Text(SpotiglassL10n.string("browser.trackBadge.explicit"))
-                            .font(.caption2.weight(.medium))
+                            .waxFont(.caption2.weight(.medium))
                             .padding(SpotiglassDesign.Layout.badgeInsets)
                             .background(.secondary.opacity(0.15), in: Capsule())
                     }
                     if let year = album.yearText {
                         Text(year)
-                            .font(.caption)
+                            .waxFont(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
             }
 
             Text(album.trackCountText)
-                .font(.caption2)
+                .waxFont(.caption2)
                 .foregroundStyle(.secondary)
         }
         .frame(width: SpotiglassDesign.Layout.cardWidth)

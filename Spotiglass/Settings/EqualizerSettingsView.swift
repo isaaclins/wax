@@ -28,6 +28,7 @@ struct EqualizerSettingsView: View {
                             : "settings.eq.description.disabled"
                     )
                 )
+                .waxFontWhenPicked(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -37,13 +38,19 @@ struct EqualizerSettingsView: View {
             }
             .disabled(isEditorDisabled)
 
-            Section(SpotiglassL10n.string("settings.eq.preamp")) {
+            Section {
                 preampRow
+            } header: {
+                Text(SpotiglassL10n.string("settings.eq.preamp"))
+                    .waxFontWhenPicked(.headline)
             }
             .disabled(isEditorDisabled)
 
-            Section(SpotiglassL10n.string("settings.eq.bands")) {
+            Section {
                 bandsRow
+            } header: {
+                Text(SpotiglassL10n.string("settings.eq.bands"))
+                    .waxFontWhenPicked(.headline)
             }
             .disabled(isEditorDisabled)
 
@@ -116,11 +123,11 @@ struct EqualizerSettingsView: View {
         switch engine.state {
         case .live:
             Label(SpotiglassL10n.string("settings.eq.live"), systemImage: "waveform")
-                .font(.caption)
+                .waxFont(.caption)
                 .foregroundStyle(.green)
         case .asking:
             Label(SpotiglassL10n.string("settings.eq.asking"), systemImage: "hourglass")
-                .font(.caption)
+                .waxFont(.caption)
                 .foregroundStyle(.secondary)
         case .needsPermission:
             permissionLine(
@@ -142,12 +149,12 @@ struct EqualizerSettingsView: View {
     private func permissionLine(_ text: String, button: String, action: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
             Text(text)
-                .font(.caption)
+                .waxFont(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button(button, action: action)
                 .buttonStyle(.link)
-                .font(.caption)
+                .waxFont(.caption)
         }
     }
 
@@ -213,17 +220,18 @@ struct EqualizerSettingsView: View {
         Picker(SpotiglassL10n.string("settings.eq.preset.label"), selection: presetBinding) {
             Section(SpotiglassL10n.string("settings.eq.preset.builtin")) {
                 ForEach(EqualizerPreset.builtIns) { preset in
-                    Text(preset.name).tag(Optional(preset.name))
+                    Text(preset.name).waxFontWhenPicked(.body).tag(Optional(preset.name))
                 }
             }
             if !equalizer.userPresets.isEmpty {
                 Section(SpotiglassL10n.string("settings.eq.preset.saved")) {
                     ForEach(equalizer.userPresets) { preset in
-                        Text(preset.name).tag(Optional(preset.name))
+                        Text(preset.name).waxFontWhenPicked(.body).tag(Optional(preset.name))
                     }
                 }
             }
             Text(SpotiglassL10n.string("settings.eq.preset.custom"))
+                .waxFontWhenPicked(.body)
                 .tag(Optional<String>.none)
         }
         .labelsHidden()
@@ -255,18 +263,17 @@ struct EqualizerSettingsView: View {
                     Text(SpotiglassL10n.string("settings.eq.preamp"))
                 } minimumValueLabel: {
                     Text(verbatim: "\(Int(EqualizerSettings.preampRangeDB.lowerBound)) dB")
-                        .font(.caption2)
+                        .waxFont(.caption2)
                         .foregroundStyle(.secondary)
                 } maximumValueLabel: {
                     Text(verbatim: "+\(Int(EqualizerSettings.preampRangeDB.upperBound)) dB")
-                        .font(.caption2)
+                        .waxFont(.caption2)
                         .foregroundStyle(.secondary)
                 }
                 .labelsHidden()
 
                 Text(formatGain(equalizer.preamp))
-                    .font(.system(.caption, design: .monospaced))
-                    .monospacedDigit()
+                    .waxFont(.caption.whenSystem(design: .monospaced).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .frame(width: SpotiglassDesign.Layout.gainLabelWidth, alignment: .trailing)
             }
@@ -289,7 +296,7 @@ struct EqualizerSettingsView: View {
 
     private var footerActions: some View {
         HStack(spacing: SpotiglassDesign.spacingS) {
-            Button(SpotiglassL10n.string("settings.eq.reset")) {
+            Button(waxTitle: SpotiglassL10n.string("settings.eq.reset")) {
                 applyPreset(EqualizerPreset.flat)
             }
 
@@ -455,7 +462,7 @@ private struct EqualizerBandColumn: View {
             // The font is a relative text style, so a fixed 14 point box clipped
             // the readout as soon as the system text size grew (#143).
             Text(formattedGain)
-                .font(.system(.caption2, design: .monospaced))
+                .waxFont(.caption2.whenSystem(design: .monospaced))
                 .foregroundStyle(gain == 0 ? .secondary : .primary)
                 .fixedSize()
                 .frame(minHeight: SpotiglassDesign.Layout.iconSize)
@@ -465,7 +472,7 @@ private struct EqualizerBandColumn: View {
             CenterOriginGainFader(value: $gain, bandLabel: spokenFrequency)
 
             Text(formattedFrequency)
-                .font(.caption2)
+                .waxFont(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
@@ -565,7 +572,8 @@ private struct CenterOriginGainFader: View {
         // Replacing Slider with a custom drag surface removed macOS key-view
         // focus. Opt back into keyboard traversal and handle repeats here while
         // leaving the drag gesture and VoiceOver action below intact (#263).
-        .focusable()
+        // With a look of your own the ring takes the look's accent instead of macOS blue (#1220).
+        .focusable(withLookRing: RoundedRectangle(cornerRadius: 3, style: .continuous))
         .onKeyPress(keys: EqualizerSettingsView.bandGainKeyboardKeys) { press in
             guard
                 let adjusted = EqualizerSettingsView.bandGainKeyboardAdjustment(
@@ -602,9 +610,9 @@ private struct SavePresetSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingM) {
             Text(SpotiglassL10n.string("settings.eq.savePreset.title"))
-                .font(.headline)
+                .waxFont(.headline)
             Text(SpotiglassL10n.string("settings.eq.savePreset.message"))
-                .font(.caption)
+                .waxFont(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -618,8 +626,9 @@ private struct SavePresetSheet: View {
 
             HStack {
                 Spacer()
-                Button(SpotiglassL10n.string("settings.eq.savePreset.cancel"), role: .cancel, action: onCancel)
-                Button(SpotiglassL10n.string("settings.eq.savePreset.save")) { onSave(name) }
+                Button(
+                    waxTitle: SpotiglassL10n.string("settings.eq.savePreset.cancel"), role: .cancel, action: onCancel)
+                Button(waxTitle: SpotiglassL10n.string("settings.eq.savePreset.save")) { onSave(name) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }

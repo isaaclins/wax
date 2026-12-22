@@ -10,13 +10,13 @@ struct ImmersiveLyricsNextInQueueSectionView: View {
         let upcoming = Array(queueViewModel.upcomingItems.prefix(3))
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingS) {
             Text(SpotiglassL10n.string("lyrics.nextInQueue"))
-                .font(.caption.weight(.semibold))
+                .waxFont(.caption.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.45))
                 .padding(.top, SpotiglassDesign.spacingS)
 
             if upcoming.isEmpty {
                 Text(nextInQueueEmptyMessage)
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.white.opacity(0.4))
             } else {
                 VStack(alignment: .leading, spacing: SpotiglassDesign.spacingS) {
@@ -50,7 +50,7 @@ struct ImmersiveLyricsQueueUpcomingRowView: View {
             ArtworkView(url: item.albumArtURL, size: SpotiglassDesign.Layout.compactRowArtworkSize)
             VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXXS) {
                 Text(item.name)
-                    .font(.subheadline.weight(.medium))
+                    .waxFont(.subheadline.weight(.medium))
                     .foregroundStyle(.white.opacity(0.92))
                     .lineLimit(2)
                 ImmersiveLyricsQueueUpcomingSubtitleView(
@@ -73,7 +73,7 @@ struct ImmersiveLyricsQueueUpcomingSubtitleView: View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXXS) {
             if item.artistTapTargets.isEmpty {
                 Text(item.subtitleInAppLanguage)
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.white.opacity(0.5))
                     .lineLimit(2)
             } else {
@@ -81,14 +81,14 @@ struct ImmersiveLyricsQueueUpcomingSubtitleView: View {
                     ForEach(Array(item.artistTapTargets.enumerated()), id: \.element.stableID) { index, target in
                         if index > 0 {
                             Text(SpotiglassL10n.string("common.comma"))
-                                .font(.caption)
+                                .waxFont(.caption)
                                 .foregroundStyle(.white.opacity(0.5))
                         }
                         Button {
                             navigateToArtist(target)
                         } label: {
                             Text(target.nameInAppLanguage)
-                                .font(.caption)
+                                .waxFont(.caption)
                                 .foregroundStyle(.white.opacity(0.5))
                                 .lineLimit(2)
                         }
@@ -109,7 +109,7 @@ struct ImmersiveLyricsQueueUpcomingSubtitleView: View {
                     )
                 } label: {
                     Text(albumName)
-                        .font(.caption)
+                        .waxFont(.caption)
                         .foregroundStyle(.white.opacity(0.38))
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)

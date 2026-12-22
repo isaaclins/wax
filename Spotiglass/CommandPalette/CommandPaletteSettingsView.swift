@@ -74,7 +74,7 @@ struct CommandPaletteSettingsView: View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingM) {
             if presentation == .standalone {
                 Text(SpotiglassL10n.string("palette.settings.title"))
-                    .font(.title2.weight(.semibold))
+                    .waxFont(.title2.weight(.semibold))
             }
 
             if let unusable = keymapStore.unusableRowsNotice {
@@ -84,6 +84,8 @@ struct CommandPaletteSettingsView: View {
                     ForEach(Array(keymapStore.unusableRows.enumerated()), id: \.offset) { _, row in
                         Text(Self.unusableRowLine(row))
                             .font(.caption.monospaced())
+                            // Its own line height, not the one a picked font gives body text.
+                            .lineHeight(nil)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                     }
@@ -126,7 +128,7 @@ struct CommandPaletteSettingsView: View {
             )
 
             HStack(spacing: SpotiglassDesign.spacingS) {
-                Button(SpotiglassL10n.string("palette.settings.reset")) {
+                Button(waxTitle: SpotiglassL10n.string("palette.settings.reset")) {
                     pendingConflictByCommand = [:]
                     captureErrorByCommand = [:]
                     keymapStore.resetToDefaults()
@@ -155,9 +157,9 @@ struct CommandPaletteSettingsView: View {
 
                 VStack(alignment: .leading, spacing: SpotiglassDesign.spacingHalf) {
                     Text(spec.title)
-                        .font(.subheadline.weight(.semibold))
+                        .waxFont(.subheadline.weight(.semibold))
                     Text(spec.subtitle)
-                        .font(.caption)
+                        .waxFont(.caption)
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -184,9 +186,9 @@ struct CommandPaletteSettingsView: View {
                             displayTitle(for: pending.otherCommandID)
                         )
                     )
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.orange)
-                    Button(SpotiglassL10n.string("palette.settings.replace")) {
+                    Button(waxTitle: SpotiglassL10n.string("palette.settings.replace")) {
                         do {
                             try keymapStore.setBinding(
                                 commandID: spec.commandID,
@@ -219,7 +221,7 @@ struct CommandPaletteSettingsView: View {
                     usageNote(for: usage),
                     systemImage: "info.circle"
                 )
-                .font(.caption)
+                .waxFont(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.leading, SpotiglassDesign.Layout.iconButtonSize + SpotiglassDesign.spacingM)
@@ -303,12 +305,13 @@ struct CommandPaletteSettingsView: View {
     private var advancedJSONSection: some View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingS) {
             Text(String(format: SpotiglassL10n.string("palette.settings.file"), keymapStore.fileURL.path))
-                .font(.caption)
+                .waxFont(.caption)
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
 
             TextEditor(text: $keymapStore.editorText)
                 .font(.system(.body, design: .monospaced))
+                .lineHeight(nil)
                 .frame(minHeight: SpotiglassDesign.Layout.textEditorMinHeight)
                 .padding(SpotiglassDesign.spacingXS)
                 .background(
@@ -326,25 +329,25 @@ struct CommandPaletteSettingsView: View {
             // The GUI shortcut controls above apply live; this JSON editor does not,
             // so make the Apply/Revert scope explicit to avoid the ambiguity in #29.
             Text(SpotiglassL10n.string("palette.settings.advanced.applyHint"))
-                .font(.caption)
+                .waxFont(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: SpotiglassDesign.spacingS) {
-                Button(SpotiglassL10n.string("palette.settings.apply")) {
+                Button(waxTitle: SpotiglassL10n.string("palette.settings.apply")) {
                     keymapStore.applyEditorText()
                 }
-                Button(SpotiglassL10n.string("palette.settings.revert")) {
+                Button(waxTitle: SpotiglassL10n.string("palette.settings.revert")) {
                     pendingConflictByCommand = [:]
                     captureErrorByCommand = [:]
                     keymapStore.reloadFromDisk()
                 }
-                Button(SpotiglassL10n.string("palette.settings.resetDefaults")) {
+                Button(waxTitle: SpotiglassL10n.string("palette.settings.resetDefaults")) {
                     pendingConflictByCommand = [:]
                     captureErrorByCommand = [:]
                     keymapStore.resetToDefaults()
                 }
-                Button(SpotiglassL10n.string("palette.settings.openJSON")) {
+                Button(waxTitle: SpotiglassL10n.string("palette.settings.openJSON")) {
                     keymapStore.openKeymapFile()
                 }
             }
@@ -360,9 +363,13 @@ private struct PendingHotkeyConflict: Equatable {
 
 /// The search field over the shortcut list. AppKit's own, so it looks, clears
 /// and handles Esc like every other search field on the Mac.
-private struct CommandSearchField: NSViewRepresentable {
+/// The command search on Settings' Keyboard page. AppKit draws it and ignores SwiftUI's
+/// font, so its text and prompt get the picked font set on the field itself; with System it
+/// keeps the font it always had (#1206).
+struct CommandSearchField: NSViewRepresentable {
     @Binding var text: String
     let prompt: String
+    @Environment(\.waxTypeface) private var typeface
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text)
@@ -378,6 +385,7 @@ private struct CommandSearchField: NSViewRepresentable {
         field.sendsSearchStringImmediately = true
         field.placeholderString = prompt
         field.setAccessibilityLabel(prompt)
+        context.coordinator.systemFont = field.font
         return field
     }
 
@@ -388,11 +396,18 @@ private struct CommandSearchField: NSViewRepresentable {
         }
         field.placeholderString = prompt
         field.setAccessibilityLabel(prompt)
+        let systemFont = context.coordinator.systemFont
+        let font =
+            typeface == .standard
+            ? systemFont : typeface.nsFont(size: systemFont?.pointSize ?? NSFont.systemFontSize)
+        if field.font != font { field.font = font }
     }
 
     @MainActor
     final class Coordinator: NSObject, NSSearchFieldDelegate {
         var text: Binding<String>
+        /// The font AppKit gave the field, used again whenever the pick is System.
+        var systemFont: NSFont?
 
         init(text: Binding<String>) {
             self.text = text
