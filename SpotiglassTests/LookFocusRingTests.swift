@@ -20,6 +20,8 @@ final class LookFocusRingTests: XCTestCase {
         /// Painted in the window's top left corner, to compare the ring with what the same color
         /// looks like drawn over the same black.
         @Published var reference: NSColor = .clear
+        /// Whether the song row holds the keyboard, as the row itself sees it.
+        @Published var rowHasKeyboard = false
     }
 
     /// Two faders side by side, as the equalizer's bands sit; `model.focused` picks the one with the
@@ -244,6 +246,180 @@ final class LookFocusRingTests: XCTestCase {
             XCTAssertTrue(
                 SpotiglassDesign.focusRingNSColor(appearsActive: active, look: sunset)
                     === SpotiglassDesign.focusRingNSColor(appearsActive: active, look: sunset))
+        }
+    }
+
+    // MARK: - Song rows in search results (#1224)
+
+    /// A real song row of search results, which takes the keyboard itself (Full Keyboard Access
+    /// moves onto it with Tab), on black; `model.focused == 1` gives it the keyboard.
+    private struct SearchRow: View {
+        @ObservedObject var model: Model
+        @FocusState private var hasKeyboard: Bool
+        let store: PinnedItemsStore
+        /// Puts the row into the keyboard handling of search results' stack, as the app does.
+        var inResultsStack = false
+        @State private var selection = TrackStackSelection()
+
+        static let track = TrackRowViewModel(
+            topTrack: PlaylistBrowsingTestFixtures.fallbackTrack(id: "r1", name: "Row", artistId: "a1"),
+            listPosition: 1)
+
+        var body: some View {
+            TrackListRow(
+                trackNumber: 1, track: Self.track, playURI: { _ in }, togglePlayPause: {},
+                isCurrent: false, isPlaying: false, openArtist: { _ in }
+            )
+            .pinnedItemsStore(store)
+            .focused($hasKeyboard)
+            .onChange(of: model.focused, initial: true) { _, focused in hasKeyboard = focused == 1 }
+            .onChange(of: hasKeyboard) { _, has in model.rowHasKeyboard = has }
+            .modifier(ResultsStack(isOn: inResultsStack, selection: $selection))
+            .frame(width: Self.width)
+            .padding(Self.margin)
+            .background(Color.black)
+            .overlay(alignment: .topLeading) {
+                Rectangle().fill(Color(nsColor: model.reference)).frame(width: Faders.swatch, height: Faders.swatch)
+            }
+            .environment(\.waxCustomLook, model.look)
+            .environment(\.appearsActive, model.appearsActive)
+        }
+
+        static let width: CGFloat = 400
+        static let margin: CGFloat = 20
+    }
+
+    private struct ResultsStack: ViewModifier {
+        let isOn: Bool
+        @Binding var selection: TrackStackSelection
+
+        func body(content: Content) -> some View {
+            if isOn {
+                content.trackStackKeyboard(order: [SearchRow.track.id], selection: $selection) { _ in }
+            } else {
+                content
+            }
+        }
+    }
+
+    private func showRow(_ model: Model, appearance: NSAppearance.Name, inResultsStack: Bool = false) -> NSView {
+        let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
+        store.bind(userID: "look-focus-ring-tests")
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: SearchRow.width + 2 * SearchRow.margin, height: 100),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: appearance)
+        let host = NSHostingView(rootView: SearchRow(model: model, store: store, inResultsStack: inResultsStack))
+        window.contentView = host
+        window.orderFront(nil)
+        self.window = window
+        return host
+    }
+
+    /// The middle of the ring's left edge around the row, outside the row's frame.
+    private func rowRingPixel(in view: NSView) throws -> NSColor {
+        let x = SearchRow.margin - LookFocusRing<Rectangle>.outset + LookFocusRing<Rectangle>.lineWidth / 2
+        return try pixel(at: CGPoint(x: x, y: view.bounds.height / 2), in: view)
+    }
+
+    func testAFocusedSearchRowRingsInTheLooksAccentInLightAndDark() throws {
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            let model = Model()
+            model.look = sunset
+            model.focused = 1
+            model.reference = expectedRing(sunset)
+            let view = showRow(model, appearance: appearance)
+            try waitUntil("a ring around the row") { !isBlack(try rowRingPixel(in: view)) }
+            let drawn = try rowRingPixel(in: view)
+            assertSame(drawn, try referencePixel(in: view), "\(appearance.rawValue): row ring in the look's accent")
+            // macOS blue is all blue; the Sunset accent is orange.
+            XCTAssertGreaterThan(drawn.redComponent, drawn.blueComponent, "row ring is \(drawn), still the system blue")
+            window?.orderOut(nil)
+        }
+    }
+
+    func testASearchRowRingFollowsTheKeyboardAndTheWindowAtOnce() throws {
+        let model = Model()
+        model.look = sunset
+        model.focused = 1
+        let view = showRow(model, appearance: .darkAqua)
+        try waitUntil("the ring when the row has the keyboard") { !isBlack(try rowRingPixel(in: view)) }
+        model.focused = 0
+        try waitUntil("the ring gone when the row loses the keyboard") { isBlack(try rowRingPixel(in: view)) }
+        model.focused = 1
+        try waitUntil("the ring back when the row gets the keyboard again") { !isBlack(try rowRingPixel(in: view)) }
+        model.appearsActive = false
+        try waitUntil("the ring gone in the background") { isBlack(try rowRingPixel(in: view)) }
+        model.appearsActive = true
+        try waitUntil("the ring back in front") { !isBlack(try rowRingPixel(in: view)) }
+    }
+
+    func testASearchRowDrawsNoRingOfItsOwnWithTheWaxLook() throws {
+        let model = Model()
+        model.look = sunset
+        model.focused = 1
+        let view = showRow(model, appearance: .darkAqua)
+        try waitUntil("our ring with a look") { !isBlack(try rowRingPixel(in: view)) }
+        model.look = nil
+        try waitUntil("our ring gone with the Wax look") { isBlack(try rowRingPixel(in: view)) }
+    }
+
+    func testASongRowInSearchResultsDrawsNoRingWhereMacOSDrawsNone() throws {
+        // Search results' stack switches focus effects off for its rows, so macOS draws no ring on
+        // a row with the keyboard there; a look must not draw one in its place (#1224).
+        let model = Model()
+        model.look = sunset
+        model.focused = 1
+        let view = showRow(model, appearance: .darkAqua, inResultsStack: true)
+        try waitUntil("the row holds the keyboard") { model.rowHasKeyboard }
+        // Something drawn after the row took the keyboard, so the window shows that state.
+        model.reference = .white
+        try waitUntil("the window drew since") { try referencePixel(in: view).redComponent > 0.9 }
+        XCTAssertTrue(isBlack(try rowRingPixel(in: view)), "a ring around a row in search results")
+    }
+
+    /// A focusable control inside a container that switched focus effects off, as search
+    /// results' stack does; reports whether focus effects are on inside the control, which is what
+    /// decides whether macOS draws its own ring there.
+    private struct ControlInQuietContainer: View {
+        let look: AppLook?
+        let report: (Bool) -> Void
+
+        var body: some View {
+            EffectProbe(report: report)
+                .frame(width: 40, height: 40)
+                .focusable(withLookRing: Rectangle())
+                .focusEffectDisabled()
+                .environment(\.waxCustomLook, look)
+        }
+    }
+
+    private struct EffectProbe: View {
+        let report: (Bool) -> Void
+        @Environment(\.isFocusEffectEnabled) private var isFocusEffectEnabled
+
+        var body: some View {
+            Color.black.onChange(of: isFocusEffectEnabled, initial: true) { _, enabled in report(enabled) }
+        }
+    }
+
+    func testTheWaxLookDoesNotTurnTheSystemRingBackOnInsideAQuietContainer() throws {
+        // With the Wax look the control leaves the system's ring to macOS; inside search results'
+        // stack that must stay off, as it was with a plain `.focusable()` (#1224). The window's
+        // pixels can't show macOS's own ring, so this reads the setting it goes by.
+        for look in [nil, sunset] {
+            var enabled: Bool?
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 80, height: 80), styleMask: [.titled], backing: .buffered,
+                defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: ControlInQuietContainer(look: look) { enabled = $0 })
+            window.orderFront(nil)
+            self.window = window
+            waitUntil("the control drew") { enabled != nil }
+            XCTAssertEqual(enabled, false, "focus effects back on inside the stack, look: \(String(describing: look))")
+            window.orderOut(nil)
         }
     }
 }

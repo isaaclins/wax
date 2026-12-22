@@ -781,7 +781,10 @@ private struct TrackListRowKeyboardFocus: ViewModifier {
     func body(content: Content) -> some View {
         if isOn {
             content
-                .focusable()
+                // With a look of your own the ring takes the look's accent instead of macOS blue,
+                // in the shape of the row's own highlight. Search results' stack switches focus
+                // effects off for its rows, so there neither ring shows (#1224).
+                .focusable(withLookRing: RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous))
                 // Return activates the focused row. Space is deliberately left alone: it
                 // is the global play/pause binding, and swallowing it here would change
                 // what that key does depending on which row happens to hold focus.
