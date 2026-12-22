@@ -66,6 +66,9 @@ extension EnvironmentValues {
 @MainActor
 final class SidebarLookHighlight: ObservableObject {
     @Published var row: AnyHashable?
+    /// The sidebar that last said which row it is, so one going away clears `row` only while no
+    /// sidebar in its place has said so since, even the same row (#1249).
+    weak var setBy: AnyObject?
 
     init() {}
 
@@ -147,9 +150,7 @@ struct SidebarLookSelection: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ nsView: SidebarLookSelectionAnchor, coordinator: ()) {
-        // Inside SwiftUI's update: the rows' highlight isn't told, since publishing here is not
-        // allowed, and the sidebar is going away with it.
-        nsView.withoutTellingRows { nsView.detach() }
+        nsView.dismantle()
     }
 }
 
@@ -276,7 +277,9 @@ final class SidebarLookSelectionAnchor: NSView {
     }
 
     private func setHighlightedRow(_ row: AnyHashable?) {
-        guard !holdsRowHighlight, let rowHighlight, rowHighlight.row != row else { return }
+        guard !holdsRowHighlight, let rowHighlight else { return }
+        rowHighlight.setBy = self
+        guard rowHighlight.row != row else { return }
         rowHighlight.row = row
     }
 
@@ -345,6 +348,26 @@ final class SidebarLookSelectionAnchor: NSView {
         restore()
         stopObserving()
         table = nil
+    }
+
+    /// The sidebar is going away (#1249). This runs inside SwiftUI's update, where the rows'
+    /// highlight may not change, and so does the move out of the window that follows: the anchor
+    /// lets go of the rows' highlight, so neither tells them, and clears it once, just after.
+    func dismantle() {
+        let rows = rowHighlight
+        rowHighlight = nil
+        // Nor is the table's own highlight put back: the list goes away with the anchor behind
+        // it, and a list told to change its highlight publishes, even after the update.
+        tableHighlight = nil
+        detach()
+        guard let rows, rows.row != nil else { return }
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                // Unless a sidebar shown in its place has said which row it is since.
+                guard rows.row != nil, rows.setBy == nil || rows.setBy === self else { return }
+                rows.row = nil
+            }
+        }
     }
 }
 

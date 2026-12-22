@@ -204,9 +204,9 @@ struct NowPlayingLikeFailureNote: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
-            Text(failure.title).font(.headline)
+            Text(failure.title).waxFont(.headline)
             Text(failure.message)
-                .font(.callout)
+                .waxFont(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

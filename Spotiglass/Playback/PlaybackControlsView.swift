@@ -108,7 +108,7 @@ struct PlaybackControlsView: View {
 
     private var pausedBadge: some View {
         Text(SpotiglassL10n.string("playback.paused.label"))
-            .font(.caption)
+            .waxFont(.caption)
             .foregroundStyle(.secondary)
             .lineLimit(1)
             .fixedSize()
@@ -116,7 +116,7 @@ struct PlaybackControlsView: View {
 
     private var titleText: some View {
         Text(title)
-            .font(.headline)
+            .waxFont(.headline)
             .lineLimit(1)
             .contentTransition(.opacity)
             .animation(PlaybackTransportLayoutPolicy.songChangeAnimation(duration: 0.28), value: title)
@@ -157,7 +157,7 @@ struct PlaybackControlsView: View {
 
                 if artistTapTargets.isEmpty {
                     Text(summarySubtitle)
-                        .font(.caption)
+                        .waxFont(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .contentTransition(.opacity)

@@ -21,8 +21,8 @@ struct HomeSectionHeader: View {
             }
         }
 
-        var font: Font {
-            .system(textStyle).weight(.semibold)
+        var font: WaxFontSpec {
+            .style(textStyle).weight(.semibold)
         }
     }
 
@@ -36,7 +36,7 @@ struct HomeSectionHeader: View {
 
     var body: some View {
         Text(title)
-            .font(style.font)
+            .waxFont(style.font)
             .foregroundStyle(style == .section ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
@@ -59,7 +59,7 @@ struct HomeQuickAccessTile: View {
             HStack(spacing: 0) {
                 artwork
                 Text(card.title)
-                    .font(.body.weight(.medium))
+                    .waxFont(.body.weight(.medium))
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .padding(.horizontal, SpotiglassDesign.spacingS)
@@ -122,7 +122,7 @@ struct HomeMediaCardView: View {
                 VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
                     ArtworkView(url: card.artworkURL, size: Self.artworkSize)
                     Text(card.title)
-                        .font(.subheadline.weight(.semibold))
+                        .waxFont(.subheadline.weight(.semibold))
                         .lineLimit(1)
                         .underline(isTitleHovered)
                         .onHover { isTitleHovered = $0 }
@@ -165,7 +165,7 @@ struct HomeCardArtistCredits: View {
     var body: some View {
         if !credits.contains(where: { if case .link = $0 { true } else { false } }) {
             Text(subtitle)
-                .font(.caption)
+                .waxFont(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .accessibilityHidden(true)
@@ -174,7 +174,7 @@ struct HomeCardArtistCredits: View {
                 ForEach(Array(credits.enumerated()), id: \.offset) { index, credit in
                     if index > 0 {
                         Text(SpotiglassL10n.string("common.comma"))
-                            .font(.caption)
+                            .waxFont(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize()
                             .accessibilityHidden(true)
@@ -197,7 +197,7 @@ struct HomeCardArtistCredits: View {
                 openArtist(artist)
             } label: {
                 Text(UnnamedMusicItem.displayName(artist.name, kind: .artist))
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -211,7 +211,7 @@ struct HomeCardArtistCredits: View {
             // card's own label.
             Button(action: openCard) {
                 Text(UnnamedMusicItem.displayName(name, kind: .artist))
-                    .font(.caption)
+                    .waxFont(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -249,7 +249,7 @@ struct HomeSectionNotice: View {
             }
             Spacer(minLength: 0)
         }
-        .font(.callout)
+        .waxFont(.callout)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(minHeight: SpotiglassDesign.Layout.sectionNoticeMinHeight)
     }

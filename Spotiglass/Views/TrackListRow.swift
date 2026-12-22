@@ -265,7 +265,7 @@ struct TrackListRow: View {
             }
 
             Text(track.durationText)
-                .font(.caption.monospacedDigit())
+                .waxFont(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: Self.durationColumnWidth, alignment: .trailing)
                 .fixedSize(horizontal: true, vertical: false)
@@ -319,13 +319,13 @@ struct TrackListRow: View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXXS) {
             HStack {
                 Text(track.title)
-                    .font(.headline)
+                    .waxFont(.headline)
                     .foregroundStyle(track.isUnavailable ? .secondary : .primary)
                     .lineLimit(TrackRowMetrics.titleLineLimit)
 
                 if let badgeText = track.badgeText {
                     Text(badgeText)
-                        .font(.caption2.weight(.medium))
+                        .waxFont(.caption2.weight(.medium))
                         .padding(SpotiglassDesign.Layout.badgeInsets)
                         .background(.secondary.opacity(0.15), in: Capsule())
                 }
@@ -397,7 +397,7 @@ struct TrackListRow: View {
             // lookup. Every row a selection change touched paid for it, over a millisecond
             // each (#837).
             Text(verbatim: String(trackNumber))
-                .font(.callout.monospacedDigit())
+                .waxFont(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
@@ -426,7 +426,7 @@ struct TrackArtistLinks: View {
             ForEach(Array(refs.enumerated()), id: \.element.id) { index, ref in
                 if index > 0 {
                     Text(SpotiglassL10n.string("common.comma"))
-                        .font(.caption)
+                        .waxFont(.caption)
                         .foregroundStyle(.secondary)
                 }
                 link(ref)
@@ -438,7 +438,7 @@ struct TrackArtistLinks: View {
     @ViewBuilder
     private func link(_ ref: MusicArtistRef) -> some View {
         let name = Text(ref.name)
-            .font(.caption)
+            .waxFont(.caption)
             .foregroundStyle(.secondary)
         if areLinks {
             Button {
@@ -503,7 +503,7 @@ struct SongCreditLinks: View {
             }
         } else {
             Text(track.subtitle)
-                .font(.caption)
+                .waxFont(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
@@ -514,7 +514,7 @@ struct SongCreditLinks: View {
         _ segment: PlaylistBrowserTapTargetNavigation.CreditSegment, navigation: SongNavigation
     ) -> some View {
         let text = Text(segment.text)
-            .font(.caption)
+            .waxFont(.caption)
             .foregroundStyle(.secondary)
         if let artist = segment.artist {
             if areLinks {
@@ -627,7 +627,7 @@ struct TrackAlbumLink: View {
 
     private var name: some View {
         Text(album.name)
-            .font(.subheadline)
+            .waxFont(.subheadline)
             .foregroundStyle(.secondary)
             .lineLimit(1)
     }
@@ -781,7 +781,10 @@ private struct TrackListRowKeyboardFocus: ViewModifier {
     func body(content: Content) -> some View {
         if isOn {
             content
-                .focusable()
+                // With a look of your own the ring takes the look's accent instead of macOS blue,
+                // in the shape of the row's own highlight. Search results' stack switches focus
+                // effects off for its rows, so there neither ring shows (#1224).
+                .focusable(withLookRing: RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous))
                 // Return activates the focused row. Space is deliberately left alone: it
                 // is the global play/pause binding, and swallowing it here would change
                 // what that key does depending on which row happens to hold focus.

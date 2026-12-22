@@ -550,7 +550,7 @@ struct LyricsTimingHighlight: ViewModifier {
             .overlay(alignment: .trailing) {
                 if let label {
                     Text(label)
-                        .font(.callout.weight(.semibold))
+                        .waxFont(.callout.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(.white)
                         .padding(.horizontal, SpotiglassDesign.spacingS)
@@ -670,13 +670,13 @@ struct ImmersiveLyricsLineText: View {
         isActive ? size.activeFontSize : size.inactiveFontSize
     }
 
-    private var font: Font {
-        .system(size: fontSize, weight: isActive ? .semibold : .regular, design: .default)
+    private var font: WaxFontSpec {
+        .system(size: fontSize, weight: isActive ? .semibold : .regular)
     }
 
     var body: some View {
         Text(text)
-            .font(font)
+            .waxFont(font)
             // The fade by distance is the line's opacity rather than its text colour: a new colour
             // is new text content, which `.interpolate` below redraws glyph by glyph on every line
             // a step moves. Only the two lines whose font changes need that (#879). For white

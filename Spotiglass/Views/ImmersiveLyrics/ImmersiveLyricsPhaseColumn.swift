@@ -31,7 +31,7 @@ struct ImmersiveLyricsLyricsPhaseColumn: View {
                 // The lyrics column's page error, in the column's own white type.
                 VStack(alignment: .leading, spacing: SpotiglassDesign.spacingS) {
                     Text(error.message)
-                        .font(.body)
+                        .waxFont(.body)
                         .foregroundStyle(.white.opacity(0.9))
                     if let track = currentTrack {
                         Button {
@@ -95,7 +95,7 @@ struct ImmersiveLyricsReadyContentView: View {
         ) {
         case .instrumental:
             Text(SpotiglassL10n.string("lyrics.instrumental"))
-                .font(.title3.weight(.medium))
+                .waxFont(.title3.weight(.medium))
                 .foregroundStyle(.white.opacity(0.85))
                 .frame(
                     maxWidth: .infinity, minHeight: SpotiglassDesign.Layout.lyricsInstrumentalMinHeight,

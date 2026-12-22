@@ -68,6 +68,7 @@ struct AccountSettingsView: View {
             }
         } header: {
             Text(MusicService.spotify.displayName)
+                .waxFontWhenPicked(.headline)
         }
 
         Section {
@@ -80,8 +81,10 @@ struct AccountSettingsView: View {
             }
         } header: {
             Text(SpotiglassL10n.string("settings.account.developerApp"))
+                .waxFontWhenPicked(.headline)
         } footer: {
             Text(SpotiglassL10n.string("settings.account.developerApp.hint"))
+                .waxFontWhenPicked(.subheadline)
                 .foregroundStyle(.secondary)
         }
     }
@@ -128,11 +131,11 @@ struct AccountSettingsView: View {
                             .truncationMode(.head)
                             .textSelection(.enabled)
                             .help(url.path)
-                        Button(SpotiglassL10n.string("settings.account.diagnostics.copyPath")) {
+                        Button(waxTitle: SpotiglassL10n.string("settings.account.diagnostics.copyPath")) {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(url.path, forType: .string)
                         }
-                        Button(SpotiglassL10n.string("settings.account.diagnostics.revealInFinder")) {
+                        Button(waxTitle: SpotiglassL10n.string("settings.account.diagnostics.revealInFinder")) {
                             // The earlier part of this launch and the previous launch's log too:
                             // a report is often sent after a relaunch.
                             let folder = url.deletingLastPathComponent()
@@ -166,8 +169,10 @@ struct AccountSettingsView: View {
             }
         } header: {
             Text(SpotiglassL10n.string("settings.account.diagnostics.header"))
+                .waxFontWhenPicked(.headline)
         } footer: {
             Text(SpotiglassL10n.string("settings.account.diagnostics.footer"))
+                .waxFontWhenPicked(.subheadline)
                 .foregroundStyle(.secondary)
         }
     }
@@ -278,8 +283,10 @@ private struct AppleMusicAccountSection: View {
             }
         } header: {
             Text(MusicService.appleMusic.displayName)
+                .waxFontWhenPicked(.headline)
         } footer: {
             Text(SpotiglassL10n.string("settings.account.appleMusic.footer"))
+                .waxFontWhenPicked(.subheadline)
                 .foregroundStyle(.secondary)
         }
         .task {

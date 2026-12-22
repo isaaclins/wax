@@ -56,8 +56,11 @@ each just under 5 minutes, once ran on silently until the whole test run was kil
 limits are wall-clock time, and a run stopped from outside says the step it was on.
 
 While it launches the app writes what it still waits for (the window, the library, the player),
-and a launch that never got ready says which in the report. An app that shows no window within 2
-minutes stops the run with where its main thread is stuck. The app starts without the windows an
+and a launch that never got ready says which in the report. Each of the three that gets ready for
+the first time starts the probe's 90 s over, instead of 90 s for all of them: on a busy Mac a
+launch that kept moving still ran out (#1229). One that went again (the window closed) starts
+nothing over when it comes back. An app that shows no window within 2 minutes stops the run with
+where its main thread is stuck. The app starts without the windows an
 earlier run left for macOS to restore. A launch behind another app restored those and showed no
 window at all (#1273). Should a launch still come up without one, `scripts/screenshots.sh start`
 sends the reopen a Dock click sends and says it wasn't expected. Launched
@@ -247,7 +250,7 @@ Mac gets it under 40.
 
 ## In CI
 
-CI runs `scripts/latency-test.sh --ci` on every push to `main` and right away on pull requests from forks (job "Interaction latency (Release)", see [ci-and-releases.md](ci-and-releases.md)). For a pull request from this repo it runs on my own Mac before merge, with the rest of the full tests.
+CI runs `scripts/latency-test.sh --ci` on every push to `main` and right away on pull requests from forks (job "Interaction latency (Release)", see [ci-and-releases.md](ci-and-releases.md)). For a pull request from this repo it runs on my own Mac before merge, with the rest of the full tests. The one push to `main` it skips is a release commit that changes only version numbers, release notes, the changelog and the appcast, and only when the run on the merge it ships passed this job (#1264).
 GitHub's macOS runners are 2-4 times slower than a Mac: play/pause takes about 80 ms there and ⌘K
 200-290 ms, so the 50 ms line can't be checked on them. Instead every interaction has its median
 on that runner under `ci` in the baseline file, and the job fails when its median gets more than
@@ -291,7 +294,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 per refresh | #752‖, #933, #987 |
 | `page.search` | ⌘F opens Search | 86 → 25-27 | 89 → 28-30 | fixed in #701 and #799° |
 | `page.back` | ⌘[ goes back a page | 41-62 → 35-38 → 24-28 | 45-63 → 38-48 → 30-42 | #730, #799°, the rest #675 (was never) |
-| `page.currentSong` | ⌘L goes to the song that's playing: the sample song plays from no list in Wax, so its album page opens | 17 | 17 | new in #1062 |
+| `page.currentSong` | ⌘L goes to the song that's playing: the sample song plays from no list in Wax, so its album page opens. Every try starts on Home's page, not only with Home's row selected: before #1316 tries 2-8 started on the album and timed one frame | 17 → 54-82 | 17 → 80 | new in #1062, timed for real in #1316, listed with #1325 |
 | `album.libraryButton` | Add / In Library on an album page (the button turns before the service answers). The header is a SwiftUI list row, outside the in-app accessibility tree, so the probe runs the button's action, as for `list.sort` | 38 | 39 | new in #1069 |
 | `page.sidebarClick` | Click a playlist in the sidebar | 60 → 34-45 | 66 → 46-55 | #675° |
 | `playback.toggle.longList` | Space with the 1000-song playlist open | 40-52 → 30-36 → 31-35 | 44-63 → 31-48 → 32-45 | #678, #726§ |
@@ -319,6 +322,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `palette.pin` | ⌘↩ on a highlighted palette result (the pin is there) | 67-76 → 23-38 | 74-79 → 33-41 | #797 § |
 | `settings.colorScheme` | Click Light or Dark in Settings (the main window has turned) | 158-164 → 109-122 | 168-178 → 123 | #796¶ |
 | `settings.language` | Click another language in Settings (the app speaks it) | 157-169 → 109-112 | 162-177 → 119 | #796¶ |
+| `settings.font` | Click another font in Settings (the switch shows it; the windows follow right after) | 25-26 | 26-30 | new in #1206 |
+| `settings.font.everywhere` | Click another font in Settings (every window draws from it) | 74-85 | 91-106 | #796¶, new in #1206 |
 | `settings.shortcut` | Press a new shortcut in Settings' Keyboard page (the field shows it) | 94-96 → 21-29 | 102 → 36 | fixed in #815 |
 | `lyrics.holdLine` | Holding the lyrics, drag one line further (the next line is held) | 42-44 | 45-47 | |
 | `lyrics.holdRelease` | Let go of the held lyrics (the hold ends, the timing is saved) | 41-43 | 42-45 | |

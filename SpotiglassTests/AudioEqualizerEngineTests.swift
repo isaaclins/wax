@@ -260,6 +260,197 @@ final class AudioEqualizerEngineTests: XCTestCase {
         XCTAssertEqual(hardware.liveTaps, 1)
     }
 
+    func testTheSoundServiceRestartingUnderALiveEqualizerBuildsANewTapAndDevice() async throws {
+        // #1237: the launch after the update removes the old driver, which restarts coreaudiod
+        // while the equalizer is already live.
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+        XCTAssertEqual(hardware.tapsCreated, 1)
+        XCTAssertTrue(hardware.isRendering)
+
+        hardware.restartSoundService()
+        XCTAssertFalse(hardware.isRendering, "the music plays unfiltered now")
+        await settle(engine)
+
+        XCTAssertEqual(engine.state, .live)
+        XCTAssertEqual(hardware.tapsCreated, 2, "a new tap, without waiting for a song or output change")
+        XCTAssertEqual(hardware.tappedProcesses, [11])
+        XCTAssertEqual(hardware.aggregateOutputs, ["Speakers", "Speakers"])
+        XCTAssertEqual(hardware.liveTaps, 1)
+        XCTAssertEqual(hardware.liveAggregates, 1)
+        XCTAssertTrue(hardware.isRendering, "filtering again")
+        XCTAssertEqual(hardware.callsOnGoneObjects, 0, "the old IDs may name someone else's objects now")
+
+        // Later changes follow the new tap, not the old one.
+        hardware.processList.append(.init(object: 13, pid: 400))
+        hardware.responsible[400] = waxPID
+        hardware.changed?()
+        await settle(engine)
+        XCTAssertEqual(hardware.tappedProcesses, [11, 13])
+        XCTAssertEqual(hardware.tapsCreated, 2)
+
+        engine.stopForQuit()
+        XCTAssertFalse(hardware.isRendering)
+        XCTAssertEqual(hardware.liveTaps, 0)
+        XCTAssertEqual(hardware.callsOnGoneObjects, 0)
+    }
+
+    func testAFailedRebuildRightAfterTheRestartWaitsForCoreAudiosNextChange() async throws {
+        // Core Audio can still be coming back when it says it restarted. Its process and output
+        // notices follow within seconds, so one failed rebuild must not switch the equalizer off.
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+
+        hardware.aggregateFailuresLeft = 1
+        hardware.restartSoundService()
+        await settle(engine)
+        XCTAssertEqual(engine.state, .live, "no error for a service that is still starting")
+        XCTAssertFalse(hardware.isRendering)
+        XCTAssertEqual(hardware.liveTaps, 0, "the half-built tap would mute the players")
+        XCTAssertTrue(hardware.isObserving)
+
+        hardware.changed?()
+        await settle(engine)
+        XCTAssertEqual(engine.state, .live)
+        XCTAssertTrue(hardware.isRendering, "filtering again")
+        XCTAssertEqual(hardware.liveTaps, 1)
+        XCTAssertEqual(hardware.liveAggregates, 1)
+    }
+
+    func testAFailureOfWorkStartedBeforeTheRestartDoesNotSwitchTheEqualizerOff() async throws {
+        // The output changes, and the new device is still being made when coreaudiod restarts
+        // under it: that work fails against the old service, and the rebuild after it works.
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+
+        let gate = DispatchSemaphore(value: 0)
+        let entered = DispatchSemaphore(value: 0)
+        hardware.aggregateGate = gate
+        hardware.aggregateEntered = entered
+        hardware.aggregateFailuresLeft = 1
+        hardware.defaultOutput = "Headphones"
+        hardware.changed?()
+        XCTAssertEqual(entered.wait(timeout: .now() + 10), .success, "the new device is being made")
+        hardware.restartSoundService()
+        gate.signal()
+        await settle(engine)
+
+        XCTAssertEqual(engine.state, .live, "a failure from before the restart means nothing now")
+        XCTAssertTrue(hardware.isObserving)
+        XCTAssertTrue(hardware.isRendering, "filtering again")
+        XCTAssertEqual(hardware.liveTaps, 1)
+        XCTAssertEqual(hardware.liveAggregates, 1)
+        XCTAssertEqual(hardware.aggregateOutputs.last, "Headphones")
+    }
+
+    func testWhatWorkFromBeforeTheRestartMadeInTheNewServiceIsRemoved() async throws {
+        // The output changes and the new tap is made just before coreaudiod goes down; the new
+        // service is already back when the output device is made, so that device is real and
+        // running, and nothing in the route knows it after the restart.
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+
+        let gate = DispatchSemaphore(value: 0)
+        let entered = DispatchSemaphore(value: 0)
+        hardware.aggregateGate = gate
+        hardware.aggregateEntered = entered
+        hardware.defaultOutput = "Headphones"
+        hardware.changed?()
+        XCTAssertEqual(entered.wait(timeout: .now() + 10), .success, "the new device is being made")
+        hardware.restartSoundService()
+        gate.signal()
+        await settle(engine)
+
+        XCTAssertEqual(engine.state, .live)
+        XCTAssertTrue(hardware.isRendering, "filtering again")
+        XCTAssertEqual(hardware.liveTaps, 1)
+        XCTAssertEqual(hardware.liveAggregates, 1, "the device made during the restart is gone")
+        XCTAssertEqual(hardware.callsOnGoneObjects, 0)
+
+        try setSwitch(false)
+        await settle(engine)
+        XCTAssertEqual(hardware.liveTaps, 0)
+        XCTAssertEqual(hardware.liveAggregates, 0, "nothing is left playing after the switch went off")
+        XCTAssertFalse(hardware.isRendering)
+    }
+
+    func testADeviceMadeBeforeCoreAudioIsBackIsStartedOverByTheNextCheck() async throws {
+        // On a real Mac the tap and device made right at the restart notice were created and started
+        // without an error, and never played: Apple Music came back unfiltered.
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+
+        hardware.startsThatNeverPlay = 1
+        hardware.restartSoundService()
+        await settle(engine)
+        XCTAssertEqual(hardware.tapsCreated, 2)
+        XCTAssertFalse(hardware.isPlaying, "made too early: started, and silent")
+
+        engine.checkTheEqualizerPlays()
+        await settle(engine)
+        XCTAssertEqual(hardware.tapsCreated, 2, "the first look only counts")
+        engine.checkTheEqualizerPlays()
+        await settle(engine)
+        XCTAssertEqual(engine.state, .live)
+        XCTAssertEqual(hardware.tapsCreated, 3, "no cycle since the last look: a new tap and device")
+        XCTAssertTrue(hardware.isPlaying, "filtering again")
+        XCTAssertEqual(hardware.liveTaps, 1)
+        XCTAssertEqual(hardware.liveAggregates, 1)
+        XCTAssertEqual(hardware.callsOnGoneObjects, 0)
+
+        engine.checkTheEqualizerPlays()
+        engine.checkTheEqualizerPlays()
+        await settle(engine)
+        XCTAssertEqual(hardware.tapsCreated, 3, "a playing device is left alone")
+    }
+
+    func testAPlayingEqualizerIsNeverStartedOverByTheCheck() async throws {
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+        for _ in 0..<4 {
+            engine.checkTheEqualizerPlays()
+            await settle(engine)
+        }
+        XCTAssertEqual(hardware.tapsCreated, 1)
+        XCTAssertTrue(hardware.isPlaying)
+    }
+
+    func testASoundServiceRestartWhileTheEqualizerIsOffChangesNothing() async throws {
+        try setSwitch(true)
+        permission.current = .allowed
+        let engine = makeEngine()
+        engine.observe(settingsStore: store)
+        await settle(engine)
+        // A notification already on its way when the switch goes off.
+        let restarted = try XCTUnwrap(hardware.serviceRestarted)
+        try setSwitch(false)
+        await settle(engine)
+
+        restarted()
+        await settle(engine)
+        XCTAssertEqual(engine.state, .off)
+        XCTAssertEqual(hardware.tapsCreated, 1)
+        XCTAssertEqual(hardware.liveTaps, 0)
+    }
+
     func testWithoutAnOutputDeviceThereIsNothingToPlayOn() async throws {
         hardware.defaultOutput = nil
         try setSwitch(true)
@@ -447,15 +638,24 @@ final class FakeEqualizerHardware: EqualizerAudioHardware, @unchecked Sendable {
         var lastTapProcesses: [AudioObjectID] = []
         var lastTapWasMuted = false
         var aggregates: Set<AudioObjectID> = []
+        var uids: [AudioObjectID: String] = [:]
+        var cycles: UInt64 = 0
+        var silent: Set<AudioObjectID> = []
+        var startsThatNeverPlay = 0
         var aggregateOutputs: [String] = []
         var rendering: Set<AudioObjectID> = []
         var tapFails = false
         var aggregateFails = false
         var aggregateFailuresLeft = 0
         var aggregateGate: DispatchSemaphore?
+        var aggregateEntered: DispatchSemaphore?
         var updateFails = false
         var sampleRate: Double = 44_100
         var changed: (() -> Void)?
+        var serviceRestarted: (() -> Void)?
+        /// Taps and devices that went with a restarted sound service.
+        var gone: Set<AudioObjectID> = []
+        var callsOnGoneObjects = 0
     }
 
     private func with<T>(_ body: (inout State) throws -> T) rethrows -> T {
@@ -498,11 +698,33 @@ final class FakeEqualizerHardware: EqualizerAudioHardware, @unchecked Sendable {
         get { with { $0.aggregateGate } }
         set { with { $0.aggregateGate = newValue } }
     }
+    /// Signalled when the route queue reaches the gate, so a test knows the work is inside Core Audio.
+    var aggregateEntered: DispatchSemaphore? {
+        get { with { $0.aggregateEntered } }
+        set { with { $0.aggregateEntered = newValue } }
+    }
     var updateFails: Bool {
         get { with { $0.updateFails } }
         set { with { $0.updateFails = newValue } }
     }
     var changed: (() -> Void)? { with { $0.changed } }
+    var serviceRestarted: (() -> Void)? { with { $0.serviceRestarted } }
+    var callsOnGoneObjects: Int { with { $0.callsOnGoneObjects } }
+
+    /// `coreaudiod` restarts, as removing the old equalizer driver makes it: every tap, device and
+    /// IO proc is gone and their IDs stop working. Nothing else changes: the same output, and the
+    /// players come back under the same process IDs. Then Core Audio says it restarted.
+    func restartSoundService() {
+        let restarted = with { state -> (() -> Void)? in
+            state.gone.formUnion(state.taps.keys)
+            state.gone.formUnion(state.aggregates)
+            state.taps = [:]
+            state.aggregates = []
+            state.rendering = []
+            return state.serviceRestarted
+        }
+        restarted?()
+    }
     var isObserving: Bool { changed != nil }
     var tappedProcesses: [AudioObjectID] { with { $0.taps.isEmpty ? [] : $0.lastTapProcesses } }
     var tapsCreated: Int { with { $0.tapsCreated } }
@@ -511,6 +733,14 @@ final class FakeEqualizerHardware: EqualizerAudioHardware, @unchecked Sendable {
     var liveAggregates: Int { with { $0.aggregates.count } }
     var aggregateOutputs: [String] { with { $0.aggregateOutputs } }
     var isRendering: Bool { with { !$0.rendering.isEmpty } }
+    /// Started devices that really play: a started device can stay silent (see `startsThatNeverPlay`).
+    var isPlaying: Bool { with { !$0.rendering.subtracting($0.silent).isEmpty } }
+    /// The next `n` devices start without an error and never play, as devices made while the sound
+    /// service is still coming back after a restart do.
+    var startsThatNeverPlay: Int {
+        get { with { $0.startsThatNeverPlay } }
+        set { with { $0.startsThatNeverPlay = newValue } }
+    }
 
     func processes() -> [WaxAudioProcesses.Process] { processList }
     func responsiblePID(for pid: pid_t) -> pid_t { with { $0.responsible[pid] ?? pid } }
@@ -522,6 +752,7 @@ final class FakeEqualizerHardware: EqualizerAudioHardware, @unchecked Sendable {
             state.nextID += 1
             let processes = description.processes
             state.taps[state.nextID] = processes
+            state.uids[state.nextID] = description.uuid.uuidString
             state.tapsCreated += 1
             state.lastTapProcesses = processes
             state.lastTapWasMuted = description.muteBehavior == .muted
@@ -531,20 +762,28 @@ final class FakeEqualizerHardware: EqualizerAudioHardware, @unchecked Sendable {
 
     func updateTap(_ tap: AudioObjectID, to description: CATapDescription) throws {
         try with { state in
-            if state.updateFails { throw EqualizerTapError(step: "change the tapped processes", status: -2) }
+            if state.updateFails || state.gone.contains(tap) {
+                throw EqualizerTapError(step: "change the tapped processes", status: -2)
+            }
             let processes = description.processes
             state.taps[tap] = processes
             state.lastTapProcesses = processes
         }
     }
 
-    func destroyTap(_ tap: AudioObjectID) { with { _ = $0.taps.removeValue(forKey: tap) } }
+    func destroyTap(_ tap: AudioObjectID) {
+        with { state in
+            if state.gone.contains(tap) { state.callsOnGoneObjects += 1 }
+            _ = state.taps.removeValue(forKey: tap)
+        }
+    }
 
     func createAggregateDevice(_ description: [String: Any]) throws -> AudioObjectID {
         if let gate = with({ state in
             defer { state.aggregateGate = nil }
             return state.aggregateGate
         }) {
+            with { $0.aggregateEntered }?.signal()
             gate.wait()
         }
         return try with { state in
@@ -555,23 +794,65 @@ final class FakeEqualizerHardware: EqualizerAudioHardware, @unchecked Sendable {
             }
             state.nextID += 1
             state.aggregates.insert(state.nextID)
+            state.uids[state.nextID] = description[kAudioAggregateDeviceUIDKey] as? String
             state.aggregateOutputs.append(description[kAudioAggregateDeviceMainSubDeviceKey] as? String ?? "?")
             return state.nextID
         }
     }
 
-    func destroyAggregateDevice(_ device: AudioObjectID) { with { _ = $0.aggregates.remove(device) } }
+    func destroyAggregateDevice(_ device: AudioObjectID) {
+        with { state in
+            if state.gone.contains(device) { state.callsOnGoneObjects += 1 }
+            _ = state.aggregates.remove(device)
+            _ = state.rendering.remove(device)
+        }
+    }
+
+    func tap(withUID uid: String) -> AudioObjectID? {
+        with { state in state.taps.keys.first { state.uids[$0] == uid } }
+    }
+
+    func aggregateDevice(withUID uid: String) -> AudioObjectID? {
+        with { state in state.aggregates.first { state.uids[$0] == uid } }
+    }
     func nominalSampleRate(of device: AudioObjectID) -> Double? { with { $0.sampleRate } }
 
     func startRendering(on device: AudioObjectID, renderer: OpaquePointer) throws -> AudioDeviceIOProcID {
-        with { _ = $0.rendering.insert(device) }
+        with { state in
+            state.rendering.insert(device)
+            if state.startsThatNeverPlay > 0 {
+                state.startsThatNeverPlay -= 1
+                state.silent.insert(device)
+            }
+        }
         return EQTapRenderer_IOProc
     }
 
-    func stopRendering(on device: AudioObjectID, proc: AudioDeviceIOProcID) {
-        with { _ = $0.rendering.remove(device) }
+    /// A playing device has played more cycles every time someone looks.
+    func renderedCycles(of renderer: OpaquePointer) -> UInt64 {
+        with { state in
+            if !state.rendering.subtracting(state.silent).isEmpty { state.cycles += 1 }
+            return state.cycles
+        }
     }
 
-    func observeChanges(_ changed: @escaping () -> Void) { with { $0.changed = changed } }
-    func stopObservingChanges() { with { $0.changed = nil } }
+    func stopRendering(on device: AudioObjectID, proc: AudioDeviceIOProcID) {
+        with { state in
+            if state.gone.contains(device) { state.callsOnGoneObjects += 1 }
+            _ = state.rendering.remove(device)
+        }
+    }
+
+    func observeChanges(_ changed: @escaping () -> Void, serviceRestarted: @escaping () -> Void) {
+        with {
+            $0.changed = changed
+            $0.serviceRestarted = serviceRestarted
+        }
+    }
+    func stopObservingChanges() {
+        with {
+            $0.changed = nil
+            $0.serviceRestarted = nil
+        }
+    }
 }

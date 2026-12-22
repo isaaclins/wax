@@ -346,6 +346,13 @@ extension PlaylistBrowserViewModel {
         }
     }
 
+    /// Whether the page `selection` names is the one on screen, not only the sidebar's row: an
+    /// album opened from Home (⌘L, a card) leaves Home's row selected (#1316).
+    func isShowingSidebarPage(_ selection: SidebarSelection) -> Bool {
+        sidebarSelection == selection
+            && (currentNavigationTarget ?? navigationTargetFromCurrentState()) == .sidebar(selection)
+    }
+
     private func navigationTargetFromCurrentState() -> BrowserNavigationTarget? {
         if let detailAlbumTarget = albumNavigationTargetFromCurrentDetail() {
             return detailAlbumTarget
