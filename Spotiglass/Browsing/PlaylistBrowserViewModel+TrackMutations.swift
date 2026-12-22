@@ -532,8 +532,13 @@ extension PlaylistBrowserViewModel {
     /// a drop on its row would only add them a second time.
     func acceptsSongDrops(playlistID: String) -> Bool {
         guard let summary = playlistsByID[playlistID], summary.ownerID == (currentUserID ?? "") else { return false }
-        if case .playlist(let detail)? = detailState.currentValue, detail.playlist.id == playlistID { return false }
-        return true
+        return !Self.shows(playlistID, detailState)
+    }
+
+    /// Whether `state` is the page of `playlistID` with its songs.
+    static func shows(_ playlistID: String, _ state: BrowsingLoadState<BrowsingDetailContent>) -> Bool {
+        guard case .playlist(let detail)? = state.currentValue else { return false }
+        return detail.playlist.id == playlistID
     }
 
     /// `selectLeftOut` gets the positions in `uris` of the songs that didn't go in after an add

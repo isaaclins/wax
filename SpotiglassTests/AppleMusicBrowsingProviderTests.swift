@@ -3100,13 +3100,15 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         await viewModel.refreshPlaylists()
 
         await viewModel.selectSidebar(.likedSongs)
-        await waitUntil("Liked Songs is loading", changes: viewModel.$detailState) { viewModel.detailState == .loading }
+        await waitUntil("Liked Songs is loading", changes: viewModel.page.$detailState) {
+            viewModel.detailState == .loading
+        }
         let armed = await clock.waitForSleepers(1)
         XCTAssertTrue(armed, "it looks again")
 
         source.librarySongCount = 2
         clock.advance(by: PlaylistBrowserViewModel.libraryArrivalInterval)
-        await waitUntil("the songs show", changes: viewModel.$detailState) {
+        await waitUntil("the songs show", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count == 2
         }
     }
@@ -3123,7 +3125,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         let viewModel = browser(source, clock: clock)
         await viewModel.refreshPlaylists()
         await viewModel.selectSidebar(.likedSongs)
-        await waitUntil("Liked Songs shows its songs", changes: viewModel.$detailState) {
+        await waitUntil("Liked Songs shows its songs", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count == 3
         }
         func likedSongsReads() -> Int {
@@ -3131,7 +3133,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         }
         let readsBefore = likedSongsReads()
         var shownStates: [BrowsingLoadState<BrowsingDetailContent>] = []
-        let watch = viewModel.$detailState.sink { shownStates.append($0) }
+        let watch = viewModel.page.$detailState.sink { shownStates.append($0) }
         defer { watch.cancel() }
 
         // A look while the playlists are still missing.
@@ -3171,7 +3173,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         let viewModel = browser(source, clock: clock)
         await viewModel.refreshPlaylists()
         await viewModel.selectSidebar(.likedSongs)
-        await waitUntil("Liked Songs shows its songs", changes: viewModel.$detailState) {
+        await waitUntil("Liked Songs shows its songs", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count == 3
         }
         func covers() -> Int {
@@ -3274,7 +3276,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         XCTAssertEqual(clock.sleeperCount, 0)
 
         await viewModel.selectSidebar(.likedSongs)
-        await waitUntil("Liked Songs says why it's empty", changes: viewModel.$detailState) {
+        await waitUntil("Liked Songs says why it's empty", changes: viewModel.page.$detailState) {
             viewModel.detailState == .empty(LocalizedText.syncLibraryOff)
         }
         XCTAssertNil(viewModel.libraryArrivalTask)
@@ -3314,17 +3316,19 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         let viewModel = browser(source, clock: clock)
         await viewModel.refreshPlaylists()
         await viewModel.selectSidebar(.likedSongs)
-        await waitUntil("Liked Songs says Sync Library is off", changes: viewModel.$detailState) {
+        await waitUntil("Liked Songs says Sync Library is off", changes: viewModel.page.$detailState) {
             viewModel.detailState == .empty(LocalizedText.syncLibraryOff)
         }
 
         source.syncsLibrary = true
         await viewModel.readAgainIfSyncLibraryWasOff()
-        await waitUntil("Liked Songs is loading", changes: viewModel.$detailState) { viewModel.detailState == .loading }
+        await waitUntil("Liked Songs is loading", changes: viewModel.page.$detailState) {
+            viewModel.detailState == .loading
+        }
 
         source.librarySongCount = 2
         await nextLook(viewModel, clock)
-        await waitUntil("the songs show", changes: viewModel.$detailState) {
+        await waitUntil("the songs show", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count == 2
         }
     }
@@ -3378,11 +3382,13 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         await viewModel.readAgainIfSyncLibraryWasOff()
         source.answerSyncLibraryCheck()
         await firstRead.value
-        await waitUntil("Liked Songs is loading", changes: viewModel.$detailState) { viewModel.detailState == .loading }
+        await waitUntil("Liked Songs is loading", changes: viewModel.page.$detailState) {
+            viewModel.detailState == .loading
+        }
 
         source.librarySongCount = 2
         await nextLook(viewModel, clock)
-        await waitUntil("the songs show", changes: viewModel.$detailState) {
+        await waitUntil("the songs show", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count == 2
         }
     }
@@ -3400,7 +3406,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         let viewModel = browser(source, clock: ManualPlaybackClock())
         await viewModel.refreshPlaylists()
         await viewModel.selectSidebar(.likedSongs)
-        await waitUntil("Liked Songs shows the songs", changes: viewModel.$detailState) {
+        await waitUntil("Liked Songs shows the songs", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count == 2
         }
         // Coming back with Sync Library still on reads nothing again.
@@ -3415,7 +3421,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         source.librarySongCount = 0
         await viewModel.readAgainIfSyncLibraryChanged()
         XCTAssertEqual(viewModel.playlistState, .empty(LocalizedText.syncLibraryOff))
-        await waitUntil("Liked Songs says Sync Library is off", changes: viewModel.$detailState) {
+        await waitUntil("Liked Songs says Sync Library is off", changes: viewModel.page.$detailState) {
             viewModel.detailState == .empty(LocalizedText.syncLibraryOff)
         }
         XCTAssertNil(viewModel.libraryArrivalTask, "no looks: the library doesn't come while it's off")
@@ -3441,14 +3447,14 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         // The window opened with Sync Library on.
         await viewModel.readAgainIfSyncLibraryChanged()
         await viewModel.selectSidebar(.likedSongs)
-        await waitUntil("Liked Songs shows the songs", changes: viewModel.$detailState) {
+        await waitUntil("Liked Songs shows the songs", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count == 2
         }
 
         let selected = try XCTUnwrap(PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).first?.id)
         viewModel.selectedDetailTrackIDs = [selected]
         var shownStates: [BrowsingLoadState<BrowsingDetailContent>] = []
-        let watch = viewModel.$detailState.sink { shownStates.append($0) }
+        let watch = viewModel.page.$detailState.sink { shownStates.append($0) }
         defer { watch.cancel() }
 
         // The account change arrives while Music still lists everything. The look is quiet: the
@@ -3485,7 +3491,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         // The window opened with Sync Library on.
         await viewModel.readAgainIfSyncLibraryChanged()
         await viewModel.selectSidebar(.playlist("p.1"))
-        await waitUntil("the playlist shows its songs", changes: viewModel.$detailState) {
+        await waitUntil("the playlist shows its songs", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count == 1
         }
 
@@ -3524,7 +3530,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         // The window opened with Sync Library on.
         await viewModel.readAgainIfSyncLibraryChanged()
         await viewModel.selectSidebar(.playlist("p.mac"))
-        await waitUntil("the playlist shows its songs", changes: viewModel.$detailState) {
+        await waitUntil("the playlist shows its songs", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count == 1
         }
 
@@ -3558,7 +3564,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         await viewModel.readAgainIfSyncLibraryChanged()
         for id in ["p.1", "p.2", "p.mac"] {
             await viewModel.selectSidebar(.playlist(id))
-            await waitUntil("\(id) shows its songs", changes: viewModel.$detailState) {
+            await waitUntil("\(id) shows its songs", changes: viewModel.page.$detailState) {
                 PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == [id]
             }
         }
@@ -3618,7 +3624,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         await viewModel.readAgainIfSyncLibraryChanged()
         for id in ["p.mac", "p.1"] {
             await viewModel.selectSidebar(.playlist(id))
-            await waitUntil("\(id) shows its songs", changes: viewModel.$detailState) {
+            await waitUntil("\(id) shows its songs", changes: viewModel.page.$detailState) {
                 PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == [id]
             }
         }
@@ -3680,7 +3686,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
 
         await viewModel.selectSidebar(.home)
         await openPin(roadPin, in: viewModel)
-        await waitUntil("p.1 shows its songs", changes: viewModel.$detailState) {
+        await waitUntil("p.1 shows its songs", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == ["p.1"]
         }
         await viewModel.selectSidebar(.home)
@@ -3714,7 +3720,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         // The pin of the playlist the Mac keeps still opens it.
         await openPin(importedPin, in: viewModel)
         XCTAssertEqual(viewModel.sidebarSelection, .playlist("p.mac"))
-        await waitUntil("p.mac shows its songs", changes: viewModel.$detailState) {
+        await waitUntil("p.mac shows its songs", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == ["p.mac"]
         }
 
@@ -3726,7 +3732,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         XCTAssertEqual(viewModel.playlistsAwayFromThisMac, [])
         await openPin(roadPin, in: viewModel)
         XCTAssertEqual(viewModel.sidebarSelection, .playlist("p.1"))
-        await waitUntil("p.1 shows its songs again", changes: viewModel.$detailState) {
+        await waitUntil("p.1 shows its songs again", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == ["p.1"]
         }
     }
@@ -3778,14 +3784,14 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         // A catalog playlist doesn't depend on the library: its pin opens it.
         await openPin(catalogPin, in: viewModel)
         XCTAssertEqual(viewModel.sidebarSelection, .playlist("pl.u-catalog"))
-        await waitUntil("the catalog playlist shows its songs", changes: viewModel.$detailState) {
+        await waitUntil("the catalog playlist shows its songs", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == ["pl.u-catalog"]
         }
 
         // The pin of the playlist the Mac keeps still opens it.
         await openPin(importedPin, in: viewModel)
         XCTAssertEqual(viewModel.sidebarSelection, .playlist("p.mac"))
-        await waitUntil("p.mac shows its songs", changes: viewModel.$detailState) {
+        await waitUntil("p.mac shows its songs", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == ["p.mac"]
         }
 
@@ -3810,7 +3816,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         XCTAssertFalse(viewModel.isPlaylistAwayFromThisMac("p.1"))
         await openPin(roadPin, in: viewModel)
         XCTAssertEqual(viewModel.sidebarSelection, .playlist("p.1"))
-        await waitUntil("p.1 shows its songs", changes: viewModel.$detailState) {
+        await waitUntil("p.1 shows its songs", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == ["p.1"]
         }
     }
@@ -3838,7 +3844,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         let launch = Task { await viewModel.load() }
         _ = await held.next()
         await waitUntil(
-            "the open playlist shows its songs while Sync Library is asked", changes: viewModel.$detailState
+            "the open playlist shows its songs while Sync Library is asked", changes: viewModel.page.$detailState
         ) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == ["p.mac"]
         }
@@ -3867,7 +3873,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         await viewModel.readAgainIfSyncLibraryChanged()
         for id in ["p.1", "p.2"] {
             await viewModel.selectSidebar(.playlist(id))
-            await waitUntil("\(id) shows its songs", changes: viewModel.$detailState) {
+            await waitUntil("\(id) shows its songs", changes: viewModel.page.$detailState) {
                 PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == [id]
             }
         }
@@ -3903,7 +3909,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         await viewModel.readAgainIfSyncLibraryChanged()
         await viewModel.selectPlaylist(summary: editorial)
         await viewModel.selectSidebar(.playlist("p.1"))
-        await waitUntil("p.1 shows its songs", changes: viewModel.$detailState) {
+        await waitUntil("p.1 shows its songs", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title) == ["p.1"]
         }
         await viewModel.selectSidebar(.home)
@@ -3973,7 +3979,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         let viewModel = browser(source, clock: ManualPlaybackClock())
         await viewModel.refreshPlaylists()
         await viewModel.selectSidebar(.likedSongs)
-        await waitUntil("Liked Songs shows the songs", changes: viewModel.$detailState) {
+        await waitUntil("Liked Songs shows the songs", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count == 2
         }
         // The window opened with Sync Library on.
@@ -4084,12 +4090,12 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         let viewModel = browser(source, clock: ManualPlaybackClock())
         await viewModel.refreshPlaylists()
         await viewModel.selectSidebar(.likedSongs)
-        await waitUntil("Liked Songs says Sync Library is off", changes: viewModel.$detailState) {
+        await waitUntil("Liked Songs says Sync Library is off", changes: viewModel.page.$detailState) {
             viewModel.detailState == .empty(LocalizedText.syncLibraryOff)
         }
         let songReads = source.calls.filter { $0.hasPrefix("librarySongs(") }.count
         var states: [BrowsingLoadState<BrowsingDetailContent>] = []
-        let watching = viewModel.$detailState.dropFirst().sink { states.append($0) }
+        let watching = viewModel.page.$detailState.dropFirst().sink { states.append($0) }
         defer { watching.cancel() }
 
         await viewModel.readAgainIfSyncLibraryWasOff()
@@ -4107,7 +4113,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         let viewModel = browser(source, clock: ManualPlaybackClock())
         await viewModel.refreshPlaylists()
         await viewModel.selectSidebar(.likedSongs)
-        await waitUntil("Liked Songs says Sync Library is off", changes: viewModel.$detailState) {
+        await waitUntil("Liked Songs says Sync Library is off", changes: viewModel.page.$detailState) {
             viewModel.detailState == .empty(LocalizedText.syncLibraryOff)
         }
 
@@ -4127,7 +4133,7 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         let viewModel = browser(source, clock: ManualPlaybackClock())
         await viewModel.refreshPlaylists()
         await viewModel.selectSidebar(.likedSongs)
-        await waitUntil("Liked Songs says Sync Library is off", changes: viewModel.$detailState) {
+        await waitUntil("Liked Songs says Sync Library is off", changes: viewModel.page.$detailState) {
             viewModel.detailState == .empty(LocalizedText.syncLibraryOff)
         }
 

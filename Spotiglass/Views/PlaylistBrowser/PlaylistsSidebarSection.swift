@@ -32,7 +32,7 @@ struct PlaylistsSidebarSectionContent: View {
     let likedSongsStubRow: PlaylistRowViewModel
     @ObservedObject var viewModel: PlaylistBrowserViewModel
     /// Which row is selected, which the browser doesn't announce itself (#799).
-    @ObservedObject var navigation: BrowserNavigationState
+    @ObservedObject var sidebar: BrowserSidebarState
     /// Not observed: each row reads by itself whether its playlist is the one playing, so
     /// play/pause re-renders that row only, not the whole section and every row (#422).
     let playbackViewModel: PlaybackSessionViewModel
@@ -83,7 +83,7 @@ struct PlaylistsSidebarSectionContent: View {
                         } : nil)
             }
         }
-        .onChange(of: navigation.sidebarSelection) { _, newSelection in
+        .onChange(of: sidebar.selection) { _, newSelection in
             guard let editingPlaylistID,
                 newSelection != .playlist(editingPlaylistID)
             else { return }
@@ -164,7 +164,8 @@ struct PlaylistsSidebarSectionContent: View {
         // pinned, as on every sidebar row (#1081).
         .modifier(
             PlaylistRowSongDrop(
-                isOn: viewModel.acceptsSongDrops(playlistID: playlist.id),
+                viewModel: viewModel,
+                playlistID: playlist.id,
                 add: { [viewModel] songs in
                     Task {
                         await viewModel.addDroppedSongs(songs, playlistID: summary.id, playlistName: summary.name)
@@ -258,13 +259,26 @@ struct PlaylistsSidebarSectionContent: View {
 /// account can't edit: a drop there pins, as anywhere else on the sidebar. A drag that carries
 /// no songs and no album (an artist, a playlist) pins on these rows too (#1081).
 private struct PlaylistRowSongDrop: ViewModifier {
-    let isOn: Bool
+    let viewModel: PlaylistBrowserViewModel
+    let playlistID: String
     let add: ([SongDragTransfer]) -> Void
     let addAlbums: ([PinnedItem]) -> Void
     @Environment(\.sidebarPinDrop) private var pin
+    /// Whether this playlist's own page is up: it takes no songs then. Kept here, so a page change
+    /// runs only the rows of the playlists it closes and opens, not the whole sidebar (#1325).
+    @State private var isOpen = false
 
     func body(content: Content) -> some View {
-        if isOn {
+        row(content)
+            .onReceive(viewModel.page.$detailState) { state in
+                let open = PlaylistBrowserViewModel.shows(playlistID, state)
+                if isOpen != open { isOpen = open }
+            }
+    }
+
+    @ViewBuilder
+    private func row(_ content: Content) -> some View {
+        if !isOpen, viewModel.acceptsSongDrops(playlistID: playlistID) {
             content
                 // Read from the drag pasteboard, not the item providers: for a song dragged out
                 // of a track list, the providers SwiftUI hands the drop carry no types at all, so

@@ -106,6 +106,8 @@ struct QueuePanelColumn: View {
 
 struct PlaylistBrowserMainDetailColumn: View {
     @ObservedObject var viewModel: PlaylistBrowserViewModel
+    /// What the page shows, which `viewModel` doesn't announce (#1325).
+    @ObservedObject private var drawn: BrowserDrawnPage
     /// Not observed: the actions use them, and each track row reads by itself whether it is the
     /// playing one. Observing them re-rendered the whole detail column, every visible row
     /// included, on each play/pause and each new track (#422).
@@ -132,6 +134,7 @@ struct PlaylistBrowserMainDetailColumn: View {
         onRequestLibraryContinuation: ((TrackRowViewModel) -> Void)? = nil
     ) {
         _viewModel = ObservedObject(wrappedValue: viewModel)
+        _drawn = ObservedObject(wrappedValue: viewModel.page.drawn)
         self.playbackViewModel = playbackViewModel
         self.queueViewModel = queueViewModel
         self.onRequestCreatePlaylist = onRequestCreatePlaylist
@@ -145,10 +148,10 @@ struct PlaylistBrowserMainDetailColumn: View {
             let _ = ViewBodyTally.record("PlaylistBrowserMainDetailColumn")
         #endif
         VStack(spacing: 0) {
-            switch viewModel.detailState {
+            switch drawn.page.state {
             case .loading:
-                ProgressView(SpotiglassL10n.string("browser.loadingDetail"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // ``PageLoadingCover`` shows the loading sign.
+                Color.clear
             case .loaded(let content), .refreshing(let content), .staleCache(let content, _):
                 // The page stays built under the lyrics, hidden by the browser (`HiddenUnderLyrics`):
                 // swapping it out for an empty view built the page and every song row on screen
@@ -182,7 +185,7 @@ struct PlaylistBrowserMainDetailColumn: View {
                     }
                 }
                 .overlay(alignment: .bottom) {
-                    if case .staleCache(_, let error) = viewModel.detailState {
+                    if case .staleCache(_, let error) = drawn.page.state {
                         ErrorBanner(
                             error: error, style: .floating,
                             retry: error?.canRetry == false
@@ -190,7 +193,7 @@ struct PlaylistBrowserMainDetailColumn: View {
                                 : {
                                     Task { await viewModel.retryFailedDetail() }
                                 })
-                    } else if case .refreshing = viewModel.detailState {
+                    } else if case .refreshing = drawn.page.state {
                         ProgressView(SpotiglassL10n.string("browser.refreshingDetail"))
                             .controlSize(.small)
                             .padding(.horizontal, SpotiglassDesign.spacingM)
@@ -237,6 +240,8 @@ struct PlaylistBrowserMainDetailColumn: View {
                 }
             }
         }
+        .id(drawn.page.visit)
+        .modifier(PageLoadingCover(page: viewModel.page))
         // Over every state, loading and errors included: a toast set while the page loads
         // used to wait for the rows and show up late (#608).
         .toast($viewModel.trackMutationToast)
@@ -373,6 +378,28 @@ struct PlaylistBrowserMainDetailColumn: View {
             },
             areHeaderActionsAvailable: headerPlaybackTarget.isPlayable
         )
+    }
+}
+
+/// The loading sign over the page's column. It observes the page itself, so it shows, and hides the
+/// page being left, without that page or the column running again (#1325).
+private struct PageLoadingCover: ViewModifier {
+    @ObservedObject var page: BrowserPageState
+
+    private var isLoading: Bool {
+        if case .loading = page.detailState { return true }
+        return false
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isLoading ? 0 : 1)
+            .overlay {
+                if isLoading {
+                    ProgressView(SpotiglassL10n.string("browser.loadingDetail"))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
     }
 }
 
