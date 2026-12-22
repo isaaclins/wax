@@ -72,6 +72,11 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// Albums added or removed from here that the service's list may not show yet, by album ID.
     var savedAlbumEdits: [String: SavedAlbumEdit] = [:]
     var savedAlbumsTask: Task<Void, Never>?
+    /// Why the Albums section has nothing from the service to list: its read failed (#1296).
+    /// `nil` once a read went through, and while the list from an earlier read is still there.
+    @Published internal(set) var savedAlbumsError: DisplayError?
+    /// Whether Retry in the Albums section is reading the list again.
+    @Published internal(set) var isRetryingSavedAlbums = false
     /// Albums whose saved state couldn't be found out, after the tries again too (#1115).
     @Published internal(set) var albumStateCheckFailures: Set<String> = []
     /// The playlist whose header should start editing its name when it shows
@@ -506,6 +511,8 @@ final class PlaylistBrowserViewModel: ObservableObject {
         savedAlbumsTask = nil
         savedAlbums = []
         listedSavedAlbums = []
+        savedAlbumsError = nil
+        isRetryingSavedAlbums = false
         savedAlbumEdits = [:]
         albumStateCheckFailures = []
         collectionDescriptions.removeAll()

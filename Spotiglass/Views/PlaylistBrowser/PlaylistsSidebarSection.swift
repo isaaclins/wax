@@ -336,3 +336,31 @@ struct SavedAlbumsSidebarSectionContent: View {
         }
     }
 }
+
+/// Why the Albums section lists nothing from the service (#1296), with the way out under it:
+/// Retry, or Reconnect, which opens Settings, when the sign-in lacks the permission.
+struct SavedAlbumsFailureLine: View {
+    let error: DisplayError
+    let isRetrying: Bool
+    let retry: () -> Void
+    @Environment(\.openWaxSettings) private var openSettings
+
+    var body: some View {
+        BannerLine(error.message, actionsBelow: true) {
+            switch error.action {
+            case .retry:
+                // The button keeps its place under the spinner, so the line doesn't change height.
+                Button(SpotiglassL10n.string("browser.retry"), action: retry)
+                    .opacity(isRetrying ? 0 : 1)
+                    .disabled(isRetrying)
+                    .overlay(alignment: .leading) {
+                        if isRetrying { ProgressView().controlSize(.mini) }
+                    }
+            case .reauthenticate:
+                Button(SpotiglassL10n.string("auth.reconnect.button")) { openSettings() }
+            case .reconnect, .retryTransfer, nil:
+                EmptyView()
+            }
+        }
+    }
+}

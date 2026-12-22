@@ -424,6 +424,7 @@ struct PlaylistBrowserView: View {
                     if case .loaded(.home) = viewModel.detailState {
                         await viewModel.reloadHomeSections()
                     }
+                    await viewModel.reloadSavedAlbumsIfFailed()
                 }
             }
             .onAppear {

@@ -85,9 +85,17 @@ struct PlaylistBrowserSidebar: View {
                 PinnedItemsReader { store in
                     let albums = SavedAlbumsSidebarSectionContent.unpinned(
                         viewModel.savedAlbums, isPinned: store.isPinned(id:))
-                    if !albums.isEmpty {
+                    // While the sign-in is paused the header says so, and the albums are read
+                    // again by themselves once it's back.
+                    let error = signInPaused ? nil : viewModel.savedAlbumsError
+                    if !albums.isEmpty || error != nil {
                         Section {
                             SavedAlbumsSidebarSectionContent(albums: albums, viewModel: viewModel)
+                            if let error {
+                                SavedAlbumsFailureLine(
+                                    error: error, isRetrying: viewModel.isRetryingSavedAlbums,
+                                    retry: { viewModel.retrySavedAlbums() })
+                            }
                         } header: {
                             Text(SpotiglassL10n.string("browser.albums"))
                                 .waxFontWhenPicked(.subheadline.weight(.semibold))

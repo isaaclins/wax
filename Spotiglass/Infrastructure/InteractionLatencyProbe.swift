@@ -2221,7 +2221,9 @@ final class InteractionLatencyProbe {
                 // header a row of its own, and a click there opens an album, not a playlist.
                 let albums = SavedAlbumsSidebarSectionContent.unpinned(
                     browser?.savedAlbums ?? [], isPinned: pinnedStore.isPinned(id:))
-                let albumRows = albums.isEmpty ? 0 : albums.count + 1
+                // The line that says they couldn't be read is a row too (#1296).
+                let sectionRows = albums.count + (browser?.savedAlbumsError == nil ? 0 : 1)
+                let albumRows = sectionRows == 0 ? 0 : sectionRows + 1
                 return (list, list.numberOfRows - 2 - albumRows)
             }
             queue.append(contentsOf: view.subviews)

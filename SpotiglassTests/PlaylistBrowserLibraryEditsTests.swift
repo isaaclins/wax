@@ -1856,6 +1856,65 @@ final class SavedAlbumsSidebarTests: XCTestCase {
         XCTAssertEqual(viewModel.savedAlbums.map(\.name), ["Trans-Europe Express", "Autobahn"])
     }
 
+    // MARK: A read that fails (#1296)
+
+    /// Spotify refused `GET /v1/me/albums` and the section stayed away without a word. Now it says
+    /// so, and Retry brings the albums.
+    func testAFailedReadSaysSoAndRetryBringsTheAlbums() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsError = SpotifyAPIError.server(statusCode: 503, message: "Service Unavailable", details: nil)
+        let viewModel = await makeViewModel(api)
+
+        XCTAssertEqual(viewModel.savedAlbums, [])
+        XCTAssertEqual(viewModel.savedAlbumsError?.message, SpotiglassL10n.string("browser.albums.loadFailed"))
+        XCTAssertEqual(viewModel.savedAlbumsError?.action, .retry)
+
+        api.savedAlbumsError = nil
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        viewModel.retrySavedAlbums()
+        XCTAssertTrue(viewModel.isRetryingSavedAlbums, "the press shows at once")
+        XCTAssertNotNil(viewModel.savedAlbumsError, "the line stays until the answer is here")
+        await viewModel.savedAlbumsTask?.value
+
+        XCTAssertFalse(viewModel.isRetryingSavedAlbums)
+        XCTAssertNil(viewModel.savedAlbumsError)
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"])
+    }
+
+    func testARetryThatFailsAgainOffersRetryAgain() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsError = URLError(.notConnectedToInternet)
+        let viewModel = await makeViewModel(api)
+
+        viewModel.retrySavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+
+        XCTAssertFalse(viewModel.isRetryingSavedAlbums)
+        XCTAssertEqual(viewModel.savedAlbumsError?.action, .retry)
+    }
+
+    /// An old sign-in without `user-library-read`, through the real Spotify client: it asks to
+    /// reconnect, and once the sign-in is back with the permission the albums load by themselves.
+    func testASignInWithoutThePermissionAsksToReconnect() async throws {
+        let client = SpotifyAPIClient(
+            tokenProvider: ScopedSpotifyAccessTokenProvider(token: "token", scopes: ["playlist-read-private"]),
+            httpClient: QueueHTTPClient([]))
+        var refusal: Error?
+        do { _ = try await client.currentUserSavedAlbums() } catch { refusal = error }
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsError = try XCTUnwrap(refusal)
+        let viewModel = await makeViewModel(api)
+
+        XCTAssertEqual(viewModel.savedAlbumsError?.message, SpotiglassL10n.string("browser.albums.reconnect"))
+        XCTAssertEqual(viewModel.savedAlbumsError?.action, .reauthenticate)
+
+        api.savedAlbumsError = nil
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        await viewModel.reloadSavedAlbumsIfFailed()
+        XCTAssertNil(viewModel.savedAlbumsError)
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"])
+    }
+
     func testAnAlbumAddedOnItsPageShowsOnTopAtOnceAndStaysUntilTheLibraryListsIt() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
@@ -2132,6 +2191,7 @@ final class SavedAlbumsSidebarTests: XCTestCase {
         await viewModel.savedAlbumsTask?.value
 
         XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"])
+        XCTAssertNil(viewModel.savedAlbumsError, "albums are listed, so no line says otherwise (#1296)")
     }
 
     func testAFailedAddPutsNothingInTheSidebar() async {
