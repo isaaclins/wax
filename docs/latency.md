@@ -56,10 +56,11 @@ each just under 5 minutes, once ran on silently until the whole test run was kil
 limits are wall-clock time, and a run stopped from outside says the step it was on.
 
 While it launches the app writes what it still waits for (the window, the library, the player),
-and a launch that never got ready says which in the report. Each of the three gets 90 s from the
-last one that got ready, not 90 s for all of them: on a busy Mac a launch that kept moving still
-ran out (#1229). One that went again (the window closed) starts nothing over. An app that shows no window within 2
-minutes stops the run with where its main thread is stuck. The app starts without the windows an
+and a launch that never got ready says which in the report. Each of the three that gets ready for
+the first time starts the probe's 90 s over, instead of 90 s for all of them: on a busy Mac a
+launch that kept moving still ran out (#1229). One that went again (the window closed) starts
+nothing over when it comes back. An app that shows no window within 2 minutes stops the run with
+where its main thread is stuck. The app starts without the windows an
 earlier run left for macOS to restore. A launch behind another app restored those and showed no
 window at all (#1273). Should a launch still come up without one, `scripts/screenshots.sh start`
 sends the reopen a Dock click sends and says it wasn't expected. Launched
