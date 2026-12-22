@@ -46,6 +46,20 @@ final class LiveEqualizerAudioHardwareTests: XCTestCase {
         let hardware = LiveEqualizerAudioHardware()
         guard let output = hardware.defaultOutputDeviceUID() else { throw XCTSkip("no output device") }
         let uid = "com.isaaclins.spotiglass.equalizer.test.\(UUID().uuidString)"
+        // Core Audio finds a new device by UID only once it has published it, a moment after making
+        // it (about 10 ms on macOS 26, at once on 27). Its device-list notice says when that is.
+        let found = expectation(description: "the device is found by its UID")
+        found.assertForOverFulfill = false
+        let queue = DispatchQueue(label: "LiveEqualizerAudioHardwareTests.devices")
+        var made = AudioObjectID(kAudioObjectUnknown)
+        let lookUp = {
+            if made != kAudioObjectUnknown, hardware.aggregateDevice(withUID: uid) == made { found.fulfill() }
+        }
+        let devices = CoreAudioPropertyListener(
+            object: AudioObjectID(kAudioObjectSystemObject), selector: kAudioHardwarePropertyDevices, queue: queue,
+            onChange: lookUp)
+        defer { devices.remove() }
+        XCTAssertEqual(devices.status, noErr)
         let device = try hardware.createAggregateDevice([
             kAudioAggregateDeviceNameKey: "Wax Equalizer test",
             kAudioAggregateDeviceUIDKey: uid,
@@ -54,7 +68,11 @@ final class LiveEqualizerAudioHardwareTests: XCTestCase {
             kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: output]],
         ])
         defer { hardware.destroyAggregateDevice(device) }
-        XCTAssertEqual(hardware.aggregateDevice(withUID: uid), device)
+        queue.sync {
+            made = device
+            lookUp()
+        }
+        wait(for: [found], timeout: 10)
         XCTAssertNil(hardware.aggregateDevice(withUID: "com.isaaclins.spotiglass.equalizer.test.\(UUID().uuidString)"))
         XCTAssertNil(hardware.tap(withUID: UUID().uuidString))
     }
