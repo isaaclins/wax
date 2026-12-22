@@ -12,19 +12,23 @@ struct LyricsOverlayFocusContainer<Content: View>: NSViewRepresentable {
     let keyboardFocus: LyricsKeyboardFocusProbe?
     /// Fires when the song or the play state changes; the closed lyrics leave the window then (#704).
     let songChanges: AnyPublisher<Void, Never>?
+    /// Fades the built lyrics itself on ⌥⌘L, ahead of everything that follows them (#1289).
+    let overlay: LyricsOverlayController?
 
     init(
         content: Content,
         isActive: Bool,
         keymapStore: CommandPaletteKeymapStore? = nil,
         keyboardFocus: LyricsKeyboardFocusProbe? = nil,
-        songChanges: AnyPublisher<Void, Never>? = nil
+        songChanges: AnyPublisher<Void, Never>? = nil,
+        overlay: LyricsOverlayController? = nil
     ) {
         self.content = content
         self.isActive = isActive
         self.keymapStore = keymapStore
         self.keyboardFocus = keyboardFocus
         self.songChanges = songChanges
+        self.overlay = overlay
     }
 
     func makeNSView(context: Context) -> LyricsOverlayFocusContainerView<Content> {
@@ -34,11 +38,13 @@ struct LyricsOverlayFocusContainer<Content: View>: NSViewRepresentable {
             keymapStore: keymapStore ?? CommandPaletteKeymapStore()
         )
         keyboardFocus?.container = view
+        overlay?.stage = view
         if let songChanges { view.followSongChanges(songChanges) }
         return view
     }
 
     func updateNSView(_ nsView: LyricsOverlayFocusContainerView<Content>, context: Context) {
+        overlay?.stage = nsView
         nsView.updateContent(content)
         nsView.setActive(isActive)
     }
@@ -99,13 +105,26 @@ extension EnvironmentValues {
     }
 }
 
+/// The built lyrics, faded in or out by the controller before any view hears that they opened or
+/// closed (#1289).
+@MainActor
+protocol LyricsFadingStage: AnyObject {
+    /// Starts the fade; `false` when the lyrics aren't in a window to show it.
+    func fade(shown: Bool) -> Bool
+}
+
 /// Owns the keyboard focus while the lyrics overlay is presented and returns it
 /// to the responder that was focused before the presentation opened.
 @MainActor
-final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEventOwner, LyricsKeyboardFocusOwner {
+final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEventOwner, LyricsKeyboardFocusOwner,
+    LyricsFadingStage
+{
     private let hostingView: NSHostingView<Content>
     private let keymapStore: CommandPaletteKeymapStore
     private var overlayIsActive: Bool
+    /// What the last fade went to. Ahead of ``overlayIsActive`` by a frame when the controller fades
+    /// the lyrics (#1289).
+    private var isShown: Bool
     private var capturedPreviousResponder = false
     private weak var previousWindow: NSWindow?
     private var previousResponder: NSResponder?
@@ -120,7 +139,10 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
         hostingView = NSHostingView(rootView: content)
         self.keymapStore = keymapStore
         overlayIsActive = isActive
+        isShown = isActive
         super.init(frame: .zero)
+        wantsLayer = true
+        alphaValue = isActive ? 1 : 0
         isHidden = !isActive
 
         hostingView.translatesAutoresizingMaskIntoConstraints = false
@@ -147,12 +169,7 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
     }
 
     func setActive(_ active: Bool) {
-        if active {
-            putLyricsBack()
-            isHidden = false
-        } else {
-            hideOnceFadedOut()
-        }
+        show(active)
         guard overlayIsActive != active else { return }
         overlayIsActive = active
         if active {
@@ -161,6 +178,34 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
         } else {
             restorePreviousFocus()
         }
+    }
+
+    func fade(shown: Bool) -> Bool {
+        guard window != nil else { return false }
+        show(shown)
+        return true
+    }
+
+    /// Fades the whole container as one layer. Core Animation plays the fade by itself, so the frame
+    /// that starts it changes one number. SwiftUI's opacity on the lyrics inside took a pass over
+    /// their whole view graph to start and another for each step of it (#1289).
+    private func show(_ shown: Bool) {
+        if shown {
+            putLyricsBack()
+            isHidden = false
+        }
+        if shown != isShown {
+            isShown = shown
+            let from = layer?.presentation()?.opacity ?? Float(alphaValue)
+            alphaValue = shown ? 1 : 0
+            let fade = CABasicAnimation(keyPath: #keyPath(CALayer.opacity))
+            fade.fromValue = from
+            fade.toValue = shown ? 1 : 0
+            fade.duration = LyricsOverlayController.fadeSeconds
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer?.add(fade, forKey: "lyricsFade")
+        }
+        if !shown { hideOnceFadedOut() }
     }
 
     /// Closed, the container stays in the window (#674) but hidden, so it takes no clicks, keys
@@ -172,7 +217,7 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.isHideScheduled = false
-                guard !self.overlayIsActive else { return }
+                guard !self.isShown else { return }
                 self.isHidden = true
             }
         }
@@ -415,18 +460,22 @@ final class LyricsPresentationState: ObservableObject {
 /// work per frame, in the order they were asked for: opening the lyrics leaves the toolbar, the
 /// keyboard and the lyrics following the song for after its first frame, and run together they
 /// made the next frame about 37 ms, so the lyrics' fade skipped two steps (#752). Each of them
-/// fits in a frame on its own.
+/// fits in a frame on its own. Two short frames in one display refresh add up as well, so pieces are
+/// a refresh apart (#1289).
 @MainActor
 enum AfterThisFrame {
     private static var queue: [@MainActor () -> Void] = []
     /// Counts ``discardPendingWorkForTesting()`` calls: a frame wait set up before the last one
     /// finds a different number when it fires and runs nothing.
     private static var generation = 0
+    /// When the last piece ran.
+    private static var lastRanAt = -Double.infinity
 
-    static func run(_ work: @escaping @MainActor () -> Void) {
-        queue.append(work)
+    /// `ahead` puts `work` before the pieces already waiting.
+    static func run(ahead: Bool = false, _ work: @escaping @MainActor () -> Void) {
+        queue.insert(work, at: ahead ? 0 : queue.count)
         guard queue.count == 1 else { return }
-        runNextAfterThisFrame()
+        runNext()
     }
 
     /// Drops the work still waiting for a frame. The queue lives as long as the process, and a
@@ -437,18 +486,31 @@ enum AfterThisFrame {
     static func discardPendingWorkForTesting() {
         queue.removeAll()
         generation += 1
+        lastRanAt = -Double.infinity
+    }
+
+    /// Runs the next piece after this frame, or after the first frame a display refresh from the
+    /// last piece.
+    private static func runNext() {
+        let refresh = 1 / Double(max(NSScreen.main?.maximumFramesPerSecond ?? 60, 1))
+        let wait = lastRanAt + refresh - CACurrentMediaTime()
+        guard wait > 0 else { return runNextAfterThisFrame() }
+        let scheduledIn = generation
+        let timer = Timer(timeInterval: wait, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                if scheduledIn == generation { runNextAfterThisFrame() }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     private static func runNextAfterThisFrame() {
         let scheduledIn = generation
-        // Not woken: woken, the pieces ran back to back, each right after the last one's commit,
-        // and held the main thread as long as all of them in one frame. Each waits for the fade's
-        // next frame instead.
-        MainRunLoop.afterThisFrame(wakingTheRunLoop: false) {
+        MainRunLoop.afterThisFrame {
             guard scheduledIn == generation else { return }
             let work = queue.removeFirst()
-            // Set up before the work runs, so it runs after the frame this work changes.
-            if !queue.isEmpty { runNextAfterThisFrame() }
+            lastRanAt = CACurrentMediaTime()
+            if !queue.isEmpty { runNext() }
             work()
         }
     }
@@ -469,8 +531,11 @@ final class LyricsOverlayController: ObservableObject {
         self.buildsLyricsAhead = buildsLyricsAhead
     }
 
-    /// The lyrics themselves and the page under them: they change in the frame that answers ⌥⌘L.
+    /// The lyrics themselves: their views follow right after the frame that answers ⌥⌘L.
     let presentation = LyricsPresentationState()
+    /// The page under the lyrics fades the other way, from the frame after the lyrics' views have
+    /// followed: both in one frame took it past the display's refresh (#1289).
+    let pagePresentation = LyricsPresentationState()
     /// The player bar's Lyrics buttons follow in a frame of their own while the lyrics fade (#674,
     /// #752).
     let chromePresentation = LyricsPresentationState()
@@ -498,23 +563,47 @@ final class LyricsOverlayController: ObservableObject {
 
     /// Whether what changes while the lyrics fade has caught up with them opening or closing.
     var duringFadeIsSettled: Bool {
-        let presented = presentation.isPresented
+        let presented = isPresented
         return chromePresentation.isPresented == presented && (presented || !coverPresentation.isPresented)
     }
 
     /// Opening and closing animate: the lyrics fade in while the page under them fades out.
     var isPresented: Bool {
-        get { presentation.isPresented }
+        get { fadingTo ?? presentation.isPresented }
         set {
-            guard newValue != presentation.isPresented else { return }
-            withAnimation(.easeOut(duration: Self.fadeSeconds)) { presentation.isPresented = newValue }
-            scheduleFollowUps()
+            guard newValue != isPresented else { return }
+            guard let stage, stage.fade(shown: newValue) else {
+                present(newValue)
+                return
+            }
+            fadingTo = newValue
+            AfterThisFrame.run(ahead: true) { [weak self] in
+                // Toggled again before the frame, the last one counts.
+                guard let self, let shown = fadingTo else { return }
+                present(shown)
+            }
         }
+    }
+
+    /// The built lyrics (#1289). ⌥⌘L's own frame only starts their fade, one layer's opacity;
+    /// ``presentation`` follows right after that frame. The page under the lyrics, the lyrics' own
+    /// views and the keyboard all follow that, about 15 ms of work in which nothing more could be
+    /// seen: the fade begins at nothing.
+    weak var stage: (any LyricsFadingStage)?
+    /// Where the lyrics fade to while ``presentation`` hasn't followed yet.
+    private var fadingTo: Bool?
+
+    private func present(_ presented: Bool) {
+        fadingTo = nil
+        guard presented != presentation.isPresented else { return }
+        withAnimation(.easeOut(duration: Self.fadeSeconds)) { presentation.isPresented = presented }
+        scheduleFollowUps()
     }
 
     /// Everything that frames the lyrics follows them in the frames after, one piece per frame
     /// (``AfterThisFrame``), so no frame of the fade takes longer than the display's refresh.
     private func scheduleFollowUps() {
+        follow(pagePresentation, animated: true)
         if !presentation.isPresented { follow(coverPresentation) }
         // Animated as before #752: the bar's Lyrics buttons change their tint with the fade.
         follow(chromePresentation, animated: true)
@@ -578,6 +667,7 @@ final class LyricsOverlayController: ObservableObject {
     }
 
     func detach() {
+        stage = nil  // Nothing to fade: the lyrics' view goes.
         isPresented = false
         playbackViewModel = nil
         queueViewModel = nil
@@ -689,7 +779,8 @@ struct LyricsOverlayLayer: View {
                     isActive: immersiveLyricsReady,
                     keymapStore: keymapStore,
                     keyboardFocus: keyboardFocus,
-                    songChanges: Self.songChanges(of: playback)
+                    songChanges: Self.songChanges(of: playback),
+                    overlay: lyricsOverlay
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -718,8 +809,8 @@ struct LyricsOverlayLayer: View {
 /// What the lyrics' hosting view shows. Once built, the lyrics stay built: closed, they are
 /// invisible and paused (``EnvironmentValues/lyricsAreShowing``), and opening only shows them
 /// again. Building them, every line, their text and the views inside, was most of the lyrics'
-/// first frame, 50-70 ms where the budget is 50 (#674). The hosting view has its own view
-/// graph, so the fade is set here rather than taken from the change that opened them.
+/// first frame, 50-70 ms where the budget is 50 (#674). Their fade is the container's
+/// (``LyricsOverlayFocusContainerView``), not set here (#1289).
 struct LyricsOverlayContent: View {
     let isShowing: Bool
     let onScreenPlayer: PlaybackSessionViewModel
@@ -741,13 +832,6 @@ struct LyricsOverlayContent: View {
         .modifier(LyricsFollowSongOnceShown(isShowing: isShowing))
         .allowsHitTesting(isShowing)
         .accessibilityHidden(!isShowing)
-        // Only the opacity fades. They also grew from 98 %, but a scale reaches the lyrics' scroll
-        // view, an AppKit scroll view under SwiftUI: each frame of the fade moved its scroll
-        // offset and ran a second pass that laid its lines out again, about 5 ms a refresh, and
-        // as a line left the scaled view, a pass of 12-15 ms (#987).
-        .animation(.easeOut(duration: LyricsOverlayController.fadeSeconds)) { lyrics in
-            lyrics.opacity(isShowing ? 1 : 0)
-        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

@@ -93,6 +93,44 @@ final class LyricsOverlayControllerTests: XCTestCase {
             chromeChanges, 1, "closing and opening again within one frame swapped the frame around the lyrics twice")
     }
 
+    /// #1289: with the lyrics built, ⌥⌘L's own frame only starts their fade. The page, the lyrics'
+    /// views and the keyboard, which follow ``LyricsOverlayController/presentation``, hear of it
+    /// right after that frame. Closed and opened again within one frame, they hear nothing.
+    func testTheBuiltLyricsStartToFadeBeforeAnyViewHearsOfIt() {
+        let controller = LyricsOverlayController()
+        let view = LyricsOverlayFocusContainerView(content: Text("Lyrics"), isActive: false)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless], backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView?.addSubview(view)
+        controller.stage = view
+        var heard: [Bool] = []
+        let watch = controller.presentation.$isPresented.dropFirst().sink { heard.append($0) }
+        defer { watch.cancel() }
+        XCTAssertTrue(view.isHidden)
+
+        controller.isPresented = true
+        XCTAssertTrue(controller.isPresented)
+        XCTAssertFalse(view.isHidden)
+        XCTAssertEqual(view.alphaValue, 1)
+        XCTAssertNotNil(view.layer?.animation(forKey: "lyricsFade"), "the lyrics never started to fade in")
+        XCTAssertEqual(heard, [], "the page and the lyrics' views were updated in ⌥⌘L's own frame")
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { heard == [true] }), "the views never followed")
+
+        controller.isPresented = false
+        XCTAssertEqual(view.alphaValue, 0)
+        controller.isPresented = true
+        XCTAssertEqual(view.alphaValue, 1)
+        AppKitTestSupport.settle()
+        XCTAssertEqual(heard, [true], "a close and an open within one frame reached the views")
+
+        controller.isPresented = false
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { view.isHidden }), "the closed lyrics stayed in reach")
+        XCTAssertEqual(heard, [true, false])
+    }
+
     /// Work left for after a frame runs one piece per frame. Opening the lyrics leaves the frame
     /// around them, the keyboard and the lyrics following the song for after its first frame; run
     /// together right after it they made the next frame about 37 ms, two refreshes, so the lyrics'
@@ -115,6 +153,20 @@ final class LyricsOverlayControllerTests: XCTestCase {
         XCTAssertEqual(
             Set(ranAfterCommit).count, 3, "two pieces of work ran after the same frame: \(ranAfterCommit)")
         XCTAssertEqual(ranAfterCommit, ranAfterCommit.sorted(), "the work ran out of order")
+    }
+
+    /// #1289: two short frames in one display refresh are one long frame for the fade, so the pieces
+    /// wait a refresh for each other. Work that can't wait its turn goes ahead of the rest.
+    func testWorkLeftForAfterAFrameIsADisplayRefreshApart() {
+        let refresh = 1 / Double(max(NSScreen.main?.maximumFramesPerSecond ?? 60, 1))
+        var ran: [(name: String, at: Double)] = []
+        for name in ["first", "second"] { AfterThisFrame.run { ran.append((name, CACurrentMediaTime())) } }
+        AfterThisFrame.run(ahead: true) { ran.append(("ahead", CACurrentMediaTime())) }
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { ran.count == 3 }), "the work left for later never ran")
+        XCTAssertEqual(ran.map(\.name), ["ahead", "first", "second"])
+        for (earlier, later) in zip(ran, ran.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(later.at - earlier.at, refresh, "two pieces shared a display refresh")
+        }
     }
 
     /// #953: a test that opened or closed the lyrics and ended before their follow-ups ran left

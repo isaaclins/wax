@@ -18,14 +18,40 @@ extension View {
     /// and as ``EnvironmentValues/pinnedItemsStoreReference`` for those that only act on them.
     func pinnedItemsStore(_ store: PinnedItemsStore) -> some View {
         environmentObject(store)
+            .environmentObject(store.sidebarFollow)
             .environment(\.pinnedItemsStoreReference, store)
     }
 }
 
-/// Builds `content` from the pins, and builds it again when they change, without the view
-/// around it having to observe them.
+/// Says that the pins changed once Core Animation has committed the frame that marks them.
+@MainActor
+final class PinnedItemsSidebarFollow: ObservableObject {
+    /// The pins themselves, which own this.
+    unowned let store: PinnedItemsStore
+    private var changes: AnyCancellable?
+    private var isScheduled = false
+
+    init(_ store: PinnedItemsStore) {
+        self.store = store
+        changes = store.objectWillChange.sink { [weak self] in self?.pinsWillChange() }
+    }
+
+    private func pinsWillChange() {
+        guard !isScheduled else { return }
+        isScheduled = true
+        MainRunLoop.afterThisFrame { [weak self] in
+            self?.isScheduled = false
+            self?.objectWillChange.send()
+        }
+    }
+}
+
+/// Builds the sidebar's `content` from the pins, and builds it again when they change, without the
+/// view around it having to observe them. It follows right after the frame that marks the pinned
+/// song, playlist or card: a new row makes the sidebar's list measure and set up every row on
+/// screen again, about 15 ms of work that held the mark back (#1289).
 struct PinnedItemsReader<Content: View>: View {
-    @EnvironmentObject private var store: PinnedItemsStore
+    @EnvironmentObject private var follow: PinnedItemsSidebarFollow
     private let content: (PinnedItemsStore) -> Content
 
     init(@ViewBuilder content: @escaping (PinnedItemsStore) -> Content) {
@@ -33,7 +59,7 @@ struct PinnedItemsReader<Content: View>: View {
     }
 
     var body: some View {
-        content(store)
+        content(follow.store)
     }
 }
 

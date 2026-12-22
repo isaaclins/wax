@@ -196,6 +196,32 @@ final class CommandPalettePanelTests: XCTestCase {
         XCTAssertEqual(ran, [])
     }
 
+    /// #1289: a letter's own frame shows the letter; the list follows right after it. Return
+    /// pressed before that frame runs a row of the new list, never one of the old.
+    func testTheListFollowsALetterAfterItsFrameAndReturnNeverRunsTheOldRow() async {
+        let viewModel = CommandPaletteViewModel()
+        viewModel.recentSearches = .inMemory(["air", "daft punk"])
+        viewModel.show()
+        let before = viewModel.visibleItems.map(\.title)
+        XCTAssertEqual(before, ["air", "daft punk"])
+
+        var panelRuns = 0
+        let panel = viewModel.objectWillChange.sink { panelRuns += 1 }
+        defer { panel.cancel() }
+        viewModel.query = "d"
+        viewModel.queryDidChangeFromTextField()
+        XCTAssertEqual(panelRuns, 0, "the letter ran the whole panel in its own frame")
+        XCTAssertEqual(viewModel.visibleItems.map(\.title), before, "the list changed in the letter's own frame")
+        let followed = await AppKitTestSupport.settle(until: { viewModel.visibleItems.map(\.title) == ["daft punk"] })
+        XCTAssertTrue(followed, "the list never followed the letter: \(viewModel.visibleItems.map(\.title))")
+
+        viewModel.show()
+        viewModel.query = "d"
+        viewModel.queryDidChangeFromTextField()
+        await viewModel.executeSelection()
+        XCTAssertEqual(viewModel.query, "daft punk", "Return ran the row the old list had there")
+    }
+
     /// The letter also matched the commands' English keywords, which are never shown: "o" put
     /// Toggle Lyrics ("overlay") above Open Settings, and "s" put Next Track ("skip") first.
     func testALetterMatchesOnlyTheTitlesShown() async {

@@ -18,11 +18,8 @@ enum MainRunLoop {
     /// try in three (#815, #759).
     ///
     /// Work set up from inside such an observer (or from work this helper runs) waits for the next
-    /// pass's commit. The run loop is woken for that pass, so it comes at once; with
-    /// `wakingTheRunLoop: false` it comes only when something else wakes the run loop, like the
-    /// next frame of an animation that is playing (the lyrics' fade paces its follow-ups by that,
-    /// #752).
-    static func afterThisFrame(wakingTheRunLoop: Bool = true, _ work: @escaping @MainActor () -> Void) {
+    /// pass's commit. The run loop is woken for that pass, so it comes at once.
+    static func afterThisFrame(_ work: @escaping @MainActor () -> Void) {
         let observer = CFRunLoopObserverCreateWithHandler(
             kCFAllocatorDefault,
             CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue,
@@ -36,7 +33,7 @@ enum MainRunLoop {
         CFRunLoopAddObserver(main, observer, .commonModes)
         // Set up from inside this `beforeWaiting`, it only runs at the next one, and nothing might
         // wake the run loop for that. One more pass is cheap; the run loop sleeps right after it.
-        if wakingTheRunLoop { CFRunLoopWakeUp(main) }
+        CFRunLoopWakeUp(main)
     }
 
     /// Runs `work` on the main thread from the run loop itself, not from a block on the main

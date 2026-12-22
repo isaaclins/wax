@@ -35,6 +35,8 @@ final class PinnedItemsStore: ObservableObject {
     /// learned). Unlike `objectWillChange` it fires once the new state can be read, so a view
     /// can read one value from it and run again only when that value changes (#797).
     let didChange = PassthroughSubject<Void, Never>()
+    /// For the sidebar's list, which follows a pin right after the frame that marks it (#1289).
+    private(set) lazy var sidebarFollow = PinnedItemsSidebarFollow(self)
     /// True when the account lookup that the pinned list depends on failed, so
     /// an empty list means "could not load" rather than "no pins". The sidebar
     /// uses this to offer a retry instead of rendering as if the user had never
