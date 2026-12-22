@@ -638,8 +638,12 @@ enum AppleMusicCatalogPages {
 
 /// The live permission and subscription answers, straight from MusicKit.
 struct SystemAppleMusicAuthorization: AppleMusicAuthorizing {
-    func currentStatus() -> MusicAuthorization.Status {
-        MusicAuthorization.currentStatus
+    /// Asks macOS's privacy service on every read, and waits for it.
+    var readStatus: @Sendable () -> MusicAuthorization.Status = { MusicAuthorization.currentStatus }
+
+    /// Async and on no actor, so the wait happens off the main thread (#1349).
+    func currentStatus() async -> MusicAuthorization.Status {
+        readStatus()
     }
 
     func requestAuthorization() async -> MusicAuthorization.Status {

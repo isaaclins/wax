@@ -4,7 +4,9 @@ import MusicKit
 /// The two system answers Apple Music browsing depends on: the user's permission for this app,
 /// and whether the account has a subscription that can play catalog music.
 protocol AppleMusicAuthorizing: Sendable {
-    func currentStatus() -> MusicAuthorization.Status
+    /// Async so the answer never holds the main thread: macOS's privacy service gives it, and
+    /// that service can be stuck for minutes behind another one (#1349).
+    func currentStatus() async -> MusicAuthorization.Status
     func requestAuthorization() async -> MusicAuthorization.Status
     /// `true` when the account can play catalog content, `nil` when that is unknown.
     func canPlayCatalogContent() async -> Bool?
@@ -89,7 +91,7 @@ final class AppleMusicSession: ObservableObject {
 
     /// Reads the current permission and sign-in without prompting.
     func refresh() async {
-        await apply(authorization.currentStatus())
+        await readAndApply()
     }
 
     /// Like ``refresh()``, for Wax coming back to the front. Permission and subscription are read
@@ -98,7 +100,16 @@ final class AppleMusicSession: ObservableObject {
     /// change came to the front since (``otherAppCameToTheFront(bundleID:)``). The sign-in screen
     /// always asks, since there the answer is expected to change (#666).
     func refreshOnReturn() async {
-        await apply(authorization.currentStatus(), reusingRecentSignIn: true)
+        await readAndApply(reusingRecentSignIn: true)
+    }
+
+    private func readAndApply(reusingRecentSignIn: Bool = false) async {
+        applyGeneration += 1
+        let generation = applyGeneration
+        let status = await authorization.currentStatus()
+        // A newer refresh started during the read, and its answer counts.
+        guard generation == applyGeneration else { return }
+        await apply(status, reusingRecentSignIn: reusingRecentSignIn)
     }
 
     /// How long a confirmed sign-in is trusted when Wax comes back to the front.
@@ -121,7 +132,7 @@ final class AppleMusicSession: ObservableObject {
 
     /// Shows the system prompt when the user has not answered it yet.
     func requestAccess() async {
-        let current = authorization.currentStatus()
+        let current = await authorization.currentStatus()
         guard current == .notDetermined else {
             await apply(current)
             return
