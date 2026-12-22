@@ -125,8 +125,8 @@ struct QueuePanelView: View {
 /// be a `ScrollView` wrapping plain stacks, which meant the rows had no selection, no keyboard
 /// traversal and no row semantics for VoiceOver (#112, #123).
 ///
-/// It holds the selection, so a click or an arrow key runs this view and not the panel around it.
-/// The rows follow the selection through ``selectionFeed`` and aren't built again for it, and the
+/// A click or an arrow key runs neither this view nor its rows: only the backgrounds of the rows it
+/// moves between follow it, through ``selectionFeed``. The
 /// menu is the list's, not each row's, as in ``TrackListView`` (#1328).
 private struct QueueList: View {
     @ObservedObject var queueViewModel: QueueViewModel
@@ -145,9 +145,12 @@ private struct QueueList: View {
     /// panel is not focused. Return plays the first selected row (#123); several rows can be
     /// selected like in every other track list (click, shift-click, command-click, command-A),
     /// and Delete takes them out of the queue (#628).
-    @State private var selectedItemIDs: Set<QueueItem.ID> = []
-    /// The selection as the rows' backgrounds read it.
+    ///
+    /// Kept in the feed the rows' backgrounds follow and not in view state: with state, every click
+    /// or arrow key ran this view, and the list then set up each row on screen again (#1328).
     @State private var selectionFeed = TrackListSelectionFeed()
+    /// Bumped when the selection changes from here and not from the list, so the list takes it over.
+    @State private var selectionRevision = 0
     /// Gives the list the keyboard once a click selected a row (#628), and watches its mouse-downs
     /// for a double-click on a selected row, as the playlist's list does. A double-click gesture on
     /// each row held every single click back until macOS knew it wasn't the first of two, so a click
@@ -159,10 +162,10 @@ private struct QueueList: View {
         #if DEBUG
             let _ = ViewBodyTally.record("QueueList")
         #endif
-        let _ = selectionFeed.store(selectedItemIDs)
+        let _ = selectionRevision
         let _ = tableFocus.setDoubleClick { playFirstSelected() }
         let _ = tableFocus.setRowOfTrack(rowOfItem)
-        List(selection: $selectedItemIDs) {
+        List(selection: listSelection) {
             // Without `.equatable()`, which made the list take both sections for one row; SwiftUI
             // compares an Equatable view by itself.
             QueueListRows(
@@ -180,10 +183,6 @@ private struct QueueList: View {
         .contextMenu(forSelectionType: QueueItem.ID.self) { ids in
             menu(for: menuTargets(handed: ids))
         }
-        .onChange(of: selectedItemIDs) {
-            if !selectedItemIDs.isEmpty { tableFocus.focusTable() }
-            selectionFeed.announce()
-        }
         .onKeyPress(.return) {
             playFirstSelected() ? .handled : .ignored
         }
@@ -194,8 +193,31 @@ private struct QueueList: View {
         // a removal) a kept selection would point at other songs. Polls that find the same
         // queue keep it.
         .onChange(of: queueViewModel.upcomingItems.map(\.uri)) {
-            selectedItemIDs = []
+            select([])
         }
+    }
+
+    private var selectedItemIDs: Set<QueueItem.ID> { selectionFeed.ids }
+
+    /// The selection as the list reads it and sets it for a click or an arrow key. The list shows
+    /// those by itself; the rows' backgrounds follow through the feed.
+    private var listSelection: Binding<Set<QueueItem.ID>> {
+        Binding {
+            selectionFeed.ids
+        } set: { ids in
+            guard ids != selectionFeed.ids else { return }
+            selectionFeed.store(ids)
+            selectionFeed.announce()
+            if !ids.isEmpty { tableFocus.focusTable() }
+        }
+    }
+
+    /// Changes the selection from here: the list doesn't know until this view runs again.
+    private func select(_ ids: Set<QueueItem.ID>) {
+        guard ids != selectionFeed.ids else { return }
+        selectionFeed.store(ids)
+        selectionFeed.announce()
+        selectionRevision &+= 1
     }
 
     /// The table's row of the song with an id: "Now playing", the playing song (or the line saying
@@ -273,7 +295,7 @@ private struct QueueList: View {
     private func removeRows(_ items: [QueueItem]) {
         let ids = upcomingIDs(of: items)
         guard queueViewModel.canEditQueue, !ids.isEmpty else { return }
-        selectedItemIDs.subtract(ids)
+        select(selectedItemIDs.subtracting(ids))
         remove(ids)
     }
 }

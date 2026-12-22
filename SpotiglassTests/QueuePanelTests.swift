@@ -2064,7 +2064,8 @@ extension QueuePanelTests {
 extension QueuePanelTests {
     private func hostedQueueWithPlayingSong(
         playbackAPI: SpotifyPlaybackControlling = MockPlaybackAPI(), deviceReady: Bool = false, upNext: Int = 3,
-        trackOpsMenuItems: (([QueueItem]) -> AnyView)? = nil, settingsStore: SpotiglassSettingsStore? = nil
+        trackOpsMenuItems: (([QueueItem]) -> AnyView)? = nil, settingsStore: SpotiglassSettingsStore? = nil,
+        queueMade: (QueueViewModel) -> Void = { _ in }
     ) async throws -> (table: NSTableView, window: NSWindow, playing: Int) {
         let session = PlaybackSessionViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: playbackAPI, webCommander: MockWebPlaybackCommander()))
@@ -2083,6 +2084,7 @@ extension QueuePanelTests {
         let view = QueuePanelView(
             queueViewModel: queue, playbackViewModel: session, openArtist: { _ in },
             trackOpsMenuItems: trackOpsMenuItems)
+        queueMade(queue)
         let content = settingsStore.map { AnyView(view.spotiglassLanguage($0)) } ?? AnyView(view)
         let window = try XCTUnwrap(
             ViewTestHost.host(content, size: CGSize(width: 420, height: 640), takesClicks: true).view.window)
@@ -2171,7 +2173,7 @@ extension QueuePanelTests {
 
         // Before #1328 the whole panel ran and the list was handed every row again: enough work to
         // take the selection over 50 ms on a busy Mac.
-        for view in ["QueuePanelView", "QueuePanelHeader", "QueueListRows"] {
+        for view in ["QueuePanelView", "QueuePanelHeader", "QueueList", "QueueListRows"] {
             XCTAssertNil(counts[view], "\(view) ran again for a selection change")
         }
         let rerun = counts.keys.filter { $0.hasPrefix("QueueRowContent:") }.sorted()
@@ -2231,6 +2233,26 @@ extension QueuePanelTests {
         table.selectRowIndexes(IndexSet(integer: first + 3), byExtendingSelection: false)
         await AppKitTestSupport.settle()
         XCTAssertEqual(try menuTitle(ofRow: first), "acts on Song 0", "the menu kept the earlier selection")
+    }
+
+    /// The queue changing clears the selection in the list itself too: rows are known by their place,
+    /// so a kept selection would point at another song.
+    func testAChangedQueueClearsTheListsSelection() async throws {
+        var made: QueueViewModel?
+        let (table, window, playing) = try await hostedQueueWithPlayingSong(queueMade: { made = $0 })
+        defer { window.close() }
+        let queue = try XCTUnwrap(made)
+        table.selectRowIndexes(IndexSet(integer: playing + 2), byExtendingSelection: false)
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: playing + 2))
+
+        queue.upcomingItems = (0..<3).map { index in
+            QueueItem(
+                id: "queue:rest:occurrence:\(index)", name: "Next \(index)", subtitle: "Artist", albumArtURL: nil,
+                durationMilliseconds: 1, uri: "spotify:track:next\(index)")
+        }
+        let cleared = await AppKitTestSupport.settle(until: { table.selectedRowIndexes.isEmpty })
+        XCTAssertTrue(cleared, "the list kept \(table.selectedRowIndexes) selected, another song by now")
     }
 
     /// VoiceOver's show-menu on a row opens the list's menu for that row, now that the rows have no
