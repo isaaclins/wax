@@ -2,6 +2,17 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.281] - 2026-12-22
+
+### Fixed
+
+- Parts of the app kept reacting to audio output changes after they had stopped watching for them. Each switch between outputs could trigger those old watchers again. Stopped watchers stay stopped, so they no longer react to output changes. ([#1253](https://github.com/isaaclins/wax/issues/1253), [#1256](https://github.com/isaaclins/wax/pull/1256))
+
+### Behind the scenes
+
+- The default-output test kept reacting to real audio changes after it had stopped, so an output change anywhere on the Mac could crash the whole test run. The test follows its own mute setting instead of the real default output, and it counts calls instead of crashing when one is extra. ([#1253](https://github.com/isaaclins/wax/issues/1253), [#1256](https://github.com/isaaclins/wax/pull/1256))
+- The latency test gave up on a busy Mac's launch that was still making progress. The window, library and player all shared one time limit, and the timeout did not say what the launch was waiting for. Each launch stage gets its own time limit, so a slow launch that keeps moving gets through, and a stuck one names the stage it is waiting for. ([#1229](https://github.com/isaaclins/wax/issues/1229), [#1247](https://github.com/isaaclins/wax/pull/1247))
+
 ## [0.8.280] - 2026-12-22
 
 ### New
