@@ -2,6 +2,20 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.279] - 2026-12-22
+
+### Fixed
+
+- With a look of your own, the keyboard focus ring on the equalizer's bands stayed macOS blue, while the band fills, the switch and the preamp slider already used the look's accent. The focus ring on the equalizer's bands uses the look's accent color in light and dark, and turns gray when the window is in the background. ([#1220](https://github.com/isaaclins/wax/issues/1220), [#1221](https://github.com/isaaclins/wax/pull/1221))
+- With a look of your own, the color handles, transparency slider and grain slider in Edit Look also had a macOS blue focus ring. Their focus rings use the look's accent color too. ([#1220](https://github.com/isaaclins/wax/issues/1220), [#1221](https://github.com/isaaclins/wax/pull/1221))
+
+### Behind the scenes
+
+- The queue re-render tests sometimes failed with "the queue panel never came on screen" when a close was still pending as the next open started. Each toggle in the test waits until the panel really appears or disappears, instead of a fixed number of run loop turns. ([#1226](https://github.com/isaaclins/wax/issues/1226), [#1225](https://github.com/isaaclins/wax/issues/1225), [#1245](https://github.com/isaaclins/wax/pull/1245))
+- The latency check measured a real change from Home to an album only in its first try, so the other tries reported one frame. Every try starts on Home's page and times the real change to the album. ([#1316](https://github.com/isaaclins/wax/issues/1316), [#1325](https://github.com/isaaclins/wax/issues/1325), [#1329](https://github.com/isaaclins/wax/pull/1329))
+- The latency test stopped with "port 43900 is taken" whenever screenshot mode was running in another checkout on the same Mac. The latency test picks a free port for its own mock and stops only its own run during cleanup. ([#1274](https://github.com/isaaclins/wax/issues/1274), [#1326](https://github.com/isaaclins/wax/pull/1326))
+- The main branch stopped building on GitHub's Xcode 26 runner after a recent change, because the compiler could not handle one expression in the launch code. The launch code discards that result explicitly, so the build passes on Xcode 26 again. ([#1323](https://github.com/isaaclins/wax/pull/1323))
+
 ## [0.8.278] - 2026-12-21
 
 ### Fixed
