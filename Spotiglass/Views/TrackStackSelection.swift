@@ -144,15 +144,16 @@ struct TrackStackFocusScroll: View {
             .onChange(of: isFocused) {
                 // A mouse press gives the row the keyboard for a moment too; scrolling then would
                 // move the row away under a double-click.
-                guard isFocused, !Self.isMousePress(NSApp.currentEvent) else { return }
+                guard isFocused, !Self.isMouseClick(NSApp.currentEvent) else { return }
                 // Without an anchor it scrolls only as far as needed, and not at all to a row in view.
                 proxy?.scrollTo(ringedRowID)
             }
     }
 
-    static func isMousePress(_ event: NSEvent?) -> Bool {
+    /// The press, or on a busy Mac already the release after it.
+    static func isMouseClick(_ event: NSEvent?) -> Bool {
         switch event?.type {
-        case .leftMouseDown, .rightMouseDown, .otherMouseDown: true
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseUp, .rightMouseUp, .otherMouseUp: true
         default: false
         }
     }

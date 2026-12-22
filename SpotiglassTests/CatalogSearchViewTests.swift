@@ -252,20 +252,23 @@ final class CatalogSearchViewTests: XCTestCase {
         XCTAssertTrue(scrolledBack, "row 1 stayed at \(String(describing: model.frames[1]))")
     }
 
-    func testOnlyAMousePressKeepsAFocusedResultRowWhereItIs() throws {
+    func testOnlyAMouseClickKeepsAFocusedResultRowWhereItIs() throws {
         // A press gives the row the keyboard for a moment. Scrolling it into view then would move
-        // it away from under the second click of a double-click (#1320).
-        let press = try XCTUnwrap(
-            NSEvent.mouseEvent(
-                with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
-                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        // it away from under the second click of a double-click (#1320). On a busy Mac the release
+        // can be the current event by then.
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp] {
+            let click = try XCTUnwrap(
+                NSEvent.mouseEvent(
+                    with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            XCTAssertTrue(TrackStackFocusScroll.isMouseClick(click), "\(type.rawValue)")
+        }
         let tab = try XCTUnwrap(
             NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
                 characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
-        XCTAssertTrue(TrackStackFocusScroll.isMousePress(press))
-        XCTAssertFalse(TrackStackFocusScroll.isMousePress(tab))
-        XCTAssertFalse(TrackStackFocusScroll.isMousePress(nil))
+        XCTAssertFalse(TrackStackFocusScroll.isMouseClick(tab))
+        XCTAssertFalse(TrackStackFocusScroll.isMouseClick(nil))
     }
 
     // MARK: - Category filtering
