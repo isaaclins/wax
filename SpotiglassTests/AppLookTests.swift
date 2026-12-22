@@ -188,9 +188,10 @@ final class AppLookTests: XCTestCase {
     }
 
     /// A selected pill in a background window is tinted with the system's grey for a selection
-    /// there, and its title is that grey's own text color, whatever the look. This is where #469 happened with the system accent: a white
-    /// title on an accent that turned white. The same colors of the field, the same appearances
-    /// and the same bar as the label on the live accent, read the way the pill paints them.
+    /// there, and its title is that grey's own text color, whatever the look. This is where #469
+    /// happened with the system accent: a white title on an accent that turned white. The same
+    /// colors of the field, the same appearances and the same bar as the label on the live accent,
+    /// read the way the pill paints them.
     func testThePillTitleStaysReadableOnTheGreyTintOfABackgroundWindow() throws {
         let appearances: [NSAppearance.Name] = [
             .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,

@@ -30,7 +30,7 @@ final class SpotiglassComponentsViewTests: XCTestCase {
     }
 
     /// #1212 came back if the glass pill's body painted a selected title with anything but
-    /// `selectedTitle`: in a background window a fixed white vanishes on the white tint. This
+    /// `selectedTitle`: in a background window a fixed white vanishes on the light grey pill. This
     /// reads the color the body hands the title, for a background and a key window, light and
     /// dark, the Wax look and a look of my own, without drawing the glass (#1250).
     func testTheSelectedGlassPillPaintsItsTitleWithTheSelectedTitleColor() throws {
@@ -152,9 +152,8 @@ final class SpotiglassComponentsViewTests: XCTestCase {
         XCTAssertNoThrow(try view.inspect().find(text: "Drag me"))
     }
 
-    /// A background window drains the accent's saturation but keeps its brightness, so the
-    /// default blue accent resolves to white. The selected pill used to inherit a light
-    /// label there and became unreadable, which no unit test could see.
+    /// White on the default blue, as macOS paints it, and black on a fill as light as that blue
+    /// with its saturation taken out, which is plain white.
     func testContrastingLabelFlipsWithBackgroundLuminance() {
         XCTAssertEqual(SpotiglassDesign.contrastingLabel(on: .white), .black)
         XCTAssertEqual(SpotiglassDesign.contrastingLabel(on: .black), .white)
@@ -167,7 +166,7 @@ final class SpotiglassComponentsViewTests: XCTestCase {
         let drained = SpotiglassDesign.subduedForInactiveWindow(systemBlue)
         XCTAssertEqual(
             SpotiglassDesign.contrastingLabel(on: drained), .black,
-            "Zero saturation keeps the accent's brightness, so the inactive fill needs a dark label")
+            "Zero saturation keeps the accent's brightness, so the drained blue is white and needs a dark label")
     }
 
     /// 3:1 is the WCAG AA floor for user interface components, which is the right bar here:

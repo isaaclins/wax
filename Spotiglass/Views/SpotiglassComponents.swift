@@ -120,8 +120,8 @@ struct SpotiglassGlassButtonFace<Label: View>: View {
 
     /// The title is the primary color, as on the top bar, wherever the button sits: a Settings
     /// row hands its trailing controls the secondary color, which made "Save preset…" read as
-    /// disabled. The selected pill's title is the color that reads on its tint. A color the call site sets on its label still wins
-    /// (Shuffle's glyph when it is on, the lyrics' white).
+    /// disabled. The selected pill's title is the color that reads on its tint. A color the call
+    /// site sets on its label still wins (Shuffle's glyph when it is on, the lyrics' white).
     private var title: some View {
         label
             .foregroundStyle(titleStyle)
