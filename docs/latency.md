@@ -53,7 +53,9 @@ The script waits as long as the steps keep coming: the app writes the step it st
 tries got through (their result showed) and what last kept one from it, and 5 minutes with no try
 through stop the run too, with the step it is on and that problem. Steps whose tries all failed,
 each just under 5 minutes, once ran on silently until the whole test run was killed (#1305). The
-limits are wall-clock time, and a run stopped from outside says the step it was on.
+limits are wall-clock time, and a run stopped from outside says the step it was on. An app that
+quits without a report ends the run at once, also when it quit before the script found its process
+(#1251).
 
 While it launches the app writes what it still waits for (the window, the library, the player),
 and a launch that never got ready says which in the report. Each of the three that gets ready for
@@ -311,8 +313,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `player.volume` | Click in the volume slider (the volume is set) | 48-55 | 55-62 | #798 |
 | `player.volumeKey` | ⌘↑ or ⌘↓ turns the volume up or down a step (the slider moves) | 23 | 24 | new in #1063 |
 | `page.artistFromSong` | Click the artist under the song in the player bar (the artist's page opens) | 52-55 | 59-64 | #798 |
-| `queue.clickPlaying` | Click the playing song in the queue (it shows selected). The list refused to select it before, and a double-click gesture on every queue row held each click back until macOS knew it wasn't the first of two. Since #1261 a selection change builds no queue row's song and menu again ※ | never → 382 → 41 → 41-44 → 39-40 | never → 397 → 48 → 46-57 → 40-43 | new in #1218 (#1215), fixed in #1261 |
-| `queue.upToPlaying` | ↑ from the first song of Up next in the queue (the playing song shows selected) ※ | never → 39-41 → 40-47 → 37-39 | never → 41-53 → 45-55 → 40-46 | new in #1218 (#1215), fixed in #1261 |
+| `queue.clickPlaying` | Click the playing song in the queue (it shows selected). The list refused to select it before, and a double-click gesture on every queue row held each click back until macOS knew it wasn't the first of two. Since #1261 a selection change builds no queue row's song and menu again, since #1328 it doesn't run the list at all ※ | never → 382 → 41 → 41-44 → 39-40 → 38-41 → 27-29 | never → 397 → 48 → 46-57 → 40-43 → 41-55 → 28-35 | new in #1218 (#1215), fixed in #1261 and #1328 |
+| `queue.upToPlaying` | ↑ from the first song of Up next in the queue (the playing song shows selected) ※ | never → 39-41 → 40-47 → 37-39 → 36-40 → 26-27 | never → 41-53 → 45-55 → 40-46 → 37-50 → 27-35 | new in #1218 (#1215), fixed in #1261 and #1328 |
 | `queue.playNow` | Play Now on a song in the queue (the bar shows it starting) | 29 | 33-36 | |
 | `switcher.open` | Click the service switcher (its list opens) | 21-22 | 26-27 | |
 | `service.switch` | ⌃1 / ⌃2 switches to the other service (it shows with its sidebar's playlists) | 81-95 | 92-102 | #939 |
@@ -348,6 +350,17 @@ key before the frame. Now a row's song, menu and VoiceOver text are one view com
 show and act on (the songs its menu acts on included), the row's background stays outside it, and
 the header is a view of its own. In the 12-song queue of `QueuePanelTests` one ↑ ran no row's song
 and menu again; before, it ran every one of them.
+
+That left about 23 ms of main-thread work, so a busy Mac still took the two steps over 50 ms (#1328).
+The selection was view state of the panel: each change ran the panel and its list, and the list
+then set up and laid out every row on screen again even though no row had changed. Now the list
+writes the selection into an object the rows' backgrounds follow, so neither the panel, the list nor
+its rows run; the table shows the selection by itself and only the backgrounds of the two rows it
+moves between are drawn again. The rows' right-click menu is the list's, as in the song lists. A
+trace of ↑ shows about 11 ms of main-thread work. The last two times in the table are from Release
+runs on the Mac mini on 2026-12-22 taking turns: main (nine runs, load 11-44) and this change (four runs,
+load 8-27). Three more in a row at a load of 43-48 the same evening: checked 31.0, 43.4 and 31.2 ms for
+the click, 30.9, 32.9 and 29.7 ms for ↑.
 
 ◊ From one Release run of 0.8.209 on the Mac mini under load 15-24 on 2026-12-09. The Dock draws its menu and takes the click itself, out of the app's reach, so the probe builds the menu the way the Dock asks for it and runs the chosen item; the Dock's own open animation isn't timed.
 

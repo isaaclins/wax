@@ -9,7 +9,8 @@ import time
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[1] / "latency-wait.sh"
+SCRIPTS = Path(__file__).resolve().parents[1]
+SCRIPT = SCRIPTS / "latency-wait.sh"
 
 
 class LatencyWaitTests(unittest.TestCase):
@@ -72,6 +73,30 @@ class LatencyWaitTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("quit during palette.pin", result.stderr)
         self.assertLess(time.monotonic() - started, 5)
+
+    def test_an_app_gone_before_its_process_was_looked_up_fails_at_once(self):
+        # #1251: the lookup in latency-test.sh found no process and handed the wait an empty pid,
+        # which switched off its check for a gone app. The real latency-test.sh runs here, from a
+        # copy, with a screenshot mode whose app has quit by the time its start returns.
+        scripts = Path(self.dir.name) / "checkout" / "scripts"
+        scripts.mkdir(parents=True)
+        for name in ("latency-test.sh", "latency-wait.sh"):
+            shutil.copy2(SCRIPTS / name, scripts / name)
+        (scripts / "screenshots.sh").write_text("#!/bin/sh\nexit 0\n")
+        (scripts / "screenshots.sh").chmod(0o755)
+        env = dict(os.environ, TMPDIR=self.dir.name, LATENCY_STEP_LIMIT="20", LATENCY_LAUNCH_LIMIT="20")
+        started = time.monotonic()
+        result = subprocess.run(
+            [str(scripts / "latency-test.sh")], env=env, capture_output=True, text=True, timeout=60
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("the app quit during the launch", result.stderr)
+        self.assertLess(time.monotonic() - started, 15)
+
+    def test_an_app_gone_before_the_lookup_that_left_its_report_is_a_finished_run(self):
+        self.report.write_text("{}")
+        result = subprocess.run([str(SCRIPT), str(self.report), ""], capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     @unittest.skipUnless(shutil.which("sample"), "needs macOS's sample")
     def test_an_app_stuck_before_its_window_fails_at_the_launch_limit_and_says_where(self):

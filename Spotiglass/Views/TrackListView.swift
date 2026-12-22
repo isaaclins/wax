@@ -300,6 +300,10 @@ final class TrackListTableFocus {
         self.rowOfTrack = rowOfTrack
     }
 
+    /// How ``showMenu(forTrackID:)`` opens the menu. A test looks at the menu instead: an open menu
+    /// runs its own loop until someone closes it.
+    static var popUpMenu: (NSMenu, NSEvent, NSView) -> Void = { NSMenu.popUpContextMenu($0, with: $1, for: $2) }
+
     /// Opens the table's menu for the song with `id`, as a right-click on its row does: VoiceOver's
     /// show-menu on the row (#729).
     func showMenu(forTrackID id: String) {
@@ -313,16 +317,12 @@ final class TrackListTableFocus {
             let event = NSEvent.mouseEvent(
                 with: .rightMouseDown, location: point, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                eventNumber: 0, clickCount: 1, pressure: 1)
+                eventNumber: 0, clickCount: 1, pressure: 1),
+            // Asked of the table itself: outside a real click, SwiftUI's hit testing answered with
+            // the window's whole content, which has no menu.
+            let menu = table.menu(for: event)
         else { return }
-        var view = window.contentView?.hitTest(point)
-        while let current = view {
-            if let menu = current.menu(for: event) {
-                NSMenu.popUpContextMenu(menu, with: event, for: current)
-                return
-            }
-            view = current.superview
-        }
+        Self.popUpMenu(menu, event, table)
     }
 
     /// Scrolls the song with `id` to the middle of the list and gives the table the keyboard
