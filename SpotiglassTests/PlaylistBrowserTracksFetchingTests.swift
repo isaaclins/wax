@@ -322,7 +322,7 @@ final class PlaylistBrowserTracksFetchingTests: XCTestCase {
         let viewModel = PlaylistBrowserViewModel(api: api, cache: DisabledBrowsingCache())
         await viewModel.load()
         var shown: [[String]] = []
-        let observation = viewModel.$detailState.sink { state in
+        let observation = viewModel.page.$detailState.sink { state in
             let rows = PlaylistBrowsingTestFixtures.playlistTracks(state).map(\.id)
             if !rows.isEmpty { shown.append(rows) }
         }
@@ -356,7 +356,7 @@ final class PlaylistBrowserTracksFetchingTests: XCTestCase {
         let opening = Task { await viewModel.selectPlaylist(id: "big") }
         guard await waitFor(readStarted, "the read of the playlist") else { return readHeld.signal() }
         // The read is held: whatever shows now came from the earlier read.
-        await waitUntil("the songs read earlier on screen", changes: viewModel.$detailState) {
+        await waitUntil("the songs read earlier on screen", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count == tracks.count
         }
         let shownWhileReading = PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.id)
@@ -374,7 +374,7 @@ final class PlaylistBrowserTracksFetchingTests: XCTestCase {
         let viewModel = PlaylistBrowserViewModel(api: api, cache: DisabledBrowsingCache())
         await viewModel.load()
         var changes = 0
-        let observation = viewModel.$detailState.dropFirst().sink { state in
+        let observation = viewModel.page.$detailState.dropFirst().sink { state in
             if !PlaylistBrowsingTestFixtures.playlistTracks(state).isEmpty { changes += 1 }
         }
 
@@ -391,7 +391,7 @@ final class PlaylistBrowserTracksFetchingTests: XCTestCase {
         let viewModel = PlaylistBrowserViewModel(api: api, cache: DisabledBrowsingCache())
         await viewModel.load()
         var shown: [Int] = []
-        let observation = viewModel.$detailState.sink { state in
+        let observation = viewModel.page.$detailState.sink { state in
             let count = PlaylistBrowsingTestFixtures.playlistTracks(state).count
             if count > 0 { shown.append(count) }
         }
@@ -505,7 +505,7 @@ final class PlaylistBrowserTracksFetchingTests: XCTestCase {
                 imageURL: nil, trackCount: 100, snapshotID: playlist.snapshotID
             ))
         var rewritten = false
-        let observation = viewModel.$detailState.sink { state in
+        let observation = viewModel.page.$detailState.sink { state in
             guard !rewritten, case .loaded(.playlist(let shown)) = state,
                 shown.tracks.count == PlaylistBrowserViewModel.firstScreenRowCount
             else { return }
@@ -566,7 +566,7 @@ final class PlaylistBrowserTracksFetchingTests: XCTestCase {
 
         let opening = Task { await viewModel.selectSidebar(.likedSongs) }
         await api.waitUntilRestIsBeingRead()
-        await waitUntil("the first page on screen", changes: viewModel.$detailState) {
+        await waitUntil("the first page on screen", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count >= 200
         }
         let whileReading = PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.id)
@@ -587,7 +587,7 @@ final class PlaylistBrowserTracksFetchingTests: XCTestCase {
 
         let opening = Task { await viewModel.selectSidebar(.likedSongs) }
         await api.waitUntilRestIsBeingRead()
-        await waitUntil("the first page on screen", changes: viewModel.$detailState) {
+        await waitUntil("the first page on screen", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count >= 200
         }
         guard case .playlist(let firstPage)? = viewModel.detailState.currentValue else {
@@ -621,7 +621,7 @@ final class PlaylistBrowserTracksFetchingTests: XCTestCase {
 
         let opening = Task { await viewModel.selectSidebar(.likedSongs) }
         await api.waitUntilRestIsBeingRead()
-        await waitUntil("the first page on screen", changes: viewModel.$detailState) {
+        await waitUntil("the first page on screen", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count >= 200
         }
         guard case .playlist(let firstPage)? = viewModel.detailState.currentValue else {
@@ -653,7 +653,7 @@ final class PlaylistBrowserTracksFetchingTests: XCTestCase {
         let viewModel = PlaylistBrowserViewModel(api: api, cache: DisabledBrowsingCache())
         await viewModel.load()
         var firstScreen: PlaylistDetailViewModel?
-        let observation = viewModel.$detailState.sink { state in
+        let observation = viewModel.page.$detailState.sink { state in
             if firstScreen == nil, case .playlist(let shown)? = state.currentValue,
                 shown.tracks.count == PlaylistBrowserViewModel.firstScreenRowCount
             {
@@ -695,7 +695,7 @@ final class PlaylistBrowserTracksFetchingTests: XCTestCase {
 
         let opening = Task { await viewModel.selectSidebar(.likedSongs) }
         await api.waitUntilRestIsBeingRead()
-        await waitUntil("the first page on screen", changes: viewModel.$detailState) {
+        await waitUntil("the first page on screen", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count >= 200
         }
         guard case .playlist(let firstPage)? = viewModel.detailState.currentValue else {
@@ -723,7 +723,7 @@ final class PlaylistBrowserTracksFetchingTests: XCTestCase {
 
         let opening = Task { await viewModel.selectSidebar(.likedSongs) }
         await api.waitUntilRestIsBeingRead()
-        await waitUntil("the first page on screen", changes: viewModel.$detailState) {
+        await waitUntil("the first page on screen", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count >= 200
         }
         guard case .playlist(let firstPage)? = viewModel.detailState.currentValue else {
@@ -757,7 +757,7 @@ final class PlaylistBrowserTracksFetchingTests: XCTestCase {
 
         let opening = Task { await viewModel.selectSidebar(.likedSongs) }
         await api.waitUntilRestIsBeingRead()
-        await waitUntil("the first page on screen", changes: viewModel.$detailState) {
+        await waitUntil("the first page on screen", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count >= 200
         }
         guard case .playlist(let firstPage)? = viewModel.detailState.currentValue else {
@@ -787,7 +787,7 @@ final class PlaylistBrowserTracksFetchingTests: XCTestCase {
 
         let opening = Task { await viewModel.selectSidebar(.likedSongs) }
         await api.waitUntilRestIsBeingRead()
-        await waitUntil("the first page on screen", changes: viewModel.$detailState) {
+        await waitUntil("the first page on screen", changes: viewModel.page.$detailState) {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count >= 200
         }
         guard case .playlist(let firstPage)? = viewModel.detailState.currentValue else {

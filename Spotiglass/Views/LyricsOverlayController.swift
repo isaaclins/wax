@@ -655,6 +655,9 @@ struct LyricsOverlayLayer: View {
     }
 
     var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("LyricsOverlayLayer")
+        #endif
         ZStack {
             // The container, its hosting view and the lyrics in it are built once, closed, and
             // stay: building them on ⌥⌘L held back the lyrics' first frame (#674). Closed, the

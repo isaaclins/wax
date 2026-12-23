@@ -326,14 +326,20 @@ struct AppleMusicLibraryEditor: Sendable {
     /// song a little later (without this, Liked Songs read right after an unlike found no
     /// Favourite Songs and showed nothing), and a like is sent by the catalog song, which the
     /// library song's rating may not show yet.
+    ///
+    /// A song whose library rating doesn't say loved is asked about by its catalog song before it
+    /// counts as not loved (#1295): a like from here sets the catalog song's rating.
     private func areAllLoved(_ songs: ArraySlice<Song>) async throws -> Bool {
-        let ids = songs.filter { song in
-            pending.isLoved(AppleMusicSongIdentity(encoding: song).keys(itemID: song.id.rawValue), readCanTell: false)
-                == nil
-        }.map(\.id.rawValue)
-        guard !ids.isEmpty else { return true }
-        let loved = try await cloud.lovedSongIDs(libraryIDs: ids, catalogIDs: [])
-        return Set(ids).isSubset(of: loved)
+        let asked = songs.map { (id: $0.id.rawValue, identity: AppleMusicSongIdentity(encoding: $0)) }
+            .filter { pending.isLoved($0.identity.keys(itemID: $0.id), readCanTell: false) == nil }
+        guard !asked.isEmpty else { return true }
+        let loved = try await cloud.lovedSongIDs(libraryIDs: asked.map(\.id), catalogIDs: [])
+        let unconfirmed = asked.filter { !loved.contains($0.id) }
+        guard !unconfirmed.isEmpty else { return true }
+        let catalogIDs = unconfirmed.compactMap(\.identity.catalogID)
+        // A song with no catalog song has only the rating that was just read.
+        guard catalogIDs.count == unconfirmed.count else { return false }
+        return Set(catalogIDs).isSubset(of: try await cloud.lovedSongIDs(libraryIDs: [], catalogIDs: catalogIDs))
     }
 
     /// A like loves the song, and saves it to the library first when it isn't there, the way the

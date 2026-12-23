@@ -55,7 +55,7 @@ extension PlaylistBrowserViewModel {
         // A playlist shows its saved songs first and reads the service after: the row is selected
         // as soon as it shows, not once the read is back.
         var revealedRowID: String?
-        let watch = $detailState.sink { [weak self] state in
+        let watch = page.$detailState.sink { [weak self] state in
             guard let self, case .playlist(let detail)? = state.currentValue, detail.playlist.id == listID,
                 let row = Self.row(of: song, in: detail.tracks), row.id != revealedRowID
             else { return }

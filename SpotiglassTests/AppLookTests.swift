@@ -163,7 +163,8 @@ final class AppLookTests: XCTestCase {
                 let look = AppLook(colors: [LookColor(hue: Double(hueStep) / 36, reach: reach)])
                 for name in appearances {
                     let dark = name == .darkAqua || name == .accessibilityHighContrastDarkAqua
-                    let increased = name.rawValue.contains("HighContrast")
+                    let increased =
+                        name == .accessibilityHighContrastAqua || name == .accessibilityHighContrastDarkAqua
                     let shade = LookPaint.windowShade(dark: dark, increasedContrast: increased)
                     let window = LookOKLCH.nsColor(lightness: shade.lightness, color: look.main, cap: shade.cap)
                     let text: NSColor = dark ? .white : .black
@@ -187,11 +188,12 @@ final class AppLookTests: XCTestCase {
         }
     }
 
-    /// A selected pill in a background window is tinted with the look's greyed accent, and its
-    /// title is picked for that grey. This is where #469 happened with the system accent: a white
-    /// title on an accent that turned white. The same colors of the field, the same appearances
-    /// and the same bar as the label on the live accent, read the way the pill paints them.
-    func testThePillTitleStaysReadableOnTheGreyedAccentOfABackgroundWindow() throws {
+    /// A selected pill in a background window is tinted with the system's grey for a selection
+    /// there, and its title is that grey's own text color, whatever the look. This is where #469
+    /// happened with the system accent: a white title on an accent that turned white. The same
+    /// colors of the field, the same appearances and the same bar as the label on the live accent,
+    /// read the way the pill paints them.
+    func testThePillTitleStaysReadableOnTheGreyTintOfABackgroundWindow() throws {
         let appearances: [NSAppearance.Name] = [
             .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
         ]
@@ -213,13 +215,13 @@ final class AppLookTests: XCTestCase {
                             .usingColorSpace(.sRGB)
                     }
                     let greyed = try XCTUnwrap(tint, place)
-                    // The greyed accent is really the one painted here, not the live one again.
+                    // The grey is really the one painted here, not the live one again.
                     if reach > 0 {
-                        XCTAssertNotEqual(greyed, try XCTUnwrap(liveTint, place), "greyed accent, \(place)")
+                        XCTAssertNotEqual(greyed, try XCTUnwrap(liveTint, place), "grey tint, \(place)")
                     }
                     XCTAssertGreaterThanOrEqual(
                         try XCTUnwrap(title, place).contrastRatio(with: greyed), 4.5,
-                        "title on the greyed accent, \(place)")
+                        "title on the grey tint, \(place)")
                 }
             }
         }
@@ -329,10 +331,8 @@ final class AppLookTests: XCTestCase {
             XCTAssertEqual(
                 SpotiglassDesign.accent(appearsActive: active, look: ocean),
                 SpotiglassDesign.accent(appearsActive: active, look: again))
-            XCTAssertEqual(
-                SpotiglassDesign.onAccent(appearsActive: active, look: ocean),
-                SpotiglassDesign.onAccent(appearsActive: active, look: again))
         }
+        XCTAssertEqual(SpotiglassDesign.onAccent(look: ocean), SpotiglassDesign.onAccent(look: again))
         XCTAssertEqual(
             WaxLook.TileColor.orange.gradient(look: ocean).top, WaxLook.TileColor.blue.gradient(look: again).top)
         XCTAssertEqual(WaxLook.TileColor.glyph(look: ocean), WaxLook.TileColor.glyph(look: again))

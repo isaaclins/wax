@@ -149,7 +149,7 @@ final class PublishingInsideUpdatesTests: XCTestCase {
             cache: MockBrowsingCache())
         let sidebar = PlaylistBrowserSidebar(
             viewModel: browser,
-            navigation: browser.navigation,
+            sidebar: browser.navigation.sidebar,
             playbackViewModel: PlaybackSessionViewModel(
                 provider: SpotifyPlaybackProvider(
                     playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander())),
@@ -216,22 +216,22 @@ final class PublishingInsideUpdatesTests: XCTestCase {
     func testTheListReadsItsPickAtOnceAndTheSelectionFollows() {
         let navigation = BrowserNavigationState()
         navigation.sidebarSelection = .home
-        navigation.listSelection = .search
-        XCTAssertEqual(navigation.listSelection, .search, "the list never goes back to the old row")
+        navigation.sidebar.listSelection = .search
+        XCTAssertEqual(navigation.sidebar.listSelection, .search, "the list never goes back to the old row")
         XCTAssertEqual(navigation.sidebarSelection, .home, "nothing observed changes inside the update")
 
-        navigation.listSelection = .likedSongs
+        navigation.sidebar.listSelection = .likedSongs
         XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { navigation.sidebarSelection != .home }))
         XCTAssertEqual(navigation.sidebarSelection, .likedSongs, "the last pick counts")
-        XCTAssertEqual(navigation.listSelection, .likedSongs)
+        XCTAssertEqual(navigation.sidebar.listSelection, .likedSongs)
     }
 
     func testAPageOpenedMeanwhileWinsOverTheListsPick() {
         let navigation = BrowserNavigationState()
         navigation.sidebarSelection = .home
-        navigation.listSelection = .likedSongs
+        navigation.sidebar.listSelection = .likedSongs
         navigation.sidebarSelection = .search
-        XCTAssertEqual(navigation.listSelection, .search)
+        XCTAssertEqual(navigation.sidebar.listSelection, .search)
         runWhatIsQueued()
         XCTAssertEqual(navigation.sidebarSelection, .search)
     }
@@ -244,11 +244,12 @@ final class PublishingInsideUpdatesTests: XCTestCase {
         // From Home, and from the page of a pin.
         for row in [SidebarSelection.home, .pinnedItem("pin")] {
             browser.sidebarSelection = row
-            browser.navigation.listSelection = .likedSongs
+            browser.navigation.sidebar.listSelection = .likedSongs
             await browser.selectAlbum(id: "album", displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil)
             await AppKitTestSupport.settle()
             XCTAssertEqual(browser.sidebarSelection, row)
-            XCTAssertEqual(browser.navigation.listSelection, row, "the list is back on the row that stays selected")
+            XCTAssertEqual(
+                browser.navigation.sidebar.listSelection, row, "the list is back on the row that stays selected")
             guard case .album("album", _, _, _)? = browser.currentNavigationTarget else {
                 return XCTFail("the album is no longer the open page")
             }
@@ -261,7 +262,7 @@ final class PublishingInsideUpdatesTests: XCTestCase {
             cache: MockBrowsingCache())
         // On another artist's page no row is selected, before and after.
         browser.sidebarSelection = nil
-        browser.navigation.listSelection = .likedSongs
+        browser.navigation.sidebar.listSelection = .likedSongs
         await browser.selectArtist(id: "artist", origin: .reset, displayName: "Artist")
         await AppKitTestSupport.settle()
         XCTAssertNil(browser.sidebarSelection)
@@ -274,14 +275,14 @@ final class PublishingInsideUpdatesTests: XCTestCase {
             api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
             cache: MockBrowsingCache())
         browser.sidebarSelection = .search
-        browser.navigation.listSelection = .likedSongs
+        browser.navigation.sidebar.listSelection = .likedSongs
         await browser.selectSidebar(.search)
         await AppKitTestSupport.settle()
         XCTAssertEqual(browser.sidebarSelection, .likedSongs)
 
         // A pinned album's row, whose page is the album's.
         browser.sidebarSelection = .pinnedItem("pin")
-        browser.navigation.listSelection = .home
+        browser.navigation.sidebar.listSelection = .home
         await browser.selectAlbum(
             id: "album", displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil, opensSelectedRow: true)
         await AppKitTestSupport.settle()
@@ -291,11 +292,11 @@ final class PublishingInsideUpdatesTests: XCTestCase {
     func testGoingBackToTheRowTheListJustLeftChangesNothing() {
         let navigation = BrowserNavigationState()
         navigation.sidebarSelection = .home
-        navigation.listSelection = .search
-        navigation.listSelection = .home
+        navigation.sidebar.listSelection = .search
+        navigation.sidebar.listSelection = .home
         runWhatIsQueued()
         XCTAssertEqual(navigation.sidebarSelection, .home)
-        XCTAssertEqual(navigation.listSelection, .home)
+        XCTAssertEqual(navigation.sidebar.listSelection, .home)
     }
 
     private func runWhatIsQueued() {
