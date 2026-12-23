@@ -69,7 +69,8 @@ extension PlaylistBrowserView {
                         displayTitle: title,
                         displaySubtitle: subtitle,
                         artworkURL: artwork,
-                        origin: origin
+                        origin: origin,
+                        opensSelectedRow: true
                     )
                 },
                 playURI: { uri in await playbackVM.play(uri: uri) },

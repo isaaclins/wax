@@ -588,14 +588,10 @@ final class BrowserNavigationState: ObservableObject {
             }
         }
     }
-    /// An album or artist opened meanwhile is the later choice too, though ``sidebarSelection`` can
-    /// stay as it is: an album keeps the sidebar on the row it was opened from. A sidebar page, or
-    /// anything while a pin is selected, may be the page of the row selected before, which opens a
-    /// moment after its row: the list's newer pick stays then.
-    func dropListPick(whenOpening target: BrowserNavigationTarget) {
+    /// For an album or artist opened meanwhile, the later choice too: ``sidebarSelection`` can stay
+    /// as it is then, since an album keeps the sidebar on the row it was opened from.
+    func dropListPick() {
         guard listPick != nil else { return }
-        if case .sidebar = target { return }
-        if case .pinnedItem = sidebarSelection { return }
         // The list goes back to the row that stays selected.
         objectWillChange.send()
         listPick = nil

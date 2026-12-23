@@ -241,15 +241,31 @@ final class PublishingInsideUpdatesTests: XCTestCase {
         let browser = PlaylistBrowserViewModel(
             api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
             cache: MockBrowsingCache())
-        browser.sidebarSelection = .home
-        browser.navigation.listSelection = .likedSongs
-        await browser.selectAlbum(id: "album", displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil)
-        await AppKitTestSupport.settle()
-        XCTAssertEqual(browser.sidebarSelection, .home)
-        XCTAssertEqual(browser.navigation.listSelection, .home, "the list is back on the row that stays selected")
-        guard case .album("album", _, _, _)? = browser.currentNavigationTarget else {
-            return XCTFail("the album is no longer the open page")
+        // From Home, and from the page of a pin.
+        for row in [SidebarSelection.home, .pinnedItem("pin")] {
+            browser.sidebarSelection = row
+            browser.navigation.listSelection = .likedSongs
+            await browser.selectAlbum(id: "album", displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil)
+            await AppKitTestSupport.settle()
+            XCTAssertEqual(browser.sidebarSelection, row)
+            XCTAssertEqual(browser.navigation.listSelection, row, "the list is back on the row that stays selected")
+            guard case .album("album", _, _, _)? = browser.currentNavigationTarget else {
+                return XCTFail("the album is no longer the open page")
+            }
         }
+    }
+
+    func testAnArtistOpenedMeanwhileWinsOverTheListsPick() async {
+        let browser = PlaylistBrowserViewModel(
+            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
+            cache: MockBrowsingCache())
+        // On another artist's page no row is selected, before and after.
+        browser.sidebarSelection = nil
+        browser.navigation.listSelection = .likedSongs
+        await browser.selectArtist(id: "artist", origin: .reset, displayName: "Artist")
+        await AppKitTestSupport.settle()
+        XCTAssertNil(browser.sidebarSelection)
+        XCTAssertEqual(browser.currentNavigationTarget, .artist("artist"))
     }
 
     /// A row's page opens a moment after the row is selected; a second key press can come first.
@@ -266,7 +282,8 @@ final class PublishingInsideUpdatesTests: XCTestCase {
         // A pinned album's row, whose page is the album's.
         browser.sidebarSelection = .pinnedItem("pin")
         browser.navigation.listSelection = .home
-        await browser.selectAlbum(id: "album", displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil)
+        await browser.selectAlbum(
+            id: "album", displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil, opensSelectedRow: true)
         await AppKitTestSupport.settle()
         XCTAssertEqual(browser.sidebarSelection, .home)
     }

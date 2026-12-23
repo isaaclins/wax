@@ -8,6 +8,7 @@ extension PlaylistBrowserViewModel {
         displayName: String? = nil
     ) async {
         clearTrackSelection()
+        navigation.dropListPick()
         registerNavigationTransition(to: .artist(id))
         rememberArtistNameForBack(displayName, artistID: id)
         applyBreadcrumbForArtist(
