@@ -597,7 +597,7 @@ private struct LyricsReturnToCurrentLine: View {
 
     var body: some View {
         ZStack {
-            if isOffered, !controller.isAutoCentering {
+            if isOffered {
                 LyricsReturnToCurrentLinePill(action: returnToLine)
                     .padding(.bottom, ImmersiveLyricsLayout.resumePillBottomInset)
                     .transition(transition)
