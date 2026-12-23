@@ -188,7 +188,7 @@ struct PlaylistBrowserView: View {
         NavigationSplitView(columnVisibility: $playlistColumnVisibility) {
             PlaylistBrowserSidebar(
                 viewModel: viewModel,
-                navigation: viewModel.navigation,
+                sidebar: viewModel.navigation.sidebar,
                 playbackViewModel: playbackViewModel,
                 libraryRowOrder: libraryRowOrder,
                 signInPaused: signInWaitHold.showsWait(signInPaused: signInPaused),
@@ -246,8 +246,8 @@ struct PlaylistBrowserView: View {
                 // page's own shortcuts must not reach rows you can't see.
                 .modifier(
                     HiddenUnderLyrics(
-                        presentation: lyricsOverlay.presentation,
-                        coverPresentation: lyricsOverlay.coverPresentation
+                        coverPresentation: lyricsOverlay.coverPresentation,
+                        voiceOverPresentation: lyricsOverlay.voiceOverPresentation
                     )
                 )
                 // Lyrics take the place of the page in this column only, so the sidebar,
@@ -299,7 +299,13 @@ struct PlaylistBrowserView: View {
                         commandPaletteManager.execute(commandID: CommandPaletteCommandID.popOutLyrics)
                     },
                     closeLyrics: { [lyricsOverlay] in lyricsOverlay.dismiss() },
-                    refreshButton: unifiedRefreshToolbarButton
+                    refreshButton: UnifiedRefreshToolbarButton(
+                        viewModel: viewModel,
+                        page: viewModel.page,
+                        queuePanel: queuePanel,
+                        focus: unifiedRefreshFocus,
+                        refresh: { await performUnifiedToolbarRefresh() }
+                    )
                 )
             }
         }
@@ -478,9 +484,11 @@ struct PlaylistBrowserView: View {
                     }
                 )
             }
-            .onChange(of: viewModel.detailState) { _, _ in
-                bindCommandPalette(queueVisible: queueVisibleBinding, lyricsPresented: isLyricsPresentedBinding)
-                syncTrackSelectionMenuState()
+            .background {
+                BrowserPageReactions(page: viewModel.page) {
+                    bindCommandPalette(queueVisible: queueVisibleBinding, lyricsPresented: isLyricsPresentedBinding)
+                    syncTrackSelectionMenuState()
+                }
             }
             .onChange(of: viewModel.prefetchAllPlaylistsProgress) { _, newValue in
                 commandPaletteManager.setPrefetchProgress(newValue)
@@ -518,12 +526,20 @@ struct PlaylistBrowserView: View {
                     // pins. Do not let that published clear touch the menu state
                     // after the palette has been reset.
                     guard commandPaletteManager.isSignedIn else { return }
-                    syncTrackSelectionMenuState()
-                    // The sidebar already shows a new pin in its place (`libraryRows` puts pins the
-                    // order doesn't know yet where the sync will), so storing the order waits for
-                    // that frame: setting it renders the whole browser (#797). The palette isn't
-                    // bound again either: its pin actions read the store when they run.
-                    MainRunLoop.afterThisFrame { syncLibraryRowOrder() }
+                    // The sidebar shows a new pin in its place in the frame after this one
+                    // (`libraryRows` puts pins the order doesn't know yet where the sync will), so
+                    // storing the order waits for that frame too: setting it renders the whole
+                    // browser (#797). The palette isn't bound again either: its pin actions read the
+                    // store when they run. The menu bar's Pin turns to Unpin then as well:
+                    // the palette's manager renders the window again for it, which held back the
+                    // pin's own frame (#1289). Signed out since then, there is nothing left to name.
+                    MainRunLoop.afterThisFrame {
+                        MainRunLoop.afterThisFrame {
+                            guard commandPaletteManager.isSignedIn else { return }
+                            syncTrackSelectionMenuState()
+                            syncLibraryRowOrder()
+                        }
+                    }
                 })
             }
     }

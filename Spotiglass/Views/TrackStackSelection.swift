@@ -120,6 +120,126 @@ extension View {
     }
 }
 
+extension EnvironmentValues {
+    /// Scrolls the stack a track row sits in (``View/trackStackKeyboard(order:selection:play:)``).
+    @Entry fileprivate var trackStackScrollProxy: ScrollViewProxy? = nil
+}
+
+/// A track row's place in a stack outside a `List` (search results), which takes the keyboard for
+/// it. Every row's place is always there, at the height all track rows have, so Tab goes through
+/// all of them in order (#1337); the row itself is built only near the visible part of the scroll
+/// view. In a lazy stack Tab passed over the rows that didn't exist yet, and SwiftUI took the
+/// keyboard back from a row the stack had only just built.
+struct TrackStackRow<Row: View>: View {
+    let trackID: String
+    /// Return on the row; returns whether it was activated.
+    let activate: () -> Bool
+    @ViewBuilder let row: () -> Row
+    @State private var isNearView = false
+
+    /// How far outside the visible part a row is built already, so that scrolling doesn't uncover
+    /// an empty place.
+    private static var margin: CGFloat { 2 * TrackListRow.listRowHeight }
+
+    private var ringShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
+    }
+
+    var body: some View {
+        ZStack {
+            Color.clear
+            if isNearView { row() }
+        }
+        .frame(height: TrackListRow.listRowHeight)
+        .onGeometryChange(for: Bool.self) { place in
+            guard let visible = place.bounds(of: .scrollView(axis: .vertical)) else { return true }
+            return visible.minY < place.size.height + Self.margin && visible.maxY > -Self.margin
+        } action: {
+            isNearView = $0
+        }
+        .background { TrackStackFocusScroll(trackID: trackID) }
+        // macOS's ring (Wax look) follows the row's rounded highlight, not its square bounds.
+        .contentShape(.focusEffect, ringShape)
+        // With a look of your own the ring takes the look's accent instead of macOS blue,
+        // in the shape of the row's own highlight (#1224), also inside search results'
+        // stack (#1227).
+        .focusable(withLookRing: ringShape)
+        // Return activates the focused row. Space is deliberately left alone: it
+        // is the global play/pause binding, and swallowing it here would change
+        // what that key does depending on which row happens to hold focus.
+        .onKeyPress(.return) { activate() ? .handled : .ignored }
+        // The place with the keyboard and the row in it are one element for VoiceOver.
+        .accessibilityElement(children: .combine)
+        .accessibilityHidden(!isNearView)
+    }
+}
+
+/// The places of a stack's track rows (``TrackStackRow``), for a stack with `sectionTitleSpacing`
+/// between its rows. The first ones are there at once and the rest follow in the next frames: a
+/// place is light, but 300 of them at once made Search open in over 70 ms instead of 15 (#1337).
+struct TrackStackRows<Row: View>: View {
+    let tracks: [TrackRowViewModel]
+    /// Lets the places so far come on screen before the next ones are added. SwiftUI starts a task
+    /// before it draws, so without a wait they would all be in the first frame again.
+    // try?: it throws only when cancelled, which the task checks for itself.
+    var nextFrame: @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(16)) }
+    @ViewBuilder let row: (TrackRowViewModel) -> Row
+    @State private var placedCount = Self.step
+
+    /// As many songs as a search first finds, and more than fit in a window.
+    static var step: Int { 30 }
+
+    var body: some View {
+        ForEach(tracks.prefix(placedCount)) { row($0) }
+        let left = tracks.count - placedCount
+        if left > 0 {
+            // As high as the places still to come, so nothing below them moves when they do.
+            let spacing = SpotiglassDesign.Layout.sectionTitleSpacing
+            Color.clear
+                .frame(height: CGFloat(left) * (TrackListRow.listRowHeight + spacing) - spacing)
+                .accessibilityHidden(true)
+                .task(id: placedCount) {
+                    await nextFrame()
+                    if !Task.isCancelled { placedCount += Self.step }
+                }
+        }
+    }
+}
+
+/// Scrolls a stacked track row wholly into view when Tab or Shift-Tab brings it the keyboard, as
+/// the arrow keys do for the row they reach: SwiftUI moves the focus but leaves a row half out of
+/// view where it is (#1320). Goes inside the focusable row, so it reads the focus from the
+/// environment and only this view runs again when the focus moves.
+struct TrackStackFocusScroll: View {
+    let trackID: String
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.trackStackScrollProxy) private var proxy
+
+    /// Where to scroll for the row with its focus ring around it.
+    private var ringedRowID: String { "ringed \(trackID)" }
+
+    var body: some View {
+        Color.clear
+            .id(ringedRowID)
+            .padding(-LookFocusRing<Rectangle>.outset)
+            .onChange(of: isFocused) {
+                // A mouse press gives the row the keyboard for a moment too; scrolling then would
+                // move the row away under a double-click.
+                guard isFocused, !Self.isMouseClick(NSApp.currentEvent) else { return }
+                // Without an anchor it scrolls only as far as needed, and not at all to a row in view.
+                proxy?.scrollTo(ringedRowID)
+            }
+    }
+
+    /// The press, or on a busy Mac already the release after it.
+    static func isMouseClick(_ event: NSEvent?) -> Bool {
+        switch event?.type {
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseUp, .rightMouseUp, .otherMouseUp: true
+        default: false
+        }
+    }
+}
+
 private struct TrackStackKeyboard: ViewModifier {
     let order: [String]
     @Binding var selection: TrackStackSelection
@@ -136,6 +256,10 @@ private struct TrackStackKeyboard: ViewModifier {
                 // look, the look's own otherwise (#1227). Only the stack's ring around all of them
                 // stays off; `focusEffectDisabled` below would turn the rows' off too.
                 .environment(\.isFocusEffectEnabled, rowsShowFocusEffects)
+                .environment(\.trackStackScrollProxy, proxy)
+                // Without an element of its own for the stack, VoiceOver isn't told which row in it has
+                // the keyboard, only that the window has it.
+                .accessibilityElement(children: .contain)
                 // Edit as well as activate, so Edit > Select All (⌘A) reaches the stack.
                 .focusable(interactions: [.activate, .edit])
                 .focusEffectDisabled()

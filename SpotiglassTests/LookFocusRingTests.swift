@@ -270,10 +270,12 @@ final class LookFocusRingTests: XCTestCase {
             listPosition: 1)
 
         var body: some View {
-            TrackListRow(
-                trackNumber: 1, track: Self.track, playURI: { _ in }, togglePlayPause: {},
-                isCurrent: false, isPlaying: false, openArtist: { _ in }
-            )
+            TrackStackRow(trackID: Self.track.id, activate: { false }) {
+                TrackListRow(
+                    trackNumber: 1, track: Self.track, playURI: { _ in }, togglePlayPause: {},
+                    isCurrent: false, isPlaying: false, openArtist: { _ in }
+                )
+            }
             .pinnedItemsStore(store)
             .focused($hasKeyboard)
             .onChange(of: model.focused, initial: true) { _, focused in hasKeyboard = focused == 1 }
@@ -484,10 +486,12 @@ final class LookFocusRingTests: XCTestCase {
         @FocusState private var hasKeyboard: Bool
 
         var body: some View {
-            TrackListRow(
-                trackNumber: track.listPosition, track: track, playURI: { _ in }, togglePlayPause: {},
-                isCurrent: false, isPlaying: false, openArtist: { _ in }
-            )
+            TrackStackRow(trackID: track.id, activate: { false }) {
+                TrackListRow(
+                    trackNumber: track.listPosition, track: track, playURI: { _ in }, togglePlayPause: {},
+                    isCurrent: false, isPlaying: false, openArtist: { _ in }
+                )
+            }
             .focused($hasKeyboard)
             .onChange(of: model.focused, initial: true) { _, focused in
                 hasKeyboard = focused == track.listPosition
@@ -616,6 +620,60 @@ final class LookFocusRingTests: XCTestCase {
             ("left", CGPoint(x: 20 - outset / 2, y: 65)), ("right", CGPoint(x: 180 + outset / 2, y: 65)),
         ] {
             XCTAssertTrue(isBlack(try pixel(at: point, in: host)), "the content shows past the \(edge) edge")
+        }
+    }
+
+    /// A control as wide as search results' scroll view, painted past its own edges where macOS draws
+    /// its ring, which the window's pixels can't show.
+    private struct ControlWithRingSpace: View {
+        @ObservedObject var model: Model
+        @FocusState private var hasKeyboard: Bool
+
+        var body: some View {
+            LookRingRoomScrollView {
+                Color.white
+                    .frame(height: 40)
+                    .padding(-LookFocusRing<Rectangle>.outset)
+                    .focusable(withLookRing: Rectangle())
+                    .focused($hasKeyboard)
+                    .onChange(of: model.focused) { _, focused in hasKeyboard = focused == 1 }
+            }
+            .frame(width: 160, height: 90)
+            .padding(20)
+            .background(Color.black)
+            .environment(\.waxCustomLook, model.look)
+            .environment(\.appearsActive, model.appearsActive)
+        }
+    }
+
+    func testMacOSsRingHasRoomAtTheEdgesOfSearchResultsWithTheWaxLook() throws {
+        // The scroll view only made room for the look's own ring, and cut the sides and the top off
+        // macOS's ring with the Wax look (#1320).
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 130), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        let model = Model()
+        let host = NSHostingView(rootView: ControlWithRingSpace(model: model))
+        window.contentView = host
+        window.orderFront(nil)
+        self.window = window
+        try waitUntil("the control in the scroll view") { !isBlack(try pixel(at: CGPoint(x: 100, y: 40), in: host)) }
+        let outset = LookFocusRing<Rectangle>.outset
+        let edges = [
+            ("left", CGPoint(x: 20 - outset / 2, y: 40)), ("right", CGPoint(x: 180 + outset / 2, y: 40)),
+            ("top", CGPoint(x: 100, y: 20 - outset / 2)),
+        ]
+        for (edge, point) in edges {
+            XCTAssertTrue(isBlack(try pixel(at: point, in: host)), "room at the \(edge) without a ring")
+        }
+        model.focused = 1
+        for (edge, point) in edges {
+            try waitUntil("room for the ring at the \(edge)") { !isBlack(try pixel(at: point, in: host)) }
+        }
+        model.focused = 0
+        for (edge, point) in edges {
+            try waitUntil("no more room at the \(edge)") { isBlack(try pixel(at: point, in: host)) }
         }
     }
 

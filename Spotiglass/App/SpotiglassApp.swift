@@ -87,7 +87,10 @@ struct SpotiglassApp: App {
             pinningCache = InMemoryPinnedItemsCache()
         }
         _pinnedStore = State(
-            initialValue: PinnedItemsStore(cache: pinningCache, aliases: AppleMusicPinAliases()) { pinID in
+            initialValue: PinnedItemsStore(
+                cache: pinningCache, aliases: AppleMusicPinAliases(),
+                scheduleSave: { save in MainRunLoop.afterThisFrame(save) }
+            ) { pinID in
                 AppleMusicArtworkRegistry.shared.url(forItemKey: pinID, size: AppleMusicItemMapping.ArtworkSize.cover)
             })
         let authVM: AuthViewModel

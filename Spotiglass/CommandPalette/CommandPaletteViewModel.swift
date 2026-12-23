@@ -1,5 +1,12 @@
 import Foundation
 
+/// The text in the palette's field, on its own: as one of the palette's published values, each letter
+/// ran every view of the panel, its filters, rows and key hints, in the letter's own frame (#1289).
+@MainActor
+final class CommandPaletteFieldText: ObservableObject {
+    @Published fileprivate(set) var text = ""
+}
+
 @MainActor
 final class CommandPaletteViewModel: ObservableObject {
     /// Spotify palette search does not call the network until the stripped query has at least this many characters (reduces `/v1/search` traffic).
@@ -19,7 +26,13 @@ final class CommandPaletteViewModel: ObservableObject {
     /// change ``isPresented`` back to what it was, so the panel's field goes by this to take the
     /// focus esc handed back to the page (#671).
     @Published private(set) var openings = 0
-    @Published var query = ""
+    /// The field's text. Only the field follows it (``field``); the rest of the panel hears of it
+    /// with the list, right after the frame that shows the letter (#1289).
+    var query: String {
+        get { field.text }
+        set { field.text = newValue }
+    }
+    let field = CommandPaletteFieldText()
     /// Filters Spotify search sections when not in command (`>`) scope.
     @Published var searchCategoryFilter: CommandPaletteSearchCategory = .all
     /// Footer segments (Tab order); host updates when a playlist is open for in-playlist search.
@@ -377,10 +390,29 @@ final class CommandPaletteViewModel: ObservableObject {
             suppressLegacyPrefixQueryRefresh = false
             return
         }
-        refresh()
+        listIsBehindField = true
+        MainRunLoop.afterThisFrame { [weak self] in self?.catchUpWithField() }
     }
 
-    func refresh() {
+    /// A letter shows in the field in its own frame, and the list follows right after it (#1289):
+    /// laid out in the same frame, the new rows held the letter back by about 10 ms of work.
+    private var listIsBehindField = false
+
+    /// Brings the list up to the field's text, when a letter is still waiting for its frame. A key
+    /// that acts on the list (an arrow, Return) calls it first, so it never acts on the old rows.
+    func catchUpWithField() {
+        guard listIsBehindField else { return }
+        listIsBehindField = false
+        guard isPresented else { return }
+        refresh(listsAtOnce: true)
+    }
+
+    /// `listsAtOnce` puts suggestions and commands in the list now, not in a task: a key waits for them
+    /// (``catchUpWithField()``). A search's local rows are always there at once.
+    func refresh(listsAtOnce: Bool = false) {
+        listIsBehindField = false
+        // The scope's icon, the filters and the hints read the text too.
+        objectWillChange.send()
         normalizeLegacyArtistPrefix()
         let parsed = CommandPaletteScope.parse(query)
         let trimmed = parsed.query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -395,6 +427,10 @@ final class CommandPaletteViewModel: ObservableObject {
             isLoading = true
             if Date() >= rateLimitCooldownUntil { error = nil }
         }
+        if listsAtOnce, listWithoutSearching(parsed.scope, trimmed: trimmed) {
+            searchTask = nil
+            return
+        }
         searchTask = Task { [weak self] in
             guard let self else { return }
             await self.performSearch()
@@ -403,6 +439,7 @@ final class CommandPaletteViewModel: ObservableObject {
 
     // periphery:ignore
     internal func waitForSearchCompletion() async {
+        catchUpWithField()
         await searchTask?.value
     }
 
@@ -439,6 +476,7 @@ final class CommandPaletteViewModel: ObservableObject {
     }
 
     func moveSelection(delta: Int) {
+        catchUpWithField()
         let count = visibleItems.count
         guard count > 0 else { return }
         selectedIndex = min(max(0, selectedIndex + delta), count - 1)
@@ -457,9 +495,15 @@ final class CommandPaletteViewModel: ObservableObject {
     }
 
     func executeSelection() async {
+        catchUpWithField()
         let items = visibleItems
         guard items.indices.contains(selectedIndex) else { return }
-        let item = items[selectedIndex]
+        await run(items[selectedIndex])
+    }
+
+    /// Runs a row. A clicked one comes here itself, not by its place in the list: the list may be about to
+    /// follow a letter (#1289).
+    func run(_ item: CommandPaletteItem) async {
         guard item.canExecute?() ?? true else { return }
         recordSearchIfNeeded(leadingTo: item)
         await item.action()
@@ -481,6 +525,7 @@ final class CommandPaletteViewModel: ObservableObject {
     /// dismissing the palette. No-op when the highlighted item is not
     /// pinnable, so spamming ⌘↩ on commands or empty results stays inert.
     func executeSelectionPinning() async {
+        catchUpWithField()
         let items = visibleItems
         guard items.indices.contains(selectedIndex) else { return }
         let item = items[selectedIndex]
@@ -492,6 +537,7 @@ final class CommandPaletteViewModel: ObservableObject {
     /// Symmetric to ``executeSelectionPinning()`` but invokes ``unpinAction``.
     /// Used by the rebindable `palette.unpin` command.
     func executeSelectionUnpinning() async {
+        catchUpWithField()
         let items = visibleItems
         guard items.indices.contains(selectedIndex) else { return }
         let item = items[selectedIndex]
@@ -503,6 +549,7 @@ final class CommandPaletteViewModel: ObservableObject {
     /// dismissing the palette. No-op when the row is not a track, so spamming
     /// ⇧↩ on commands / artists / playlists / albums stays inert.
     func executeSelectionEnqueue() async {
+        catchUpWithField()
         let items = visibleItems
         guard items.indices.contains(selectedIndex) else { return }
         let item = items[selectedIndex]
@@ -529,22 +576,25 @@ final class CommandPaletteViewModel: ObservableObject {
 
     private func performSearch() async {
         let parsed = CommandPaletteScope.parse(query)
-        let scope = parsed.scope
         let trimmed = parsed.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if listWithoutSearching(parsed.scope, trimmed: trimmed) { return }
+        await runSongScopeSearch(query: trimmed)
+    }
 
+    /// Lists the commands or the suggestions, which need no search; `false` when the text is one.
+    private func listWithoutSearching(_ scope: CommandPaletteScope, trimmed: String) -> Bool {
         switch scope {
         case .commands:
             resetSongSearchCache()
             // `>` alone lists every static command. Any query filters by score.
             showCommands(matching: trimmed)
+            return true
 
         case .songs:
-            guard trimmed.count >= Self.minimumPaletteSearchQueryCharacters else {
-                resetSongSearchCache()
-                showIdleSections(prefix: trimmed)
-                return
-            }
-            await runSongScopeSearch(query: trimmed)
+            guard trimmed.count < Self.minimumPaletteSearchQueryCharacters else { return false }
+            resetSongSearchCache()
+            showIdleSections(prefix: trimmed)
+            return true
         }
     }
 

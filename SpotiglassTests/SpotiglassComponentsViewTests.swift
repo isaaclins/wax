@@ -30,7 +30,7 @@ final class SpotiglassComponentsViewTests: XCTestCase {
     }
 
     /// #1212 came back if the glass pill's body painted a selected title with anything but
-    /// `selectedTitle`: in a background window a fixed white vanishes on the white tint. This
+    /// `selectedTitle`: in a background window a fixed white vanishes on the light grey pill. This
     /// reads the color the body hands the title, for a background and a key window, light and
     /// dark, the Wax look and a look of my own, without drawing the glass (#1250).
     func testTheSelectedGlassPillPaintsItsTitleWithTheSelectedTitleColor() throws {
@@ -152,9 +152,8 @@ final class SpotiglassComponentsViewTests: XCTestCase {
         XCTAssertNoThrow(try view.inspect().find(text: "Drag me"))
     }
 
-    /// A background window drains the accent's saturation but keeps its brightness, so the
-    /// default blue accent resolves to white. The selected pill used to inherit a light
-    /// label there and became unreadable, which no unit test could see.
+    /// White on the default blue, as macOS paints it, and black on a fill as light as that blue
+    /// with its saturation taken out, which is plain white.
     func testContrastingLabelFlipsWithBackgroundLuminance() {
         XCTAssertEqual(SpotiglassDesign.contrastingLabel(on: .white), .black)
         XCTAssertEqual(SpotiglassDesign.contrastingLabel(on: .black), .white)
@@ -167,7 +166,7 @@ final class SpotiglassComponentsViewTests: XCTestCase {
         let drained = SpotiglassDesign.subduedForInactiveWindow(systemBlue)
         XCTAssertEqual(
             SpotiglassDesign.contrastingLabel(on: drained), .black,
-            "Zero saturation keeps the accent's brightness, so the inactive fill needs a dark label")
+            "Zero saturation keeps the accent's brightness, so the drained blue is white and needs a dark label")
     }
 
     /// 3:1 is the WCAG AA floor for user interface components, which is the right bar here:
@@ -184,6 +183,67 @@ final class SpotiglassComponentsViewTests: XCTestCase {
             let label = SpotiglassDesign.contrastingLabel(on: fill)
             let ratio = try label.contrastRatio(with: fill)
             XCTAssertGreaterThanOrEqual(ratio, 3.0, "label on \(fill) only reaches \(ratio):1")
+        }
+    }
+
+    /// With orange or green the selected pill's white title sat at about 2:1 (#1243). `accent` is
+    /// what macOS resolves `controlAccentColor` to for each accent in System Settings, `drawn` the
+    /// color its glass really has on screen, which is lighter (both read on macOS 27).
+    func testSelectedPillTitleReadsOnEveryMacAccent() throws {
+        func srgb(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> NSColor {
+            NSColor(srgbRed: red, green: green, blue: blue, alpha: 1)
+        }
+        let blue = srgb(0, 0.4784, 1)
+        let fills: [(name: String, accent: NSColor, drawn: NSColor)] = [
+            ("red, light", srgb(0.8784, 0.2196, 0.2431), srgb(0.90, 0.30, 0.30)),
+            ("red, dark", srgb(1, 0.3216, 0.3412), srgb(1, 0.46, 0.45)),
+            ("orange, light", srgb(0.9686, 0.5098, 0.1059), srgb(0.97, 0.57, 0.13)),
+            ("orange, dark", srgb(0.9686, 0.5098, 0.1059), srgb(0.98, 0.60, 0.18)),
+            ("yellow, light", srgb(1, 0.7804, 0.1490), srgb(0.99, 0.80, 0.18)),
+            ("yellow, dark", srgb(1, 0.7765, 0), srgb(1, 0.81, 0)),
+            ("green, light", srgb(0.3843, 0.7294, 0.2745), srgb(0.44, 0.75, 0.34)),
+            ("green, dark", srgb(0.3843, 0.7294, 0.2745), srgb(0.47, 0.77, 0.37)),
+            ("blue, light", blue, srgb(0, 0.56, 0.99)),
+            ("blue, dark", blue, srgb(0, 0.58, 1)),
+            ("purple, light", srgb(0.5843, 0.2392, 0.5882), srgb(0.65, 0.33, 0.64)),
+            ("purple, dark", srgb(0.6471, 0.3137, 0.6549), srgb(0.72, 0.43, 0.72)),
+            ("pink, light", srgb(0.9686, 0.3098, 0.6196), srgb(0.98, 0.40, 0.67)),
+            ("pink, dark", srgb(0.9686, 0.3098, 0.6196), srgb(0.98, 0.46, 0.70)),
+            ("graphite, light", srgb(0.5961, 0.5961, 0.5961), srgb(0.80, 0.79, 0.79)),
+            ("graphite, dark", srgb(0.5490, 0.5490, 0.5490), srgb(0.58, 0.57, 0.57)),
+        ]
+        for fill in fills {
+            let label = SpotiglassDesign.contrastingLabel(on: fill.accent)
+            for (surface, color) in [("accent", fill.accent), ("drawn glass", fill.drawn)] {
+                let ratio = try label.contrastRatio(with: color)
+                XCTAssertGreaterThanOrEqual(ratio, 3, "\(fill.name), \(surface): the title only reaches \(ratio):1")
+            }
+        }
+
+        // The default blue keeps the white title macOS itself puts on the accent.
+        XCTAssertEqual(SpotiglassDesign.contrastingLabel(on: blue), .white)
+    }
+
+    /// In a background window macOS draws the selected pill as one grey, whatever the accent or
+    /// look: a dark one in dark mode, a light one in light mode (read on macOS 27). The title has
+    /// to read on that grey, not on the accent it no longer shows (#1243).
+    func testSelectedPillTitleReadsOnTheGreyOfABackgroundWindow() throws {
+        let looks = [nil, AppLook(colors: [LookColor(hue: 0.15, reach: 0.9)])]
+        let drawn: [(NSAppearance.Name, NSColor)] = [
+            (.aqua, NSColor(srgbRed: 0.87, green: 0.85, blue: 0.83, alpha: 1)),
+            (.darkAqua, NSColor(srgbRed: 0.49, green: 0.46, blue: 0.46, alpha: 1)),
+        ]
+        for look in looks {
+            for (name, grey) in drawn {
+                var title: NSColor?
+                try XCTUnwrap(NSAppearance(named: name)).performAsCurrentDrawingAppearance {
+                    title = NSColor(SpotiglassGlassButtonStyle.selectedTitle(appearsActive: false, look: look))
+                        .usingColorSpace(.sRGB)
+                }
+                let ratio = try XCTUnwrap(title).contrastRatio(with: grey)
+                XCTAssertGreaterThanOrEqual(ratio, 4, "\(name.rawValue): the title only reaches \(ratio):1")
+                XCTAssertEqual(try XCTUnwrap(title).brightnessComponent, name == .darkAqua ? 1 : 0, accuracy: 0.01)
+            }
         }
     }
 }

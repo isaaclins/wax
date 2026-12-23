@@ -530,10 +530,8 @@ final class LyricsPopOutTests: XCTestCase {
         XCTAssertLessThan(LyricsPopOutSize.medium.glassSize.height, LyricsPopOutSize.lyrics.glassSize.height)
     }
 
-    func testThePickedSizeIsRememberedBetweenLaunches() throws {
-        let suite = "LyricsPopOutTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    func testThePickedSizeIsRememberedBetweenLaunches() {
+        let defaults = makeEphemeralDefaults()
         LyricsPopOutSizeStore(defaults: defaults).size = .slim
         XCTAssertEqual(LyricsPopOutSizeStore(defaults: defaults).size, .slim)
         defaults.set("bogus", forKey: LyricsPopOutSize.storageKey)
@@ -651,10 +649,8 @@ final class LyricsPopOutTests: XCTestCase {
 
     /// The width you leave it at opens again, inside the range. A window saved before the glass
     /// could get wider gets the room for the widest glass, its glass staying where it was.
-    func testASavedWidthOpensAgainInsideTheRange() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "LyricsPopOutTests.width"))
-        defaults.removePersistentDomain(forName: "LyricsPopOutTests.width")
-        defer { defaults.removePersistentDomain(forName: "LyricsPopOutTests.width") }
+    func testASavedWidthOpensAgainInsideTheRange() {
+        let defaults = makeEphemeralDefaults()
         XCTAssertEqual(LyricsPopOutSizeStore(defaults: defaults).width, LyricsPopOutSize.width, "the first width")
         LyricsPopOutSizeStore(defaults: defaults).width = 500
         XCTAssertEqual(LyricsPopOutSizeStore(defaults: defaults).width, 500)
@@ -1536,6 +1532,53 @@ final class LyricsPopOutTests: XCTestCase {
                 "\(size): the next song never reached the header")
             ViewTestHost.tearDownAll()
         }
+    }
+
+    /// #1289: a click on the pop-out's Play/Pause told the player first, so the frame that turned the
+    /// button also drew the main window's player bar, rows and lyrics. The click's own frame now
+    /// turns only the button, and the player hears of it right after that frame. Two clicks before
+    /// the frame both reach the player, in their order.
+    func testAClickTurnsPlayPauseBeforeThePlayerHearsOfIt() throws {
+        let (_, keymap) = makeManager()
+        defer { ViewTestHost.tearDownAll() }
+        let (playback, _, _, lyrics) = playingWithLyrics()
+        let window = try hostPopOut(
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
+            size: LyricsPopOutSize.medium.glassSize
+        )
+        waitUntilReady(lyrics)
+        func button(_ label: String) -> NSButton? {
+            var queue = [window.contentView].compactMap { $0 }
+            while let view = queue.popLast() {
+                if let button = view as? NSButton, button.accessibilityLabel() == label { return button }
+                queue.append(contentsOf: view.subviews)
+            }
+            return nil
+        }
+        let play = SpotiglassL10n.string("playback.play")
+        let pause = SpotiglassL10n.string("playback.pause")
+        var labelsWhenThePlayerHeard: [String?] = []
+        let toggle = try XCTUnwrap(button(pause), "playing shows Pause")
+        let heard = playback.connectionStatePublisher.dropFirst().sink { _ in
+            labelsWhenThePlayerHeard.append(toggle.accessibilityLabel())
+        }
+        defer { heard.cancel() }
+
+        toggle.performClick(nil)
+        XCTAssertEqual(labelsWhenThePlayerHeard.count, 0, "the player heard of the click inside its frame")
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { !labelsWhenThePlayerHeard.isEmpty }))
+        XCTAssertEqual(labelsWhenThePlayerHeard.first, play, "the player changed before the button had turned")
+        guard case .paused = playback.connectionState else { return XCTFail("the click never paused the player") }
+        AppKitTestSupport.settle()
+        XCTAssertNotNil(button(play), "the button turned back once the player had the click")
+
+        labelsWhenThePlayerHeard = []
+        toggle.performClick(nil)
+        toggle.performClick(nil)
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { labelsWhenThePlayerHeard.count == 2 }))
+        guard case .paused = playback.connectionState else { return XCTFail("play, then pause, left it playing") }
+        AppKitTestSupport.settle()
+        XCTAssertNotNil(button(play))
     }
 
     /// #1289: the window no longer follows the whole player but only what it shows of it. A pause

@@ -1,30 +1,51 @@
 import SwiftUI
 
 extension PlaylistBrowserView {
-    var unifiedRefreshToolbarButton: some View {
+    /// `lyricsPresented`: the lyrics' new state while it is being changed, before it is stored.
+    func syncUnifiedRefreshRoutingToViewModel(lyricsPresented: Bool? = nil) {
+        viewModel.refreshRoutingLyricsPresented = lyricsPresented ?? lyricsOverlay.isPresented
+        viewModel.refreshRoutingQueuePanelVisible = isQueueVisible
+        viewModel.refreshRoutingQueuePanelFocused = unifiedRefreshFocus == .queuePanel
+    }
+
+    func performUnifiedToolbarRefresh() async {
+        syncUnifiedRefreshRoutingToViewModel()
+        await viewModel.performUnifiedRefresh { await queueViewModel.refreshQueue() }
+    }
+}
+
+/// Refresh in the toolbar. Its own view, so the browser around it doesn't run when what is
+/// refreshing changes (#1325).
+struct UnifiedRefreshToolbarButton: View {
+    @ObservedObject var viewModel: PlaylistBrowserViewModel
+    @ObservedObject var page: BrowserPageState
+    @ObservedObject var queuePanel: StoredFlag
+    let focus: UnifiedRefreshFocus
+    let refresh: () async -> Void
+
+    var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("UnifiedRefreshToolbarButton:\(isBusy ? "busy" : "idle")")
+        #endif
         Button {
-            Task { await performUnifiedToolbarRefresh() }
+            Task { await refresh() }
         } label: {
-            refreshToolbarLabelIconAndText
+            label
+                // Keeps the borderless primary-action item clear of the toolbar edge.
+                .padding(.horizontal, SpotiglassDesign.spacingM)
         }
         .buttonStyle(.borderless)
-        .disabled(isUnifiedRefreshBusy)
+        .disabled(isBusy)
         .help(SpotiglassL10n.string("tooltip.toolbar.refresh"))
         .accessibilityHint(
             SpotiglassL10n.string("browser.toolbar.refreshHelp")
         )
     }
 
-    /// Icon + “Refresh” label; horizontal padding keeps the borderless primary-action item clear of the toolbar edge.
-    var refreshToolbarLabelIconAndText: some View {
-        refreshToolbarLabelCore
-            .padding(.horizontal, SpotiglassDesign.spacingM)
-    }
-
-    var refreshToolbarLabelCore: some View {
+    private var label: some View {
         HStack(spacing: SpotiglassDesign.spacingXS) {
             Group {
-                if isUnifiedRefreshBusy {
+                if isBusy {
                     ProgressView()
                         .controlSize(.small)
                 } else {
@@ -38,29 +59,13 @@ extension PlaylistBrowserView {
     }
 
     /// Refresh is only in the toolbar while the lyrics are closed (#438), so they don't count here.
-    var isUnifiedRefreshBusy: Bool {
-        if isQueueVisible, unifiedRefreshFocus == .queuePanel {
+    private var isBusy: Bool {
+        if queuePanel.isOn, focus == .queuePanel {
             return viewModel.isUnifiedQueueRefreshActive
         }
-        return isPlaylistOrDetailRefreshing
-    }
-
-    var isPlaylistOrDetailRefreshing: Bool {
         if case .refreshing = viewModel.playlistState { return true }
-        if case .refreshing = viewModel.detailState { return true }
+        if case .refreshing = page.detailState { return true }
         return false
-    }
-
-    /// `lyricsPresented`: the lyrics' new state while it is being changed, before it is stored.
-    func syncUnifiedRefreshRoutingToViewModel(lyricsPresented: Bool? = nil) {
-        viewModel.refreshRoutingLyricsPresented = lyricsPresented ?? lyricsOverlay.isPresented
-        viewModel.refreshRoutingQueuePanelVisible = isQueueVisible
-        viewModel.refreshRoutingQueuePanelFocused = unifiedRefreshFocus == .queuePanel
-    }
-
-    func performUnifiedToolbarRefresh() async {
-        syncUnifiedRefreshRoutingToViewModel()
-        await viewModel.performUnifiedRefresh { await queueViewModel.refreshQueue() }
     }
 }
 
@@ -279,20 +284,32 @@ struct BrowserNavigationReactions: View {
     }
 }
 
+/// Keeps the command palette and the menu bar's song items in step with the page, run from a view
+/// of its own like ``BrowserNavigationReactions``: the window's body doesn't observe the page (#1325).
+struct BrowserPageReactions: View {
+    @ObservedObject var page: BrowserPageState
+    let pageChanged: () -> Void
+
+    var body: some View {
+        Color.clear
+            .onChange(of: page.detailState) { _, _ in pageChanged() }
+    }
+}
+
 /// The page under the open lyrics: still built, so closing the lyrics shows it again at once,
-/// where it was, instead of building it and every row on screen again (#674); hidden, and out of
-/// reach of VoiceOver, Tab and the page's own shortcuts, since you can't see its rows (#438).
-/// It fades with the lyrics; switching it off for the keyboard and VoiceOver reaches every view
-/// of the page, so that follows in a frame of its own (``LyricsOverlayController/coverPresentation``).
+/// where it was, instead of building it and every row on screen again (#674); out of reach of
+/// VoiceOver, Tab and the page's own shortcuts, since you can't see its rows (#438). The lyrics cover
+/// all of it, so it isn't faded too: bringing it back took 12-17 ms of the closing fade (#1289).
+/// Switching it off for the keyboard, and for VoiceOver, reaches every view of the page, so each follows
+/// in a frame of its own (``LyricsOverlayController/coverPresentation``).
 struct HiddenUnderLyrics: ViewModifier {
-    @ObservedObject var presentation: LyricsPresentationState
     @ObservedObject var coverPresentation: LyricsPresentationState
+    @ObservedObject var voiceOverPresentation: LyricsPresentationState
 
     func body(content: Content) -> some View {
         let covered = coverPresentation.isPresented
         content
             .disabled(covered)
-            .accessibilityHidden(covered)
-            .opacity(presentation.isPresented ? 0 : 1)
+            .accessibilityHidden(voiceOverPresentation.isPresented)
     }
 }

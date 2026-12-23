@@ -311,20 +311,20 @@ final class InteractionLatencyTests: XCTestCase {
         XCTAssertTrue(lines[2].contains("1 never showed: not shown after 3 s (palette closed)"))
     }
 
-    /// The launch is timed from the process starting (#1236): the first frame with the window on
-    /// screen, then the first that also has the library. Frames before the window is on screen, or a
-    /// library loaded while no window shows it, don't count; later frames never move a time.
+    /// The launch is timed from the process starting (#1236): the first frame with the window
+    /// ordered in, then the first that also has the library. Frames before that, or a library loaded
+    /// while there is no window, don't count; later frames never move a time.
     func testLaunchTimesTakeTheFirstFrameThatShowsEach() throws {
         var launch = InteractionLatency.Launch()
-        launch.frameCommitted(afterMilliseconds: 180, windowOnScreen: false, libraryShown: true)
+        launch.frameCommitted(afterMilliseconds: 180, windowOrderedIn: false, libraryShown: true)
         XCTAssertNil(launch.firstWindowMilliseconds)
         XCTAssertNil(launch.libraryMilliseconds)
-        launch.frameCommitted(afterMilliseconds: 420, windowOnScreen: true, libraryShown: false)
-        launch.frameCommitted(afterMilliseconds: 437, windowOnScreen: true, libraryShown: false)
+        launch.frameCommitted(afterMilliseconds: 420, windowOrderedIn: true, libraryShown: false)
+        launch.frameCommitted(afterMilliseconds: 437, windowOrderedIn: true, libraryShown: false)
         XCTAssertEqual(launch.firstWindowMilliseconds, 420)
         XCTAssertFalse(launch.isComplete)
-        launch.frameCommitted(afterMilliseconds: 960, windowOnScreen: true, libraryShown: true)
-        launch.frameCommitted(afterMilliseconds: 977, windowOnScreen: true, libraryShown: true)
+        launch.frameCommitted(afterMilliseconds: 960, windowOrderedIn: true, libraryShown: true)
+        launch.frameCommitted(afterMilliseconds: 977, windowOrderedIn: true, libraryShown: true)
         XCTAssertEqual(launch.libraryMilliseconds, 960)
         XCTAssertEqual(launch.firstWindowMilliseconds, 420)
         XCTAssertTrue(launch.isComplete)
@@ -356,22 +356,54 @@ final class InteractionLatencyTests: XCTestCase {
     /// out of the report.
     func testTheLibrarysFrameAfterTheProbeIsReadyStillCounts() {
         var watch = InteractionLatency.LaunchWatch()
-        watch.frameCommitted(afterMilliseconds: 840, windowOnScreen: true, libraryShown: false)
+        watch.frameCommitted(afterMilliseconds: 840, windowOrderedIn: true, libraryShown: false)
         // The model has the library now and the probe is ready; the frame showing it comes next.
         XCTAssertTrue(watch.isWatching)
-        watch.frameCommitted(afterMilliseconds: 1_120, windowOnScreen: true, libraryShown: true)
+        watch.frameCommitted(afterMilliseconds: 1_120, windowOrderedIn: true, libraryShown: true)
         XCTAssertEqual(watch.launch.firstWindowMilliseconds, 840)
         XCTAssertEqual(watch.launch.libraryMilliseconds, 1_120)
         XCTAssertFalse(watch.isWatching, "both times are in")
 
-        // A window covered at launch: nothing counts once the probe starts pressing keys.
-        var covered = InteractionLatency.LaunchWatch()
-        covered.frameCommitted(afterMilliseconds: 900, windowOnScreen: false, libraryShown: true)
-        covered.probeStartsPressing()
-        covered.frameCommitted(afterMilliseconds: 9_000, windowOnScreen: true, libraryShown: true)
-        XCTAssertFalse(covered.isWatching)
-        XCTAssertNil(covered.launch.firstWindowMilliseconds)
-        XCTAssertNil(covered.launch.libraryMilliseconds)
+        // No window at launch: nothing counts once the probe starts pressing keys.
+        var windowless = InteractionLatency.LaunchWatch()
+        windowless.frameCommitted(afterMilliseconds: 900, windowOrderedIn: false, libraryShown: true)
+        windowless.probeStartsPressing()
+        windowless.frameCommitted(afterMilliseconds: 9_000, windowOrderedIn: true, libraryShown: true)
+        XCTAssertFalse(windowless.isWatching)
+        XCTAssertNil(windowless.launch.firstWindowMilliseconds)
+        XCTAssertNil(windowless.launch.libraryMilliseconds)
+    }
+
+    /// Wax launched behind another app's window that covered it for 5 s (#1276): the window was
+    /// ordered in at 354 ms and the library in it at 667 ms, as in a launch in front, while macOS
+    /// called it visible only at 5398 ms. The launch keeps the times from when it was ordered in.
+    @MainActor
+    func testAWindowHiddenBehindAnotherAppKeepsItsRealLaunchTimes() {
+        let window = LaunchedWindow()
+        var watch = InteractionLatency.LaunchWatch()
+        func frame(at milliseconds: Double, libraryShown: Bool) {
+            watch.frameCommitted(
+                afterMilliseconds: milliseconds,
+                windowOrderedIn: InteractionLatency.LaunchWatch.isOrderedIn(window), libraryShown: libraryShown)
+        }
+        frame(at: 310, libraryShown: false)
+        XCTAssertNil(watch.launch.firstWindowMilliseconds, "not ordered in yet")
+        window.orderedIn = true
+        frame(at: 354, libraryShown: false)
+        frame(at: 667, libraryShown: true)
+        window.covered = false
+        frame(at: 5_398, libraryShown: true)
+        XCTAssertEqual(watch.launch.firstWindowMilliseconds, 354)
+        XCTAssertEqual(watch.launch.libraryMilliseconds, 667)
+        XCTAssertFalse(InteractionLatency.LaunchWatch.isOrderedIn(nil))
+    }
+
+    /// A window at launch, as macOS describes it: ordered in or not, behind another app or not.
+    private final class LaunchedWindow: NSWindow {
+        var orderedIn = false
+        var covered = true
+        override var isVisible: Bool { orderedIn }
+        override var occlusionState: NSWindow.OcclusionState { covered ? [] : .visible }
     }
 
     /// The same through the probe's observer on the main run loop (#1236): nothing about the probe
@@ -380,7 +412,7 @@ final class InteractionLatencyTests: XCTestCase {
     @MainActor
     func testTheLaunchObserverCountsTheLibrarysFrameAfterReadyThenStopsLooking() {
         var now = 0.0
-        var frame = (windowOnScreen: true, libraryShown: false)
+        var frame = (windowOrderedIn: true, libraryShown: false)
         var looks = 0
         let observer = InteractionLatency.LaunchObserver(
             elapsed: { now },
@@ -403,17 +435,17 @@ final class InteractionLatencyTests: XCTestCase {
         Self.runTheMainRunLoopOnce()
         XCTAssertEqual(looks, looksWithBothTimes, "both times are in: the observer is gone")
 
-        // A window covered at launch: once the probe presses its first key, nothing counts.
-        frame = (windowOnScreen: false, libraryShown: true)
-        let covered = InteractionLatency.LaunchObserver(elapsed: { now }, shown: { frame })
+        // No window at launch: once the probe presses its first key, nothing counts.
+        frame = (windowOrderedIn: false, libraryShown: true)
+        let windowless = InteractionLatency.LaunchObserver(elapsed: { now }, shown: { frame })
         Self.runTheMainRunLoopOnce()
-        covered.probeStartsPressing()
-        frame.windowOnScreen = true
+        windowless.probeStartsPressing()
+        frame.windowOrderedIn = true
         now = 9_000
         Self.runTheMainRunLoopOnce()
-        XCTAssertNil(covered.watch.launch.firstWindowMilliseconds)
-        XCTAssertNil(covered.watch.launch.libraryMilliseconds)
-        XCTAssertFalse(covered.watch.isWatching)
+        XCTAssertNil(windowless.watch.launch.firstWindowMilliseconds)
+        XCTAssertNil(windowless.watch.launch.libraryMilliseconds)
+        XCTAssertFalse(windowless.watch.isWatching)
     }
 
     /// Lets the main run loop go to sleep and wake once, which is where frames are committed.

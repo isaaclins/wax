@@ -181,4 +181,132 @@ final class PageChangeRenderScopeTests: XCTestCase {
         })
         XCTAssertTrue(opened, "the playlist never opened")
     }
+
+    /// ⌘L on Home (#1325) took 54-82 ms to show the album: the title and Back came first, in a
+    /// frame of their own, and the page then ran the window's body and the sidebar again before it
+    /// could show. Now the album's page is up in the same turn as the title, and only the page's
+    /// own column runs for it.
+    func testOpeningAnAlbumShowsItsPageAtOnceWithoutRunningTheWholeBrowser() async throws {
+        let (browser, _, _, _, window) = try await hostBrowserAtHomeWithAPI()
+        XCTAssertEqual(browser.detailState, .loaded(.home))
+
+        // `immediate`: up to the album's read, the part that runs before the next frame.
+        ViewBodyTally.counts = [:]
+        let opening = Task.immediate {
+            await browser.selectAlbum(id: "a1", displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil)
+        }
+        XCTAssertTrue(browser.canNavigateBack)
+        XCTAssertEqual(browser.detailState, .loading, "the page waits a turn behind the title")
+        await opening.value
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(window.title, "Album")
+        XCTAssertNotNil(ViewBodyTally.counts?["PlaylistBrowserMainDetailColumn"], "the page didn't show the change")
+        // The closed lyrics over the page stay built (#674): the page's own identity must not reach
+        // what is laid over it, or each load throws them away and builds them again.
+        for view in ["PlaylistBrowserView", "PlaylistBrowserSidebar", "BrowserTransportBar", "LyricsOverlayLayer"] {
+            XCTAssertNil(ViewBodyTally.counts?[view], "\(view) ran for a change of the page")
+        }
+    }
+
+    /// Taking Home down was half the frame that shows the loading sign (#1325): it waits for the
+    /// frame after. A page that comes before then still starts as a page of its own, not with the
+    /// scroll position of the one it replaces.
+    func testThePageLeftForALoadComesDownInTheNextFrame() async {
+        let page = BrowserPageState()
+        func playlist(_ id: String) -> BrowsingLoadState<BrowsingDetailContent> {
+            .loaded(
+                .playlist(
+                    PlaylistDetailViewModel(
+                        playlist: PlaylistRowViewModel(
+                            PlaylistBrowsingTestFixtures.playlist(id: id, name: id, snapshotID: "s")),
+                        tracks: [])))
+        }
+        page.detailState = playlist("a")
+        let first = page.drawn.page.visit
+        XCTAssertEqual(page.drawn.page.state, playlist("a"), "a page is built at once")
+
+        page.detailState = .loading
+        XCTAssertEqual(page.drawn.page.state, playlist("a"), "the frame with the loading sign takes the page down")
+        let down = await AppKitTestSupport.settle(until: { page.drawn.page.state == .loading })
+        XCTAssertTrue(down, "the page left stays built under the loading sign")
+
+        page.detailState = playlist("b")
+        let second = page.drawn.page.visit
+        XCTAssertGreaterThan(second, first)
+        page.detailState = .loading
+        page.detailState = playlist("c")
+        XCTAssertEqual(page.drawn.page.state, playlist("c"))
+        XCTAssertGreaterThan(page.drawn.page.visit, second, "the new page took over the old one's place")
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(page.drawn.page.state, playlist("c"), "a late take-down hid the new page")
+
+        // A refresh keeps the page, and with it where you scrolled to.
+        let visit = page.drawn.page.visit
+        page.detailState = .refreshing(playlist("c").currentValue!)
+        XCTAssertEqual(page.drawn.page.visit, visit)
+    }
+
+    /// The window doesn't observe the page any more (#1325), so what follows it has to hear of it
+    /// by itself: here the menu bar's items for the selected songs.
+    func testTheMenuBarFollowsThePageOnItsOwn() async throws {
+        let (browser, palette, _) = try await hostBrowserAtHome()
+        await browser.selectSidebar(.playlist("p2"))
+        browser.selectedDetailTrackIDs = ["t1"]
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(palette.trackSelectionPinState, .pin)
+
+        browser.detailState = .loading
+        let followed = await AppKitTestSupport.settle(until: { palette.trackSelectionPinState == .unavailable })
+        XCTAssertTrue(followed, "the menu bar still offers to pin a song that isn't on screen")
+    }
+
+    /// A playlist's row takes no songs while its own page is open, and takes them again after; only
+    /// that row runs for it. Refresh in the toolbar goes busy with the page.
+    func testTheOpenPlaylistsRowAndRefreshFollowThePageOnTheirOwn() async throws {
+        let (browser, _, _) = try await hostBrowserAtHome()
+        browser.currentUserID = PlaylistBrowsingTestFixtures.playlist(id: "p2", name: "Daily").ownerID
+        await AppKitTestSupport.settle()
+
+        ViewBodyTally.counts = [:]
+        await browser.selectSidebar(.playlist("p2"))
+        var followed = await AppKitTestSupport.settle(until: {
+            ViewBodyTally.counts?["PlaylistRowSongDrop:p2:false"] != nil
+        })
+        XCTAssertTrue(followed, "the open playlist's row still takes its own songs")
+
+        let open = try XCTUnwrap(browser.detailState.currentValue)
+        ViewBodyTally.counts = [:]
+        browser.detailState = .refreshing(open)
+        followed = await AppKitTestSupport.settle(until: {
+            ViewBodyTally.counts?["UnifiedRefreshToolbarButton:busy"] != nil
+        })
+        XCTAssertTrue(followed, "Refresh doesn't show that the page is refreshing")
+
+        ViewBodyTally.counts = [:]
+        browser.detailState = .loaded(.home)
+        followed = await AppKitTestSupport.settle(until: {
+            ViewBodyTally.counts?["PlaylistRowSongDrop:p2:true"] != nil
+        })
+        XCTAssertTrue(followed, "the row takes no songs after its page closed")
+        XCTAssertNil(ViewBodyTally.counts?["PlaylistRowSongDrop:p1:true"], "another playlist's row ran too")
+    }
+
+    /// The sidebar's rename of an empty playlist waits for its page to say it is empty (#478), and
+    /// the sidebar doesn't observe the page.
+    func testARenameWaitingForAnEmptyPageAnnouncesThePage() {
+        let browser = PlaylistBrowserViewModel(
+            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]), cache: MockBrowsingCache())
+        var announced = 0
+        browser.playlistNameEditRequestID = "p1"
+        let watch = browser.objectWillChange.sink { announced += 1 }
+        defer { watch.cancel() }
+
+        browser.detailState = .loading
+        XCTAssertEqual(announced, 1, "the sidebar's row never hears that the page is up")
+
+        browser.playlistNameEditRequestID = nil
+        announced = 0
+        browser.detailState = .loaded(.home)
+        XCTAssertEqual(announced, 0, "every view of the browser runs for a new page")
+    }
 }

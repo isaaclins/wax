@@ -66,7 +66,7 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         }
         let sidebar = PlaylistBrowserSidebar(
             viewModel: browserVM,
-            navigation: browserVM.navigation,
+            sidebar: browserVM.navigation.sidebar,
             playbackViewModel: playbackVM,
             libraryRowOrder: [LibrarySidebarOrder.homeToken],
             likedSongsStubRow: liked,
@@ -102,7 +102,7 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         func sidebar(signInPaused: Bool) -> some View {
             PlaylistBrowserSidebar(
                 viewModel: browserVM,
-                navigation: browserVM.navigation,
+                sidebar: browserVM.navigation.sidebar,
                 playbackViewModel: playbackVM,
                 libraryRowOrder: [LibrarySidebarOrder.homeToken],
                 signInPaused: signInPaused,
@@ -437,7 +437,7 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         let liked = PlaylistRowViewModel(likedSongsOwnerDisplay: "You", totalTrackCount: nil, artworkURL: nil)
         let sidebar = PlaylistBrowserSidebar(
             viewModel: browserVM,
-            navigation: browserVM.navigation,
+            sidebar: browserVM.navigation.sidebar,
             playbackViewModel: playbackVM,
             libraryRowOrder: [LibrarySidebarOrder.homeToken],
             likedSongsStubRow: liked,

@@ -8,16 +8,13 @@ import XCTest
 @MainActor
 final class LyricsTimingHoldTests: XCTestCase {
     private var defaults: UserDefaults!
-    private var suiteName: String!
 
     override func setUp() {
         super.setUp()
-        suiteName = "LyricsTimingHoldTests-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)
+        defaults = makeEphemeralDefaults()
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
         ViewTestHost.tearDownAll()
         super.tearDown()
     }
@@ -510,9 +507,9 @@ final class LyricsTimingHoldTests: XCTestCase {
 
     // MARK: - Surface and menu
 
-    private func makeHostedSurface(lyrics: FetchedLyrics?, songID: String? = "song:a") throws -> (
-        LyricsTimingHoldView, NSWindow, LyricsTimingStore
-    ) {
+    private func makeHostedSurface(
+        lyrics: FetchedLyrics?, songID: String? = "song:a", takeInput: Bool = true
+    ) throws -> (LyricsTimingHoldView, NSWindow, LyricsTimingStore) {
         let store = makeStore()
         let playback = PlaybackSessionViewModel(
             provider: SpotifyPlaybackProvider(
@@ -530,6 +527,7 @@ final class LyricsTimingHoldTests: XCTestCase {
                 haptics: RecordingHaptics(),
                 clock: ManualPlaybackClock()
             )
+            .environment(\.lyricsTakeInput, takeInput)
         let host = ViewTestHost.host(view, size: CGSize(width: 400, height: 300))
         host.view.layoutSubtreeIfNeeded()
         let surface = try XCTUnwrap(host.view.firstDescendant(of: LyricsTimingHoldView.self))
@@ -659,6 +657,16 @@ final class LyricsTimingHoldTests: XCTestCase {
         XCTAssertNil(surface.route(down), "opened again, a right click starts a hold")
     }
 
+    /// #1289: fading out, the lyrics still follow the song (`lyricsAreShowing`), but a right click and
+    /// the wheel are the page's at once.
+    func testLyricsThatStillFadeOutLeaveThePointerToThePage() throws {
+        let (surface, window, _) = try makeHostedSurface(lyrics: .synced(lines), takeInput: false)
+        let down = mouse(.rightMouseDown, at: CGPoint(x: 200, y: 150), in: window)
+        XCTAssertTrue(surface.route(down) === down, "the fading lyrics took a right click from the page")
+        let wheel = try XCTUnwrap(WheelInWindow.make(deltaY: 12, in: window))
+        XCTAssertTrue(surface.route(wheel) === wheel, "the fading lyrics took the wheel from the page")
+    }
+
     /// #753: closed lyrics stay built under the page (#674), and the page scrolls with the wheel.
     /// Closed, the hold leaves scroll-wheel events to it; opened again, it takes them for a hold.
     func testClosedLyricsLeaveScrollingToThePage() throws {
@@ -736,10 +744,12 @@ final class LyricsTimingHoldTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func waitUntil(_ condition: () -> Bool) async {
-        for _ in 0..<200 where !condition() {
-            await ViewTestHost.renderPendingUpdates(passes: 1)
-        }
+    /// Waits for something that must happen, however late a busy Mac gets to it (#1348).
+    private func waitUntil(
+        _ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line
+    ) async {
+        let happened = await AppKitTestSupport.settle(until: condition)
+        XCTAssertTrue(happened, "what the test waits for never happened", file: file, line: line)
     }
 }
 

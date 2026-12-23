@@ -276,7 +276,7 @@ final class GoToCurrentSongTests: XCTestCase {
             size: CGSize(width: 640, height: 300))
         XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { Self.table(in: controller.view)?.numberOfRows == 40 }))
 
-        // As the view model does: the row is asked for as the page's songs change (`$detailState`).
+        // As the view model does: the row is asked for as the page's songs change (`page.$detailState`).
         let watch = page.$page.dropFirst().sink { _ in reveal.request("b-35") }
         defer { watch.cancel() }
         page.page = RevealTestPage.Page(sort: sortOfTheSecondList, tracks: rows("b", count: 40))

@@ -121,11 +121,6 @@ struct TrackListRow: View {
     /// paints the playing and hover tint over the same frame (#1204), never over a selected row,
     /// which the waveform and the selection rail mark as playing. Tables pass `false`.
     var drawsRowHighlights: Bool = true
-    /// Whether the row takes keyboard focus itself. Inside the playlist table the
-    /// `List` owns focus and arrow-key traversal, so it passes `false`. The
-    /// surface that stacks rows in a plain stack (search results) keeps it on, or
-    /// those rows cannot be reached without a mouse (#121).
-    var isKeyboardFocusable: Bool = true
     /// Whether the row handles its own double-click and right-click menu. A ``TrackListView``
     /// handles both for all of its rows (``TrackListRowActions``), so its rows pass `false`: a
     /// row's own menu was built on each mouse-down, and its double-click gesture took the click
@@ -286,7 +281,6 @@ struct TrackListRow: View {
                 menuItems: trackOpsMenuItems
             )
         )
-        .modifier(TrackListRowKeyboardFocus(isOn: isKeyboardFocusable, activate: activateIfAvailable))
         .accessibilityElement(children: .combine)
         // VoiceOver's show-menu (VO-Shift-M) on a row of a track table, whose menu is the table's.
         .modifier(TrackListRowShowMenuAccessibility(tableMenus: handlesClicks ? nil : tableMenus, trackID: track.id))
@@ -359,13 +353,6 @@ struct TrackListRow: View {
         } else {
             TrackArtistLinks(refs: track.artistRefs, areLinks: isHovering || showsHoverControls, openArtist: openArtist)
         }
-    }
-
-    /// Return on the focused row: activates it when it can be played.
-    private func activateIfAvailable() -> Bool {
-        guard rowPlaybackInvocation.isAvailable else { return false }
-        activate()
-        return true
     }
 
     /// Routes the same named action used by the context menu and hover control.
@@ -763,36 +750,6 @@ private struct TrackListRowActivationAccessibilityModifier: ViewModifier {
             content
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction(named: Text(invocation.label), action)
-        } else {
-            content
-        }
-    }
-}
-
-/// Keyboard focus for a row that takes it itself (``TrackListRow/isKeyboardFocusable``). A row of
-/// a song list, whose table holds the focus, gets neither the focus nor the key handler: a row
-/// that can't be focused never sees a key, and both were built for every row coming on screen
-/// (#910).
-private struct TrackListRowKeyboardFocus: ViewModifier {
-    let isOn: Bool
-    /// Returns whether the row was activated.
-    let activate: () -> Bool
-
-    private static let ringShape = RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
-
-    func body(content: Content) -> some View {
-        if isOn {
-            content
-                // macOS's ring (Wax look) follows the row's rounded highlight, not its square bounds.
-                .contentShape(.focusEffect, Self.ringShape)
-                // With a look of your own the ring takes the look's accent instead of macOS blue,
-                // in the shape of the row's own highlight (#1224), also inside search results'
-                // stack (#1227).
-                .focusable(withLookRing: Self.ringShape)
-                // Return activates the focused row. Space is deliberately left alone: it
-                // is the global play/pause binding, and swallowing it here would change
-                // what that key does depending on which row happens to hold focus.
-                .onKeyPress(.return) { activate() ? .handled : .ignored }
         } else {
             content
         }

@@ -3,12 +3,45 @@
     <channel>
         <title>Wax</title>
         <item>
-            <title>0.8.286</title>
-            <pubDate>Tue, 22 Dec 2026 23:00:59 +0100</pubDate>
-            <sparkle:version>297</sparkle:version>
-            <sparkle:shortVersionString>0.8.286</sparkle:shortVersionString>
+            <title>0.8.296</title>
+            <pubDate>Wed, 23 Dec 2026 12:58:39 +0100</pubDate>
+            <sparkle:version>307</sparkle:version>
+            <sparkle:shortVersionString>0.8.296</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="plain-text"><![CDATA[0.8.286
+            <description sparkle:format="plain-text"><![CDATA[0.8.296
+• Liked Songs in Apple Music shows its first 100 songs right away, and the rest follow.
+
+0.8.295
+• Tab and Shift-Tab now go through every song in search results, scrolling each one into view.
+
+0.8.294
+• Quick arrow-key presses on an equalizer band now move it as far as you pressed.
+
+0.8.293
+• Allow Access for Apple Music shows the macOS prompt even while a permission check is still running.
+• Wax no longer waits on the main thread for the Apple Music permission check, so the window stays responsive while macOS is busy.
+
+0.8.292
+• Liked Songs in Apple Music mode shows your full favourites again, even after you unlike a song on another device.
+• Liked Songs in Apple Music mode loads quickly, even with thousands of favourites.
+
+0.8.291
+• New sidebar rows take the look's highlight as soon as you press them, not the system blue.
+• The sidebar highlight now moves to the row you pick straight away.
+
+0.8.290
+• Pressing ⌘L on Home opens the playing song's album page noticeably faster.
+
+0.8.289
+• Tab in search results now scrolls the highlighted song fully into view.
+
+0.8.288
+• Selected filter pills like All in Search are easy to read with any accent color, in every window.
+
+0.8.287
+• Liked Songs in Apple Music mode stays filled even when a song's like is stored only on the catalog version.
+
+0.8.286
 • Focus rings on search results are no longer cut off at the top or bottom edge.
 
 0.8.285
@@ -661,41 +694,9 @@
 0.8.84
 • Hiding or showing the sidebar with ⌘S now responds almost instantly.
 
-0.8.83
-• Clicking a song in an album keeps the rest of the album queued, even when Apple Music won't start that first song.
-
-0.8.82
-• Saved songs now show their proper album cover instead of the library artwork.
-• Covers no longer show as a black and white diagonal tile.
-• Covers load faster.
-
-0.8.80
-• The command palette opens, closes and shows what you type without the lag.
-
-0.8.78
-• Autoplay no longer jumps from song to song through a long playlist on its own.
-
-0.8.77
-• The Spotify player bar now recovers on its own when it gets stuck on "connecting", loses its device list, or keeps showing an old song.
-
-0.8.75
-• Lyrics no longer stay hidden for 15 minutes after a short Wi-Fi drop.
-
-0.8.74
-• Apple Music artist pages now show the artist's full catalog of songs and albums, with your saved music in its own section.
-
-0.8.73
-• Apple Music shows the song you start right away, before it begins playing.
-
-0.8.72
-• Lyrics that LRCLIB has now show up for singles and smaller artists, instead of "No lyrics found".
-
-0.8.71
-• Next and previous now show the new song right away instead of waiting for Spotify to report it.
-
 Notes for older versions: https://github.com/isaaclins/wax/releases
 ]]></description>
-            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.286/Wax-0.8.286.zip" length="23493497" type="application/octet-stream" sparkle:edSignature="loOs3EbAwbfsu9W4iwsWTRUwxIMIK5CwmZi1WWZy5aGsBWxeELbgnpR2Nj9CHxex19r4lcbA9GLG92sxlmOjCQ=="/>
+            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.296/Wax-0.8.296.zip" length="23662324" type="application/octet-stream" sparkle:edSignature="4O9970fRViJ9YaFDHofOzfJUtGFnq5lfVBOCS+ZmGol5lczPM9yI9b4+TDDD2dlAIKiYpzBbL+EWl6LkEQi8Dw=="/>
         </item>
     </channel>
 </rss>

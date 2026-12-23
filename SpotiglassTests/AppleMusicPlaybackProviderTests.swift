@@ -57,6 +57,30 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
         }
     }
 
+    /// A sign-out during a stuck permission read ends that connect: its late answer must not
+    /// report a player that is ready (#1349).
+    func testADisconnectEndsAConnectThatStillWaitsForThePermission() async throws {
+        let player = ScriptedAppleMusicPlayer()
+        player.holdsAuthorization = true
+        let provider = AppleMusicPlaybackProvider(player: player)
+        var events: [MusicPlaybackEvent] = []
+        provider.eventHandler = { events.append($0.event) }
+        let connecting = Task { try await provider.connectPlayer(generation: .initial) }
+        var held = player.heldAuthorizations.stream.makeAsyncIterator()
+        await held.next()
+
+        try await provider.disconnectPlayer(generation: .initial)
+        player.answerAuthorization()
+
+        do {
+            try await connecting.value
+            XCTFail("Expected the connect to be cancelled")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+        XCTAssertEqual(events, [])
+    }
+
     func testPlayRequestsBecomeMusicKitQueues() throws {
         XCTAssertEqual(
             try AppleMusicPlaybackProvider.queueRequest(for: .item(uri: "applemusic:song:1")),
@@ -3440,7 +3464,20 @@ final class ScriptedAppleMusicPlayer: AppleMusicPlayerControlling {
         pending.append((now + (Self.lag[command] ?? 0), apply))
     }
 
-    func isAuthorized() -> Bool { authorized }
+    /// Holds the permission read until `answerAuthorization()`.
+    var holdsAuthorization = false
+    let heldAuthorizations = AsyncStream<Void>.makeStream()
+    private let authorizationAnswers = AsyncStream<Void>.makeStream()
+
+    func isAuthorized() async -> Bool {
+        if holdsAuthorization {
+            heldAuthorizations.continuation.yield()
+            for await _ in authorizationAnswers.stream { break }
+        }
+        return authorized
+    }
+
+    func answerAuthorization() { authorizationAnswers.continuation.yield() }
 
     func play(_ request: AppleMusicQueueRequest, isCurrent: @escaping @MainActor () -> Bool) async throws {
         if let failure = failure as? MusicPlaybackError { throw failure }
