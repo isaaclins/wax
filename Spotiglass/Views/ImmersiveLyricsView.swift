@@ -205,7 +205,8 @@ struct LyricsShowingObserver: View {
     let changed: () -> Void
     let load: () async -> Void
     @Environment(\.lyricsAreShowing) private var lyricsAreShowing
-    @Environment(\.lyricsFollowHold) private var hold
+    @Environment(\.lyricsCatchingUp) private var catchingUp
+    private var hold: LyricsFollowHold { catchingUp?.hold ?? .nothing }
     /// Off as soon as the lyrics close, so opened again while they still fade out they take the keyboard
     /// again.
     @Environment(\.lyricsTakeInput) private var takeInput

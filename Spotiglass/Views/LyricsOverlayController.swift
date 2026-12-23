@@ -133,10 +133,19 @@ extension EnvironmentValues {
 /// closed (#1289).
 @MainActor
 protocol LyricsFadingStage: AnyObject {
+    var window: NSWindow? { get }
     /// Starts the fade; `false` when the lyrics aren't in a window to show it.
     func fade(shown: Bool) -> Bool
-    /// The lyrics have opened or closed: they take the keyboard and the pointer, or give them back.
+    /// The lyrics have opened or closed: they take the pointer or let go of it. The keyboard follows
+    /// with ``takeKeyboard()`` and ``giveKeyboardBack()``.
     func setActive(_ active: Bool)
+    /// Open, the lyrics take the keyboard, unless you moved it since they opened.
+    func takeKeyboard()
+    /// Closed, the lyrics give the keyboard back to what had it before they opened.
+    func giveKeyboardBack()
+    /// Whether `event`, sent while the lyrics fade, needs what is there after the fade: the page, or
+    /// the lyrics' own keys (#1363).
+    func needsTheKeyboardMoved(_ event: NSEvent) -> Bool
 }
 
 /// Owns the keyboard focus while the lyrics overlay is presented and returns it
@@ -159,6 +168,8 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
     /// Set once the keyboard is in the lyrics, so a later move elsewhere reads as the user's.
     private var didHoldKeyboardFocus = false
     private var isHideScheduled = false
+    /// The lyrics have faded out and only wait for the keyboard to leave them.
+    private var hidesOnceKeyboardIsBack = false
     private var songChangeSubscription: AnyCancellable?
     private var settleTimer: Timer?
 
@@ -215,16 +226,28 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
         show(active)
         guard overlayIsActive != active else { return }
         overlayIsActive = active
-        if active {
-            capturePreviousResponderIfNeeded()
-            requestFocusIfNeeded()
-        } else {
-            // A frame of its own, like the keyboard moving in: it updates every view's focus (#1289).
-            AfterThisFrame.run { [weak self] in
-                guard let self, !self.overlayIsActive else { return }
-                self.restorePreviousFocus()
-            }
-        }
+        if active { capturePreviousResponderIfNeeded() }
+    }
+
+    func takeKeyboard() {
+        guard overlayIsActive, let window, !isInResponderChain(window.firstResponder), !keyboardFocusMovedAway
+        else { return }
+        if window.makeFirstResponder(self) { didHoldKeyboardFocus = true }
+    }
+
+    func giveKeyboardBack() {
+        guard !overlayIsActive, capturedPreviousResponder else { return }
+        restorePreviousFocus()
+        if hidesOnceKeyboardIsBack { isHidden = true }
+        hidesOnceKeyboardIsBack = false
+    }
+
+    func needsTheKeyboardMoved(_ event: NSEvent) -> Bool {
+        guard let window, event.window === window else { return false }
+        // What is left of a scroll's momentum is the lyrics'.
+        if event.type == .scrollWheel { return event.momentumPhase.isEmpty }
+        // Playing, skipping or opening the lyrics again works the same wherever the keyboard is.
+        return event.type != .keyDown || !matchesGlobalCommandBinding(event)
     }
 
     func fade(shown: Bool) -> Bool {
@@ -240,6 +263,7 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
         if shown {
             putLyricsBack()
             isHidden = false
+            hidesOnceKeyboardIsBack = false
         }
         if shown != isShown {
             isShown = shown
@@ -265,7 +289,11 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
                 guard let self else { return }
                 self.isHideScheduled = false
                 guard !self.isShown else { return }
-                self.isHidden = true
+                // Hidden with the keyboard still in it, AppKit would hand it to any other view: then
+                // ``giveKeyboardBack()`` hides it. That can come later on a busy Mac, once the page is
+                // on again to take it, and the lyrics are clear by now.
+                self.hidesOnceKeyboardIsBack = !self.overlayIsActive && self.capturedPreviousResponder
+                self.isHidden = !self.hidesOnceKeyboardIsBack
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -404,8 +432,14 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
     }
 
     var keyboardFocusMovedAway: Bool {
-        if hasKeyboardFocus { didHoldKeyboardFocus = true }
-        return didHoldKeyboardFocus && !hasKeyboardFocus
+        if hasKeyboardFocus {
+            didHoldKeyboardFocus = true
+            return false
+        }
+        // Opening, they take it once they have faded in. A click in the sidebar before that counts too;
+        // the window itself has it when the view that had it is gone.
+        guard capturedPreviousResponder, let current = window?.firstResponder else { return didHoldKeyboardFocus }
+        return didHoldKeyboardFocus || (current !== previousResponder && current !== window)
     }
 
     private func matchesGlobalCommandBinding(_ event: NSEvent) -> Bool {
@@ -596,9 +630,9 @@ final class LyricsOverlayController: ObservableObject {
     /// #752).
     let chromePresentation = LyricsPresentationState()
     /// Whether the page under the lyrics is off for the keyboard and the pointer. Switching that
-    /// reaches every view of the page, about 15 ms: closing, it comes back in a frame of its own
-    /// while the lyrics fade out, so it is usable as it shows; opening, it goes once the fade has
-    /// played (the lyrics cover the page meanwhile).
+    /// reaches every view of the page, and moving the keyboard every view of the window, 10-16 ms
+    /// each: both wait until the fade has played. The first key, click or scroll that needs them
+    /// before that gets them at once (``moveTheKeyboard(for:)``, #1363).
     let coverPresentation = LyricsPresentationState()
     /// The same for VoiceOver, once the fade has played either way: together with the keyboard it was a
     /// pass of about 15 ms over the page in the closing fade (#1289).
@@ -622,8 +656,7 @@ final class LyricsOverlayController: ObservableObject {
 
     /// Whether what changes while the lyrics fade has caught up with them opening or closing.
     var duringFadeIsSettled: Bool {
-        let presented = isPresented
-        return chromePresentation.isPresented == presented && (presented || !coverPresentation.isPresented)
+        chromePresentation.isPresented == isPresented
     }
 
     /// Opening and closing animate: the lyrics fade in over the page, and out to show it again.
@@ -637,6 +670,7 @@ final class LyricsOverlayController: ObservableObject {
                 return
             }
             fadingTo = newValue
+            waitForInput()
             AfterThisFrame.run(ahead: true) { [weak self] in
                 // Toggled again before the frame, the last one counts.
                 guard let self, let shown = fadingTo else { return }
@@ -656,16 +690,59 @@ final class LyricsOverlayController: ObservableObject {
 
     private func present(_ presented: Bool) {
         fadingTo = nil
-        guard presented != presentation.isPresented else { return }
+        guard presented != presentation.isPresented else {
+            // Toggled twice within one frame: no fade of its own, so nothing else ends the wait.
+            if afterFade == nil { stopWaitingForInput() }
+            return
+        }
         withAnimation(.easeOut(duration: Self.fadeSeconds)) { presentation.isPresented = presented }
         stage?.setActive(presented)
         scheduleFollowUps()
     }
 
+    /// Watches for a key, click or scroll while the lyrics fade.
+    private(set) var inputMonitor: Any?
+
+    private func waitForInput() {
+        guard inputMonitor == nil else { return }
+        inputMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+        ) { [weak self] event in
+            MainActor.assumeIsolated { self?.moveTheKeyboard(for: event) ?? false } ? nil : event
+        }
+    }
+
+    private func stopWaitingForInput() {
+        if let inputMonitor { NSEvent.removeMonitor(inputMonitor) }
+        inputMonitor = nil
+    }
+
+    /// The keyboard moves ahead of its turn when `event` needs it: into the opening lyrics for a key,
+    /// back to the page, which is on again, for a key, click or scroll while they close. The event is
+    /// sent once more after that, so everything that listens for it (the list's ⌘A) meets it as if the
+    /// keyboard had been there all along.
+    private func moveTheKeyboard(for event: NSEvent) -> Bool {
+        let opening = isPresented
+        // The opening lyrics have the pointer from the start.
+        guard let stage, event.type == .keyDown || !opening, stage.needsTheKeyboardMoved(event) else { return false }
+        stopWaitingForInput()
+        // In the fade's first frame the views haven't heard of it yet.
+        if let fadingTo { present(fadingTo) }
+        if opening {
+            stage.takeKeyboard()
+        } else {
+            coverPresentation.isPresented = false
+            // The page's views take it in now, not in the next frame: the event would find them off.
+            stage.window?.contentView?.layoutSubtreeIfNeeded()
+            stage.giveKeyboardBack()
+        }
+        NSApp.postEvent(event, atStart: true)
+        return true
+    }
+
     /// Everything that frames the lyrics follows them in the frames after, one piece per frame
     /// (``AfterThisFrame``), so no frame of the fade takes longer than the display's refresh.
     private func scheduleFollowUps() {
-        if !presentation.isPresented { follow(coverPresentation) }
         // Animated as before #752: the bar's Lyrics buttons change their tint with the fade.
         follow(chromePresentation, animated: true)
         afterFade?.invalidate()
@@ -676,20 +753,38 @@ final class LyricsOverlayController: ObservableObject {
         // from the press, the toolbar swapped during the fade's last two frames.
         MainRunLoop.afterThisFrame { [weak self] in
             guard let self, fadeGeneration == generation else { return }
-            let timer = Timer(timeInterval: Self.fadeSeconds, repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.afterFade = nil
-                    // Only for this toggle: if the lyrics toggle again before these frames,
-                    // its own fade is playing and its own wait brings them up to date.
-                    self.follow(self.toolbarPresentation, onlyFor: generation)
-                    self.follow(self.coverPresentation, onlyFor: generation)
-                    self.follow(self.voiceOverPresentation, onlyFor: generation)
-                    self.follow(self.menuPresentation, onlyFor: generation)
-                }
+            afterFade = scheduleAfterFade(Self.fadeSeconds) { [weak self] in
+                guard let self else { return }
+                afterFade = nil
+                // Only for this toggle: if the lyrics toggle again before these frames,
+                // its own fade is playing and its own wait brings them up to date.
+                // First what you use next. Opening, the keyboard is in the lyrics before the
+                // page that had it goes off.
+                keyboardFollows(onlyFor: generation)
+                follow(toolbarPresentation, onlyFor: generation)
+                follow(coverPresentation, onlyFor: generation)
+                follow(voiceOverPresentation, onlyFor: generation)
+                follow(menuPresentation, onlyFor: generation)
             }
-            RunLoop.main.add(timer, forMode: .common)
-            afterFade = timer
+        }
+    }
+
+    /// Waits for the fade to play; the tests end it themselves.
+    var scheduleAfterFade: (TimeInterval, @escaping @MainActor () -> Void) -> Timer? = { seconds, work in
+        let timer = Timer(timeInterval: seconds, repeats: false) { _ in
+            MainActor.assumeIsolated { work() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
+    }
+
+    /// The keyboard moves into the lyrics, or back to the page once that is on again.
+    private func keyboardFollows(onlyFor generation: Int) {
+        if !isPresented { follow(coverPresentation, onlyFor: generation) }
+        AfterThisFrame.run { [weak self] in
+            guard let self, generation == fadeGeneration else { return }
+            stopWaitingForInput()
+            if isPresented { stage?.takeKeyboard() } else { stage?.giveKeyboardBack() }
         }
     }
 
@@ -736,6 +831,8 @@ final class LyricsOverlayController: ObservableObject {
         navigateToArtist = nil
         navigateToAlbum = nil
         stage?.setActive(false)
+        stage?.giveKeyboardBack()
+        stopWaitingForInput()
         stage = nil  // Nothing to fade: the lyrics' view goes.
         isPresented = false
     }
@@ -745,6 +842,14 @@ final class LyricsOverlayController: ObservableObject {
     /// Search the slowest page change (#675), so only a real change is published.
     func dismiss() {
         if isPresented { isPresented = false }
+    }
+
+    /// Closes the lyrics because the page under them changed (⌘F, ⌘L, a sidebar row). The new page is on
+    /// from its first frame, not after the fade: Search puts the caret in its field as it appears, and a
+    /// page that is off can't take it (#1363).
+    func dismissForAnotherPage() {
+        dismiss()
+        if coverPresentation.isPresented { coverPresentation.isPresented = false }
     }
 
     /// Opens the lyrics only when there is a song to show them for: the one in the player bar,
@@ -913,14 +1018,14 @@ struct LyricsFollowSongOnceShown: ViewModifier {
     var isShown = false
 
     @State private var followsSong = false
-    @State private var hold = LyricsFollowHold.scrollAndLoading
+    @State private var catchingUp = LyricsCatchingUp()
     /// Counts opens and closes, so a close before the frame after an open ends wins.
     @State private var change = 0
 
     func body(content: Content) -> some View {
         content
             .environment(\.lyricsAreShowing, followsSong)
-            .environment(\.lyricsFollowHold, hold)
+            .environment(\.lyricsCatchingUp, catchingUp)
             .environment(\.lyricsTakeInput, isShowing)
             // Appearing open (built by ⌥⌘L, or put back in the window by it after a skip, #704)
             // is an open too: the lyrics follow the song from the frame after it.
@@ -935,8 +1040,14 @@ struct LyricsFollowSongOnceShown: ViewModifier {
             return
         }
         // Opened again while they still faded out, they go on from where they were.
-        let steps = [LyricsFollowHold.scrollAndLoading, .loading, .keyboard, .nothing].filter {
-            !followsSong || $0 < hold
+        let steps = [LyricsFollowHold.scrollAndLoading, .loading, .keyboard].filter {
+            !followsSong || $0 < catchingUp.hold
+        }
+        // The keyboard moving into their list updates every view of the window, 12-16 ms (#1363).
+        let open = change
+        onceFaded {
+            guard change == open, catchingUp.hold != .nothing else { return }
+            release(to: .nothing)
         }
         guard isShown, let first = steps.first else { return catchUp(steps, for: change) }
         release(to: first)
@@ -947,14 +1058,16 @@ struct LyricsFollowSongOnceShown: ViewModifier {
     /// second frame (#1289).
     private func stopOnceFadedOut(_ close: Int) {
         guard followsSong else { return }
+        onceFaded {
+            guard change == close else { return }
+            followsSong = false
+            catchingUp.hold = .scrollAndLoading
+        }
+    }
+
+    private func onceFaded(_ work: @escaping @MainActor () -> Void) {
         let timer = Timer(timeInterval: LyricsOverlayController.fadeSeconds, repeats: false) { _ in
-            MainActor.assumeIsolated {
-                AfterThisFrame.run {
-                    guard change == close else { return }
-                    followsSong = false
-                    hold = .scrollAndLoading
-                }
-            }
+            MainActor.assumeIsolated { AfterThisFrame.run(work) }
         }
         RunLoop.main.add(timer, forMode: .common)
     }
@@ -965,7 +1078,7 @@ struct LyricsFollowSongOnceShown: ViewModifier {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
-            hold = next
+            catchingUp.hold = next
             followsSong = true
         }
     }

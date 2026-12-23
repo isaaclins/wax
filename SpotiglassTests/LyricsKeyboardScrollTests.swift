@@ -85,8 +85,8 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         await assertScrolls(lyrics, "↑") { abs($0 - (start - Self.line)) < 1 }
     }
 
-    /// A held key repeats while the list is gliding: each press cuts into the glide and starts
-    /// another, and none of the way is lost.
+    /// A held key repeats while the list is gliding: each press turns it, and none of
+    /// the way is lost.
     func testAHeldKeyAddsUpWhileTheListGlides() async throws {
         let lyrics = try await openLyrics()
         defer { lyrics.close() }

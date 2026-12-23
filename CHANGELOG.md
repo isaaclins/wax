@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.301] - 2026-12-23
+
+### Fixed
+
+- Clicking a pinned album or playlist that has been deleted, from an artist's page, replaced the page with the empty "pick something" screen, so the artist and the "Not found" message disappeared. Pinned artists already behaved correctly. A deleted pin now keeps its own "Not found" page on screen, and Back returns to the artist. ([#1373](https://github.com/isaaclins/wax/issues/1373), [#1374](https://github.com/isaaclins/wax/pull/1374))
+
 ## [0.8.300] - 2026-12-23
 
 ### Fixed

@@ -480,7 +480,7 @@ struct PlaylistBrowserView: View {
                     // Back). The new page would load out of sight under the lyrics, so going there
                     // closes them (#438).
                     coveredPageChanged: { [lyricsOverlay] oldPage, newPage in
-                        if lyricsOverlay.isPresented, newPage.isAnotherPage(than: oldPage) { lyricsOverlay.dismiss() }
+                        if newPage.isAnotherPage(than: oldPage) { lyricsOverlay.dismissForAnotherPage() }
                     }
                 )
             }

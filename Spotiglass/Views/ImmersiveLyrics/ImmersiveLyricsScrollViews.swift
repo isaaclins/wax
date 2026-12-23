@@ -1,4 +1,3 @@
-import Combine
 import SwiftUI
 
 // MARK: - Motion design constants
@@ -177,8 +176,18 @@ enum LyricsFollowHold: Int, Comparable {
     static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 }
 
+/// What the opened lyrics still hold back now. An object, so only the views that wait for something
+/// follow it: as an environment value, each step went through every line of the lyrics again, 6-7 ms
+/// for the ones that change nothing you see (#1363).
+@MainActor
+@Observable
+final class LyricsCatchingUp {
+    var hold = LyricsFollowHold.scrollAndLoading
+}
+
 extension EnvironmentValues {
-    @Entry var lyricsFollowHold = LyricsFollowHold.nothing
+    /// `nil` where the lyrics are there from the start (the pop-out): they hold back nothing.
+    @Entry var lyricsCatchingUp: LyricsCatchingUp?
     /// `false` from the moment the lyrics start to close. They follow the song until they have faded
     /// out (``lyricsAreShowing``), but the pointer and the keyboard are the page's again at once (#1289).
     @Entry var lyricsTakeInput = true
@@ -211,8 +220,6 @@ private struct LyricsListFocusModifier: ViewModifier {
 @Observable
 final class LyricsAutoCenterController {
     var isAutoCentering: Bool = true
-    /// Sends when a tapped line asks for the current line again.
-    @ObservationIgnored let returnRequests = PassthroughSubject<Void, Never>()
     private var idleTask: Task<Void, Never>?
     /// The idle wait runs on this clock (a test steps it).
     @ObservationIgnored private let clock: any PlaybackClock
@@ -243,6 +250,15 @@ final class LyricsAutoCenterController {
         idleTask?.cancel()
         idleTask = nil
         isAutoCentering = true
+    }
+
+    /// Counts the taps that ask for the current line: a line tapped to seek, or the pill.
+    private(set) var returnsToLine = 0
+
+    /// Follows the song again and scrolls to its line, from inside the list.
+    func returnToLine() {
+        engageImmediately()
+        returnsToLine += 1
     }
 }
 
@@ -349,12 +365,15 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
     @ViewBuilder var content: (_ engageAutoCenter: @escaping () -> Void) -> Content
 
     @State private var controller = LyricsAutoCenterController()
+    @Environment(\.lyricsListFocus) private var listFocus
 
     var body: some View {
-        scrollView.modifier(
-            LyricsScrolling(
-                activeID: activeID, reduceMotion: reduceMotion, linePitch: linePitch, isHolding: isHolding,
-                controller: controller))
+        scrollView
+            .modifier(LyricsListFocusModifier(focus: listFocus))
+            .modifier(
+                LyricsAutoScroll(
+                    activeID: activeID, reduceMotion: reduceMotion, linePitch: linePitch, isHolding: isHolding,
+                    controller: controller))
     }
 
     @ViewBuilder
@@ -365,7 +384,7 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
             // timing hold's highlight stays there while the lyrics move under it (#640).
             VStack(spacing: 0) {
                 Self.edgeRoom
-                content { controller.returnRequests.send() }
+                content { controller.returnToLine() }
                 Self.edgeRoom
             }
         }
@@ -387,10 +406,11 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
     }
 }
 
-/// Where the lyrics list is scrolled to, and everything that scrolls it. Apart from
-/// ``ImmersiveLyricsScrollCore``, which builds the lines: while the position was the core's own,
-/// every key that scrolled built all the lines on screen again (#1365).
-private struct LyricsScrolling<ID: Hashable>: ViewModifier {
+/// Keeps the current line of a lyrics list in the middle, and scrolls it with the keys (#1365). Apart from
+/// the list, so scrolling doesn't run it again: a modifier's content stays as it is. In the list's own view,
+/// the scroll to the current line as the lyrics open ran every line in its frame, 11-15 ms together (#1363),
+/// and so did every key.
+private struct LyricsAutoScroll<ID: Hashable>: ViewModifier {
     let activeID: ID
     let reduceMotion: Bool
     let linePitch: CGFloat
@@ -404,17 +424,15 @@ private struct LyricsScrolling<ID: Hashable>: ViewModifier {
     /// the middle again, so it is put back there at once (#644).
     @State private var isSettlingOpen = true
     @State private var keyScroll = LyricsKeyScroll()
-    @Environment(\.lyricsListFocus) private var listFocus
     @Environment(\.lyricsKeyboardFocus) private var keyboardFocus
     @Environment(\.lyricsAreShowing) private var lyricsAreShowing
-    @Environment(\.lyricsFollowHold) private var hold
+    @Environment(\.lyricsCatchingUp) private var catchingUp
     /// Whether the list scrolls with the song: open, and past the refreshes the lines catch up in.
-    private var isShowing: Bool { lyricsAreShowing && hold <= .loading }
+    private var isShowing: Bool { lyricsAreShowing && (catchingUp?.hold ?? .nothing) <= .loading }
 
     func body(content: Content) -> some View {
         ZStack(alignment: .bottom) {
             content
-                .modifier(LyricsListFocusModifier(focus: listFocus))
                 .scrollPosition($position, anchor: .center)
                 // The sizes that move the lines under a fixed scroll position: the visible height,
                 // and the height of the whole list, which changes as lines get their real size.
@@ -435,7 +453,6 @@ private struct LyricsScrolling<ID: Hashable>: ViewModifier {
                     if reduceMotion { keyScroll.stop() }
                 }
                 .onReceive(keyboardFocus?.scrollKeys ?? LyricsKeyboardFocusProbe.noScrollKeys) { scroll(by: $0) }
-                .onReceive(controller.returnRequests) { returnToCurrentLine() }
                 .scrollClipDisabled()
                 .onScrollPhaseChange { _, newPhase in
                     trace("scroll \(newPhase)")
@@ -483,10 +500,11 @@ private struct LyricsScrolling<ID: Hashable>: ViewModifier {
                     isSettlingOpen = true
                     snapTo(activeID)
                 }
+                .onChange(of: controller.returnsToLine) {
+                    centerOn(activeID, animated: !reduceMotion)
+                }
 
-            LyricsReturnToCurrentLine(controller: controller, reduceMotion: reduceMotion) {
-                returnToCurrentLine()
-            } followsSong: { engaged in
+            LyricsReturnToCurrentLine(controller: controller, reduceMotion: reduceMotion) { engaged in
                 trace(engaged ? "follows the song" : "left where scrolled")
                 guard engaged else { return }
                 centerOn(activeID, animated: !reduceMotion)
@@ -550,11 +568,6 @@ private struct LyricsScrolling<ID: Hashable>: ViewModifier {
         return transaction
     }
 
-    private func returnToCurrentLine() {
-        controller.engageImmediately()
-        centerOn(activeID, animated: !reduceMotion)
-    }
-
     private func centerOn(_ id: ID, animated: Bool) {
         keyScroll.stop()
         if animated {
@@ -604,7 +617,6 @@ private struct LyricsScrolling<ID: Hashable>: ViewModifier {
 private struct LyricsReturnToCurrentLine: View {
     let controller: LyricsAutoCenterController
     let reduceMotion: Bool
-    let returnToLine: () -> Void
     /// Called when the lyrics start or stop following the song.
     let followsSong: (Bool) -> Void
 
@@ -615,7 +627,7 @@ private struct LyricsReturnToCurrentLine: View {
     var body: some View {
         ZStack {
             if isOffered {
-                LyricsReturnToCurrentLinePill(action: returnToLine)
+                LyricsReturnToCurrentLinePill { controller.returnToLine() }
                     .padding(.bottom, ImmersiveLyricsLayout.resumePillBottomInset)
                     .transition(transition)
             }
