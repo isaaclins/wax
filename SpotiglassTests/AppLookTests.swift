@@ -163,7 +163,8 @@ final class AppLookTests: XCTestCase {
                 let look = AppLook(colors: [LookColor(hue: Double(hueStep) / 36, reach: reach)])
                 for name in appearances {
                     let dark = name == .darkAqua || name == .accessibilityHighContrastDarkAqua
-                    let increased = name.rawValue.contains("HighContrast")
+                    let increased =
+                        name == .accessibilityHighContrastAqua || name == .accessibilityHighContrastDarkAqua
                     let shade = LookPaint.windowShade(dark: dark, increasedContrast: increased)
                     let window = LookOKLCH.nsColor(lightness: shade.lightness, color: look.main, cap: shade.cap)
                     let text: NSColor = dark ? .white : .black
