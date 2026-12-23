@@ -24,7 +24,7 @@ final class SidebarPinnedPlaylistKeysTests: XCTestCase {
 
     override func setUp() async throws {
         // The pins' order is saved per account, and a test that unpins leaves another one behind.
-        UserDefaults.standard.removeObject(forKey: LibraryRowOrderStore.key(forUserID: "u"))
+        LibraryRowOrderStore.save([], userID: "u")
         let playbackHost = SpotiglassPlaybackHost(
             provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
         browser = PlaylistBrowserViewModel(
@@ -70,7 +70,7 @@ final class SidebarPinnedPlaylistKeysTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        UserDefaults.standard.removeObject(forKey: LibraryRowOrderStore.key(forUserID: "u"))
+        LibraryRowOrderStore.save([], userID: "u")
         browser = nil
         store = nil
         window = nil
