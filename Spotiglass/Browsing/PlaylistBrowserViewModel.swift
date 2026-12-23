@@ -609,6 +609,7 @@ final class BrowserSidebarState: ObservableObject {
         didSet {
             pageRow = selection
             isBackOnPageRow = false
+            leaveRestingRow()
         }
     }
 
@@ -685,25 +686,78 @@ final class BrowserSidebarState: ObservableObject {
             guard let listPick, listPick.replaced == selection else { return selection }
             return listPick.row
         }
-        set {
-            // Its own echo of a selection made elsewhere, or a return to the row it just left:
-            // there is nothing to change, and a pick still on its way is off.
-            guard newValue != selection else {
-                listPick = nil
-                return
-            }
-            let isOnItsWay = listPick != nil
-            listPick = (newValue, selection)
-            guard !isOnItsWay else { return }
-            DispatchQueue.main.async { [self] in applyListPick() }
+        set { pick(newValue, rests: false) }
+    }
+
+    /// Takes the row the list writes. With `rests` the list only stops on it, as an arrow key does
+    /// on a pinned song: the row opens no page, so ``selection`` stays the page's, and nothing plays
+    /// until Return or a click (#1389).
+    func pick(_ row: SidebarSelection?, rests: Bool) {
+        let wasResting = listPick?.isResting == true
+        // The list's echo of the row it rests on.
+        if wasResting, row == listPick?.row { return }
+        // The row it rests on went away, a song unpinned: the list goes back to the page's.
+        if wasResting, row == nil {
+            DispatchQueue.main.async { [self] in leaveRestingRow() }
+            return
         }
+        // Its own echo of a selection made elsewhere, or a return to the row it just left:
+        // there is nothing to change, and a pick still on its way is off.
+        guard row != selection else {
+            listPick = nil
+            guard wasResting else { return }
+            DispatchQueue.main.async { [self] in
+                guard listPick == nil else { return }
+                returnsToPageRow += 1
+            }
+            return
+        }
+        let isOnItsWay = listPick != nil && !wasResting
+        listPick = ListPick(row: row, replaced: selection, rests: rests)
+        guard !isOnItsWay else { return }
+        DispatchQueue.main.async { [self] in applyListPick() }
+    }
+
+    /// The row the list rests on, see ``pick(_:rests:)``.
+    var restingRow: SidebarSelection? {
+        listPick?.isResting == true ? listSelection : nil
+    }
+
+    /// Goes up when the list comes back from a resting row to the page's own. ``selection`` never
+    /// left that row, so only this tells that it was picked.
+    @PublishedWhenChanged private(set) var returnsToPageRow = 0
+
+    /// A click on the resting row selects it, as a click on any other row does. False without one.
+    func selectRestingRow() -> Bool {
+        guard let row = restingRow else { return false }
+        listPick = nil
+        let pageRow = pageRow
+        selection = row
+        self.pageRow = pageRow
+        return true
+    }
+
+    /// For a page opened from elsewhere, or a song unpinned: the list goes back to the page's row.
+    func leaveRestingRow() {
+        guard listPick?.isResting == true else { return }
+        dropListPick()
     }
 
     private func applyListPick() {
-        guard let pick = listPick else { return }
+        guard var pick = listPick, !pick.isResting else { return }
         listPick = nil
         // A page opened from elsewhere meanwhile is the later choice.
         guard pick.replaced == selection else { return }
+        if pick.rests {
+            // The row left can be one that opened no page, such as a clicked song still starting.
+            goBackToPageRow()
+            guard pick.row != selection else { return }
+            pick.replaced = selection
+            pick.isResting = true
+            objectWillChange.send()
+            listPick = pick
+            return
+        }
         let pageRow = pageRow
         selection = pick.row
         self.pageRow = pageRow
@@ -725,8 +779,17 @@ final class BrowserSidebarState: ObservableObject {
         listPick = nil
     }
 
-    /// The row the list picked and the selection it replaces, until ``selection`` has it.
-    private var listPick: (row: SidebarSelection?, replaced: SidebarSelection?)?
+    /// The row the list picked and the selection it replaces, until ``selection`` has it or, for a
+    /// row it rests on, until the list leaves it.
+    private var listPick: ListPick?
+
+    private struct ListPick {
+        let row: SidebarSelection?
+        var replaced: SidebarSelection?
+        /// Whether the list only stops on the row, and whether it has.
+        let rests: Bool
+        var isResting = false
+    }
 }
 
 /// What the page shows (``PlaylistBrowserViewModel/detailState``), observed on its own like

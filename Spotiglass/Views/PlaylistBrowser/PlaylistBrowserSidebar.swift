@@ -28,6 +28,8 @@ struct PlaylistBrowserSidebar: View {
     /// A click on the row that is highlighted already, which the list reports as no change: it
     /// goes back to that row's own page (#1056).
     var onSidebarRowClick: (SidebarSelection?) -> Void = { _ in }
+    /// Return on a row the arrow keys stopped on without opening it, a pinned song (#1389).
+    var onRestingRowReturn: (SidebarSelection) -> Void = { _ in }
     /// Native `List.onMove` reorder of the Library section rows.
     let moveLibraryRows: (IndexSet, Int) -> Void
     /// Drag-to-pin: a `PinnedItemTransfer` dropped on a sidebar row pins the item (appended to
@@ -44,13 +46,15 @@ struct PlaylistBrowserSidebar: View {
     @Environment(\.waxCustomLook) private var look
     /// Kept, not observed: the list doesn't update with it, only each row's label modifier.
     @State private var lookHighlight = SidebarLookHighlight()
+    /// Not observed: read when the list picks a row.
+    @Environment(\.pinnedItemsStoreReference) private var pinnedStoreReference
 
     var body: some View {
         #if DEBUG
             let _ = ViewBodyTally.record("PlaylistBrowserSidebar")
         #endif
         ScrollViewReader { proxy in
-            List(selection: $sidebar.listSelection) {
+            List(selection: listSelection) {
                 Section {
                     // First in Library, like Spotify's Search at the top of its sidebar. Pins and
                     // Home follow in the order the user dragged them into (pins above Home by
@@ -110,6 +114,18 @@ struct PlaylistBrowserSidebar: View {
             .onChange(of: sidebar.selection) { oldValue, newValue in
                 onSidebarListSelectionChange(oldValue, newValue)
             }
+            .onChange(of: sidebar.returnsToPageRow) {
+                // A key can have gone on to a pinned song since, which must not play then.
+                if sidebar.restingRow == nil { onSidebarRowClick(sidebar.selection) }
+            }
+            .onKeyPress(.return, phases: .down) { _ in
+                // Not while a playlist is renamed in its row: Return saves the name.
+                guard let row = sidebar.restingRow, !(NSApp.keyWindow?.firstResponder is NSText) else {
+                    return .ignored
+                }
+                onRestingRowReturn(row)
+                return .handled
+            }
             // The first value is the playlist playing already: like `onChange`, only a new one scrolls.
             // An empty playlist renamed from its Home or Search tile edits in its row here, which
             // may be scrolled out of view (#478).
@@ -150,7 +166,7 @@ struct PlaylistBrowserSidebar: View {
                     onRepeatClick: { onSidebarRowClick(sidebar.selection) })
             )
             .background(
-                SidebarLookSelection(look: look, selection: sidebar.selection, highlight: lookHighlight)
+                SidebarLookSelection(look: look, selection: sidebar.listSelection, highlight: lookHighlight)
             )
             .listStyle(.sidebar)
             .tint(SpotiglassTintStyle())
@@ -169,6 +185,28 @@ struct PlaylistBrowserSidebar: View {
                 }
             }
         }
+    }
+
+    /// A key that reaches a pin without a page of its own, a song above all, only stops there, so the
+    /// next press goes on and nothing plays unasked (#1389). A click plays the song.
+    private var listSelection: Binding<SidebarSelection?> {
+        Binding(
+            get: { sidebar.listSelection },
+            set: { row in
+                sidebar.pick(row, rests: NSApp.currentEvent?.type == .keyDown && !opensPage(row))
+            })
+    }
+
+    private func opensPage(_ row: SidebarSelection?) -> Bool {
+        guard case .pinnedItem(let id) = row,
+            let item = pinnedStoreReference?.items.first(where: { $0.id == id })
+        else { return true }
+        return PlaylistBrowserPinnedItemActivation.opensPage(
+            item, isAwayFromThisMac: isAwayFromThisMac(item))
+    }
+
+    private func isAwayFromThisMac(_ item: PinnedItem) -> Bool {
+        item.kind == .playlist && item.spotifyID.map(viewModel.isPlaylistAwayFromThisMac) == true
     }
 
     /// The pins and Home in their order, and what the Library says when the pins couldn't load.
@@ -232,8 +270,7 @@ struct PlaylistBrowserSidebar: View {
         case .pinned(let item):
             PinnedSidebarLibraryRow(
                 item: item,
-                isAwayFromThisMac: item.kind == .playlist
-                    && item.spotifyID.map(viewModel.isPlaylistAwayFromThisMac) == true
+                isAwayFromThisMac: isAwayFromThisMac(item)
             )
         }
     }
