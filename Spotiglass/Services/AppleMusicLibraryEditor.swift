@@ -322,11 +322,14 @@ struct AppleMusicLibraryEditor: Sendable {
         // is no other playlist: a search now would settle on a shorter one of loved songs (#1293).
         let isCatchingUp = pending.favouritesAreCatchingUp(unloved: unloved)
         if !unloved.isEmpty { return holdsLovedSongs && isCatchingUp ? lists : nil }
-        // One is gone: a search finds which are left.
-        guard lists.count == known.count else { return nil }
-        // One lists a loved song another doesn't: a search tells them apart now. A song unliked
-        // here doesn't tell: one of them only drops it sooner.
-        guard apart.allSatisfy({ setHere($0) == false }) else { return nil }
+        // One lists a loved song another doesn't: that tells them apart now, since Favourite Songs
+        // holds every one. No search: it would pass over Favourite Songs for a song further down
+        // that was unliked elsewhere. A song unliked here doesn't tell: one only drops it sooner.
+        guard apart.allSatisfy({ setHere($0) == false }) else {
+            let longest = Self.longest(lists.map { ($0, likedCount($0.songs)) })
+            pending.recordFavourites(longest)
+            return longest
+        }
         guard apart.isEmpty else { return lists }
         return lists.count > 1 ? pending.recordTiedFavourites(lists) : lists
     }
@@ -358,15 +361,22 @@ struct AppleMusicLibraryEditor: Sendable {
         }
         // A smart playlist of loved songs only ("Top 25 Most Played", all loved) passes as well,
         // but Favourite Songs holds every loved song, so it is the longest of them.
-        let ranked = candidates.sorted { likedCount($0.songs) > likedCount($1.songs) }
+        let ranked = candidates.map { (list: $0, count: likedCount($0.songs)) }.sorted { $0.count > $1.count }
         for (index, candidate) in ranked.enumerated() {
-            guard try await holdsLovedSongsBeyond(ranked[(index + 1)...], candidate.songs) else { continue }
+            let shorter = ranked[(index + 1)...].map(\.list)
+            guard try await holdsLovedSongsBeyond(shorter, candidate.list.songs) else { continue }
             // As long as another one holds just as many, they can't be told apart yet (a smart
             // playlist of loved songs that holds every one of them): all are remembered, and read
             // together until a favourite only Favourite Songs takes tells.
-            return ranked[index...].filter { likedCount($0.songs) == likedCount(candidate.songs) }
+            return Self.longest(Array(ranked[index...]))
         }
         return []
+    }
+
+    /// The playlists that hold the most songs, in the order given.
+    private static func longest(_ lists: [(list: AppleMusicFavouritesList, count: Int)]) -> [AppleMusicFavouritesList] {
+        let most = lists.map(\.count).max()
+        return lists.filter { $0.count == most }.map(\.list)
     }
 
     /// Whether `songs` can be Favourite Songs next to each shorter playlist. If a shorter one were
@@ -376,7 +386,7 @@ struct AppleMusicLibraryEditor: Sendable {
     /// playlist may be a song behind. Songs liked or unliked here moments ago have no say, so
     /// they don't count towards that majority either.
     private func holdsLovedSongsBeyond(
-        _ shorter: ArraySlice<AppleMusicFavouritesList>, _ songs: [Song]
+        _ shorter: [AppleMusicFavouritesList], _ songs: [Song]
     ) async throws -> Bool {
         for other in shorter {
             let theirs = Set(other.songs.map(\.id.rawValue))
@@ -430,7 +440,8 @@ struct AppleMusicLibraryEditor: Sendable {
     /// Favourite Songs and showed nothing), and a like is sent by the catalog song, which the
     /// library song's rating may not show yet.
     private func ratingsCanTell(_ songs: ArraySlice<Song>) -> [Song] {
-        songs.filter { setHere($0) == nil }
+        // Reading a song's IDs costs time with thousands of them; mostly nothing was set here.
+        pending.hasSongEdits ? songs.filter { setHere($0) == nil } : Array(songs)
     }
 
     /// Whether this song was liked (`true`) or unliked (`false`) here moments ago; `nil` for neither.
@@ -441,7 +452,7 @@ struct AppleMusicLibraryEditor: Sendable {
     /// How many songs a playlist holds without those unliked here moments ago, which one playlist
     /// drops sooner than another.
     private func likedCount(_ songs: [Song]) -> Int {
-        songs.count { setHere($0) != false }
+        pending.hasSongEdits ? songs.count { setHere($0) != false } : songs.count
     }
 
     /// Whether any of the songs checked of this playlist is loved.

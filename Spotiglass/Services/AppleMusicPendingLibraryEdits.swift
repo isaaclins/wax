@@ -792,6 +792,14 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         }
     }
 
+    /// Whether any song was liked or unliked here moments ago.
+    var hasSongEdits: Bool {
+        locked {
+            expire()
+            return !lovedSongs.isEmpty || !unlovedSongs.isEmpty
+        }
+    }
+
     /// Where Favourite Songs was found; more than one while they can't be told apart.
     var knownFavouritesCloudIDs: [String] {
         locked { favouritesCloudIDs }

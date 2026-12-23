@@ -733,8 +733,8 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
     }
 
     /// Favourite Songs and its mirror are both remembered. I delete the mirror while Favourite
-    /// Songs still lists a song I unliked on my phone: "Top 25", all loved, doesn't take over, and
-    /// once Apple Music has caught up only Favourite Songs is remembered.
+    /// Songs still lists a song I unliked on my phone, on top or far down: "Top 25", all loved,
+    /// doesn't take over.
     func testADeletedMirrorDoesntHandLikedSongsToAShorterLovedPlaylist() async throws {
         cloud.readOnlyIDs = ["p.mirror", "p.top25", "p.xYUMXrPzza"]
         cloud.songsByPlaylist["p.mirror"] = try favourites(0..<40)
@@ -746,13 +746,33 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
 
         cloud.readOnlyIDs = ["p.top25", "p.xYUMXrPzza"]
         cloud.songsByPlaylist["p.mirror"] = []
-        cloud.lovedIDs.remove("i.fav0")
-        let behind = try await editor.favouriteSongs()
-        XCTAssertEqual(behind.count, 40, "still Favourite Songs, not the 25 songs")
+        for unliked in [36, 0] {
+            cloud.lovedIDs = Set((0..<40).filter { $0 != unliked }.map { "i.fav\($0)" })
+            let behind = try await editor.favouriteSongs()
+            XCTAssertEqual(behind.count, 40, "still Favourite Songs, not the 25 songs")
+        }
 
         cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(1..<40)
         let caughtUp = try await editor.favouriteSongs()
         XCTAssertEqual(caughtUp.count, 39)
+    }
+
+    /// A new favourite only Favourite Songs takes tells it from its mirror, also while it still
+    /// lists a song far down that I unliked on my phone: "Top 25" doesn't take over.
+    func testANewFavouriteNextToAnUnlikeElsewhereSettlesATieOnFavouriteSongs() async throws {
+        cloud.readOnlyIDs = ["p.mirror", "p.top25", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.mirror"] = try favourites(1..<40)
+        cloud.songsByPlaylist["p.top25"] = try favourites(5..<30)
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(1..<40)
+        cloud.lovedIDs = Set((0..<40).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.mirror", "p.xYUMXrPzza"])
+
+        cloud.lovedIDs.remove("i.fav36")
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(0..<40)
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.count, 40)
         XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
     }
 
