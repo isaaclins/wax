@@ -706,7 +706,8 @@ final class InteractionLatencyProbe {
                     _ = await probe.waitUntil { NSApp.keyWindow === $0.window }
                 }
             ),
-        ] + pointerSteps + paletteResultSteps + settingsSteps + popOutSteps + dockSteps + lyricsHoldSteps
+        ] + pointerSteps + paletteResultSteps + settingsSteps + popOutSteps + dockSteps + lyricsKeySteps
+            + lyricsHoldSteps
             + removalSteps + appleMusicSteps
     }
 
@@ -1227,6 +1228,19 @@ final class InteractionLatencyProbe {
         }
         menu.performActionForItem(at: index)
         return true
+    }
+
+    /// The arrow keys in the open lyrics (#1365).
+    private static var lyricsKeySteps: [Step] {
+        [
+            Step(
+                id: "lyrics.scrollKey",
+                title: "↑ scrolls the open lyrics, the first press",
+                prepare: { await $0.openLyricsForKeys() },
+                start: { $0.pressLyricsScrollKey() },
+                finish: { await $0.closeLyrics(.lyrics) }
+            )
+        ]
     }
 
     /// Holding the lyrics to fix their timing (#640, #858), in the lyrics view, the full pop-out
@@ -3183,6 +3197,55 @@ final class InteractionLatencyProbe {
             else { return false }
             return place.holds(linePitch: context.linePitch)
         }.first as? LyricsTimingHoldView
+    }
+
+    /// The open lyrics' list: the tallest scroll view in them, next to the one of the song's details.
+    private func lyricsList() -> NSScrollView? {
+        let lyrics = Self.views(in: window?.contentView) { $0 is any LyricsKeyboardFocusOwner }.first
+        return Self.views(in: lyrics) { $0 is NSScrollView }
+            .compactMap { $0 as? NSScrollView }
+            .max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }
+    }
+
+    /// Untimed: opens the lyrics and waits until the keyboard is in their list and they follow the
+    /// song. Every try opens them again, so each one times a first key press: the one that also
+    /// lets go of the song and brings up "Return to current line".
+    private func openLyricsForKeys() async -> Bool {
+        if !scene.lyricsOverlayController.isPresented { press(.l, [.command, .option]) }
+        // The lyrics come from LRCLIB, as in a normal run (docs/screenshots.md).
+        guard
+            await waitUntil(
+                timeout: 15,
+                { probe in
+                    guard Self.lyricsHoldSurface(at: .lyrics, in: probe.window) != nil, let list = probe.lyricsList(),
+                        let responder = probe.window?.firstResponder as? NSView
+                    else { return false }
+                    return list.contentView.bounds.minY > 0 && Self.lyricsHaveKeyboard(responder)
+                })
+        else { return false }
+        // A press while the list still glides to the song's next line first has to turn it around.
+        var top: CGFloat?
+        var stillSince = CACurrentMediaTime()
+        return await waitUntil(
+            timeout: 10,
+            { probe in
+                let now = probe.lyricsList()?.contentView.bounds.minY
+                if now != top { stillSince = CACurrentMediaTime() }
+                top = now
+                return CACurrentMediaTime() - stillSince > 0.6
+            })
+    }
+
+    private static func lyricsHaveKeyboard(_ responder: NSView) -> Bool {
+        sequence(first: responder, next: \.superview).contains { $0 is any LyricsKeyboardFocusOwner }
+    }
+
+    /// Timed: ↑, shown once the list has moved up. Following the song only ever moves it down.
+    private func pressLyricsScrollKey() -> (() -> Bool)? {
+        guard let list = lyricsList() else { return nil }
+        let before = list.contentView.bounds.minY
+        press(.upArrow)
+        return { list.contentView.bounds.minY < before }
     }
 
     /// Untimed: shows the lyrics at `place`, waits for their timed lines and starts a hold on

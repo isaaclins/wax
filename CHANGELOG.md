@@ -2,6 +2,29 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.304] - 2026-12-23
+
+### Fixed
+
+- With the lyrics open (⌥⌘L), the arrow keys, Page Up, Page Down, Home and End did nothing, so the lines stayed on the current one. "Return to current line" never appeared. Those keys now scroll the open lyrics, and "Return to current line" shows afterward, the same as scrolling with the mouse wheel. ([#1365](https://github.com/isaaclins/wax/issues/1365), [#1368](https://github.com/isaaclins/wax/pull/1368))
+
+### Improved
+
+- The first key press in the lyrics took a noticeable moment to respond, because every scroll rebuilt all of the lyric lines. The lyrics respond to the first key press right away, and scrolling no longer rebuilds the lines. ([#1365](https://github.com/isaaclins/wax/issues/1365), [#1368](https://github.com/isaaclins/wax/pull/1368))
+
+## [0.8.303] - 2026-12-23
+
+### Fixed
+
+- Going back to an album opened its page again, but the sidebar kept highlighting the row of the album you came from. Back highlights the sidebar row the album was opened from. ([#1377](https://github.com/isaaclins/wax/issues/1377), [#1386](https://github.com/isaaclins/wax/pull/1386))
+- Going back to an artist opened from its pin left no pin highlighted in the sidebar. The pin is highlighted again when you go back to that artist. ([#1377](https://github.com/isaaclins/wax/issues/1377), [#1386](https://github.com/isaaclins/wax/pull/1386))
+- If the album was opened inside a playlist that has since been deleted, going back pointed at a row that no longer existed. Back goes to Home instead. ([#1377](https://github.com/isaaclins/wax/issues/1377), [#1386](https://github.com/isaaclins/wax/pull/1386))
+
+### Behind the scenes
+
+- The typing latency test counted only keys the test sent to itself, so it didn't measure the wait a real keypress has for the display, and letters in the palette were measured over the 40 ms target. The typing target counts the display wait a real key has too, and its baseline is set from real measurements. ([#1359](https://github.com/isaaclins/wax/issues/1359), [#1381](https://github.com/isaaclins/wax/pull/1381))
+- The equalizer restart test could check the sound before the rebuild had finished, so it failed now and then with no real bug behind it. The test holds the rebuild until its check has run, so the order is fixed and it passes reliably. ([#1375](https://github.com/isaaclins/wax/issues/1375), [#1378](https://github.com/isaaclins/wax/pull/1378))
+
 ## [0.8.302] - 2026-12-23
 
 ### Fixed

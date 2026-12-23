@@ -105,6 +105,18 @@ class MacGateTests(unittest.TestCase):
         self.assertEqual(verdict("mac", m("playback.toggle.key", [75, 74, 76, 75, 73, 77, 75, 74]))[0],
                          ["playback.toggle.key"])
 
+    def test_a_letter_in_the_palette_is_held_to_50_ms_off_the_real_list(self):
+        # The wait for the display's tick counts, and a run on my Mac mini fits it in (#1359).
+        with open(os.path.join(os.path.dirname(__file__), "..", "latency-baseline.json")) as file:
+            real = json.load(file)
+
+        def failed(times):
+            return latency_gate.judge(report(m("palette.type", times)), real, "mac")[1]
+
+        self.assertEqual(failed([44.3, 42.7, 45.1, 37.6, 29.9, 42.7, 39.1, 42.3]), [])
+        # 10 ms of work more on every letter; listed, it would have passed up to 65.
+        self.assertEqual(failed([54.3, 52.7, 55.1, 47.6, 39.9, 52.7, 49.1, 52.3]), ["palette.type"])
+
     def test_a_listed_one_well_under_50_ms_is_called_fixed(self):
         failed, fixed = verdict("mac", m("palette.open", [30, 31, 29, 32, 30, 31, 30, 33]))
         self.assertEqual((failed, fixed), ([], ["palette.open (#671)"]))

@@ -3,12 +3,21 @@
     <channel>
         <title>Wax</title>
         <item>
-            <title>0.8.302</title>
-            <pubDate>Wed, 23 Dec 2026 20:02:41 +0100</pubDate>
-            <sparkle:version>313</sparkle:version>
-            <sparkle:shortVersionString>0.8.302</sparkle:shortVersionString>
+            <title>0.8.304</title>
+            <pubDate>Wed, 23 Dec 2026 22:43:17 +0100</pubDate>
+            <sparkle:version>315</sparkle:version>
+            <sparkle:shortVersionString>0.8.304</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="plain-text"><![CDATA[0.8.302
+            <description sparkle:format="plain-text"><![CDATA[0.8.304
+• Arrow keys, Page Up, Page Down, Home and End now scroll the open lyrics.
+• The lyrics respond right away when you press a scroll key.
+
+0.8.303
+• Going back to an album now highlights the right row in the sidebar.
+• Going back to an artist from its pin highlights the pin again.
+• Going back to an album from a deleted playlist now opens Home instead of a missing row.
+
+0.8.302
 • The lyrics fade in and out smoothly, without a stutter.
 • Keys, clicks and scrolls work straight away while the lyrics fade, and Search gets its caret as it opens.
 
@@ -697,15 +706,9 @@
 0.8.93
 • The log you attach to bug reports no longer includes your searches, songs or device IDs.
 
-0.8.92
-• Menu bar shortcuts ⌥⌘S, ⌥⌘R, ⌘→ and ⌘[ now show up reliably, and the menu bar refreshes after a window closes.
-
-0.8.91
-• Long playlists scroll smoothly and respond to clicks without stalling.
-
 Notes for older versions: https://github.com/isaaclins/wax/releases
 ]]></description>
-            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.302/Wax-0.8.302.zip" length="23792734" type="application/octet-stream" sparkle:edSignature="c9jYG4t01RBS8GI1lDeHxHhtiKIzGDoaXqkBZzUVY6Dq0+L7TkxogwEcGadbiHHJP68gc//Jw/444nnWHa3XDA=="/>
+            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.304/Wax-0.8.304.zip" length="23851959" type="application/octet-stream" sparkle:edSignature="UHlJeMDIAKLBjClhLcv5js/KK3vyXjqF4h7gMQZ7Ft/PbZklelVu1waOmFxLw4aylMdk/FT5K2tUvnpRIFvPDA=="/>
         </item>
     </channel>
 </rss>

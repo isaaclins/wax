@@ -533,6 +533,113 @@ final class PublishingInsideUpdatesTests: XCTestCase {
         XCTAssertEqual(browser.currentNavigationTarget, page)
     }
 
+    // MARK: - Back selects the row of the page it opens (#1377)
+
+    private static let savedAlbum = MusicAlbum(
+        id: "saved", name: "Saved", artists: ["Artist"], artistRefs: [], imageURL: nil, uri: "spotify:album:saved")
+
+    /// Opens a page with `open`, then the page of the row `next`, and goes Back. The first page's
+    /// row is selected again, and the page is opened once, by Back, not again by its row.
+    private func checkBack(
+        to row: SidebarSelection?, open: (PlaylistBrowserViewModel) async -> Void,
+        leaveFor next: SidebarSelection, line: UInt = #line
+    ) async throws {
+        defer { ViewTestHost.tearDownAll() }
+        let browser = try await browserWithPins(
+            // Listed on every read, or the refresh after the window opens finds it deleted.
+            MockBrowsingAPI(playlistResults: [], trackResults: [:], playlistsHandler: { [Self.pinnedPlaylist] }))
+        browser.savedAlbums = [Self.savedAlbum]
+        await browser.selectSidebar(.home)
+        await AppKitTestSupport.settle()
+        await open(browser)
+        await AppKitTestSupport.settle(passes: 10)
+        XCTAssertEqual(browser.sidebarSelection, row, "before leaving", line: line)
+        let page = try XCTUnwrap(browser.currentNavigationTarget, line: line)
+
+        await click(next, in: browser, line: line)
+        XCTAssertEqual(browser.backDestination, page, line: line)
+
+        let session = browser.detailSession
+        await browser.navigateBack()
+        await AppKitTestSupport.settle(passes: 10)
+        XCTAssertEqual(browser.sidebarSelection, row, line: line)
+        XCTAssertEqual(browser.navigation.sidebar.listSelection, row, line: line)
+        XCTAssertEqual(browser.currentNavigationTarget, page, line: line)
+        XCTAssertEqual(browser.detailSession, session + 1, "the page was opened again", line: line)
+
+        // The row left behind still opens its page.
+        await click(next, in: browser, line: line)
+        XCTAssertEqual(browser.backDestination, page, line: line)
+    }
+
+    /// Picks the row in the sidebar's list and waits for its page.
+    private func click(_ row: SidebarSelection, in browser: PlaylistBrowserViewModel, line: UInt = #line) async {
+        let page = browser.currentNavigationTarget
+        browser.navigation.sidebar.listSelection = row
+        let isOpen = await AppKitTestSupport.settle(
+            until: { browser.currentNavigationTarget != page && browser.sidebarSelection == row }, timeout: 10)
+        XCTAssertTrue(isOpen, "the row never opened its page", line: line)
+        await AppKitTestSupport.settle(passes: 10)
+    }
+
+    private static let pinnedAlbumRow = SidebarSelection.pinnedItem(pins[2].id)
+    private static let savedAlbumRow = SidebarSelection.pinnedItem(PinnedItem.album(savedAlbum).id)
+
+    func testBackToAnAlbumSelectsItsOwnRow() async throws {
+        for (row, next) in [
+            (Self.pinnedAlbumRow, Self.savedAlbumRow), (Self.savedAlbumRow, Self.pinnedAlbumRow),
+            (Self.savedAlbumRow, .search),
+        ] {
+            try await checkBack(to: row, open: { await self.click(row, in: $0) }, leaveFor: next)
+        }
+    }
+
+    func testBackToAnAlbumOpenedFromAnotherPageSelectsThatPagesRow() async throws {
+        for row in [SidebarSelection.home, .playlist("pinned"), .search] {
+            try await checkBack(
+                to: row,
+                open: { browser in
+                    if row != .home { await self.click(row, in: browser) }
+                    await self.openAlbum(in: browser)
+                }, leaveFor: Self.savedAlbumRow)
+        }
+    }
+
+    /// An artist's page has no row in the sidebar, and neither has an album opened on it.
+    func testBackToAnAlbumOpenedFromAnArtistsPageSelectsNoRow() async throws {
+        try await checkBack(
+            to: nil,
+            open: { browser in
+                await browser.selectArtist(id: "open", origin: .reset, displayName: "Open")
+                await self.openAlbum(in: browser)
+            }, leaveFor: Self.savedAlbumRow)
+    }
+
+    /// Unless its pin opened it.
+    func testBackToAPinnedArtistSelectsItsRow() async throws {
+        let row = SidebarSelection.pinnedItem(Self.pins[0].id)
+        try await checkBack(to: row, open: { await self.click(row, in: $0) }, leaveFor: Self.savedAlbumRow)
+        try await checkBack(to: row, open: { await self.click(row, in: $0) }, leaveFor: .search)
+    }
+
+    /// Going Back to an artist a link opened, then leaving and going Back once more, doesn't select
+    /// the row of the album that was left first.
+    func testBackTwiceToAnArtistWithoutARowSelectsNoRow() async throws {
+        defer { ViewTestHost.tearDownAll() }
+        let browser = try await browserWithPins(
+            MockBrowsingAPI(playlistResults: [], trackResults: [:], playlistsHandler: { [Self.pinnedPlaylist] }))
+        browser.savedAlbums = [Self.savedAlbum]
+        await browser.selectArtist(id: "open", origin: .reset, displayName: "Open")
+        await AppKitTestSupport.settle(passes: 10)
+        for next in [Self.savedAlbumRow, .search] {
+            await click(next, in: browser)
+            await browser.navigateBack()
+            await AppKitTestSupport.settle(passes: 10)
+            XCTAssertEqual(browser.currentNavigationTarget, .artist("open"))
+            XCTAssertNil(browser.sidebarSelection, "after \(next)")
+        }
+    }
+
     /// Clicks a pinned song and, while it starts, a pin whose item turns out to be gone. The song
     /// must not play again, and the sidebar goes back to the row of the page before (#1371).
     private func checkAPinFoundGoneAfterAPinnedSong(

@@ -256,6 +256,11 @@ struct LyricsTextMetrics: Equatable {
     var plainLineSpacing: CGFloat
     var activeGlowRadius: CGFloat
 
+    /// From one line of the timed lyrics to the next, for a line that doesn't wrap.
+    var timedLinePitch: CGFloat { inactiveFontSize * 1.25 + timedLineSpacing }
+    /// The same in the plain lyrics.
+    var plainLinePitch: CGFloat { inactiveFontSize * 1.25 + plainLineSpacing }
+
     /// Preset shorthands so call sites (and tests) can keep writing `.medium`
     /// where a `LyricsTextMetrics` is expected.
     static let small = LyricsTextSize.small.metrics()

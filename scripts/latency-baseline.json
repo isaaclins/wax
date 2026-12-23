@@ -53,11 +53,6 @@
       "issue": 799,
       "measuredMs": 45
     },
-    "palette.type": {
-      "failsAboveMs": 65,
-      "issue": 1359,
-      "measuredMs": 45
-    },
     "popOut.holdLine": {
       "issue": 879,
       "measuredMs": 53
@@ -184,6 +179,7 @@
     "list.clickAfterRange": 60,
     "menu.pinAfterClick": 84,
     "menu.enqueueAfterClick": 33,
+    "lyrics.scrollKey": null,
     "lyrics.holdLine": 79,
     "lyrics.holdRelease": 73,
     "popOut.toggle.click": null,
