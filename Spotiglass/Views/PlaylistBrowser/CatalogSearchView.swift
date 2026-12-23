@@ -180,7 +180,7 @@ struct CatalogSearchView: View {
         let showsLoadMore =
             searchViewModel.category != .all
             && (searchViewModel.canLoadMore || searchViewModel.isLoadingMore)
-        // A song row with the keyboard keeps its whole ring with a look of your own.
+        // A song row with the keyboard keeps its whole ring, macOS's or the look's own.
         return LookRingRoomScrollView {
             VStack(alignment: .leading, spacing: SpotiglassDesign.Layout.sectionSpacing) {
                 if results.isEmpty {

@@ -500,6 +500,12 @@ struct LookFocusRing<RingShape: InsettableShape>: View {
                 .padding(-Self.outset)
                 .allowsHitTesting(false)
                 .modifier(LookRingRoomReport())
+        } else if look == nil, isEffectEnabled, isFocused, appearsActive {
+            // With the Wax look macOS draws the ring, as far out of the view, and it needs the same
+            // room at the edges of search results (#1320).
+            Color.clear
+                .allowsHitTesting(false)
+                .modifier(LookRingRoomReport())
         }
     }
 }
@@ -511,7 +517,7 @@ extension View {
     }
 }
 
-/// A vertical scroll view that shows the look's ring around what it holds, which stands
+/// A vertical scroll view that shows the look's or macOS's ring around what it holds, which stands
 /// ``LookFocusRing/outset`` out of its view: a scroll view cuts off what reaches past it, so a
 /// full-width row's ring lost its sides (#1227), and a row at the top or bottom of what's in view,
 /// such as the last one scrolled to the end, lost its top or bottom (#1304). It clips to its own
@@ -531,7 +537,7 @@ struct LookRingRoomScrollView<Content: View>: View {
     }
 }
 
-/// Where the look's rings inside a ``LookRingRoomScrollView`` stand, in its coordinate space. Only
+/// Where the rings inside a ``LookRingRoomScrollView`` stand, in its coordinate space. Only
 /// its mask reads them, so a ring that moves with the scrolling redraws the mask and nothing else.
 @MainActor @Observable
 final class LookRingRoom {
