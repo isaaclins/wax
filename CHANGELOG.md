@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.296] - 2026-12-23
+
+### Fixed
+
+- In Apple Music mode, Liked Songs showed nothing until every page of Favourite Songs had loaded. With a few thousand favourites, that wait showed up each time Liked Songs was opened fresh. The first 100 songs appear as soon as they are read, and the rest fill in after. ([#1291](https://github.com/isaaclins/wax/issues/1291), [#1343](https://github.com/isaaclins/wax/pull/1343))
+
 ## [0.8.295] - 2026-12-23
 
 ### Fixed
