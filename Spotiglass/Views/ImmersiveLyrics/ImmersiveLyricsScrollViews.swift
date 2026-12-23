@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 // MARK: - Motion design constants
@@ -17,6 +18,9 @@ enum LyricsMotion {
 
     /// Quick spring for the lyrics following a timing hold's drag, line by line (#640).
     static let holdSpring: Animation = .spring(response: 0.22, dampingFraction: 0.9)
+
+    /// Quick spring for a key that scrolls the lyrics (#1365).
+    static let keyScrollSpring: Animation = .spring(response: 0.25, dampingFraction: 1)
 
     /// Engage/disengage state crossfade.
     static let engageSpring: Animation = .spring(response: 0.35, dampingFraction: 0.9)
@@ -187,8 +191,12 @@ final class LyricsAutoCenterController {
     /// The idle wait runs on this clock (a test steps it).
     @ObservationIgnored private let clock: any PlaybackClock
 
-    init(clock: any PlaybackClock = ContinuousClock()) {
-        self.clock = clock
+    init(clock: (any PlaybackClock)? = nil) {
+        #if DEBUG
+            self.clock = clock ?? LyricsScrollTrace.clock ?? ContinuousClock()
+        #else
+            self.clock = clock ?? ContinuousClock()
+        #endif
     }
 
     /// Called from `.onScrollPhaseChange` when the user is actively scrolling
@@ -212,6 +220,38 @@ final class LyricsAutoCenterController {
     }
 }
 
+/// Where the lyrics list is, for the keys that scroll it (#1365). Not observed: it changes with
+/// every step of a scroll, and nothing is drawn from it.
+@MainActor
+final class LyricsKeyScroll {
+    struct Geometry: Equatable {
+        var offset: CGFloat = 0
+        var visibleHeight: CGFloat = 0
+        var contentHeight: CGFloat = 0
+    }
+
+    var geometry = Geometry()
+    /// Where the glide of the last key ends, while it plays: a held key goes on from there, not
+    /// from wherever the list has got to.
+    var glideTarget: CGFloat?
+
+    /// How far down the list `key` scrolls it.
+    func offset(after key: LyricsScrollKey) -> CGFloat {
+        let from = glideTarget ?? geometry.offset
+        let page = geometry.visibleHeight * ImmersiveLyricsLayout.keyScrollPageShare
+        let wanted =
+            switch key {
+            case .lineUp: from - ImmersiveLyricsLayout.keyScrollStep
+            case .lineDown: from + ImmersiveLyricsLayout.keyScrollStep
+            case .pageUp: from - page
+            case .pageDown: from + page
+            case .top: CGFloat.zero
+            case .bottom: CGFloat.infinity
+            }
+        return max(0, min(wanted, geometry.contentHeight - geometry.visibleHeight))
+    }
+}
+
 #if DEBUG
     /// What the lyrics' scrolling did, step by step, while a test listens (#1160): so a test can
     /// wait for the list to have handled a change, and a failure on CI says what the list did.
@@ -219,6 +259,8 @@ final class LyricsAutoCenterController {
     enum LyricsScrollTrace {
         /// The steps so far, or `nil` while nobody listens (the app itself never does).
         static var events: [String]?
+        /// The clock lyrics hosted from now on wait on before they follow the song again.
+        static var clock: (any PlaybackClock)?
 
         static func record(_ event: String) {
             events?.append(event)
@@ -254,7 +296,9 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
     /// lines are still taking their real height, and each change moves the current line out of
     /// the middle again, so it is put back there at once (#644).
     @State private var isSettlingOpen = true
+    @State private var keyScroll = LyricsKeyScroll()
     @Environment(\.lyricsListFocus) private var listFocus
+    @Environment(\.lyricsKeyboardFocus) private var keyboardFocus
     @Environment(\.lyricsAreShowing) private var isShowing
 
     var body: some View {
@@ -270,13 +314,25 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
                 .onScrollGeometryChange(for: CGFloat.self, of: \.contentSize.height) { _, _ in
                     resnapWhileOpening()
                 }
+                .onScrollGeometryChange(for: LyricsKeyScroll.Geometry.self) {
+                    .init(
+                        offset: $0.contentOffset.y,
+                        visibleHeight: $0.containerSize.height,
+                        contentHeight: $0.contentSize.height)
+                } action: { _, geometry in
+                    keyScroll.geometry = geometry
+                }
+                .onReceive(keyboardFocus?.scrollKeys ?? LyricsKeyboardFocusProbe.noScrollKeys) { scroll(by: $0) }
                 .scrollClipDisabled()
                 .onScrollPhaseChange { _, newPhase in
                     trace("scroll \(newPhase)")
                     switch newPhase {
                     case .tracking, .interacting, .decelerating:
                         isSettlingOpen = false
+                        keyScroll.glideTarget = nil
                         controller.noteUserScrollActivity()
+                    case .idle:
+                        keyScroll.glideTarget = nil
                     default:
                         break
                     }
@@ -373,12 +429,34 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
             .accessibilityHidden(true)
     }
 
+    /// A key scrolls as the wheel does: the lyrics stop following the song, and "Return to
+    /// current line" shows (#1365). A timing hold keeps its line in the middle.
+    private func scroll(by key: LyricsScrollKey) {
+        guard isShowing, !isHolding else { return }
+        trace("key \(key)")
+        isSettlingOpen = false
+        controller.noteUserScrollActivity()
+        let offset = keyScroll.offset(after: key)
+        var transaction = Transaction(animation: reduceMotion ? nil : LyricsMotion.keyScrollSpring)
+        transaction.disablesAnimations = reduceMotion
+        withTransaction(transaction) {
+            // The ends by edge: the list only guesses the height of lines it hasn't drawn yet.
+            switch key {
+            case .top: position.scrollTo(edge: .top)
+            case .bottom: position.scrollTo(edge: .bottom)
+            default: position.scrollTo(y: offset)
+            }
+        }
+        keyScroll.glideTarget = reduceMotion ? nil : offset
+    }
+
     private func engageAutoCenter() {
         controller.engageImmediately()
         centerOn(activeID, animated: !reduceMotion)
     }
 
     private func centerOn(_ id: ID, animated: Bool) {
+        keyScroll.glideTarget = nil
         if animated {
             withAnimation(isHolding ? LyricsMotion.holdSpring : LyricsMotion.centerSpring) {
                 position.scrollTo(id: id, anchor: .center)
@@ -393,6 +471,7 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
     /// snap sometimes didn't move the list, most likely because SwiftUI skipped that unchanged
     /// request, so a close lets go of the position first (`forgetPosition()`, #1160).
     private func snapTo(_ id: ID) {
+        keyScroll.glideTarget = nil
         trace("snap to \(id) from \(position.viewID.map { "\($0)" } ?? "none")")
         var transaction = Transaction()
         transaction.disablesAnimations = true

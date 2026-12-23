@@ -161,6 +161,7 @@
 		E50000000000000000000020 /* LyricsOverlayController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5000000000000000000001F /* LyricsOverlayController.swift */; };
 		E50000000000000000000022 /* LyricsDiskCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50000000000000000000023 /* LyricsDiskCache.swift */; };
 		A1737BDF9C87A70336523100 /* LyricsHaptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1186497CD7437D37A68316BB /* LyricsHaptics.swift */; };
+		C76557B84B1F04CE18AED8F1 /* LyricsKeyboardScrollTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6A65BA0A66FBE16E07B642C /* LyricsKeyboardScrollTests.swift */; };
 		E50000000000000000000024 /* LrcLibClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50000000000000000000025 /* LrcLibClientTests.swift */; };
 		E50000000000000000000040 /* PlaybackOutputSFResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50000000000000000000041 /* PlaybackOutputSFResolver.swift */; };
 		E50000000000000000000042 /* MacDefaultAudioOutputNameProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50000000000000000000043 /* MacDefaultAudioOutputNameProvider.swift */; };
@@ -746,6 +747,7 @@
 		E5000000000000000000001F /* LyricsOverlayController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsOverlayController.swift; sourceTree = "<group>"; };
 		E50000000000000000000023 /* LyricsDiskCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsDiskCache.swift; sourceTree = "<group>"; };
 		1186497CD7437D37A68316BB /* LyricsHaptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsHaptics.swift; sourceTree = "<group>"; };
+		A6A65BA0A66FBE16E07B642C /* LyricsKeyboardScrollTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsKeyboardScrollTests.swift; sourceTree = "<group>"; };
 		E50000000000000000000025 /* LrcLibClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LrcLibClientTests.swift; sourceTree = "<group>"; };
 		E50000000000000000000041 /* PlaybackOutputSFResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackOutputSFResolver.swift; sourceTree = "<group>"; };
 		E50000000000000000000043 /* MacDefaultAudioOutputNameProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDefaultAudioOutputNameProvider.swift; sourceTree = "<group>"; };
@@ -1586,6 +1588,7 @@
 				K10000000000000000000016 /* SpotiglassSettingsStoreTests.swift */,
 				57D2B3A9B6CAF63DC50F17F3 /* StoredMessagesLanguageSwitchTests.swift */,
 				E5000000000000000000001E /* LrcParsingTests.swift */,
+				A6A65BA0A66FBE16E07B642C /* LyricsKeyboardScrollTests.swift */,
 				E50000000000000000000025 /* LrcLibClientTests.swift */,
 				R50000000000000000000011 /* ImmersiveLyricsViewModelTests.swift */,
 				P1000000000000000000001C /* PinnedItemsStoreTests.swift */,
@@ -2575,6 +2578,7 @@
 				B20000000000000000000008 /* SpotifyAuthStepTests.swift in Sources */,
 				K10000000000000000000006 /* SpotiglassSettingsStoreTests.swift in Sources */,
 				E50000000000000000000010 /* LrcParsingTests.swift in Sources */,
+				C76557B84B1F04CE18AED8F1 /* LyricsKeyboardScrollTests.swift in Sources */,
 				E50000000000000000000024 /* LrcLibClientTests.swift in Sources */,
 				R50000000000000000000001 /* ImmersiveLyricsViewModelTests.swift in Sources */,
 				P1000000000000000000000C /* PinnedItemsStoreTests.swift in Sources */,
