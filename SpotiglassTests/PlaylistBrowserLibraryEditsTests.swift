@@ -524,6 +524,50 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(viewModel.sidebarSelection, .playlist("-2"))
     }
 
+    /// Nor does Back to an album opened in it select its row, which is gone (#1377).
+    func testBackToAnAlbumOpenedInADeletedPlaylistSelectsHome() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let doomed = playlist("-1", "Spotiglass test")
+        api.playlists = [doomed, playlist("-2", "Italian")]
+        let viewModel = await makeViewModel(api)
+        await viewModel.selectSidebar(.playlist("-1"))
+        await viewModel.selectAlbum(id: "album", displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil)
+        await viewModel.selectSidebar(.playlist("-2"))
+
+        await viewModel.deletePlaylist(doomed)
+        await viewModel.navigateBack()
+
+        guard case .album("album", _, _, _)? = viewModel.currentNavigationTarget else {
+            return XCTFail("the album isn't open")
+        }
+        XCTAssertEqual(viewModel.sidebarSelection, .home)
+    }
+
+    /// The same for a playlist deleted on another device, which a refresh finds gone. Its row would
+    /// make the next refresh replace the album with Home.
+    func testBackToAnAlbumOpenedInAPlaylistDeletedElsewhereSelectsHome() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.playlists = [playlist("-1", "Spotiglass test"), playlist("-2", "Italian")]
+        let viewModel = await makeViewModel(api)
+        await viewModel.selectSidebar(.playlist("-1"))
+        await viewModel.selectAlbum(id: "album", displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil)
+
+        api.playlists = [playlist("-2", "Italian")]
+        await viewModel.refreshPlaylists(trigger: .automatic)
+        XCTAssertEqual(viewModel.sidebarSelection, .home)
+        // The sidebar reports its new row, which opens Home.
+        await viewModel.selectSidebar(.home)
+        await viewModel.navigateBack()
+        XCTAssertEqual(viewModel.sidebarSelection, .home)
+
+        let session = viewModel.detailSession
+        await viewModel.refreshPlaylists(trigger: .automatic)
+        guard case .album("album", _, _, _)? = viewModel.currentNavigationTarget else {
+            return XCTFail("the album isn't open")
+        }
+        XCTAssertEqual(viewModel.detailSession, session)
+    }
+
     /// Deleting a playlist while an artist opened from it is showing: back goes
     /// to the place before the playlist, and the title follows instead of
     /// keeping the deleted playlist's name.
@@ -1856,6 +1900,65 @@ final class SavedAlbumsSidebarTests: XCTestCase {
         XCTAssertEqual(viewModel.savedAlbums.map(\.name), ["Trans-Europe Express", "Autobahn"])
     }
 
+    // MARK: A read that fails (#1296)
+
+    /// Spotify refused `GET /v1/me/albums` and the section stayed away without a word. Now it says
+    /// so, and Retry brings the albums.
+    func testAFailedReadSaysSoAndRetryBringsTheAlbums() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsError = SpotifyAPIError.server(statusCode: 503, message: "Service Unavailable", details: nil)
+        let viewModel = await makeViewModel(api)
+
+        XCTAssertEqual(viewModel.savedAlbums, [])
+        XCTAssertEqual(viewModel.savedAlbumsError?.message, SpotiglassL10n.string("browser.albums.loadFailed"))
+        XCTAssertEqual(viewModel.savedAlbumsError?.action, .retry)
+
+        api.savedAlbumsError = nil
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        viewModel.retrySavedAlbums()
+        XCTAssertTrue(viewModel.isRetryingSavedAlbums, "the press shows at once")
+        XCTAssertNotNil(viewModel.savedAlbumsError, "the line stays until the answer is here")
+        await viewModel.savedAlbumsTask?.value
+
+        XCTAssertFalse(viewModel.isRetryingSavedAlbums)
+        XCTAssertNil(viewModel.savedAlbumsError)
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"])
+    }
+
+    func testARetryThatFailsAgainOffersRetryAgain() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsError = URLError(.notConnectedToInternet)
+        let viewModel = await makeViewModel(api)
+
+        viewModel.retrySavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+
+        XCTAssertFalse(viewModel.isRetryingSavedAlbums)
+        XCTAssertEqual(viewModel.savedAlbumsError?.action, .retry)
+    }
+
+    /// An old sign-in without `user-library-read`, through the real Spotify client: it asks to
+    /// reconnect, and once the sign-in is back with the permission the albums load by themselves.
+    func testASignInWithoutThePermissionAsksToReconnect() async throws {
+        let client = SpotifyAPIClient(
+            tokenProvider: ScopedSpotifyAccessTokenProvider(token: "token", scopes: ["playlist-read-private"]),
+            httpClient: QueueHTTPClient([]))
+        var refusal: Error?
+        do { _ = try await client.currentUserSavedAlbums() } catch { refusal = error }
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsError = try XCTUnwrap(refusal)
+        let viewModel = await makeViewModel(api)
+
+        XCTAssertEqual(viewModel.savedAlbumsError?.message, SpotiglassL10n.string("browser.albums.reconnect"))
+        XCTAssertEqual(viewModel.savedAlbumsError?.action, .reauthenticate)
+
+        api.savedAlbumsError = nil
+        api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
+        await viewModel.reloadSavedAlbumsIfFailed()
+        XCTAssertNil(viewModel.savedAlbumsError)
+        XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"])
+    }
+
     func testAnAlbumAddedOnItsPageShowsOnTopAtOnceAndStaysUntilTheLibraryListsIt() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
@@ -2132,6 +2235,20 @@ final class SavedAlbumsSidebarTests: XCTestCase {
         await viewModel.savedAlbumsTask?.value
 
         XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"])
+        XCTAssertNil(viewModel.savedAlbumsError, "albums are listed, so no line says otherwise (#1296)")
+    }
+
+    /// A library without albums is an answer too: a later failed read brings up no section (#1296).
+    func testAFailedReadAfterAnEmptyListShowsNoLine() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await makeViewModel(api)
+        XCTAssertNil(viewModel.savedAlbumsError)
+
+        api.savedAlbumsError = URLError(.notConnectedToInternet)
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+
+        XCTAssertNil(viewModel.savedAlbumsError)
     }
 
     func testAFailedAddPutsNothingInTheSidebar() async {

@@ -37,11 +37,6 @@
       "issue": 1244,
       "measuredMs": 66
     },
-    "lyrics.toggle.frames": {
-      "failsAboveMs": 22,
-      "issue": 1363,
-      "measuredMs": 20
-    },
     "page.artistFromSong": {
       "issue": 798,
       "measuredMs": 64
@@ -56,11 +51,6 @@
     },
     "palette.pick": {
       "issue": 799,
-      "measuredMs": 45
-    },
-    "palette.type": {
-      "failsAboveMs": 65,
-      "issue": 1359,
       "measuredMs": 45
     },
     "popOut.holdLine": {

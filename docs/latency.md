@@ -24,7 +24,8 @@ then runs its own probe
 ([`InteractionLatencyProbe`](../Spotiglass/Infrastructure/InteractionLatencyProbe.swift)): it
 presses each shortcut and clicks each control 8 times. Keys and clicks are real events posted to
 its own event queue, so they go through the same key monitors, menu shortcuts and hit testing as a
-press on the keyboard; the window server step before that is left out. Keys are made the way the
+press on the keyboard; the window server step before that is left out, about 1 ms (see
+[Waiting for the display](#waiting-for-the-display)). Keys are made the way the
 keyboard makes them, from a Core Graphics event on the key that types each character on the Mac's
 layout: SwiftUI's menu bar ignores a key made with `NSEvent.keyEvent` or with its characters set by
 hand (#677), and macOS moves a shortcut the layout can't type to another key (⌘[ is ⌘ö on a Swiss
@@ -151,7 +152,7 @@ after (`MainRunLoop.afterThisFrame`):
 - **A letter in the palette.** Only the field follows its text; the list, the filters and the key hints
   come right after. That is 5.9 ms of work instead of 10.4. What is left is mostly macOS handling the
   key (about 7 ms, part of it waiting for the window server to hide the pointer) and the wait for the
-  display's next tick, so it stays listed, with #1359.
+  display's next tick, which a real key has too (#1359, below).
 
 `--only` still runs `menu.firstShortcut` first, as a full run does, and leaves it out of the report
 unless it is one of the ids or didn't get through (no key window, or it never showed). Without it,
@@ -172,9 +173,37 @@ close that a busy Mac takes them over (#1271), are listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json), with the issue that fixes
 each one and its time when it was listed. They're reported but don't fail the run, unless one gets
 more than twice as slow as that time or stops showing. One listed while still within 50 ms has a
-ceiling of its own instead (`failsAboveMs`, 65 ms for those from #1271): twice 49 ms would let
-a real slowdown through, and a quick run under 40 ms doesn't call it fixed: it was within 50 when
-listed. Anything else over 50 ms fails it. When a fix lands, its entry goes.
+ceiling of its own instead (`failsAboveMs`, 65 ms for the five from #1271, all off the list since):
+twice 49 ms would let a real slowdown through, and a quick run under 40 ms doesn't call it fixed: it
+was within 50 when listed. Anything else over 50 ms fails it. When a fix lands, its entry goes.
+
+### Waiting for the display
+
+While something in the app animates, macOS hands a key to it only with the display's next refresh, so
+it waits up to 16.7 ms before Wax hears of it. A key from outside the app waits as long as one the
+probe posts to itself, so the probe keeps posting its own and the wait stays in its times (#1359).
+
+Measured in a small app of its own on 2026-12-23 (Mac mini M4, 60 Hz, load 10-14), 20 keys each way,
+from sending the key to the app's `sendEvent`. "Animating" is a SwiftUI view 0.1 s into a 0.24 s
+animation like the palette's. Median and range in ms:
+
+| How the key is sent | Nothing moves | Animating |
+|---|---|---|
+| `NSApp.postEvent`, as the probe does | 0.2 (0.1-2.0) | 7.2 (1.4-16.2) |
+| `CGEvent.postToPid`, through the window server | 0.5 (0.3-10.2) | 10.1 (1.7-15.8) |
+| `CGEvent.post` into the login session | 1.5 (1.0-5.8) | 12.9 (2.6-21.2) |
+| `CGEvent.post` where the keyboard's events come in (`.cghidEventTap`) | 1.2 (0.9-5.0) | 7.5 (1.2-16.5) |
+
+No key was pressed by hand: the last row enters the window server where the keyboard's events do, and
+what comes before that isn't measured.
+
+In Wax, `palette.type` empties the field 0.35 s before its letter, and the palette is still settling
+then: the letter waited 8.7 ms (0.2-15.3) posted by the probe and 9.9 ms (2.4-10.7) sent from another
+process, about 20 each. The first frame was there 21 ms after the key both ways. With a second more
+to settle, a letter from the other process waited 0.5 ms (0.4-4.9, 7 tries). Someone typing on while
+the results change is in the first case, so the target for typing counts the wait: the 50 ms hold up
+to one refresh of waiting and one for the frame to reach the screen, which leaves about 16 ms for
+macOS and Wax to handle the letter. They take about 12. The 40 ms #1289 aimed for left 7.
 
 ## Long lists
 
@@ -304,15 +333,15 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `playback.like` | Click the heart in the player bar | 23-26 → 22-23 | 25-30 → 23-24 | new in #976; the heart turns at once, the service is asked after; one heart with the pop-out's since #1003 |
 | `playback.like.key` | ⌥⇧B likes the playing song: it clicks the same heart | 21 | 23 | new in #1064 |
 | `palette.open` | ⌘K opens the command palette | 79 → 26 | 88 → 36 | #671 |
-| `palette.type` | Typing a letter in the palette | 71* → 41 → 37-46 → 35-42 | never → 44 → 42-49 → 38-45 | #671; less work in #1289, listed with #1359 |
+| `palette.type` | Typing a letter in the palette | 71* → 41 → 37-46 → 35-42 → 39-43 | never → 44 → 42-49 → 38-45 → 43-49 | #671; less work in #1289; off the list in #1359: up to 16.7 ms of it is the wait for the display, which a real key has too (four runs, load 18-279) |
 | `palette.close` | Esc closes the palette | 72 → 37 → 29-43 | 78 → 46 → 37-45 | #671, #949 (12 runs, load 4-200) |
 | `sidebar.toggle` | ⌘S hides or shows the sidebar | 81 → 43 → 40-51 | 83 → 43 → 51-54 | #672, now #873 (at full window size) |
 | `queue.toggle` | ⌥⌘Q opens or closes the queue | 72 → 52† | 77 → 61† | #673 |
 | `look.open` | View › Edit Look… opens or closes the look panel | 29-30 → 29-31 → 23-24 | 39-40 → 41-49 → 24-25 | new in #1205; fixed in #1289 (33 at load 25) |
 | `look.color` | A color moved on Edit Look's field with the panel open: the whole app takes it, frame by frame while dragging (a drag changes no setting until it ends) | 51 → 45 (load 26, panel closed); 45 (load 8-11, panel open); 48-54, the same with a look of my own saved (six runs, after merging main) | 53 → 45; 47; 50-70 | new in #1205, listed for #1244 |
 | `look.grain` | Edit Look's grain slider moved with the panel open: the grain changes on the whole app | 52 → 44 (load 26, panel closed); 44 (load 8-11, panel open); 48-56, the same with a look of my own saved (six runs, after merging main) | 55 → 45; 46; 50-66 | new in #1205, listed for #1244 |
-| `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 → 39-47 → 28-35 | 40 → 38 → 44-53 → 32-43 | fixed in #674 (was 114 / 123)‡, #870, #1289; over 40 once in three runs with eight cores busy, #1363 |
-| `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 → 14-17 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 → 16-20 per refresh | #752‖, #933, #987; listed with #1363 |
+| `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 → 39-47 → 28-35 | 40 → 38 → 44-53 → 32-43 | fixed in #674 (was 114 / 123)‡, #870, #1289; over 40 once in three runs with eight cores busy |
+| `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 → 14-17 → 8-9 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 → 16-20 → 10-12 per refresh | #752‖, #933, #987; fixed in #1363 |
 | `page.search` | ⌘F opens Search | 86 → 25-27 | 89 → 28-30 | fixed in #701 and #799° |
 | `page.back` | ⌘[ goes back a page | 41-62 → 35-38 → 24-28 | 45-63 → 38-48 → 30-42 | #730, #799°, the rest #675 (was never) |
 | `page.currentSong` | ⌘L goes to the song that's playing: the sample song plays from no list in Wax, so its album page opens. Every try starts on Home's page, not only with Home's row selected: before #1316 tries 2-8 started on the album and timed one frame | 17 → 66 → 24-30 | 17 → 80 → 28-38 | new in #1062, timed for real in #1316, fixed in #1325 (see below) |
@@ -498,9 +527,7 @@ keyboard moving into the lyrics and the lyrics catching up with the song, 32-42 
 the menu bar rebuilding in the next two (20-37 ms each). A Time Profiler trace put most of the first
 on the window's toolbar laying out its items again (about 20 ms) and the page's cover (about 15 ms).
 Now work left for after a frame runs one piece per frame (`AfterThisFrame`), and the toolbar, the
-cover (opening; closing it comes back for the keyboard while the lyrics fade out, so the page is
-usable as it shows, and for VoiceOver once they have, #1289)
-and the menu bar follow once the fade has played, where a long frame no longer lands in it. The
+cover (on or off again) and the menu bar follow once the fade has played, where a long frame no longer lands in it. The
 toolbar's items swap at once there, so there is no animation of theirs to cut short. For those
 0.22 s the menus keep the old Show/Hide Lyrics title and dimming (until #752, about three frames):
 ⌥⌘L itself reads the lyrics' state when pressed, and a page shortcut like ⌘F in that moment opens
@@ -561,8 +588,24 @@ meanwhile. What used to share the first frame, which this line leaves out, now l
 after it, and with the work spread that thin macOS keeps the main thread on an efficiency core, so the
 median went up (8-9 to 14-17 ms). Checked it is 16.4-20.0 ms, at most 3 of them for giving the page the
 pointer, the wheel and the keyboard back as the lyrics start to close (before it: 13.5, 15.9 and
-18.8 ms). With eight cores kept busy `lyrics.toggle` was 34.1, 38.8 and once 42.5 ms checked. The longest is the page coming back for the
-keyboard as the lyrics close, so it is listed under `known` with #1363.
+18.8 ms). With eight cores kept busy `lyrics.toggle` was 34.1, 38.8 and once 42.5 ms checked. That was
+#1363. Logging every pass of the fade with a Time Profiler trace showed three things in it:
+
+- **The keyboard.** Moving it into the lyrics or back to the page updates the focus of every view in the
+  window, 12-16 ms, and switching the page on again for it another 10. Both now wait until the fade has
+  played, about 0.25 s after ⌥⌘L. While they close, the first key, click or scroll for the page
+  brings it back at once and is then sent on to it (`LyricsOverlayController.moveTheKeyboard(for:)`),
+  and another page (⌘F, a sidebar row) is on from its first frame. While they open, a key goes to the
+  lyrics instead of the page they cover.
+- **What the opening lyrics hold back** was an environment value, and each step that let go of
+  something went through every line of the lyrics, 6-7 ms. It's an object now that only the views
+  waiting for something follow (`LyricsCatchingUp`).
+- **The scroll to the current line** ran every line again in its own frame, 11-15 ms together. The
+  scrolling is now a modifier around the list (`LyricsAutoScroll`), and the lines stay as they are: 4-7.
+
+Five Release runs of only `lyrics.toggle` on 2026-12-23, three at a load average of 9-25 and two at
+84-130: `lyrics.toggle.frames` medians 7.9-8.6 ms, checked 9.6, 11.6, 10.9, 11.0 and 9.6 ms;
+`lyrics.toggle` checked 35.0-39.5 ms.
 ¶ At the full window size the closed lyrics followed every skip: their cover, the song's details
 and Next in Queue were updated in the skip's own frame. That share is measured, not traced: with
 the lyrics not built at all, skips took 33-36 ms median, about what they take now. Now a song or play-state
@@ -789,7 +832,7 @@ one without (50.4). In #1271 ⌥⌘P after a click, `look.open` and `palette.typ
 50 ms in eight more runs each, two of them with the look above saved (⌥⌘P checked 45.5 and 49.0),
 at a load of 3-28. The pop-out's Play/Pause and ⌥⌘L still went over in some. The Mac was never
 quiet in #1271, and with checked times of 40-49 the other three have little room left on a busy
-one, so all five were listed under `known` until #1289 cut their work (`palette.type` still is, with #1359).
+one, so all five were listed under `known` until #1289 cut their work (`palette.type` until #1359).
 `queue.clickPlaying` and `queue.upToPlaying` were over 50 ms in every run, with and without the
 look (#1261, fixed since: see ※ above). The others over 50 ms are over it both ways and listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json).

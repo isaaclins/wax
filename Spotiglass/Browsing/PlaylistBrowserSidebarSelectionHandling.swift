@@ -11,6 +11,8 @@ enum PlaylistBrowserSidebarSelectionHandling {
 
     /// What a newly selected row opens. That happens a moment after the row is selected, so a row
     /// picked in `sidebar`'s list since is the later choice, and this one opens nothing (#1341).
+    /// Nor does the row selected again after a pinned song: its page is on screen, or an album
+    /// opened over it (#1367).
     static func selectionChangeAction(
         oldValue: SidebarSelection?,
         newValue: SidebarSelection?,
@@ -19,6 +21,7 @@ enum PlaylistBrowserSidebarSelectionHandling {
     ) -> SelectionChangeAction {
         guard oldValue != newValue else { return .none }
         if let newValue, !sidebar.isStillSelected(newValue) { return .none }
+        guard !sidebar.isBackOnPageRow else { return .none }
         if case .pinnedItem(let id) = newValue,
             let item = pinnedItems.first(where: { $0.id == id })
         {
@@ -91,6 +94,8 @@ enum PlaylistBrowserSidebarSelectionHandling {
 
     struct ActivationCallbacks {
         var setSidebarSelection: (SidebarSelection?) -> Void
+        /// Selects the row of the page on screen again, for a pin that opens no page.
+        var goBackToPageRow: () -> Void
         var selectSidebarPlaylist: (MusicPlaylistSummary) async -> Void
         var selectArtist: (String, BrowserNavigationOrigin, String?) async -> Void
         var selectAlbum: (String, String, String, URL?, BrowserNavigationOrigin) async -> Void
@@ -122,6 +127,21 @@ enum PlaylistBrowserSidebarSelectionHandling {
         }
     }
 
+    /// Whether `row` opens a page that is known to be gone: a pin marked so, or the row whose own
+    /// page is on screen saying it. No pin remembers that for a playlist's row or a library album.
+    static func pageIsGone(
+        of row: SidebarSelection?, in browser: PlaylistBrowserViewModel, pinnedItems: [PinnedItem]
+    ) -> Bool {
+        guard let row else { return false }
+        if pinnedItems.contains(where: { $0.isStale && row == .pinnedItem($0.id) }) { return true }
+        // Clicking a row whose own page is on screen opens nothing.
+        let isOnItsOwnPage =
+            clickAction(
+                clicked: row, currentSelection: row, currentTarget: browser.currentNavigationTarget,
+                pinnedItems: pinnedItems) == .none
+        return isOnItsOwnPage && PlaylistBrowserPinnedSidebarPolicy.itemShouldBeMarkedStale(for: browser.detailState)
+    }
+
     static func activatePinnedItem(
         _ item: PinnedItem,
         previousSelection: SidebarSelection?,
@@ -131,21 +151,14 @@ enum PlaylistBrowserSidebarSelectionHandling {
         guard
             let route = PlaylistBrowserPinnedItemActivation.route(
                 for: item,
-                previousSelection: previousSelection ?? lastNonPinnedSelection,
                 isAwayFromThisMac: item.kind == .playlist
                     && item.spotifyID.map(callbacks.playlistIsAwayFromThisMac) == true
             )
         else { return }
 
         switch route {
-        case .staleRevert(let selection):
-            let revert: SidebarSelection?
-            if case .pinnedItem = selection {
-                revert = lastNonPinnedSelection
-            } else {
-                revert = selection ?? lastNonPinnedSelection
-            }
-            callbacks.setSidebarSelection(revert)
+        case .stale:
+            callbacks.goBackToPageRow()
         case .selectPlaylist(let summary):
             await callbacks.selectSidebarPlaylist(summary)
             guard !callbacks.hasMovedOn() else { return }
@@ -175,10 +188,10 @@ enum PlaylistBrowserSidebarSelectionHandling {
             }
         case .likedSongs:
             callbacks.setSidebarSelection(.likedSongs)
-        case .playTrack(let uri, let revertSelection):
+        case .playTrack(let uri):
             await callbacks.playURI(uri)
             guard !callbacks.hasMovedOn() else { return }
-            callbacks.setSidebarSelection(revertSelection)
+            callbacks.goBackToPageRow()
         }
     }
 
@@ -189,7 +202,9 @@ enum PlaylistBrowserSidebarSelectionHandling {
     ) {
         let shouldMarkStale = PlaylistBrowserPinnedSidebarPolicy.itemShouldBeMarkedStale(for: callbacks.detailState())
         callbacks.markStale(item.id, shouldMarkStale)
-        guard shouldMarkStale else { return }
+        // An artist's page has no row to go back to, and selecting none shows the empty page. The
+        // pin's page stays instead: it says the item is gone, and Back goes to the artist (#1373).
+        guard shouldMarkStale, let fallbackSelection else { return }
         callbacks.setSidebarSelection(fallbackSelection)
     }
 }

@@ -1050,23 +1050,70 @@ extension PlaylistBrowserViewModel {
     static let savedAlbumEditLifetime: TimeInterval = 12 * 60 * 60
 
     /// Reads the albums in the library for the sidebar, in the background. A failed read keeps the
-    /// list the sidebar has.
+    /// list the sidebar has; without one the section says that it failed (#1296).
     func refreshSavedAlbums() {
         savedAlbumsTask?.cancel()
         savedAlbumsTask = Task { @MainActor [weak self, api] in
             do {
                 let albums = try await api.currentUserSavedAlbums()
                 guard !Task.isCancelled, let self else { return }
+                self.savedAlbumsReadEnded(error: nil)
                 self.listedSavedAlbums = albums
+                self.hasReadSavedAlbums = true
                 self.showSavedAlbums()
-            } catch is CancellationError {
-                return
             } catch {
-                SpotiglassLog.error(
-                    .browsing,
-                    "Saved albums could not be read; the sidebar keeps its list — \(SpotiglassLog.describe(error))")
+                // A newer read took over, or the account left: that one decides.
+                guard !Task.isCancelled, let self else { return }
+                if error is CancellationError {
+                    self.isRetryingSavedAlbums = false
+                    return
+                }
+                let shown = ErrorReporting.report(
+                    error, while: "loading the saved albums", in: .browsing,
+                    context: [.public("listedAlbums", self.listedSavedAlbums.count)],
+                    showing: Self.savedAlbumsErrorMessage(for: error))
+                self.savedAlbumsReadEnded(error: self.hasReadSavedAlbums ? nil : shown)
             }
         }
+    }
+
+    /// Retry in the Albums section. The line stays, with a spinner in place of the button, until
+    /// the answer is here.
+    func retrySavedAlbums() {
+        isRetryingSavedAlbums = true
+        refreshSavedAlbums()
+    }
+
+    /// The sign-in is back after a pause or a reconnect: a list that couldn't be read is read
+    /// again (#1296).
+    func reloadSavedAlbumsIfFailed() async {
+        guard savedAlbumsError != nil else { return }
+        refreshSavedAlbums()
+        await savedAlbumsTask?.value
+    }
+
+    /// Publishes only what changed: the sidebar draws again for each.
+    private func savedAlbumsReadEnded(error: DisplayError?) {
+        if isRetryingSavedAlbums { isRetryingSavedAlbums = false }
+        if savedAlbumsError != error { savedAlbumsError = error }
+    }
+
+    /// The Albums section's one line: a sign-in without the permission asks to reconnect, an
+    /// expired one to sign in again, anything else says the albums didn't load. Each has a way out,
+    /// also a refusal that other pages show without Retry.
+    static func savedAlbumsErrorMessage(for error: Error) -> ErrorMessage {
+        var message = displayError(for: error)
+        switch error as? SpotifyAPIError {
+        case .insufficientScope:
+            message.messageText = LocalizedText(SpotiglassL10n.string("browser.albums.reconnect"))
+            message.action = .reauthenticate
+        case .unauthorized:
+            message.action = .reauthenticate
+        default:
+            message.messageText = LocalizedText(SpotiglassL10n.string("browser.albums.loadFailed"))
+            message.action = .retry
+        }
+        return message
     }
 
     /// An album added or removed from here shows in the Albums section at once, before the

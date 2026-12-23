@@ -740,7 +740,7 @@ final class MainWindowLanguageSwitchTests: XCTestCase {
         let spanish = Locale(identifier: AppLanguage.spanish.rawValue)
         for (target, kind) in [(album, UnnamedMusicItem.album), (.artist("a"), .artist)] {
             defer { ViewTestHost.tearDownAll() }
-            browser.backNavigationStack = [target]
+            browser.backNavigationEntries = [BackNavigationEntry(target: target, row: nil)]
             let expected = SpotiglassL10n.format(
                 "tooltip.breadcrumb.jump", locale: spanish, kind.placeholder(locale: spanish))
             // Read from the button SwiftUI really draws: an offline inspection can lose the

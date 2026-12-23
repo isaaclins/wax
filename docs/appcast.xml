@@ -3,12 +3,26 @@
     <channel>
         <title>Wax</title>
         <item>
-            <title>0.8.298</title>
-            <pubDate>Wed, 23 Dec 2026 14:23:36 +0100</pubDate>
-            <sparkle:version>309</sparkle:version>
-            <sparkle:shortVersionString>0.8.298</sparkle:shortVersionString>
+            <title>0.8.302</title>
+            <pubDate>Wed, 23 Dec 2026 20:02:41 +0100</pubDate>
+            <sparkle:version>313</sparkle:version>
+            <sparkle:shortVersionString>0.8.302</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="plain-text"><![CDATA[0.8.298
+            <description sparkle:format="plain-text"><![CDATA[0.8.302
+• The lyrics fade in and out smoothly, without a stutter.
+• Keys, clicks and scrolls work straight away while the lyrics fade, and Search gets its caret as it opens.
+
+0.8.301
+• Deleted pinned albums and playlists opened from an artist now show a "Not found" message instead of an empty page.
+
+0.8.300
+• The Albums section now says when your saved albums can't be read, with a Retry or Reconnect button.
+
+0.8.299
+• A pinned album or artist that is gone no longer replays the song you clicked just before it.
+• Clicking a pinned song plays it and leaves the album or artist page you have open where it is.
+
+0.8.298
 • Picking another sidebar row while a pinned artist or playlist loads now sticks.
 • A pinned playlist or album no longer shows as missing after you open an album that isn't found.
 • A pinned song no longer jumps the sidebar back to an old row when you pick another one as it starts playing.
@@ -689,21 +703,9 @@
 0.8.91
 • Long playlists scroll smoothly and respond to clicks without stalling.
 
-0.8.90
-• Switching the equalizer on no longer freezes the app, and the window shows right away at launch even with the equalizer on.
-
-0.8.89
-• If an edit fails partway through, the app now shows which changes already went through, so your library and the screen match.
-
-0.8.88
-• Opening or closing the queue no longer makes the sidebar and page redraw.
-
-0.8.87
-• Volume keys now change the loudness with the equalizer on, even on USB DAC and HDMI outputs.
-
 Notes for older versions: https://github.com/isaaclins/wax/releases
 ]]></description>
-            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.298/Wax-0.8.298.zip" length="23735049" type="application/octet-stream" sparkle:edSignature="xFQ8AKaGVPgLctoCEe/jgzMfqrtlz2EO4J4QBqxYRcIfGYWpROEsMg4mW7XLhVzUVd/iOs8+9A1jpsufoHt4Aw=="/>
+            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.302/Wax-0.8.302.zip" length="23792734" type="application/octet-stream" sparkle:edSignature="c9jYG4t01RBS8GI1lDeHxHhtiKIzGDoaXqkBZzUVY6Dq0+L7TkxogwEcGadbiHHJP68gc//Jw/444nnWHa3XDA=="/>
         </item>
     </channel>
 </rss>

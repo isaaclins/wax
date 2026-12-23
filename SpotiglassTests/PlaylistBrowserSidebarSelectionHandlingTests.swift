@@ -125,32 +125,33 @@ final class PlaylistBrowserSidebarSelectionHandlingTests: XCTestCase {
 
     func testActivatePinnedTrackPlaysAndRevertsSelection() async {
         var playedURI: String?
-        var sidebar: SidebarSelection?
+        var wentBack = 0
         let track = PlaylistBrowsingTestFixtures.fallbackTrack(id: "t1", name: "Track", artistId: "a1")
         await PlaylistBrowserSidebarSelectionHandling.activatePinnedItem(
             PinnedItem.track(track),
             previousSelection: .playlist("prev"),
             lastNonPinnedSelection: .home,
             callbacks: makeCallbacks(
-                setSidebarSelection: { sidebar = $0 },
+                setSidebarSelection: { XCTFail("selected \(String(describing: $0))") },
+                goBackToPageRow: { wentBack += 1 },
                 playURI: { playedURI = $0 }
             )
         )
         XCTAssertEqual(playedURI, track.uri)
-        XCTAssertEqual(sidebar, .playlist("prev"))
+        XCTAssertEqual(wentBack, 1)
     }
 
     func testActivateStalePinnedRevertsSelection() async {
         var item = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p1", name: "One"))
         item.isStale = true
-        var sidebar: SidebarSelection?
+        var wentBack = 0
         await PlaylistBrowserSidebarSelectionHandling.activatePinnedItem(
             item,
-            previousSelection: .pinnedItem(item.id),
+            previousSelection: .home,
             lastNonPinnedSelection: .home,
-            callbacks: makeCallbacks(setSidebarSelection: { sidebar = $0 })
+            callbacks: makeCallbacks(goBackToPageRow: { wentBack += 1 })
         )
-        XCTAssertEqual(sidebar, .home)
+        XCTAssertEqual(wentBack, 1)
     }
 
     /// #1056: a repeat click on a highlighted pinned album passes no previous selection, so an
@@ -193,6 +194,7 @@ final class PlaylistBrowserSidebarSelectionHandlingTests: XCTestCase {
         for pin in [Self.album, Self.playlist, Self.song, artist] {
             var callbacks = makeCallbacks(
                 setSidebarSelection: { XCTFail("\(pin.kind) selected \(String(describing: $0))") },
+                goBackToPageRow: { XCTFail("\(pin.kind) went back to the row before") },
                 markStale: { _, stale in XCTFail("\(pin.kind) marked stale: \(stale)") },
                 detailState: .error(
                     DisplayError.reported(
@@ -234,6 +236,7 @@ final class PlaylistBrowserSidebarSelectionHandlingTests: XCTestCase {
 
     private func makeCallbacks(
         setSidebarSelection: @escaping (SidebarSelection?) -> Void = { _ in },
+        goBackToPageRow: @escaping () -> Void = {},
         selectSidebarPlaylist: @escaping (MusicPlaylistSummary) async -> Void = { _ in },
         selectArtist: @escaping (String, BrowserNavigationOrigin, String?) async -> Void = { _, _, _ in },
         selectAlbum: @escaping (String, String, String, URL?, BrowserNavigationOrigin) async -> Void = {
@@ -245,6 +248,7 @@ final class PlaylistBrowserSidebarSelectionHandlingTests: XCTestCase {
     ) -> PlaylistBrowserSidebarSelectionHandling.ActivationCallbacks {
         .init(
             setSidebarSelection: setSidebarSelection,
+            goBackToPageRow: goBackToPageRow,
             selectSidebarPlaylist: selectSidebarPlaylist,
             selectArtist: selectArtist,
             selectAlbum: selectAlbum,

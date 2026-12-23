@@ -2,6 +2,35 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.302] - 2026-12-23
+
+### Fixed
+
+- While the lyrics faded in or out, one frame could take a full screen refresh of work on the main thread, so the fade could stutter. The page under the lyrics coming back was the largest share of that work. Every frame of the lyrics fade now stays well inside one screen refresh, so the fade runs smoothly. ([#1363](https://github.com/isaaclins/wax/issues/1363), [#1380](https://github.com/isaaclins/wax/pull/1380))
+
+### Improved
+
+- While the lyrics closed, the page under them had to come back before a key or click could reach it, which could make the first input slow to respond. A key, click or scroll on the page brings it back at once and is passed on to it, and other pages such as Search open right away during the fade. ([#1363](https://github.com/isaaclins/wax/issues/1363), [#1380](https://github.com/isaaclins/wax/pull/1380))
+
+## [0.8.301] - 2026-12-23
+
+### Fixed
+
+- Clicking a pinned album or playlist that has been deleted, from an artist's page, replaced the page with the empty "pick something" screen, so the artist and the "Not found" message disappeared. Pinned artists already behaved correctly. A deleted pin now keeps its own "Not found" page on screen, and Back returns to the artist. ([#1373](https://github.com/isaaclins/wax/issues/1373), [#1374](https://github.com/isaaclins/wax/pull/1374))
+
+## [0.8.300] - 2026-12-23
+
+### Fixed
+
+- When Spotify couldn't return your saved albums, the Albums section in the sidebar stayed empty with no explanation. A missing permission looked the same as a failed read. The Albums section now shows one line saying the albums couldn't be read, with Retry for a failed read and Reconnect when the sign-in is missing the permission. ([#1296](https://github.com/isaaclins/wax/issues/1296), [#1358](https://github.com/isaaclins/wax/pull/1358))
+
+## [0.8.299] - 2026-12-23
+
+### Fixed
+
+- Clicking a pinned album or artist that turned out to be deleted could play the pinned song clicked just before it again, and the sidebar stayed on that song's row with the "Not found" page still open. A pin that is gone now takes you back to the page you were on, without replaying the song. ([#1371](https://github.com/isaaclins/wax/issues/1371), [#1372](https://github.com/isaaclins/wax/pull/1372))
+- Clicking a pinned song while an album was open closed that album and opened the page of the row selected before, such as Home. The same happened on an artist's page, which went empty, and when clicking a pin that was gone or a pinned playlist that isn't on this Mac. Clicking a pinned song now plays it and leaves the page on screen as it is. ([#1367](https://github.com/isaaclins/wax/issues/1367), [#1369](https://github.com/isaaclins/wax/pull/1369))
+
 ## [0.8.298] - 2026-12-23
 
 ### Fixed
