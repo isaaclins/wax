@@ -212,7 +212,8 @@ final class PlaylistBrowserSidebarSelectionHandlingTests: XCTestCase {
             if pin.kind == .album {
                 await browser.selectAlbum(id: "a1", displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil)
             } else {
-                await browser.selectPlaylist(summary: try XCTUnwrap(pin.playlistSummary))
+                await browser.selectPlaylist(
+                    summary: try XCTUnwrap(pin.playlistSummary), openedFrom: .pinnedItem(pin.id))
             }
             XCTAssertFalse(PlaylistBrowserSidebarSelectionHandling.hasMovedOn(from: pin, in: browser), "\(pin.kind)")
 
