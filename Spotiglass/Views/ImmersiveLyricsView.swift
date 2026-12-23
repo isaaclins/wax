@@ -209,12 +209,6 @@ private struct LyricsShowingObserver: View {
     private var takesKeyboard: Bool { lyricsAreShowing && hold == .nothing }
     private var loads: Bool { lyricsAreShowing && hold <= .keyboard }
 
-    /// What the task runs for: opening runs it again, and closed it does nothing.
-    private struct Load: Equatable {
-        let isShowing: Bool
-        let taskID: String?
-    }
-
     var body: some View {
         Color.clear
             .accessibilityHidden(true)
@@ -223,7 +217,8 @@ private struct LyricsShowingObserver: View {
                 showing.isOn = takesKeyboard
                 changed()
             }
-            .task(id: Load(isShowing: loads, taskID: loads ? taskID : nil)) {
+            // Opening runs it again, and closed it does nothing.
+            .task(id: loads ? [taskID] : nil) {
                 guard loads else { return }
                 await load()
             }
