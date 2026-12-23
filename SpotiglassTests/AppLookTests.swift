@@ -191,16 +191,14 @@ final class AppLookTests: XCTestCase {
     /// A selected pill in a background window is tinted with the system's grey for a selection
     /// there, and its title is that grey's own text color, whatever the look. This is where #469
     /// happened with the system accent: a white title on an accent that turned white. The same
-    /// colors of the field, the same appearances and the same bar as the label on the live accent,
-    /// read the way the pill paints them.
+    /// colors of the field and the same bar as the label on the live accent, read the way the pill
+    /// paints them. Only light and dark: macOS owns this pair, and with Increase Contrast off it
+    /// turns the high-contrast appearances into the plain ones, so they would check nothing (#1344).
     func testThePillTitleStaysReadableOnTheGreyTintOfABackgroundWindow() throws {
-        let appearances: [NSAppearance.Name] = [
-            .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
-        ]
         for hueStep in 0..<36 {
             for reach in stride(from: 0.0, through: 1.0, by: 0.25) {
                 let look = AppLook(colors: [LookColor(hue: Double(hueStep) / 36, reach: reach)])
-                for name in appearances {
+                for name in [NSAppearance.Name.aqua, .darkAqua] {
                     let place = "hue \(hueStep * 10)°, reach \(reach), \(name.rawValue)"
                     let appearance = try XCTUnwrap(NSAppearance(named: name))
                     var tint: NSColor?

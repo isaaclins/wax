@@ -82,8 +82,8 @@ final class MusicKitApplicationPlayer: AppleMusicPlayerControlling {
         stateObserver = AppleMusicPlayerStateObserver(player: ApplicationMusicPlayer.shared)
     }
 
-    func isAuthorized() -> Bool {
-        MusicAuthorization.currentStatus == .authorized
+    func isAuthorized() async -> Bool {
+        await SystemAppleMusicAuthorization().currentStatus() == .authorized
     }
 
     func play(_ request: AppleMusicQueueRequest, isCurrent: @escaping @MainActor () -> Bool) async throws {

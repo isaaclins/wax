@@ -312,7 +312,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 per refresh | #752‖, #933, #987; listed with #1363 |
 | `page.search` | ⌘F opens Search | 86 → 25-27 | 89 → 28-30 | fixed in #701 and #799° |
 | `page.back` | ⌘[ goes back a page | 41-62 → 35-38 → 24-28 | 45-63 → 38-48 → 30-42 | #730, #799°, the rest #675 (was never) |
-| `page.currentSong` | ⌘L goes to the song that's playing: the sample song plays from no list in Wax, so its album page opens. Every try starts on Home's page, not only with Home's row selected: before #1316 tries 2-8 started on the album and timed one frame | 17 → 54-82 | 17 → 80 | new in #1062, timed for real in #1316, listed with #1325 |
+| `page.currentSong` | ⌘L goes to the song that's playing: the sample song plays from no list in Wax, so its album page opens. Every try starts on Home's page, not only with Home's row selected: before #1316 tries 2-8 started on the album and timed one frame | 17 → 66 → 24-30 | 17 → 80 → 28-38 | new in #1062, timed for real in #1316, fixed in #1325 (see below) |
 | `album.libraryButton` | Add / In Library on an album page (the button turns before the service answers). The header is a SwiftUI list row, outside the in-app accessibility tree, so the probe runs the button's action, as for `list.sort` | 38 | 39 | new in #1069 |
 | `page.sidebarClick` | Click a playlist in the sidebar | 60 → 34-45 | 66 → 46-55 | #675° |
 | `playback.toggle.longList` | Space with the 1000-song playlist open | 40-52 → 30-36 → 31-35 | 44-63 → 31-48 → 32-45 | #678, #726§ |
@@ -607,6 +607,27 @@ Back stays listed with #675: its checked time was 30-42 across those runs, and a
 40. On CI's runner the change gave medians of 27-52 for ⌘F, 23-29 for Back and 35-62 for a sidebar click over
 four runs, so their `ci` times are the slowest of those with half again on top: 78, 43 and 93 (were 104, 79
 and 129). A pick's medians there swung from 44 to 161 with the same code, so its 168 stays.
+
+After #1325 (2026-12-23, Release, three runs, load 6-8): ⌘L from Home shows the album's loading page
+at 24-30 / 28-38 ms (median / checked), from 66 / 80, and no try took over 39. Four things were in
+the way:
+
+- The title and Back changed first, and the page only a turn of the run loop later, so they took a
+  frame of their own ahead of it. An album's page now changes in the same turn.
+- What the page shows (`BrowserPageState`) is observed on its own now, like where the browser is
+  (#799): a new page ran the window's body, the sidebar and the toolbar before it could show.
+- The sidebar observes only its selected row, so a page that leaves the row alone doesn't run it.
+- Taking Home down was half of what was left. The page left for a load is hidden under the loading
+  sign in the first frame and comes down in the next one (`BrowserDrawnPage`).
+
+The identity that makes each loaded page start fresh (`BrowserDrawnPage.Page.visit`) stays inside a
+stack of its own. On the column itself it reached what is laid over the page: every load threw the
+closed lyrics (#674) away and built them again a second later, about 30 ms that a key press could land
+on.
+
+A try now and then still waits up to 15 ms before Wax gets the key or click, on main too: a stack
+sample showed the main thread asleep then, with the event still on its way.
+
 ¶ After #796's first part (2026-12-02, two Release runs at load 13-23; in the second, another app
 held the key window for three tries of each step, so only the first has a checked time): a settings edit no longer
 re-runs the app's scenes and rebuilds the menu bar (an unrelated setting took 59 ms, now 33-35),

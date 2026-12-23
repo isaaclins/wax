@@ -162,7 +162,7 @@ enum ViewTestHost {
     private(set) static var windows: [NSWindow] = []
     private static let hostLock = NSLock()
 
-    static let appStorageSuiteName = "SpotiglassTests-AppStorage"
+    private static let appStorageSuite = EphemeralDefaultsSuite()
 
     /// Store that every hosted view's `@AppStorage` binds to.
     ///
@@ -170,12 +170,7 @@ enum ViewTestHost {
     /// tree supplies a store, and the test bundle shares the bundle identifier
     /// `com.isaaclins.spotiglass` with the shipping app. Without this, hosting a
     /// view that writes `queue.panel.visible` edits the real user's preferences.
-    static let appStorageDefaults: UserDefaults = {
-        guard let defaults = UserDefaults(suiteName: appStorageSuiteName) else {
-            fatalError("Could not create UserDefaults suite \(appStorageSuiteName)")
-        }
-        return defaults
-    }()
+    static var appStorageDefaults: UserDefaults { appStorageSuite.defaults }
 
     /// Hosts a view in a window that is deliberately never ordered on screen.
     ///
@@ -248,7 +243,9 @@ enum ViewTestHost {
     /// the windows out, which runs their pending SwiftUI updates (and starts the `.task`s an
     /// update changed), then lets the main actor run what those updates started. Each pass ends
     /// the moment its work is done, however busy the machine, so a check that something did NOT
-    /// happen runs after the view had its chance to do it.
+    /// happen runs after the view had its chance to do it. For something that must happen, wait
+    /// for it with ``AppKitTestSupport/settle(until:timeout:)``: SwiftUI can deliver it later than
+    /// any number of passes (#1348).
     static func renderPendingUpdates(passes: Int = 3) async {
         for _ in 0..<passes {
             for window in windows {
@@ -266,7 +263,7 @@ enum ViewTestHost {
             AppKitTestSupport.closeWindowSafely(window)
         }
         windows.removeAll()
-        appStorageDefaults.removePersistentDomain(forName: appStorageSuiteName)
+        appStorageSuite.removeAllValues()
         // The app's `StoredFlag`s stay in memory under the test host and are shared by every
         // hosted view, so put them back the way the next test expects, as wiping the store above
         // does for `@AppStorage` (#473).

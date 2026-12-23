@@ -8,16 +8,13 @@ import XCTest
 @MainActor
 final class LyricsTimingHoldTests: XCTestCase {
     private var defaults: UserDefaults!
-    private var suiteName: String!
 
     override func setUp() {
         super.setUp()
-        suiteName = "LyricsTimingHoldTests-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)
+        defaults = makeEphemeralDefaults()
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
         ViewTestHost.tearDownAll()
         super.tearDown()
     }
@@ -747,10 +744,12 @@ final class LyricsTimingHoldTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func waitUntil(_ condition: () -> Bool) async {
-        for _ in 0..<200 where !condition() {
-            await ViewTestHost.renderPendingUpdates(passes: 1)
-        }
+    /// Waits for something that must happen, however late a busy Mac gets to it (#1348).
+    private func waitUntil(
+        _ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line
+    ) async {
+        let happened = await AppKitTestSupport.settle(until: condition)
+        XCTAssertTrue(happened, "what the test waits for never happened", file: file, line: line)
     }
 }
 

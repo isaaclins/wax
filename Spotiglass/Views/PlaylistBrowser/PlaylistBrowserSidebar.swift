@@ -6,7 +6,7 @@ struct PlaylistBrowserSidebar: View {
     @ObservedObject var viewModel: PlaylistBrowserViewModel
     /// The selection, which the browser doesn't announce itself: a page change runs the sidebar
     /// without running every other view of the browser first (#799).
-    @ObservedObject var navigation: BrowserNavigationState
+    @ObservedObject var sidebar: BrowserSidebarState
     /// Not observed: the rows read their own playing state, and the scroll to the playing
     /// playlist follows ``PlaybackSessionViewModel/activePlaylistID`` alone (#422).
     let playbackViewModel: PlaybackSessionViewModel
@@ -50,7 +50,7 @@ struct PlaylistBrowserSidebar: View {
             let _ = ViewBodyTally.record("PlaylistBrowserSidebar")
         #endif
         ScrollViewReader { proxy in
-            List(selection: $navigation.sidebarSelection) {
+            List(selection: $sidebar.selection) {
                 Section {
                     // First in Library, like Spotify's Search at the top of its sidebar. Pins and
                     // Home follow in the order the user dragged them into (pins above Home by
@@ -72,7 +72,7 @@ struct PlaylistBrowserSidebar: View {
                         playlistState: viewModel.playlistState,
                         likedSongsStubRow: likedSongsStubRow,
                         viewModel: viewModel,
-                        navigation: navigation,
+                        sidebar: sidebar,
                         playbackViewModel: playbackViewModel,
                         playlistSummaryFromRow: playlistSummaryFromRow
                     )
@@ -99,7 +99,7 @@ struct PlaylistBrowserSidebar: View {
             // handler, since the list's rows are what the drag lands on (#1081).
             .environment(\.sidebarPinDrop, pinDroppedTransfers)
             .environment(\.sidebarLookHighlight, lookHighlight)
-            .onChange(of: navigation.sidebarSelection) { oldValue, newValue in
+            .onChange(of: sidebar.selection) { oldValue, newValue in
                 onSidebarListSelectionChange(oldValue, newValue)
             }
             // The first value is the playlist playing already: like `onChange`, only a new one scrolls.
@@ -134,9 +134,9 @@ struct PlaylistBrowserSidebar: View {
                         .padding(SpotiglassDesign.spacingM)
                 }
             }
-            .background(SidebarRepeatClickWatcher { onSidebarRowClick(navigation.sidebarSelection) })
+            .background(SidebarRepeatClickWatcher { onSidebarRowClick(sidebar.selection) })
             .background(
-                SidebarLookSelection(look: look, selection: navigation.sidebarSelection, highlight: lookHighlight)
+                SidebarLookSelection(look: look, selection: sidebar.selection, highlight: lookHighlight)
             )
             .listStyle(.sidebar)
             .tint(SpotiglassTintStyle())

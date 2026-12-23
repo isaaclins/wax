@@ -261,14 +261,15 @@ final class SpotiglassFoundationTests: XCTestCase {
 /// defaults and its own saved choices land in a defaults domain that is deleted afterwards.
 private struct ThrowawayUpdaterBundle {
     let bundle: Bundle
-    let defaults: UserDefaults
+    var defaults: UserDefaults { suite.defaults }
     private let bundleURL: URL
-    private let identifier: String
+    private let suite = EphemeralDefaultsSuite()
 
     init() throws {
-        identifier = "com.isaaclins.spotiglass.tests.updates-\(UUID().uuidString)"
         var info = try XCTUnwrap(Bundle.main.infoDictionary)
-        info["CFBundleIdentifier"] = identifier
+        info["CFBundleIdentifier"] = "com.isaaclins.spotiglass.tests.updates-\(UUID().uuidString)"
+        // Sparkle keeps its settings in this suite instead of one named after the bundle id.
+        info["SUDefaultsDomain"] = suite.name
         bundleURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("SpotiglassUpdateDefaults-\(UUID().uuidString).app", isDirectory: true)
         let contents = bundleURL.appendingPathComponent("Contents", isDirectory: true)
@@ -276,7 +277,6 @@ private struct ThrowawayUpdaterBundle {
         let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
         try data.write(to: contents.appendingPathComponent("Info.plist"))
         bundle = try XCTUnwrap(Bundle(url: bundleURL))
-        defaults = try XCTUnwrap(UserDefaults(suiteName: identifier))
     }
 
     func makeUpdater() -> SPUUpdater {
@@ -289,7 +289,7 @@ private struct ThrowawayUpdaterBundle {
     }
 
     func remove() {
-        defaults.removePersistentDomain(forName: identifier)
+        suite.remove()
         try? FileManager.default.removeItem(at: bundleURL)
     }
 }

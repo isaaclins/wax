@@ -2,6 +2,30 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.292] - 2026-12-23
+
+### Fixed
+
+- After you unlike a song on your phone, Liked Songs in Apple Music mode could switch to a shorter playlist of only loved songs, such as an all-loved Top 25 Most Played, and stay on it. Liked Songs keeps showing your full Favourite Songs, even right after a song is unliked somewhere else. ([#1293](https://github.com/isaaclins/wax/issues/1293), [#1346](https://github.com/isaaclins/wax/pull/1346))
+- With a few thousand favourites, the first time Liked Songs loaded in Apple Music mode could take a very long wait. Liked Songs now finds your Favourite Songs with a handful of quick checks instead of a long series of them. ([#1293](https://github.com/isaaclins/wax/issues/1293), [#1346](https://github.com/isaaclins/wax/pull/1346))
+
+## [0.8.291] - 2026-12-23
+
+### Fixed
+
+- In the sidebar with a custom look, a row you had just added, such as a new playlist, showed the system's blue highlight while you pressed it, until you let go of the mouse. A new row takes the look's own highlight as soon as you press it. ([#1332](https://github.com/isaaclins/wax/issues/1332), [#1340](https://github.com/isaaclins/wax/pull/1340))
+- In the sidebar with a custom look, the highlight could lag behind the row you picked and stay on the previous one. The highlight moves to the row you pick in the same moment the selection changes. ([#1332](https://github.com/isaaclins/wax/issues/1332), [#1340](https://github.com/isaaclins/wax/pull/1340))
+
+### Behind the scenes
+
+- Showing a sidebar with a custom look logged a SwiftUI "Publishing changes from within view updates" warning, which buried real warnings in the log and had no test to catch it. Showing that sidebar now publishes nothing during SwiftUI's update, and tests check it. ([#1332](https://github.com/isaaclins/wax/issues/1332), [#1340](https://github.com/isaaclins/wax/pull/1340))
+
+## [0.8.290] - 2026-12-23
+
+### Fixed
+
+- Pressing ⌘L on Home to jump to the album of the song that is playing took 54 to 82 milliseconds before anything changed on screen, which is slower than the 50 millisecond target for every action. The album page now starts showing in about 24 to 30 milliseconds. ([#1325](https://github.com/isaaclins/wax/issues/1325), [#1336](https://github.com/isaaclins/wax/pull/1336))
+
 ## [0.8.289] - 2026-12-23
 
 ### Fixed

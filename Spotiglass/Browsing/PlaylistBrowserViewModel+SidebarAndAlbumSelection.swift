@@ -76,6 +76,9 @@ extension PlaylistBrowserViewModel {
         detailLoadTask?.cancel()
         detailLoadGeneration += 1
         let generation = detailLoadGeneration
+        // Here, not once the load runs: that is a turn of the run loop later, so the title and Back
+        // took a frame of their own first and the page left the last one up behind it (#1325).
+        detailState = .loading
         let task = Task { [weak self] in
             guard let self else { return }
             await self.loadAlbumDetail(
@@ -114,7 +117,6 @@ extension PlaylistBrowserViewModel {
         session: Int
     ) async {
         guard !Task.isCancelled else { return }
-        detailState = .loading
         do {
             let profile = try? await api.currentUserProfile()
             let market = profile?.country

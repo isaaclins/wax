@@ -530,10 +530,8 @@ final class LyricsPopOutTests: XCTestCase {
         XCTAssertLessThan(LyricsPopOutSize.medium.glassSize.height, LyricsPopOutSize.lyrics.glassSize.height)
     }
 
-    func testThePickedSizeIsRememberedBetweenLaunches() throws {
-        let suite = "LyricsPopOutTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    func testThePickedSizeIsRememberedBetweenLaunches() {
+        let defaults = makeEphemeralDefaults()
         LyricsPopOutSizeStore(defaults: defaults).size = .slim
         XCTAssertEqual(LyricsPopOutSizeStore(defaults: defaults).size, .slim)
         defaults.set("bogus", forKey: LyricsPopOutSize.storageKey)
@@ -651,10 +649,8 @@ final class LyricsPopOutTests: XCTestCase {
 
     /// The width you leave it at opens again, inside the range. A window saved before the glass
     /// could get wider gets the room for the widest glass, its glass staying where it was.
-    func testASavedWidthOpensAgainInsideTheRange() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "LyricsPopOutTests.width"))
-        defaults.removePersistentDomain(forName: "LyricsPopOutTests.width")
-        defer { defaults.removePersistentDomain(forName: "LyricsPopOutTests.width") }
+    func testASavedWidthOpensAgainInsideTheRange() {
+        let defaults = makeEphemeralDefaults()
         XCTAssertEqual(LyricsPopOutSizeStore(defaults: defaults).width, LyricsPopOutSize.width, "the first width")
         LyricsPopOutSizeStore(defaults: defaults).width = 500
         XCTAssertEqual(LyricsPopOutSizeStore(defaults: defaults).width, 500)
