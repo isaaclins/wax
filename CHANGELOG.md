@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.295] - 2026-12-23
+
+### Fixed
+
+- In search results with more songs than fit in the window, ⇥ went through the songs on screen and then left the results, so the songs further down could not be reached with the keyboard. The arrow keys did reach them. ⇥ and ⇧⇥ go through every song in the results in order and scroll each one into view. ([#1337](https://github.com/isaaclins/wax/issues/1337), [#1357](https://github.com/isaaclins/wax/pull/1357))
+
 ## [0.8.294] - 2026-12-23
 
 ### Fixed
