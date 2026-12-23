@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.300] - 2026-12-23
+
+### Fixed
+
+- When Spotify couldn't return your saved albums, the Albums section in the sidebar stayed empty with no explanation. A missing permission looked the same as a failed read. The Albums section now shows one line saying the albums couldn't be read, with Retry for a failed read and Reconnect when the sign-in is missing the permission. ([#1296](https://github.com/isaaclins/wax/issues/1296), [#1358](https://github.com/isaaclins/wax/pull/1358))
+
 ## [0.8.299] - 2026-12-23
 
 ### Fixed
