@@ -2,6 +2,13 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.306] - 2026-12-24
+
+### Fixed
+
+- With the lyrics in their own pop-out window, the arrow keys, Page Up, Page Down, Home and End did nothing. In the main window they scroll the lyrics. The pop-out window now scrolls its lyrics with those keys, as the main window does, and shows the Return to current line button after you scroll. ([#1370](https://github.com/isaaclins/wax/issues/1370), [#1379](https://github.com/isaaclins/wax/pull/1379))
+- In the lyrics list, Home could stop partway to the top and End could stop about a line short of the bottom. Home and End now go all the way to the top and bottom of the lyrics. ([#1370](https://github.com/isaaclins/wax/issues/1370), [#1379](https://github.com/isaaclins/wax/pull/1379))
+
 ## [0.8.305] - 2026-12-23
 
 ### Fixed
