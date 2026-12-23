@@ -374,6 +374,16 @@ final class LyricsOverlayControllerTests: XCTestCase {
         page.send(keyDown(keyCode: 125, windowNumber: page.window.windowNumber))
         XCTAssertFalse(page.window.firstResponder === page.responder, "the keyboard stayed on the covered page")
         XCTAssertEqual(page.responder.keys, 0, "↓ right after ⌥⌘L moved the page under the lyrics")
+
+        // Every wait for a key ends with its fade, also when nothing changed in the end.
+        XCTAssertNil(page.controller.inputMonitor)
+        page.openLyrics()
+        XCTAssertNil(page.controller.inputMonitor)
+        page.controller.isPresented = false
+        page.controller.isPresented = true
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { page.controller.inputMonitor == nil }),
+            "closing and opening within one frame kept watching the keys")
     }
 
     /// The keyboard moved to the sidebar while the lyrics fade in stays there.

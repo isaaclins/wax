@@ -642,14 +642,18 @@ final class LyricsOverlayController: ObservableObject {
 
     private func present(_ presented: Bool) {
         fadingTo = nil
-        guard presented != presentation.isPresented else { return }
+        guard presented != presentation.isPresented else {
+            // Toggled twice within one frame: no fade of its own, so nothing else ends the wait.
+            if afterFade == nil { stopWaitingForInput() }
+            return
+        }
         withAnimation(.easeOut(duration: Self.fadeSeconds)) { presentation.isPresented = presented }
         stage?.setActive(presented)
         scheduleFollowUps()
     }
 
     /// Watches for a key, click or scroll while the lyrics fade.
-    private var inputMonitor: Any?
+    private(set) var inputMonitor: Any?
 
     private func waitForInput() {
         guard inputMonitor == nil else { return }
