@@ -570,8 +570,9 @@ pointer, the wheel and the keyboard back as the lyrics start to close (before it
 - **The scroll to the current line** ran every line again in its own frame, 11-15 ms together. The
   scrolling is now a modifier around the list (`LyricsAutoScroll`), and the lines stay as they are: 4-7.
 
-Three Release runs of only `lyrics.toggle` on 2026-12-23 at a load average of 9-25:
-`lyrics.toggle.frames` medians 7.9-8.6 ms, checked 9.6, 11.6 and 10.9 ms.
+Five Release runs of only `lyrics.toggle` on 2026-12-23, three at a load average of 9-25 and two at
+84-130: `lyrics.toggle.frames` medians 7.9-8.6 ms, checked 9.6, 11.6, 10.9, 11.0 and 9.6 ms;
+`lyrics.toggle` checked 35.0-39.5 ms.
 ¶ At the full window size the closed lyrics followed every skip: their cover, the song's details
 and Next in Queue were updated in the skip's own frame. That share is measured, not traced: with
 the lyrics not built at all, skips took 33-36 ms median, about what they take now. Now a song or play-state
