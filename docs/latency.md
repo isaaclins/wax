@@ -154,6 +154,29 @@ after (`MainRunLoop.afterThisFrame`):
   key (about 7 ms, part of it waiting for the window server to hide the pointer) and the wait for the
   display's next tick, which a real key has too (#1359, below).
 
+`--only` still runs `menu.firstShortcut` first, as a full run does, and leaves it out of the report
+unless it is one of the ids or didn't get through (no key window, or it never showed). Without it,
+the first menu shortcut's one-time cost landed on the first try of whatever came first: the menu
+bar's first action loads a framework for its donations (12-20 ms, most of it waiting for the disk),
+which made `--only menu.pinAfterClick`'s first try 54 ms.
+
+Another app on the same desktop (a test run's window) can take the keyboard in the middle of a run.
+Before each try the app takes its window back: it asks the app in front to pass activation on
+(`activate(from:)`), and if that doesn't take, has LaunchServices open it. In front of a system
+alert (a "would like to access" prompt), macOS turns down everything but LaunchServices (#1240).
+A try it had no key window for, before or when it timed out, is done again, since its input went
+to the other app. When that happens as often as there are tries (at least three times), the check
+fails as `SETUP` ("the app had no key window"), never as `SLOW` (#1195).
+
+Interactions that are over 50 ms on a Mac today (a `.frames` one: over one display refresh), or so
+close that a busy Mac takes them over (#1271), are listed under `known` in
+[`scripts/latency-baseline.json`](../scripts/latency-baseline.json), with the issue that fixes
+each one and its time when it was listed. They're reported but don't fail the run, unless one gets
+more than twice as slow as that time or stops showing. One listed while still within 50 ms has a
+ceiling of its own instead (`failsAboveMs`, 65 ms for the five from #1271, all off the list since):
+twice 49 ms would let a real slowdown through, and a quick run under 40 ms doesn't call it fixed: it
+was within 50 when listed. Anything else over 50 ms fails it. When a fix lands, its entry goes.
+
 ### Waiting for the display
 
 While something in the app animates, macOS hands a key to it only with the display's next refresh, so
@@ -181,29 +204,6 @@ to settle, a letter from the other process waited 0.5 ms (0.4-4.9, 7 tries). Som
 the results change is in the first case, so the target for typing counts the wait: the 50 ms hold up
 to one refresh of waiting and one for the frame to reach the screen, which leaves about 16 ms for
 macOS and Wax to handle the letter. They take about 12. The 40 ms #1289 aimed for left 7.
-
-`--only` still runs `menu.firstShortcut` first, as a full run does, and leaves it out of the report
-unless it is one of the ids or didn't get through (no key window, or it never showed). Without it,
-the first menu shortcut's one-time cost landed on the first try of whatever came first: the menu
-bar's first action loads a framework for its donations (12-20 ms, most of it waiting for the disk),
-which made `--only menu.pinAfterClick`'s first try 54 ms.
-
-Another app on the same desktop (a test run's window) can take the keyboard in the middle of a run.
-Before each try the app takes its window back: it asks the app in front to pass activation on
-(`activate(from:)`), and if that doesn't take, has LaunchServices open it. In front of a system
-alert (a "would like to access" prompt), macOS turns down everything but LaunchServices (#1240).
-A try it had no key window for, before or when it timed out, is done again, since its input went
-to the other app. When that happens as often as there are tries (at least three times), the check
-fails as `SETUP` ("the app had no key window"), never as `SLOW` (#1195).
-
-Interactions that are over 50 ms on a Mac today (a `.frames` one: over one display refresh), or so
-close that a busy Mac takes them over (#1271), are listed under `known` in
-[`scripts/latency-baseline.json`](../scripts/latency-baseline.json), with the issue that fixes
-each one and its time when it was listed. They're reported but don't fail the run, unless one gets
-more than twice as slow as that time or stops showing. One listed while still within 50 ms has a
-ceiling of its own instead (`failsAboveMs`, 65 ms for those from #1271): twice 49 ms would let
-a real slowdown through, and a quick run under 40 ms doesn't call it fixed: it was within 50 when
-listed. Anything else over 50 ms fails it. When a fix lands, its entry goes.
 
 ## Long lists
 
