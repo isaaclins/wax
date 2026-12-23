@@ -100,8 +100,11 @@ with nothing touched. Add to Queue shows nothing until the player has the song,
 which is the player's time and not the key's, so its try ends when the command runs.
 
 Every run also times the launch: from the moment the process started (the kernel's start time, so
-everything before `main` counts) to the first frame that shows the main window, and to the first
-frame with the library's playlists in it, one display refresh added as for every time. The report
+everything before `main` counts) to the first frame with the main window ordered in, and to the first
+frame with the library's playlists in it, one display refresh added as for every time. A window
+behind another app counts from then too, not from when it's brought forward (#1276): behind a
+window that covered it for 5 s, Wax ordered its window in after 322 and 354 ms, against 360 and 367
+in front, and macOS called it visible only after 5.3 and 5.4 s. The report
 has it as `launch` and the script prints it as its second line; it's reported, not held to a
 budget. The probe starts when the window's root view appears, before that window's first frame.
 
@@ -736,7 +739,9 @@ Mac (load 2-37 in the runs below; runs taken during a spike to 80-160 are left o
 **Launch**, in ms after the process started. Eight launches each way on a quieter Mac (left out: two
 that waited behind a system prompt, 30 s and 310 s, and one during a load spike), then ten pairs
 right after each other (one with the look, one without, in alternating order) while the Mac was
-busier, which made every launch slower:
+busier, which made every launch slower. These were taken before #1276, up to when macOS called the
+window visible, which can come up to about 180 ms after the window is ordered in even with nothing in
+front of it, so newer first-window times can be lower:
 
 | | First window, Wax look | First window, my look | Library, Wax look | Library, my look |
 |---|---|---|---|---|
