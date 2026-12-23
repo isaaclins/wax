@@ -524,6 +524,50 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(viewModel.sidebarSelection, .playlist("-2"))
     }
 
+    /// Nor does Back to an album opened in it select its row, which is gone (#1377).
+    func testBackToAnAlbumOpenedInADeletedPlaylistSelectsHome() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let doomed = playlist("-1", "Spotiglass test")
+        api.playlists = [doomed, playlist("-2", "Italian")]
+        let viewModel = await makeViewModel(api)
+        await viewModel.selectSidebar(.playlist("-1"))
+        await viewModel.selectAlbum(id: "album", displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil)
+        await viewModel.selectSidebar(.playlist("-2"))
+
+        await viewModel.deletePlaylist(doomed)
+        await viewModel.navigateBack()
+
+        guard case .album("album", _, _, _)? = viewModel.currentNavigationTarget else {
+            return XCTFail("the album isn't open")
+        }
+        XCTAssertEqual(viewModel.sidebarSelection, .home)
+    }
+
+    /// The same for a playlist deleted on another device, which a refresh finds gone. Its row would
+    /// make the next refresh replace the album with Home.
+    func testBackToAnAlbumOpenedInAPlaylistDeletedElsewhereSelectsHome() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.playlists = [playlist("-1", "Spotiglass test"), playlist("-2", "Italian")]
+        let viewModel = await makeViewModel(api)
+        await viewModel.selectSidebar(.playlist("-1"))
+        await viewModel.selectAlbum(id: "album", displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil)
+
+        api.playlists = [playlist("-2", "Italian")]
+        await viewModel.refreshPlaylists(trigger: .automatic)
+        XCTAssertEqual(viewModel.sidebarSelection, .home)
+        // The sidebar reports its new row, which opens Home.
+        await viewModel.selectSidebar(.home)
+        await viewModel.navigateBack()
+        XCTAssertEqual(viewModel.sidebarSelection, .home)
+
+        let session = viewModel.detailSession
+        await viewModel.refreshPlaylists(trigger: .automatic)
+        guard case .album("album", _, _, _)? = viewModel.currentNavigationTarget else {
+            return XCTFail("the album isn't open")
+        }
+        XCTAssertEqual(viewModel.detailSession, session)
+    }
+
     /// Deleting a playlist while an artist opened from it is showing: back goes
     /// to the place before the playlist, and the title follows instead of
     /// keeping the deleted playlist's name.
