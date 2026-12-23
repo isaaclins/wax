@@ -17,7 +17,7 @@ extension PlaylistBrowserView {
             case .none:
                 break
             case .activatePinned(let item):
-                await activatePinnedItem(item, previousSelection: oldValue)
+                await activatePinnedItem(item)
             case .selectSidebar(let selection):
                 lastNonPinnedSelection = PlaylistBrowserSidebarSelectionHandling.lastNonPinnedSelection(
                     afterSelecting: selection
@@ -40,9 +40,7 @@ extension PlaylistBrowserView {
             case .none:
                 break
             case .activatePinned(let item):
-                // No previous selection: a pin found gone falls back to the last regular row,
-                // as a first click on it does, instead of staying on the dead pin.
-                await activatePinnedItem(item, previousSelection: nil)
+                await activatePinnedItem(item)
             case .selectSidebar(let selection):
                 await viewModel.selectSidebar(selection)
             }
@@ -50,13 +48,17 @@ extension PlaylistBrowserView {
     }
 
     @MainActor
-    func activatePinnedItem(_ item: PinnedItem, previousSelection: SidebarSelection?) async {
+    func activatePinnedItem(_ item: PinnedItem) async {
         let browserVM = viewModel
         let playbackVM = playbackViewModel
         let store = pinnedStore
+        // Where a pin found gone goes back to: the row of the page on screen. The row selected before
+        // can be a pinned song's, and going back to that plays it again (#1371). Clicked on its own
+        // page, the pin falls back to the last regular row instead.
+        let pageRow = browserVM.navigation.sidebar.pageRow
         await PlaylistBrowserSidebarSelectionHandling.activatePinnedItem(
             item,
-            previousSelection: previousSelection,
+            previousSelection: pageRow == .pinnedItem(item.id) ? nil : pageRow,
             lastNonPinnedSelection: lastNonPinnedSelection,
             callbacks: .init(
                 setSidebarSelection: { browserVM.sidebarSelection = $0 },

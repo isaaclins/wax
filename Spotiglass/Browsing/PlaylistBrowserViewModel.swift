@@ -598,7 +598,7 @@ final class BrowserSidebarState: ObservableObject {
 
     /// The row the page on screen was opened from. A row the list picks is selected before its page
     /// opens, and a pinned song opens none.
-    private var pageRow: SidebarSelection?
+    private(set) var pageRow: SidebarSelection?
     /// Whether ``selection`` went back to its page's row, which must not open that page again:
     /// an album can be open over it (#1367).
     private(set) var isBackOnPageRow = false
