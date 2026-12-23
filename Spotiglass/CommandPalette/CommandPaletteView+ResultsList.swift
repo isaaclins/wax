@@ -114,11 +114,11 @@ struct CommandPaletteSectionedListView: View {
             .contentShape(Rectangle())
             .onTapGesture {
                 viewModel.selectedIndex = row.flatIndex
-                Task { await viewModel.executeSelection() }
+                Task { await viewModel.run(row.item) }
             }
             .accessibilityAction {
                 viewModel.selectedIndex = row.flatIndex
-                Task { await viewModel.executeSelection() }
+                Task { await viewModel.run(row.item) }
             }
     }
 

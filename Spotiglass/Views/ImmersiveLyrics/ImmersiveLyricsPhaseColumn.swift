@@ -55,6 +55,7 @@ struct ImmersiveLyricsLyricsPhaseColumn: View {
                     maxHeight: maxHeight,
                     positionMs: positionMs,
                     trackDurationMs: currentTrack?.durationMilliseconds,
+                    songID: currentTrack?.uri,
                     reduceMotion: reduceMotion,
                     usesLyricsScrollEdgeFade: usesLyricsScrollEdgeFade,
                     lyricsTextSize: lyricsTextSize,
@@ -70,6 +71,8 @@ struct ImmersiveLyricsReadyContentView: View {
     let maxHeight: CGFloat
     let positionMs: Int
     let trackDurationMs: Int?
+    /// The song a clicked line seeks in.
+    var songID: String?
     let reduceMotion: Bool
     let usesLyricsScrollEdgeFade: Bool
     let lyricsTextSize: LyricsTextMetrics
@@ -107,8 +110,10 @@ struct ImmersiveLyricsReadyContentView: View {
                 reduceMotion: reduceMotion,
                 usesLyricsScrollEdgeFade: usesLyricsScrollEdgeFade,
                 lyricsTextSize: lyricsTextSize,
+                songID: songID,
                 onSeek: onSeek
             )
+            .equatable()
         case .plain(let renderModel):
             ImmersiveLyricsPlainLyricsScrollView(
                 renderModel: renderModel,
@@ -117,6 +122,7 @@ struct ImmersiveLyricsReadyContentView: View {
                 usesLyricsScrollEdgeFade: usesLyricsScrollEdgeFade,
                 lyricsTextSize: lyricsTextSize
             )
+            .equatable()
         }
     }
 }

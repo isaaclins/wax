@@ -239,13 +239,15 @@ class FadeFrameTests(unittest.TestCase):
                          ["lyrics.toggle.frames (over its 16.7 ms)"])
 
     # Counted per display refresh (#937), the fade was over one refresh again: a run on
-    # 2026-12-07 at a load average of 5-8, checked 26.1 ms. Since #987 it isn't listed, so a run
-    # like that fails again.
+    # 2026-12-07 at a load average of 5-8, checked 26.1 ms. It fails
+    # whether the fade is listed or not: listed since #1289 (#1363), it may take 22 ms.
     PER_REFRESH = [15.0, 15.3, 15.5, 15.5, 15.6, 16.0, 26.1, 31.0]
 
     def test_the_fade_per_refresh_from_before_987_fails(self):
-        self.assertEqual(self.judge("mac", self.frames(self.PER_REFRESH))[0],
+        self.assertEqual(self.judge("mac", self.frames(self.PER_REFRESH), self.unlisted())[0],
                          ["lyrics.toggle.frames (over its 16.7 ms)"])
+        self.assertEqual(self.judge("mac", self.frames(self.PER_REFRESH))[0],
+                         ["lyrics.toggle.frames (listed at 20 ms, over 22 for #1363)"])
 
     def test_the_fade_since_987_passes(self):
         # A run on 2026-12-08 at a load average of 22, checked 10.9 ms. The slowest try is the

@@ -272,13 +272,12 @@ final class PublishingInsideUpdatesTests: XCTestCase {
     /// A row's page opens a moment after the row is selected; a second key press can come first.
     /// Whatever the row before opens, a pinned artist or album too, the next pick wins.
     func testTheRowBeforeOpensNothingOnceTheListPickedTheNext() {
-        let artist = PinnedItem.artist(
-            MusicArtist(id: "artist", name: "Artist", imageURL: nil, uri: "spotify:artist:artist"))
-        for row in [SidebarSelection.search, .playlist("playlist"), .pinnedItem(artist.id)] {
+        let pins = Self.pins + [.likedSongs(ownerDisplay: "You", artworkURL: nil)]
+        for row in [SidebarSelection.search, .playlist("playlist")] + pins.map({ .pinnedItem($0.id) }) {
             let sidebar = BrowserSidebarState.on(row)
             func opens() -> PlaylistBrowserSidebarSelectionHandling.SelectionChangeAction {
                 PlaylistBrowserSidebarSelectionHandling.selectionChangeAction(
-                    oldValue: .likedSongs, newValue: row, pinnedItems: [artist], sidebar: sidebar)
+                    oldValue: .likedSongs, newValue: row, pinnedItems: pins, sidebar: sidebar)
             }
             XCTAssertNotEqual(opens(), .none, "with no newer pick its page opens")
 
@@ -288,6 +287,130 @@ final class PublishingInsideUpdatesTests: XCTestCase {
             runWhatIsQueued()
             XCTAssertEqual(sidebar.selection, .home)
         }
+    }
+
+    private static let pinnedPlaylist = PlaylistBrowsingTestFixtures.playlist(id: "pinned", name: "Pinned")
+    private static let pins: [PinnedItem] = [
+        .artist(MusicArtist(id: "artist", name: "Artist", imageURL: nil, uri: "spotify:artist:artist")),
+        .playlist(pinnedPlaylist),
+        PinnedItem(
+            id: PinnedItem.id(forKind: .album, spotifyID: "album"), kind: .album, title: "Album", subtitle: "Artist",
+            artworkURL: nil, spotifyURI: "spotify:album:album", isStale: false),
+    ]
+
+    /// The real browser, with pins in its sidebar.
+    private func browserWithPins(
+        _ api: MockBrowsingAPI
+    ) async throws -> PlaylistBrowserViewModel {
+        let browser = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
+        await browser.load()
+        let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
+        // The account the browser binds the store to, so it keeps these pins.
+        store.bind(userID: "u")
+        for pin in Self.pins { store.pin(pin) }
+        let view = PlaylistBrowserView(
+            viewModel: browser,
+            playbackHost: SpotiglassPlaybackHost.standIn(),
+            catalogProvider: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
+            commandPaletteManager: CommandPaletteManager(),
+            signOut: {}
+        )
+        .pinnedItemsStore(store)
+        .environmentObject(LyricsOverlayController())
+        let window = try XCTUnwrap(ViewTestHost.host(view, size: CGSize(width: 1_600, height: 1_000)).view.window)
+        await AppKitTestSupport.settle()
+        // The sidebar comes back with a widening, as when a real window opens.
+        window.setContentSize(NSSize(width: 1_700, height: 1_000))
+        await AppKitTestSupport.settle()
+        XCTAssertTrue(browser.isSidebarShown)
+        XCTAssertEqual(store.items.count, Self.pins.count)
+        return browser
+    }
+
+    /// Selects the row and lets the sidebar report it, without letting its page open yet: that
+    /// waits for the main queue, which doesn't run before the test suspends.
+    private func selectWithoutOpening(_ row: SidebarSelection, in browser: PlaylistBrowserViewModel) {
+        browser.sidebarSelection = row
+        AppKitTestSupport.settle()
+    }
+
+    private func checkTheNextPickWins(over kind: PinnedItemKind, line: UInt = #line) async throws {
+        let pin = try XCTUnwrap(Self.pins.first { $0.kind == kind })
+        let browser = try await browserWithPins(
+            MockBrowsingAPI(playlistResults: [.success([Self.pinnedPlaylist])], trackResults: [:]))
+        await browser.selectSidebar(.home)
+        await AppKitTestSupport.settle()
+
+        selectWithoutOpening(.pinnedItem(pin.id), in: browser)
+        XCTAssertEqual(browser.currentNavigationTarget, .sidebar(.home), "the pin's page is still to open", line: line)
+        browser.navigation.sidebar.listSelection = .search
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(browser.sidebarSelection, .search, line: line)
+        XCTAssertEqual(browser.currentNavigationTarget, .sidebar(.search), line: line)
+    }
+
+    /// The pin's page opens just after its row is selected; the next key press can come first (#1360).
+    func testTheNextPickWinsOverAPinnedArtistAboutToOpen() async throws {
+        try await checkTheNextPickWins(over: .artist)
+    }
+
+    func testTheNextPickWinsOverAPinnedPlaylistAboutToOpen() async throws {
+        try await checkTheNextPickWins(over: .playlist)
+    }
+
+    /// A row picked while the pin's page still loads stays selected when that load ends (#1360).
+    private func checkARowPickedDuringTheLoadStays(_ kind: PinnedItemKind, line: UInt = #line) async throws {
+        let pin = try XCTUnwrap(Self.pins.first { $0.kind == kind })
+        let mayEnd = AsyncSignal()
+        let browser = try await browserWithPins(
+            MockBrowsingAPI(
+                playlistResults: [.success([])], trackResults: [:],
+                artistAlbumsPageHandler: { _, _, _, _, _ in
+                    await mayEnd.wait()
+                    return MusicArtistAlbumsPage(items: [], next: nil)
+                },
+                albumTracksHandler: { _, _, _ in
+                    await mayEnd.wait()
+                    return []
+                }))
+        browser.navigation.sidebar.listSelection = .pinnedItem(pin.id)
+        let isLoading = await AppKitTestSupport.settle(
+            until: {
+                switch browser.currentNavigationTarget {
+                case .artist, .album: return true
+                default: return false
+                }
+            }, timeout: 10)
+        XCTAssertTrue(isLoading, "the pin's page never started to load", line: line)
+        browser.navigation.sidebar.listSelection = .search
+        await AppKitTestSupport.settle()
+        mayEnd.signal()
+        await AppKitTestSupport.settle(passes: 10)
+        XCTAssertEqual(browser.sidebarSelection, .search, line: line)
+        XCTAssertEqual(browser.currentNavigationTarget, .sidebar(.search), line: line)
+    }
+
+    func testARowPickedWhileAPinnedArtistLoadsStays() async throws {
+        try await checkARowPickedDuringTheLoadStays(.artist)
+    }
+
+    func testARowPickedWhileAPinnedAlbumLoadsStays() async throws {
+        try await checkARowPickedDuringTheLoadStays(.album)
+    }
+
+    /// Left alone, a pin still opens its page and keeps its row.
+    func testAPinnedArtistOpensAndKeepsItsRow() async throws {
+        let browser = try await browserWithPins(
+            MockBrowsingAPI(playlistResults: [.success([])], trackResults: [:]))
+        browser.navigation.sidebar.listSelection = .pinnedItem(Self.pins[0].id)
+        let opened = await AppKitTestSupport.settle(
+            until: {
+                browser.currentNavigationTarget == .artist("artist")
+                    && browser.sidebarSelection == .pinnedItem(Self.pins[0].id)
+            }, timeout: 10)
+        XCTAssertTrue(opened)
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(browser.sidebarSelection, .pinnedItem(Self.pins[0].id))
     }
 
     func testGoingBackToTheRowTheListJustLeftChangesNothing() {
