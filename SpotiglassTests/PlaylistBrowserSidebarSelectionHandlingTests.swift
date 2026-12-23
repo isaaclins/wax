@@ -169,7 +169,8 @@ final class PlaylistBrowserSidebarSelectionHandlingTests: XCTestCase {
                 setSidebarSelection: { selections.append($0) },
                 markStale: { id, stale in markedStale = (id, stale) },
                 detailState: .error(
-                    DisplayError.reported(ErrorMessage(title: "Not Found", message: "x", canRetry: false)))
+                    DisplayError.reported(
+                        PlaylistBrowserViewModel.displayError(for: SpotifyAPIError.notFound(message: nil))))
             )
         )
         XCTAssertEqual(markedStale?.0, item.id)

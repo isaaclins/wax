@@ -31,6 +31,9 @@ struct ErrorMessage: Equatable {
     /// Nothing is wrong: it waits for something outside the app (a paused sign-in) and starts
     /// again by itself, so it is shown calmly, not as a warning (#623).
     var isWaiting = false
+    /// The item itself is gone or closed to this account, so trying later won't bring it back: a pin
+    /// of it is marked unavailable. Said here because the words are translated (#1376).
+    var isItemGone = false
 
     /// `title` names the failure in the log and on a full page; a banner or toast shows only
     /// the message, so most of them leave the general title.
@@ -58,7 +61,8 @@ struct ErrorMessage: Equatable {
         message: @autoclosure @escaping () -> String,
         canRetry: Bool,
         diagnosticDetails: String? = nil,
-        lockedPlaylist: LockedPlaylistInfo? = nil
+        lockedPlaylist: LockedPlaylistInfo? = nil,
+        isItemGone: Bool = false
     ) {
         self.init(
             title: title(),
@@ -67,6 +71,7 @@ struct ErrorMessage: Equatable {
             diagnosticDetails: diagnosticDetails,
             lockedPlaylist: lockedPlaylist
         )
+        self.isItemGone = isItemGone
     }
 
     var title: String { titleText.string }
@@ -94,6 +99,7 @@ struct DisplayError: Error, Equatable, Identifiable {
     var lockedPlaylist: LockedPlaylistInfo? { content.lockedPlaylist }
     var isMomentary: Bool { content.isMomentary }
     var isWaiting: Bool { content.isWaiting }
+    var isItemGone: Bool { content.isItemGone }
 
     /// The same reported failure, told differently: a view model that learns more about where
     /// it is shown (no Reconnect on this player) changes the words without a second log line.

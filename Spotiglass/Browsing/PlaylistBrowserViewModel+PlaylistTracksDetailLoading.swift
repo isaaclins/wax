@@ -14,7 +14,8 @@ extension PlaylistBrowserViewModel {
                     showing: ErrorMessage(
                         title: SpotiglassL10n.string("error.browsing.playlistUnavailable.title"),
                         message: SpotiglassL10n.string("error.browsing.playlistUnavailable.gone"),
-                        canRetry: true
+                        canRetry: true,
+                        isItemGone: true
                     )
                 ))
             return
