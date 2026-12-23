@@ -282,7 +282,7 @@ struct BrowserNavigationReactions: View {
 /// The page under the open lyrics: still built, so closing the lyrics shows it again at once,
 /// where it was, instead of building it and every row on screen again (#674); hidden, and out of
 /// reach of VoiceOver, Tab and the page's own shortcuts, since you can't see its rows (#438).
-/// It fades with the lyrics; switching it off for the keyboard and VoiceOver reaches every view
+/// It fades in as the lyrics close, and goes once they cover it; switching it off for the keyboard and VoiceOver reaches every view
 /// of the page, so that follows in a frame of its own (``LyricsOverlayController/coverPresentation``).
 struct HiddenUnderLyrics: ViewModifier {
     @ObservedObject var presentation: LyricsPresentationState
