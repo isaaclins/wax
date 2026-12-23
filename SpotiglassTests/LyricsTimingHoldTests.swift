@@ -510,9 +510,9 @@ final class LyricsTimingHoldTests: XCTestCase {
 
     // MARK: - Surface and menu
 
-    private func makeHostedSurface(lyrics: FetchedLyrics?, songID: String? = "song:a") throws -> (
-        LyricsTimingHoldView, NSWindow, LyricsTimingStore
-    ) {
+    private func makeHostedSurface(
+        lyrics: FetchedLyrics?, songID: String? = "song:a", takeInput: Bool = true
+    ) throws -> (LyricsTimingHoldView, NSWindow, LyricsTimingStore) {
         let store = makeStore()
         let playback = PlaybackSessionViewModel(
             provider: SpotifyPlaybackProvider(
@@ -530,6 +530,7 @@ final class LyricsTimingHoldTests: XCTestCase {
                 haptics: RecordingHaptics(),
                 clock: ManualPlaybackClock()
             )
+            .environment(\.lyricsTakeInput, takeInput)
         let host = ViewTestHost.host(view, size: CGSize(width: 400, height: 300))
         host.view.layoutSubtreeIfNeeded()
         let surface = try XCTUnwrap(host.view.firstDescendant(of: LyricsTimingHoldView.self))
@@ -657,6 +658,16 @@ final class LyricsTimingHoldTests: XCTestCase {
 
         surface.startsHolds = true
         XCTAssertNil(surface.route(down), "opened again, a right click starts a hold")
+    }
+
+    /// #1289: fading out, the lyrics still follow the song (`lyricsAreShowing`), but a right click and
+    /// the wheel are the page's at once.
+    func testLyricsThatStillFadeOutLeaveThePointerToThePage() throws {
+        let (surface, window, _) = try makeHostedSurface(lyrics: .synced(lines), takeInput: false)
+        let down = mouse(.rightMouseDown, at: CGPoint(x: 200, y: 150), in: window)
+        XCTAssertTrue(surface.route(down) === down, "the fading lyrics took a right click from the page")
+        let wheel = try XCTUnwrap(WheelInWindow.make(deltaY: 12, in: window))
+        XCTAssertTrue(surface.route(wheel) === wheel, "the fading lyrics took the wheel from the page")
     }
 
     /// #753: closed lyrics stay built under the page (#674), and the page scrolls with the wheel.

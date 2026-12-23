@@ -46,7 +46,8 @@ struct LyricsOverlayFocusContainer<Content: View>: NSViewRepresentable {
     func updateNSView(_ nsView: LyricsOverlayFocusContainerView<Content>, context: Context) {
         overlay?.stage = nsView
         nsView.updateContent(content)
-        nsView.setActive(isActive)
+        // `isActive` is from when the layer last ran, which opening doesn't make it do (#1289).
+        nsView.setActive(overlay?.isPresented ?? isActive)
     }
 
     static func dismantleNSView(
@@ -876,6 +877,7 @@ struct LyricsFollowSongOnceShown: ViewModifier {
         content
             .environment(\.lyricsAreShowing, followsSong)
             .environment(\.lyricsFollowHold, hold)
+            .environment(\.lyricsTakeInput, isShowing)
             // Appearing open (built by ⌥⌘L, or put back in the window by it after a skip, #704)
             // is an open too: the lyrics follow the song from the frame after it.
             .onAppear { follow(isShowing) }

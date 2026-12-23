@@ -131,6 +131,69 @@ final class LyricsOverlayControllerTests: XCTestCase {
         XCTAssertEqual(heard, [true, false])
     }
 
+    /// #1289: while the lyrics still fade out, the pointer, the keyboard and VoiceOver are the page's.
+    /// VoiceOver reads the page again once the fade has played, and never both.
+    func testClosingLyricsAreOutOfReachWhileTheyFade() {
+        let controller = LyricsOverlayController()
+        let view = LyricsOverlayFocusContainerView(content: Color.black, isActive: false)
+        view.frame = NSRect(x: 0, y: 0, width: 200, height: 100)
+        let window = NSWindow(
+            contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView?.addSubview(view)
+        controller.stage = view
+        let middle = NSPoint(x: 100, y: 50)
+
+        controller.isPresented = true
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { controller.voiceOverPresentation.isPresented }),
+            "VoiceOver never left the covered page")
+        XCTAssertNotNil(view.hitTest(middle))
+        XCTAssertFalse(view.isAccessibilityHidden())
+
+        controller.isPresented = false
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { !controller.presentation.isPresented }))
+        XCTAssertFalse(view.isHidden, "the fade was cut off")
+        XCTAssertNil(view.hitTest(middle), "the fading lyrics took a click from the page")
+        XCTAssertTrue(view.isAccessibilityHidden(), "VoiceOver could still read the closed lyrics")
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { !controller.voiceOverPresentation.isPresented }),
+            "VoiceOver never got the page back")
+    }
+
+    /// #1289: opened again while they still fade out, the lyrics put the keyboard back in their list:
+    /// closing had given it to the page, and the container around the list only swallows the keys.
+    func testLyricsOpenedAgainDuringTheirFadeTakeTheKeyboardAgain() {
+        let showing = LyricsShowing()
+        var changes: [Bool] = []
+        func lyrics(open: Bool) -> some View {
+            LyricsShowingObserver(taskID: "song", showing: showing, changed: { changes.append(showing.isOn) }, load: {})
+                .modifier(LyricsFollowSongOnceShown(isShowing: open))
+        }
+        let host = NSHostingView(rootView: lyrics(open: false))
+        host.frame = NSRect(x: 0, y: 0, width: 100, height: 100)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        host.rootView = lyrics(open: true)
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: {
+                host.layoutSubtreeIfNeeded()
+                return showing.isOn
+            }), "the opened lyrics never took the keyboard")
+
+        changes = []
+        host.rootView = lyrics(open: false)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(changes, [false], "closing lyrics held on to the keyboard through their fade")
+        host.rootView = lyrics(open: true)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(changes, [false, true], "opened again mid-fade, the lyrics never asked for the keyboard")
+    }
+
     /// Work left for after a frame runs one piece per frame. Opening the lyrics leaves the frame
     /// around them, the keyboard and the lyrics following the song for after its first frame; run
     /// together right after it they made the next frame about 37 ms, two refreshes, so the lyrics'

@@ -174,6 +174,9 @@ enum LyricsFollowHold: Int, Comparable {
 
 extension EnvironmentValues {
     @Entry var lyricsFollowHold = LyricsFollowHold.nothing
+    /// `false` from the moment the lyrics start to close. They follow the song until they have faded
+    /// out (``lyricsAreShowing``), but the pointer and the keyboard are the page's again at once (#1289).
+    @Entry var lyricsTakeInput = true
 }
 
 private struct LyricsListFocusModifier: ViewModifier {

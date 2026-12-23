@@ -222,6 +222,30 @@ final class CommandPalettePanelTests: XCTestCase {
         XCTAssertEqual(viewModel.query, "daft punk", "Return ran the row the old list had there")
     }
 
+    /// #1289: an arrow pressed before the list has followed the letter moves over the new list, and the
+    /// row it moved to stays highlighted. Commands and suggestions are listed without a search.
+    func testAnArrowRightAfterALetterMovesOverTheNewList() async {
+        let viewModel = CommandPaletteViewModel()
+        viewModel.staticItemsProvider = {
+            ["Pause", "Play", "Playlists", "Quit"].map { title in
+                CommandPaletteItem(
+                    id: title, title: title, subtitle: "", iconSystemName: "circle", section: .commands, keywords: [],
+                    action: {})
+            }
+        }
+        viewModel.show()
+        viewModel.query = ">pl"
+        viewModel.queryDidChangeFromTextField()
+        viewModel.moveSelection(delta: 1)
+        let list = viewModel.visibleItems.map(\.title)
+        XCTAssertGreaterThan(list.count, 1)
+        XCTAssertFalse(list.contains("Quit"), "the arrow moved over the old list: \(list)")
+        XCTAssertEqual(viewModel.selectedIndex, 1)
+        await viewModel.waitForSearchCompletion()
+        await AppKitTestSupport.settle(passes: 5)
+        XCTAssertEqual(viewModel.selectedIndex, 1, "the list came again and lost the arrow")
+    }
+
     /// The letter also matched the commands' English keywords, which are never shown: "o" put
     /// Toggle Lyrics ("overlay") above Open Settings, and "s" put Next Track ("skip") first.
     func testALetterMatchesOnlyTheTitlesShown() async {

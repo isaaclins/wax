@@ -404,18 +404,12 @@ final class CommandPaletteViewModel: ObservableObject {
         guard listIsBehindField else { return }
         listIsBehindField = false
         guard isPresented else { return }
-        refresh()
+        refresh(listsAtOnce: true)
     }
 
-    /// ``catchUpWithField()`` for a key that runs the highlighted row: suggestions and commands are
-    /// listed by a task, so it waits for that. A search's local rows are there at once.
-    private func catchUpBeforeRunning() async {
-        guard listIsBehindField else { return }
-        catchUpWithField()
-        if showsSuggestions || currentScope == .commands { await searchTask?.value }
-    }
-
-    func refresh() {
+    /// `listsAtOnce` puts suggestions and commands in the list now, not in a task: a key waits for them
+    /// (``catchUpWithField()``). A search's local rows are always there at once.
+    func refresh(listsAtOnce: Bool = false) {
         listIsBehindField = false
         // The scope's icon, the filters and the hints read the text too.
         objectWillChange.send()
@@ -432,6 +426,10 @@ final class CommandPaletteViewModel: ObservableObject {
             renderInstantLocalResults(trimmed: trimmed)
             isLoading = true
             if Date() >= rateLimitCooldownUntil { error = nil }
+        }
+        if listsAtOnce, listWithoutSearching(parsed.scope, trimmed: trimmed) {
+            searchTask = nil
+            return
         }
         searchTask = Task { [weak self] in
             guard let self else { return }
@@ -497,7 +495,7 @@ final class CommandPaletteViewModel: ObservableObject {
     }
 
     func executeSelection() async {
-        await catchUpBeforeRunning()
+        catchUpWithField()
         let items = visibleItems
         guard items.indices.contains(selectedIndex) else { return }
         let item = items[selectedIndex]
@@ -522,7 +520,7 @@ final class CommandPaletteViewModel: ObservableObject {
     /// dismissing the palette. No-op when the highlighted item is not
     /// pinnable, so spamming ⌘↩ on commands or empty results stays inert.
     func executeSelectionPinning() async {
-        await catchUpBeforeRunning()
+        catchUpWithField()
         let items = visibleItems
         guard items.indices.contains(selectedIndex) else { return }
         let item = items[selectedIndex]
@@ -534,7 +532,7 @@ final class CommandPaletteViewModel: ObservableObject {
     /// Symmetric to ``executeSelectionPinning()`` but invokes ``unpinAction``.
     /// Used by the rebindable `palette.unpin` command.
     func executeSelectionUnpinning() async {
-        await catchUpBeforeRunning()
+        catchUpWithField()
         let items = visibleItems
         guard items.indices.contains(selectedIndex) else { return }
         let item = items[selectedIndex]
@@ -546,7 +544,7 @@ final class CommandPaletteViewModel: ObservableObject {
     /// dismissing the palette. No-op when the row is not a track, so spamming
     /// ⇧↩ on commands / artists / playlists / albums stays inert.
     func executeSelectionEnqueue() async {
-        await catchUpBeforeRunning()
+        catchUpWithField()
         let items = visibleItems
         guard items.indices.contains(selectedIndex) else { return }
         let item = items[selectedIndex]
@@ -573,22 +571,25 @@ final class CommandPaletteViewModel: ObservableObject {
 
     private func performSearch() async {
         let parsed = CommandPaletteScope.parse(query)
-        let scope = parsed.scope
         let trimmed = parsed.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if listWithoutSearching(parsed.scope, trimmed: trimmed) { return }
+        await runSongScopeSearch(query: trimmed)
+    }
 
+    /// Lists the commands or the suggestions, which need no search; `false` when the text is one.
+    private func listWithoutSearching(_ scope: CommandPaletteScope, trimmed: String) -> Bool {
         switch scope {
         case .commands:
             resetSongSearchCache()
             // `>` alone lists every static command. Any query filters by score.
             showCommands(matching: trimmed)
+            return true
 
         case .songs:
-            guard trimmed.count >= Self.minimumPaletteSearchQueryCharacters else {
-                resetSongSearchCache()
-                showIdleSections(prefix: trimmed)
-                return
-            }
-            await runSongScopeSearch(query: trimmed)
+            guard trimmed.count < Self.minimumPaletteSearchQueryCharacters else { return false }
+            resetSongSearchCache()
+            showIdleSections(prefix: trimmed)
+            return true
         }
     }
 

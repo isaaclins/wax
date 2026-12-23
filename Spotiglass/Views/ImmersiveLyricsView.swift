@@ -198,7 +198,7 @@ final class LyricsShowing {
 
 /// Tells the lyrics when they open and close, and loads what they show while they are open, without
 /// running their view again for it (#1289). Draws nothing.
-private struct LyricsShowingObserver: View {
+struct LyricsShowingObserver: View {
     /// Changes when there is something else to load.
     let taskID: String?
     let showing: LyricsShowing
@@ -206,8 +206,11 @@ private struct LyricsShowingObserver: View {
     let load: () async -> Void
     @Environment(\.lyricsAreShowing) private var lyricsAreShowing
     @Environment(\.lyricsFollowHold) private var hold
-    private var takesKeyboard: Bool { lyricsAreShowing && hold == .nothing }
-    private var loads: Bool { lyricsAreShowing && hold <= .keyboard }
+    /// Off as soon as the lyrics close, so opened again while they still fade out they take the keyboard
+    /// again.
+    @Environment(\.lyricsTakeInput) private var takeInput
+    private var takesKeyboard: Bool { lyricsAreShowing && takeInput && hold == .nothing }
+    private var loads: Bool { lyricsAreShowing && takeInput && hold <= .keyboard }
 
     var body: some View {
         Color.clear
