@@ -317,7 +317,8 @@ final class LyricsKeyboardScrollTests: XCTestCase {
     }
 }
 
-/// The main window's lyrics on line 30 of 60 of a paused song, in their focus container.
+/// The main window's lyrics on line 30 of 60 of a paused song, in their focus container. They glide
+/// whatever the Mac's Reduce Motion setting says: GitHub's Macs have it on, and the lyrics jump there.
 @MainActor
 private final class HostedLyrics {
     let window: NSWindow
@@ -357,7 +358,8 @@ private final class HostedLyrics {
                     onDismiss: {}
                 )
                 .environmentObject(settings)
-                .environment(\.lyricsKeyboardFocus, probe)),
+                .environment(\.lyricsKeyboardFocus, probe)
+                .environment(\._accessibilityReduceMotion, false)),
             isActive: false,
             keymapStore: CommandPaletteKeymapStore(fileURL: keymapURL), keyboardFocus: probe)
         controller.stage = container
