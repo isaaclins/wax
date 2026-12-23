@@ -74,6 +74,30 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         await assertScrolls(lyrics, "↑") { abs($0 - (start - Self.line)) < 1 }
     }
 
+    /// A held key repeats while the list is gliding: each press cuts into the glide and starts
+    /// another, and none of the way is lost.
+    func testAHeldKeyAddsUpWhileTheListGlides() async throws {
+        let lyrics = try await openLyrics()
+        defer { lyrics.close() }
+        for (key, direction) in [(Key.up, CGFloat(-1)), (.down, 1)] {
+            LyricsScrollTrace.events = []
+            let start = lyrics.top
+            let presses = 8
+            for press in 1...presses {
+                try lyrics.press(key)
+                await AppKitTestSupport.settle(passes: 1)
+                guard press < presses else { break }
+                // The next press comes once the glide has moved the list on from its first bit.
+                let first = lyrics.top
+                let glides = await AppKitTestSupport.settle(until: { abs(lyrics.top - first) > 2 })
+                XCTAssertTrue(glides, "press \(press) started no glide: \(LyricsScrollTrace.events ?? [])")
+            }
+            await assertScrolls(lyrics, "\(presses) presses of \(key)") {
+                abs($0 - (start + direction * CGFloat(presses) * Self.line)) < 1
+            }
+        }
+    }
+
     /// AppKit can offer a key to the views as a key equivalent before it is a key press.
     func testAKeyOfferedAsAKeyEquivalentScrollsToo() async throws {
         let lyrics = try await openLyrics()
