@@ -228,6 +228,15 @@ final class LyricsAutoCenterController {
 
 // MARK: - Generic teleprompter scroll core
 
+/// What ``ImmersiveLyricsScrollCore`` scrolls with. Not observed: noting it must not run the list again.
+@MainActor
+private final class LyricsListFollowing<ID> {
+    var isOn = false
+    /// Opened, and about to be on; a close before that takes it back.
+    var isStarting = false
+    var line: ID?
+}
+
 /// Shared scroll container that locks `activeID` to the vertical center while
 /// `controller.isAutoCentering` is `true`, freezes under the user when they scroll,
 /// and re-engages after the idle timeout.
@@ -254,6 +263,9 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
     /// lines are still taking their real height, and each change moves the current line out of
     /// the middle again, so it is put back there at once (#644).
     @State private var isSettlingOpen = true
+    /// Whether the list scrolls with the song, and the line it is on. Closed lyrics don't scroll, and
+    /// opened again they do from the refresh after the one that restyles their lines (#1289).
+    @State private var following = LyricsListFollowing<ID>()
     @Environment(\.lyricsListFocus) private var listFocus
     @Environment(\.lyricsAreShowing) private var isShowing
 
@@ -285,10 +297,14 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
                     trace("appeared")
                     // First show: snap (no animation) so we don't see a long scroll-in.
                     isSettlingOpen = true
+                    following.isOn = isShowing
+                    following.line = activeID
                     snapTo(activeID)
                 }
                 .onChange(of: activeID) { _, new in
                     trace("line \(new)")
+                    following.line = new
+                    guard following.isOn else { return }
                     isSettlingOpen = false
                     guard controller.isAutoCentering || isHolding else { return }
                     centerOn(new, animated: !reduceMotion)
@@ -304,12 +320,22 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
                 .onChange(of: isShowing) { _, showing in
                     trace(showing ? "opened" : "closed")
                     guard showing else {
+                        following.isOn = false
+                        following.isStarting = false
                         forgetPosition()
                         return
                     }
                     controller.engageImmediately()
-                    isSettlingOpen = true
-                    snapTo(activeID)
+                    // The lines take their look around the current line now, 10-13 ms on a busy Mac;
+                    // the scroll to it, another 7, held the lyrics' fade up in the same refresh.
+                    following.isStarting = true
+                    AfterThisFrame.run(ahead: true) { [following] in
+                        guard following.isStarting else { return }
+                        following.isStarting = false
+                        following.isOn = true
+                        isSettlingOpen = true
+                        snapTo(following.line ?? activeID)
+                    }
                 }
                 .onChange(of: controller.isAutoCentering) { _, engaged in
                     trace(engaged ? "follows the song" : "left where scrolled")
@@ -420,7 +446,7 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
     }
 
     private func resnapWhileOpening() {
-        guard isSettlingOpen, controller.isAutoCentering else { return }
+        guard following.isOn, isSettlingOpen, controller.isAutoCentering else { return }
         snapTo(activeID)
     }
 }
