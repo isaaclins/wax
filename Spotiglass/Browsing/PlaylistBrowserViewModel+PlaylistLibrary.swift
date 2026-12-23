@@ -319,9 +319,11 @@ extension PlaylistBrowserViewModel {
         // Only those still on Back or the trail: forgetting republishes both, and every look
         // would otherwise do it again for each playlist that left.
         let onBackOrTrail =
-            backNavigationStack.compactMap { target -> String? in
-                guard case .sidebar(.playlist(let id)) = target else { return nil }
-                return id
+            backNavigationEntries.flatMap { entry -> [String] in
+                var ids: [String] = []
+                if case .sidebar(.playlist(let id)) = entry.target { ids.append(id) }
+                if case .playlist(let id) = entry.row { ids.append(id) }
+                return ids
             }
             + breadcrumbPath.compactMap { crumb -> String? in
                 guard case .playlist(let id) = crumb.kind else { return nil }

@@ -367,12 +367,16 @@ final class PlaylistBrowserViewModel: ObservableObject {
     internal(set) var artistFetchMetrics = ArtistFetchMetrics()
     /// Clears sidebar selection when opening an artist; SwiftUI then calls `selectSidebar(nil)`, which must not reset the detail pane or bump `detailSession`.
     var ignoreNextNilSidebarSelectionForDetail = false
-    var backNavigationStack: [BrowserNavigationTarget] = []
+    var backNavigationEntries: [BackNavigationEntry] = []
+    var backNavigationStack: [BrowserNavigationTarget] { backNavigationEntries.map(\.target) }
     /// Names of the artists in the back history. The history keeps only an
     /// artist's ID, and the breadcrumb that knew the name is gone once you
     /// leave, so back would otherwise say "Artist" when a load never finished (#443).
     var backNavigationArtistNames: [String: String] = [:]
     var currentNavigationTarget: BrowserNavigationTarget?
+    /// The sidebar row of the open album or artist, for Back to select again. The sidebar can't
+    /// tell once the next page's row is selected, which is before that page opens (#1377).
+    var currentPageRow: SidebarSelection?
     var isPerformingBackNavigation = false
     let maxBackNavigationDepth = 40
 
@@ -542,9 +546,10 @@ final class PlaylistBrowserViewModel: ObservableObject {
         lastTracksRevalidationByID = [:]
         cachedArtistSnapshots = [:]
         currentArtistAlbumsPaging = nil
-        backNavigationStack = []
+        backNavigationEntries = []
         backNavigationArtistNames = [:]
         currentNavigationTarget = nil
+        currentPageRow = nil
         canNavigateBack = false
         breadcrumbPath = []
         homeFeedGeneration += 1
@@ -616,7 +621,12 @@ final class BrowserSidebarState: ObservableObject {
     /// For a picked row that opened no page: the page on screen stays, and its row is selected again.
     func goBackToPageRow() {
         guard selection != pageRow else { return }
-        selection = pageRow
+        select(rowOfOpenPage: pageRow)
+    }
+
+    /// Selects the row a page belongs to without opening the row's own page over it.
+    func select(rowOfOpenPage row: SidebarSelection?) {
+        selection = row
         isBackOnPageRow = true
     }
 

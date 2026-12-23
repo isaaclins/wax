@@ -18,6 +18,12 @@ enum BrowserNavigationTarget: Equatable {
     case album(id: String, title: String, subtitle: String, artworkURL: URL?)
 }
 
+/// A place Back can go to, and the sidebar row that was selected on it.
+struct BackNavigationEntry {
+    let target: BrowserNavigationTarget
+    var row: SidebarSelection?
+}
+
 /// Logical drill-in path shown in the window toolbar (separate from ``backNavigationStack``).
 struct BrowserBreadcrumb: Equatable, Identifiable {
     enum Kind: Equatable {
