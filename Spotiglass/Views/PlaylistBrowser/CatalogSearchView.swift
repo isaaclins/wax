@@ -69,6 +69,21 @@ struct CatalogSearchView: View {
         .onAppear {
             scheduleQueryFieldFocus()
         }
+        .onReceive(searchViewModel.fieldFocusRequests) {
+            focusQueryFieldAgain()
+        }
+    }
+
+    /// ⌘F on the open page: the caret goes back to the field with its text selected, as Find does in
+    /// other Mac apps, so typing starts a new search.
+    private func focusQueryFieldAgain() {
+        if isQueryFieldFocused {
+            // Taking the keyboard selects the text; a field that has it already needs telling.
+            NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+        } else {
+            // With the lyrics open, the page under them is off until the frame that closes them.
+            MainRunLoop.afterThisFrame { scheduleQueryFieldFocus() }
+        }
     }
 
     /// SwiftUI on macOS often ignores an immediate `@FocusState` update in

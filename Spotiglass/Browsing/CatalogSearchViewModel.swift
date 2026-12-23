@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// Category pills in the dedicated catalog Search view. `all` renders every
@@ -105,6 +106,10 @@ final class CatalogSearchViewModel: ObservableObject {
     @Published var query = ""
     @Published private(set) var category: CatalogSearchCategory = .all
     @Published private(set) var state: BrowsingLoadState<CatalogSearchResults> = .empty("")
+
+    /// ⌘F: the Search page on screen gives its field the keyboard. A page that only opens with it does
+    /// that as it appears, so nobody hears this then.
+    let fieldFocusRequests = PassthroughSubject<Void, Never>()
 
     /// Injected by the browser view so this model never owns an API client.
     /// Parameters are the trimmed query, paging offset, and cache policy for the run.

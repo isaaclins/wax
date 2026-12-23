@@ -706,6 +706,13 @@ final class LyricsOverlayController: ObservableObject {
         if isPresented { isPresented = false }
     }
 
+    /// Closes the lyrics because the page under them takes the keyboard (⌘F on the Search page). The page
+    /// is on from its next frame, not a few frames into the fade: a page that is off can't take it.
+    func dismissForThePage() {
+        dismiss()
+        if coverPresentation.isPresented { coverPresentation.isPresented = false }
+    }
+
     /// Opens the lyrics only when there is a song to show them for: the one in the player bar,
     /// whichever service is on screen (#486).
     func setPresented(_ presented: Bool) {

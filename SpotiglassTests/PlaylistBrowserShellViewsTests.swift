@@ -413,9 +413,11 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         XCTAssertNoThrow(try column.inspect())
     }
 
-    /// The real browser, hosted, on a playlist page with the lyrics open over it.
-    private func hostBrowserWithLyricsOpen() async throws -> (
-        root: NSView, browser: PlaylistBrowserViewModel, lyricsOverlay: LyricsOverlayController
+    /// The real browser, hosted, on a playlist page, or on Search with `query` in its field, with the
+    /// lyrics open over it.
+    private func hostBrowserWithLyricsOpen(overSearchFor query: String? = nil) async throws -> (
+        root: NSView, browser: PlaylistBrowserViewModel, lyricsOverlay: LyricsOverlayController,
+        palette: CommandPaletteManager
     ) {
         let api = MockBrowsingAPI(
             playlistResults: [.success([PlaylistBrowsingTestFixtures.playlist(id: "p1", name: "Focus")])],
@@ -465,6 +467,14 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
             navigateToArtist: { _ in },
             navigateToAlbum: { _, _, _ in }
         )
+        if let query {
+            browserVM.catalogSearch.query = query
+            await browserVM.selectSidebar(.search)
+            let window = try XCTUnwrap(root.window)
+            window.makeKeyAndOrderFront(nil)
+            let focused = await AppKitTestSupport.settle(until: { Self.editedText(in: window) == query })
+            XCTAssertTrue(focused, "Search opened without the caret in its field")
+        }
         lyricsOverlay.isPresented = true
         // Waits for what the tests read, not for a time: the lyrics are on screen with something
         // in them. The host lays out without animation (#532), so once they are there the frames
@@ -477,7 +487,7 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         })
         XCTAssertTrue(shown, "the lyrics never opened")
         root.layoutSubtreeIfNeeded()
-        return (root, browserVM, lyricsOverlay)
+        return (root, browserVM, lyricsOverlay, palette)
     }
 
     private static func isLyricsSurface(_ view: NSView) -> Bool {
@@ -719,6 +729,71 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
             AppKitTestSupport.pumpRunLoop(until: { !hosted.lyricsOverlay.isPresented }),
             "\(elsewhere) loaded under the lyrics, which stayed open"
         )
+    }
+
+    /// The text of the field that has the keyboard, or nil when no field has it.
+    private static func editedText(in window: NSWindow) -> String? {
+        (window.firstResponder as? NSTextView).flatMap { $0.isFieldEditor ? $0.string : nil }
+    }
+
+    /// Presses ⌘F, waits for the caret in the Search field and types a letter.
+    private func assertCommandFSearchesAnew(
+        in window: NSWindow, browser: PlaylistBrowserViewModel, palette: CommandPaletteManager,
+        file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        palette.execute(commandID: CommandPaletteCommandID.openSearch)
+        let focused = await AppKitTestSupport.settle(until: { Self.editedText(in: window) != nil }, timeout: 10)
+        XCTAssertTrue(
+            focused, "⌘F left the keyboard on \(String(describing: window.firstResponder))", file: file, line: line)
+        // The lyrics hand the keyboard back in a frame of their own, which mustn't move it again.
+        await AppKitTestSupport.settle()
+        window.sendEvent(
+            try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, characters: "g",
+                    charactersIgnoringModifiers: "g", isARepeat: false, keyCode: 5)))
+        let typed = await AppKitTestSupport.settle(
+            until: { browser.catalogSearch.query == "g" }, timeout: 10)
+        XCTAssertTrue(
+            typed, "typing after ⌘F left the field at \(browser.catalogSearch.query)", file: file, line: line)
+    }
+
+    /// ⌘F gave the Search field the keyboard only as the page opened: with Search already there, or
+    /// under the lyrics, the caret stayed out of it and typing went nowhere (#1384).
+    func testCommandFPutsTheCaretBackInTheOpenSearchPage() async throws {
+        let hosted = try await hostBrowserWithLyricsOpen(overSearchFor: "ni")
+        let window = try XCTUnwrap(hosted.root.window)
+        let lyricsHaveIt = await AppKitTestSupport.settle(until: {
+            Self.editedText(in: window) == nil && hosted.lyricsOverlay.coverPresentation.isPresented
+        })
+        XCTAssertTrue(lyricsHaveIt, "the open lyrics never took the keyboard")
+
+        try await assertCommandFSearchesAnew(in: window, browser: hosted.browser, palette: hosted.palette)
+        XCTAssertFalse(hosted.lyricsOverlay.isPresented, "Search stayed under the lyrics")
+
+        // The keyboard somewhere else in the window, as after a click on a result.
+        hosted.browser.catalogSearch.query = "ni"
+        let sidebar = try XCTUnwrap(AppKitTestSupport.tables(in: hosted.root).first)
+        XCTAssertTrue(window.makeFirstResponder(sidebar))
+        await AppKitTestSupport.settle()
+        XCTAssertNil(Self.editedText(in: window))
+
+        try await assertCommandFSearchesAnew(in: window, browser: hosted.browser, palette: hosted.palette)
+
+        // And with it there when the lyrics opened: closing, they hand it back there, and ⌘F has the
+        // last word.
+        hosted.browser.catalogSearch.query = "ni"
+        XCTAssertTrue(window.makeFirstResponder(sidebar))
+        await AppKitTestSupport.settle()
+        XCTAssertTrue(window.firstResponder === sidebar)
+        hosted.lyricsOverlay.isPresented = true
+        let lyricsHaveItAgain = await AppKitTestSupport.settle(until: {
+            window.firstResponder !== sidebar && hosted.lyricsOverlay.coverPresentation.isPresented
+        })
+        XCTAssertTrue(lyricsHaveItAgain, "the lyrics never took the keyboard from the sidebar")
+
+        try await assertCommandFSearchesAnew(in: window, browser: hosted.browser, palette: hosted.palette)
     }
 
     func testCoveredPageIgnoresTitlesAndCovers() {
