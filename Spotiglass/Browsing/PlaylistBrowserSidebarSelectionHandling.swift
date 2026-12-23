@@ -100,6 +100,26 @@ enum PlaylistBrowserSidebarSelectionHandling {
         /// A playlist that left this Mac with the library (Sync Library off): its pin stays where
         /// it is instead of opening an error page (#1016).
         var playlistIsAwayFromThisMac: (String) -> Bool = { _ in false }
+        /// Whether another row or page was chosen since the pin was, see ``hasMovedOn(from:in:)``.
+        var hasMovedOn: () -> Bool = { false }
+    }
+
+    /// Whether the user chose another row or page while `pin` was opening. Its page can load for
+    /// a while, and the end of that load must not bring the pin back (#1360).
+    static func hasMovedOn(from pin: PinnedItem, in browser: PlaylistBrowserViewModel) -> Bool {
+        let page = pinnedPage(of: pin)
+        // The list's row, which a pick on its way to the selection has already.
+        switch browser.navigation.sidebar.listSelection {
+        case .pinnedItem(pin.id):
+            return false
+        case nil:
+            // An artist's page selects no row while it loads.
+            guard case .artist? = page else { return true }
+            return page?.matches(browser.currentNavigationTarget) != true
+        case .some(let row):
+            // A playlist's pin selects the playlist's own row.
+            return page?.matches(.sidebar(row)) != true
+        }
     }
 
     static func activatePinnedItem(
@@ -128,10 +148,12 @@ enum PlaylistBrowserSidebarSelectionHandling {
             callbacks.setSidebarSelection(revert)
         case .selectPlaylist(let summary):
             await callbacks.selectSidebarPlaylist(summary)
+            guard !callbacks.hasMovedOn() else { return }
             syncPinnedStaleState(
                 item: item, fallbackSelection: previousSelection ?? lastNonPinnedSelection, callbacks: callbacks)
         case .selectArtist(let id, let displayName):
             await callbacks.selectArtist(id, .reset, displayName)
+            guard !callbacks.hasMovedOn() else { return }
             syncPinnedStaleState(
                 item: item, fallbackSelection: previousSelection ?? lastNonPinnedSelection, callbacks: callbacks)
             if let selection = PlaylistBrowserPinnedItemActivation.sidebarSelectionAfterActivation(
@@ -142,6 +164,7 @@ enum PlaylistBrowserSidebarSelectionHandling {
             }
         case .selectAlbum(let id, let title, let subtitle, let artworkURL):
             await callbacks.selectAlbum(id, title, subtitle, artworkURL, .reset)
+            guard !callbacks.hasMovedOn() else { return }
             syncPinnedStaleState(
                 item: item, fallbackSelection: previousSelection ?? lastNonPinnedSelection, callbacks: callbacks)
             if let selection = PlaylistBrowserPinnedItemActivation.sidebarSelectionAfterActivation(
@@ -154,6 +177,7 @@ enum PlaylistBrowserSidebarSelectionHandling {
             callbacks.setSidebarSelection(.likedSongs)
         case .playTrack(let uri, let revertSelection):
             await callbacks.playURI(uri)
+            guard !callbacks.hasMovedOn() else { return }
             callbacks.setSidebarSelection(revertSelection)
         }
     }
