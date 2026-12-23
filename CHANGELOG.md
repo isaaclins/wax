@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.305] - 2026-12-23
+
+### Fixed
+
+- In German and Spanish, a pinned item that had been deleted was never marked as unavailable, and the sidebar didn't go back to the row you came from. The check matched English error words, which get translated. Whether an item is gone is now decided by the kind of error, so deleted pins show the same way in every language. ([#1376](https://github.com/isaaclins/wax/issues/1376), [#1382](https://github.com/isaaclins/wax/pull/1382))
+
 ## [0.8.304] - 2026-12-23
 
 ### Fixed
