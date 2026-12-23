@@ -91,8 +91,44 @@ final class SidebarClickKeyboardTests: XCTestCase {
     func testAClickThatOpensSearchLeavesTheKeyboardToItsField() async throws {
         try typeInTheField()
         try await click(row: 1)
+        select(row: 1)
         try await expect(.search)
+        await AppKitTestSupport.settle()
         XCTAssertTrue(window.firstResponder is NSText, "the click took the keyboard out of the field")
+    }
+
+    /// A row that is pressed and dragged isn't selected. When a key selects it later, as ⌘K does,
+    /// the keyboard stays where it is: that press is over.
+    func testARowSelectedAfterAnotherKeyDoesNotTakeTheKeyboard() async throws {
+        for keyInBetween in [false, true] {
+            browser.sidebarSelection = .home
+            let isHome = await AppKitTestSupport.settle(until: { self.table.selectedRow == 2 })
+            XCTAssertTrue(isHome, "row \(table.selectedRow) is selected, not Home")
+            try typeInTheField()
+            try await click(row: 4)
+            XCTAssertEqual(table.selectedRow, 2, "the press alone selected the row")
+            if keyInBetween {
+                // Through the app's queue, where the sidebar sees it.
+                for event in try keyEvents(NSRightArrowFunctionKey, keyCode: 124) {
+                    NSApp.postEvent(event, atStart: false)
+                }
+                handOutEvents()
+            }
+            select(row: 4)
+            await AppKitTestSupport.settle()
+            XCTAssertEqual(window.firstResponder === table, !keyInBetween, "key in between: \(keyInBetween)")
+        }
+    }
+
+    /// A click on another row while Search is open: the keyboard leaves its field for the list.
+    func testAClickThatLeavesSearchBringsTheKeyboardToTheSidebar() async throws {
+        browser.sidebarSelection = .search
+        let isSelected = await AppKitTestSupport.settle(until: { self.table.selectedRow == 1 })
+        XCTAssertTrue(isSelected, "row \(table.selectedRow) is selected, not Search")
+        try typeInTheField()
+        try await click(row: 6)
+        try await expect(.playlist("p2"))
+        XCTAssertTrue(window.firstResponder === table, "the click left the keyboard elsewhere")
     }
 
     /// Search's page has the keyboard in its field: clicking its row again leaves it there.
@@ -172,16 +208,24 @@ final class SidebarClickKeyboardTests: XCTestCase {
         }
     }
 
+    /// The list selects `row` itself: a posted click selects only the rows that can be dragged.
+    private func select(row: Int) {
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+    }
+
     private func press(_ key: Int, keyCode: UInt16) throws {
+        for event in try keyEvents(key, keyCode: keyCode) { window.sendEvent(event) }
+    }
+
+    private func keyEvents(_ key: Int, keyCode: UInt16) throws -> [NSEvent] {
         let characters = String(try XCTUnwrap(UnicodeScalar(key)))
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
-            window.sendEvent(
-                try XCTUnwrap(
-                    NSEvent.keyEvent(
-                        with: type, location: .zero, modifierFlags: [.function, .numericPad],
-                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                        context: nil, characters: characters, charactersIgnoringModifiers: characters,
-                        isARepeat: false, keyCode: keyCode)))
+        return try [NSEvent.EventType.keyDown, .keyUp].map { type in
+            try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: type, location: .zero, modifierFlags: [.function, .numericPad],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, characters: characters, charactersIgnoringModifiers: characters,
+                    isARepeat: false, keyCode: keyCode))
         }
     }
 }

@@ -137,7 +137,8 @@ struct PlaylistBrowserSidebar: View {
             .background(
                 SidebarClickWatcher(
                     // Search's page puts the keyboard in its field, and a click on its row leaves it there.
-                    leavesKeyboard: { sidebar.selection == .search },
+                    // The list's selection: `selection` follows a moment after the click.
+                    leavesKeyboard: { sidebar.listSelection == .search },
                     onRepeatClick: { onSidebarRowClick(sidebar.selection) })
             )
             .background(
