@@ -111,6 +111,8 @@ extension EnvironmentValues {
 protocol LyricsFadingStage: AnyObject {
     /// Starts the fade; `false` when the lyrics aren't in a window to show it.
     func fade(shown: Bool) -> Bool
+    /// The lyrics have opened or closed: they take the keyboard and the pointer, or give them back.
+    func setActive(_ active: Bool)
 }
 
 /// Owns the keyboard focus while the lyrics overlay is presented and returns it
@@ -163,6 +165,11 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
     }
 
     override var acceptsFirstResponder: Bool { true }
+
+    /// Closing, the lyrics still show for the length of their fade, but the page has the pointer.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        overlayIsActive ? super.hitTest(point) : nil
+    }
 
     func updateContent(_ content: Content) {
         hostingView.rootView = content
@@ -597,6 +604,7 @@ final class LyricsOverlayController: ObservableObject {
         fadingTo = nil
         guard presented != presentation.isPresented else { return }
         withAnimation(.easeOut(duration: Self.fadeSeconds)) { presentation.isPresented = presented }
+        stage?.setActive(presented)
         scheduleFollowUps()
     }
 
@@ -667,13 +675,15 @@ final class LyricsOverlayController: ObservableObject {
     }
 
     func detach() {
-        stage = nil  // Nothing to fade: the lyrics' view goes.
-        isPresented = false
+        // Ahead of the closing, so the layer drops the lyrics' view when it hears of it.
         playbackViewModel = nil
         queueViewModel = nil
         lyricsModel = nil
         navigateToArtist = nil
         navigateToAlbum = nil
+        stage?.setActive(false)
+        stage = nil  // Nothing to fade: the lyrics' view goes.
+        isPresented = false
     }
 
     /// Every page change closes the lyrics, mostly while they are closed already. Setting the
@@ -708,8 +718,10 @@ final class LyricsOverlayController: ObservableObject {
 /// showing. The sidebar, the queue panel and the player bar stay where they are on every other
 /// screen (#438); the backdrop runs up under the toolbar so the bar reads as part of the lyrics.
 struct LyricsOverlayLayer: View {
+    /// Whether the lyrics are open is not observed here (#1289): this body hands the hosting view a
+    /// whole new root, and every environment value on it, which took about 9 ms for one flag. The
+    /// lyrics follow the flag inside their own view, and the controller tells the container.
     let lyricsOverlay: LyricsOverlayController
-    @ObservedObject private var presentation: LyricsPresentationState
     let keymapStore: CommandPaletteKeymapStore
     @EnvironmentObject private var settingsStore: SpotiglassSettingsStore
     @State private var keyboardFocus = LyricsKeyboardFocusProbe()
@@ -723,7 +735,6 @@ struct LyricsOverlayLayer: View {
 
     init(lyricsOverlay: LyricsOverlayController, keymapStore: CommandPaletteKeymapStore, playerBarInset: CGFloat = 0) {
         self.lyricsOverlay = lyricsOverlay
-        _presentation = ObservedObject(wrappedValue: lyricsOverlay.presentation)
         self.keymapStore = keymapStore
         self.playerBarInset = playerBarInset
     }
@@ -739,18 +750,13 @@ struct LyricsOverlayLayer: View {
         return own.merge(with: other.connectionStatePublisher.dropFirst().map { _ in () }).eraseToAnyPublisher()
     }
 
-    /// Avoid blocking the column when `isPresented` is true before the browser has called `attach` (nil models).
-    private var immersiveLyricsReady: Bool {
-        presentation.isPresented && lyricsOverlay.lyricsModel != nil
-    }
-
     var body: some View {
         ZStack {
             // The container, its hosting view and the lyrics in it are built once, closed, and
             // stay: building them on ⌥⌘L held back the lyrics' first frame (#674). Closed, the
             // lyrics are paused and the container is hidden, so it takes no clicks, keys or
             // VoiceOver.
-            if isBuilt || presentation.isPresented,
+            if isBuilt || lyricsOverlay.isPresented,
                 let playback = lyricsOverlay.playbackViewModel,
                 let queue = lyricsOverlay.queueViewModel,
                 let lyrics = lyricsOverlay.lyricsModel,
@@ -759,7 +765,7 @@ struct LyricsOverlayLayer: View {
             {
                 LyricsOverlayFocusContainer(
                     content: LyricsOverlayContent(
-                        isShowing: immersiveLyricsReady,
+                        presentation: lyricsOverlay.presentation,
                         onScreenPlayer: playback,
                         queueViewModel: queue,
                         lyricsModel: lyrics,
@@ -776,7 +782,7 @@ struct LyricsOverlayLayer: View {
                     .modifier(WaxLookEnvironment(settingsStore: settingsStore))
                     .environment(\.lyricsKeyboardFocus, keyboardFocus)
                     .safeAreaPadding(.bottom, playerBarInset),
-                    isActive: immersiveLyricsReady,
+                    isActive: lyricsOverlay.isPresented,
                     keymapStore: keymapStore,
                     keyboardFocus: keyboardFocus,
                     songChanges: Self.songChanges(of: playback),
@@ -791,9 +797,12 @@ struct LyricsOverlayLayer: View {
         // the window's bottom edge and the lines fade out above the bar (#474).
         .clipped()
         .ignoresSafeArea(.container, edges: .top)
-        .allowsHitTesting(immersiveLyricsReady)
-        .onChange(of: presentation.isPresented) { _, presented in
-            if presented, !isBuilt { isBuilt = true }
+        .onReceive(lyricsOverlay.presentation.$isPresented) { presented in
+            if presented {
+                if !isBuilt { isBuilt = true }
+            } else if isBuilt, lyricsOverlay.lyricsModel == nil {
+                isBuilt = false  // Signed out or detached: the lyrics' view goes with its models.
+            }
         }
         // Built a moment after the window shows rather than with it, so the window's own first
         // frame doesn't wait for lyrics nobody asked for yet.
@@ -812,7 +821,7 @@ struct LyricsOverlayLayer: View {
 /// first frame, 50-70 ms where the budget is 50 (#674). Their fade is the container's
 /// (``LyricsOverlayFocusContainerView``), not set here (#1289).
 struct LyricsOverlayContent: View {
-    let isShowing: Bool
+    @ObservedObject var presentation: LyricsPresentationState
     let onScreenPlayer: PlaybackSessionViewModel
     let queueViewModel: QueueViewModel
     let lyricsModel: ImmersiveLyricsViewModel
@@ -821,6 +830,7 @@ struct LyricsOverlayContent: View {
     let onDismiss: () -> Void
 
     var body: some View {
+        let isShowing = presentation.isPresented
         LyricsOverlayPlayerResolver(
             onScreenPlayer: onScreenPlayer,
             queueViewModel: queueViewModel,
