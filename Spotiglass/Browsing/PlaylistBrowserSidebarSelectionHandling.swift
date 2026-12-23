@@ -127,6 +127,21 @@ enum PlaylistBrowserSidebarSelectionHandling {
         }
     }
 
+    /// Whether `row` opens a page that is known to be gone: a pin marked so, or the row whose own
+    /// page is on screen saying it. No pin remembers that for a playlist's row or a library album.
+    static func pageIsGone(
+        of row: SidebarSelection?, in browser: PlaylistBrowserViewModel, pinnedItems: [PinnedItem]
+    ) -> Bool {
+        guard let row else { return false }
+        if pinnedItems.contains(where: { $0.isStale && row == .pinnedItem($0.id) }) { return true }
+        // Clicking a row whose own page is on screen opens nothing.
+        let isOnItsOwnPage =
+            clickAction(
+                clicked: row, currentSelection: row, currentTarget: browser.currentNavigationTarget,
+                pinnedItems: pinnedItems) == .none
+        return isOnItsOwnPage && PlaylistBrowserPinnedSidebarPolicy.itemShouldBeMarkedStale(for: browser.detailState)
+    }
+
     static func activatePinnedItem(
         _ item: PinnedItem,
         previousSelection: SidebarSelection?,
