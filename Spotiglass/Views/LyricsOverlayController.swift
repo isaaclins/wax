@@ -727,8 +727,8 @@ final class LyricsOverlayController: ObservableObject {
         // have moved in between all the same: ⌘F closes the lyrics and puts Search on at once (#1393).
         if presented != presentation.isPresented {
             withAnimation(.easeOut(duration: Self.fadeSeconds)) { presentation.isPresented = presented }
-            stage?.setActive(presented)
         }
+        stage?.setActive(presented)
         scheduleFollowUps()
     }
 
