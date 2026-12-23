@@ -53,11 +53,6 @@
       "issue": 799,
       "measuredMs": 45
     },
-    "palette.type": {
-      "failsAboveMs": 65,
-      "issue": 1359,
-      "measuredMs": 45
-    },
     "popOut.holdLine": {
       "issue": 879,
       "measuredMs": 53

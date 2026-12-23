@@ -24,7 +24,8 @@ then runs its own probe
 ([`InteractionLatencyProbe`](../Spotiglass/Infrastructure/InteractionLatencyProbe.swift)): it
 presses each shortcut and clicks each control 8 times. Keys and clicks are real events posted to
 its own event queue, so they go through the same key monitors, menu shortcuts and hit testing as a
-press on the keyboard; the window server step before that is left out. Keys are made the way the
+press on the keyboard; the window server step before that is left out, about 1 ms (see
+[Waiting for the display](#waiting-for-the-display)). Keys are made the way the
 keyboard makes them, from a Core Graphics event on the key that types each character on the Mac's
 layout: SwiftUI's menu bar ignores a key made with `NSEvent.keyEvent` or with its characters set by
 hand (#677), and macOS moves a shortcut the layout can't type to another key (⌘[ is ⌘ö on a Swiss
@@ -151,7 +152,7 @@ after (`MainRunLoop.afterThisFrame`):
 - **A letter in the palette.** Only the field follows its text; the list, the filters and the key hints
   come right after. That is 5.9 ms of work instead of 10.4. What is left is mostly macOS handling the
   key (about 7 ms, part of it waiting for the window server to hide the pointer) and the wait for the
-  display's next tick, so it stays listed, with #1359.
+  display's next tick, which a real key has too (#1359, below).
 
 `--only` still runs `menu.firstShortcut` first, as a full run does, and leaves it out of the report
 unless it is one of the ids or didn't get through (no key window, or it never showed). Without it,
@@ -172,9 +173,37 @@ close that a busy Mac takes them over (#1271), are listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json), with the issue that fixes
 each one and its time when it was listed. They're reported but don't fail the run, unless one gets
 more than twice as slow as that time or stops showing. One listed while still within 50 ms has a
-ceiling of its own instead (`failsAboveMs`, 65 ms for those from #1271): twice 49 ms would let
-a real slowdown through, and a quick run under 40 ms doesn't call it fixed: it was within 50 when
-listed. Anything else over 50 ms fails it. When a fix lands, its entry goes.
+ceiling of its own instead (`failsAboveMs`, 65 ms for the five from #1271, all off the list since):
+twice 49 ms would let a real slowdown through, and a quick run under 40 ms doesn't call it fixed: it
+was within 50 when listed. Anything else over 50 ms fails it. When a fix lands, its entry goes.
+
+### Waiting for the display
+
+While something in the app animates, macOS hands a key to it only with the display's next refresh, so
+it waits up to 16.7 ms before Wax hears of it. A key from outside the app waits as long as one the
+probe posts to itself, so the probe keeps posting its own and the wait stays in its times (#1359).
+
+Measured in a small app of its own on 2026-12-23 (Mac mini M4, 60 Hz, load 10-14), 20 keys each way,
+from sending the key to the app's `sendEvent`. "Animating" is a SwiftUI view 0.1 s into a 0.24 s
+animation like the palette's. Median and range in ms:
+
+| How the key is sent | Nothing moves | Animating |
+|---|---|---|
+| `NSApp.postEvent`, as the probe does | 0.2 (0.1-2.0) | 7.2 (1.4-16.2) |
+| `CGEvent.postToPid`, through the window server | 0.5 (0.3-10.2) | 10.1 (1.7-15.8) |
+| `CGEvent.post` into the login session | 1.5 (1.0-5.8) | 12.9 (2.6-21.2) |
+| `CGEvent.post` where the keyboard's events come in (`.cghidEventTap`) | 1.2 (0.9-5.0) | 7.5 (1.2-16.5) |
+
+No key was pressed by hand: the last row enters the window server where the keyboard's events do, and
+what comes before that isn't measured.
+
+In Wax, `palette.type` empties the field 0.35 s before its letter, and the palette is still settling
+then: the letter waited 8.7 ms (0.2-15.3) posted by the probe and 9.9 ms (2.4-10.7) sent from another
+process, about 20 each. The first frame was there 21 ms after the key both ways. With a second more
+to settle, a letter from the other process waited 0.5 ms (0.4-4.9, 7 tries). Someone typing on while
+the results change is in the first case, so the target for typing counts the wait: the 50 ms hold up
+to one refresh of waiting and one for the frame to reach the screen, which leaves about 16 ms for
+macOS and Wax to handle the letter. They take about 12. The 40 ms #1289 aimed for left 7.
 
 ## Long lists
 
@@ -304,7 +333,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `playback.like` | Click the heart in the player bar | 23-26 → 22-23 | 25-30 → 23-24 | new in #976; the heart turns at once, the service is asked after; one heart with the pop-out's since #1003 |
 | `playback.like.key` | ⌥⇧B likes the playing song: it clicks the same heart | 21 | 23 | new in #1064 |
 | `palette.open` | ⌘K opens the command palette | 79 → 26 | 88 → 36 | #671 |
-| `palette.type` | Typing a letter in the palette | 71* → 41 → 37-46 → 35-42 | never → 44 → 42-49 → 38-45 | #671; less work in #1289, listed with #1359 |
+| `palette.type` | Typing a letter in the palette | 71* → 41 → 37-46 → 35-42 → 39-43 | never → 44 → 42-49 → 38-45 → 43-49 | #671; less work in #1289; off the list in #1359: up to 16.7 ms of it is the wait for the display, which a real key has too (four runs, load 18-279) |
 | `palette.close` | Esc closes the palette | 72 → 37 → 29-43 | 78 → 46 → 37-45 | #671, #949 (12 runs, load 4-200) |
 | `sidebar.toggle` | ⌘S hides or shows the sidebar | 81 → 43 → 40-51 | 83 → 43 → 51-54 | #672, now #873 (at full window size) |
 | `queue.toggle` | ⌥⌘Q opens or closes the queue | 72 → 52† | 77 → 61† | #673 |
@@ -803,7 +832,7 @@ one without (50.4). In #1271 ⌥⌘P after a click, `look.open` and `palette.typ
 50 ms in eight more runs each, two of them with the look above saved (⌥⌘P checked 45.5 and 49.0),
 at a load of 3-28. The pop-out's Play/Pause and ⌥⌘L still went over in some. The Mac was never
 quiet in #1271, and with checked times of 40-49 the other three have little room left on a busy
-one, so all five were listed under `known` until #1289 cut their work (`palette.type` still is, with #1359).
+one, so all five were listed under `known` until #1289 cut their work (`palette.type` until #1359).
 `queue.clickPlaying` and `queue.upToPlaying` were over 50 ms in every run, with and without the
 look (#1261, fixed since: see ※ above). The others over 50 ms are over it both ways and listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json).
