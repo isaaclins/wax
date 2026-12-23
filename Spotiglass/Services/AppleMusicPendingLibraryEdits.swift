@@ -1,4 +1,5 @@
 import Foundation
+import MusicKit
 
 /// Library edits made from Spotiglass that the library on this Mac does not show yet.
 ///
@@ -23,6 +24,9 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     /// The library on this Mac took more than half an hour to show a playlist created through
     /// the API in testing (macOS 27), so entries live for a working day.
     static let maxAge: TimeInterval = 12 * 60 * 60
+    /// How long Favourite Songs may take to show a like or unlike before that counts against the
+    /// playlist being Favourite Songs (#1293).
+    static let favouritesCatchUp: TimeInterval = 60 * 60
     static let maxEntries = 500
     static let albumRemovalsDefaultsKey = "appleMusicAlbumRemovalsWaitingForMusic"
     /// How long Music waits before it is asked again for the songs of an album whose removal waits
@@ -319,8 +323,15 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
     private var unlovedSongs: [Set<String>: Date] = [:]
     /// Every key of the songs the last read of Favourite Songs listed; `nil` before the first.
     private var favouriteKeys: Set<String>?
-    /// The cloud library ID (`p.…`) Favourite Songs was found under.
-    private var favouritesCloudID: String?
+    /// The cloud library ID (`p.…`) Favourite Songs was found under; several while other playlists
+    /// hold the same songs, the likeliest first (#1293).
+    private var favouritesCloudIDs: [String] = []
+    /// The songs those tied playlists held at the last read, to notice a new favourite.
+    private var tiedFavouriteIDs: Set<String> = []
+    /// When Favourite Songs was last looked for among all playlists.
+    private var favouritesComparedAt = Date.distantPast
+    /// Songs Favourite Songs lists that aren't loved, by when that was first seen.
+    private var unlovedFavourites: [String: Date] = [:]
     /// Albums removed in Spotiglass before Music on this Mac had their songs, by album ID: the
     /// removal is finished through Music once it has them (#1269). Their songs stay in
     /// `removedSongs` until then.
@@ -424,7 +435,10 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         lovedSongs = []
         unlovedSongs = [:]
         favouriteKeys = nil
-        favouritesCloudID = nil
+        favouritesCloudIDs = []
+        tiedFavouriteIDs = []
+        favouritesComparedAt = .distantPast
+        unlovedFavourites = [:]
         createdPlaylists = []
         lastListedPlaylists = nil
         forgottenListings += 1
@@ -778,12 +792,69 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         }
     }
 
-    var lastFavouritesCloudID: String? {
-        locked { favouritesCloudID }
+    /// Whether any song was liked or unliked here moments ago.
+    var hasSongEdits: Bool {
+        locked {
+            expire()
+            return !lovedSongs.isEmpty || !unlovedSongs.isEmpty
+        }
     }
 
-    func recordFavouritesCloudID(_ cloudID: String?) {
-        locked { favouritesCloudID = cloudID }
+    /// Where Favourite Songs was found; more than one while they can't be told apart.
+    var knownFavouritesCloudIDs: [String] {
+        locked { favouritesCloudIDs }
+    }
+
+    /// What a search through all playlists found; empty when Favourite Songs isn't known.
+    func recordFavourites(_ lists: [AppleMusicFavouritesList]) {
+        locked {
+            // Ones that were known already, kept after a comparison: an unloved song's hour goes on.
+            if !Set(lists.map(\.cloudID)).isSubset(of: favouritesCloudIDs) { unlovedFavourites = [:] }
+            favouritesCloudIDs = lists.map(\.cloudID)
+            tiedFavouriteIDs = Set(lists.count > 1 ? lists[0].songs.map(\.id.rawValue) : [])
+            favouritesComparedAt = now()
+        }
+    }
+
+    /// Playlists that still hold the same songs, the likeliest Favourite Songs first: it lists
+    /// newest first, so one with the songs favourited since the last read on top goes before one
+    /// that has them elsewhere (a smart playlist sorted its own way).
+    func recordTiedFavourites(_ lists: [AppleMusicFavouritesList]) -> [AppleMusicFavouritesList] {
+        locked {
+            let ids = Set(lists[0].songs.map(\.id.rawValue))
+            let added = ids.subtracting(tiedFavouriteIDs)
+            let startsWithAdded: (AppleMusicFavouritesList) -> Bool = {
+                Set($0.songs.prefix(added.count).map(\.id.rawValue)) == added
+            }
+            let ordered = lists.filter(startsWithAdded) + lists.filter { !startsWithAdded($0) }
+            // An account that ended meanwhile forgot them; they aren't the next one's.
+            if favouritesCloudIDs == lists.map(\.cloudID) {
+                favouritesCloudIDs = ordered.map(\.cloudID)
+                tiedFavouriteIDs = ids
+            }
+            return ordered
+        }
+    }
+
+    /// Whether the songs Favourite Songs lists without their love can be Apple Music catching up
+    /// with an unlike made elsewhere: each was first seen that way under ``favouritesCatchUp`` ago.
+    func favouritesAreCatchingUp(unloved: Set<String>) -> Bool {
+        locked {
+            let time = now()
+            unlovedFavourites = Dictionary(uniqueKeysWithValues: unloved.map { ($0, unlovedFavourites[$0] ?? time) })
+            return unlovedFavourites.values.allSatisfy { time.timeIntervalSince($0) < Self.favouritesCatchUp }
+        }
+    }
+
+    /// The keys of likes from over ``favouritesCatchUp`` ago that no read listed yet; none when the
+    /// playlists were compared since then, so a like that never shows costs one comparison an hour.
+    func overdueLikes() -> [Set<String>] {
+        locked {
+            expire()
+            let cutoff = now().addingTimeInterval(-Self.favouritesCatchUp)
+            guard favouritesComparedAt <= cutoff else { return [] }
+            return lovedSongs.filter { $0.at <= cutoff }.map(\.keys)
+        }
     }
 
     /// `existingIDsWithSameName`: playlists that already had this name, which don't count as
@@ -1734,6 +1805,12 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
         guard !albumsAwaitingRemoval.isEmpty else { return [] }
         return Set(albumsAwaitingRemoval.values.flatMap(\.keys))
     }
+}
+
+/// A playlist that may be Favourite Songs, by its cloud library ID (`p.…`), with its songs.
+struct AppleMusicFavouritesList: Sendable {
+    let cloudID: String
+    let songs: [Song]
 }
 
 /// An album removal a save ended, with the account it belongs to (#1269).

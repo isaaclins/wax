@@ -21,11 +21,11 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         makeEditor()
     }
 
-    private func makeEditor() {
+    private func makeEditor(now: @escaping @Sendable () -> Date = Date.init) {
         lookup = MockLibraryLookup()
         cloud = MockCloudLibrary()
         musicApp = MockMusicApp()
-        pending = AppleMusicPendingLibraryEdits()
+        pending = AppleMusicPendingLibraryEdits(now: now)
         editor = AppleMusicLibraryEditor(
             lookup: lookup,
             cloud: cloud,
@@ -276,7 +276,7 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         let songs = try await editor.favouriteSongs()
 
         XCTAssertEqual(songs.map(\.id.rawValue), ["i.7PJNXv2f0Z6aYYv", "i.NJv8KLQHldKbYYR"])
-        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
         cloud.reads = []
         _ = try await editor.favouriteSongs()
         XCTAssertEqual(
@@ -294,13 +294,13 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         let songs = try await editor.favouriteSongs()
 
         XCTAssertEqual(songs, [])
-        XCTAssertNil(pending.lastFavouritesCloudID)
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, [])
     }
 
     /// The remembered playlist no longer holds loved songs (another account, or unliked): it is
     /// looked for again among the others.
     func testARememberedFavouritesPlaylistThatNoLongerFitsIsLookedForAgain() async throws {
-        pending.recordFavouritesCloudID("p.old")
+        pending.recordFavourites([AppleMusicFavouritesList(cloudID: "p.old", songs: [])])
         cloud.songsByPlaylist["p.old"] = [try AppleMusicFixtures.song(id: "i.notloved", title: "Not loved")]
         cloud.readOnlyIDs = ["p.old", "p.xYUMXrPzza"]
         cloud.songsByPlaylist["p.xYUMXrPzza"] = [try AppleMusicFixtures.song(id: "i.loved", title: "Loved")]
@@ -309,14 +309,14 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         let songs = try await editor.favouriteSongs()
 
         XCTAssertEqual(songs.map(\.id.rawValue), ["i.loved"])
-        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
         XCTAssertEqual(cloud.reads.filter { $0 == "playlistTracks(p.old)" }.count, 1, "not read twice")
     }
 
     /// A smart playlist of loved songs only that holds exactly my favourites can't be told from
-    /// Favourite Songs. Neither is remembered: once I favourite a song (here, in Music or on my
+    /// Favourite Songs. Neither is settled on: once I favourite a song (here, in Music or on my
     /// phone) the smart playlist doesn't take, the next read finds the longer Favourite Songs.
-    func testATieIsntRememberedSoALaterFavouriteFindsFavouriteSongs() async throws {
+    func testATieIsntSettledSoALaterFavouriteFindsFavouriteSongs() async throws {
         let first = [
             try AppleMusicFixtures.song(id: "i.fav0", title: "Favourite 0"),
             try AppleMusicFixtures.song(id: "i.fav1", title: "Favourite 1"),
@@ -328,7 +328,7 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
 
         let tied = try await editor.favouriteSongs()
         XCTAssertEqual(tied.count, 2)
-        XCTAssertNil(pending.lastFavouritesCloudID, "a tie isn't remembered")
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.smart", "p.xYUMXrPzza"], "not settled on either")
 
         // Favourited on my phone; Favourite Songs takes it, the smart playlist doesn't.
         cloud.songsByPlaylist["p.xYUMXrPzza"] =
@@ -337,7 +337,7 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         let songs = try await editor.favouriteSongs()
 
         XCTAssertEqual(songs.map(\.id.rawValue), ["i.fav0", "i.fav1", "i.fav2"])
-        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
     }
 
     /// A like goes out by the catalog song. Favourite Songs lists it at the top at once, while the
@@ -356,7 +356,7 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         let songs = try await editor.favouriteSongs()
 
         XCTAssertEqual(songs.map(\.id.rawValue), ["i.computerlove", "i.fav1"])
-        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
     }
 
     /// A song liked from Wax is loved by its catalog ID. Long after, with the like no longer
@@ -378,7 +378,7 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         let songs = try await later.favouriteSongs()
 
         XCTAssertEqual(songs.map(\.id.rawValue), ["i.computerlove", "i.fav1"])
-        XCTAssertEqual(laterPending.lastFavouritesCloudID, "p.xYUMXrPzza")
+        XCTAssertEqual(laterPending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
         XCTAssertEqual(
             cloud.reads.filter { $0.hasPrefix("lovedSongIDs") },
             [
@@ -400,7 +400,7 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         let songs = try await editor.favouriteSongs()
 
         XCTAssertEqual(songs, [])
-        XCTAssertNil(pending.lastFavouritesCloudID)
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, [])
     }
 
     /// Unliking the newest favourite, then Liked Songs reads again at once (what the browser does
@@ -423,7 +423,7 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         let songs = try await editor.favouriteSongs()
 
         XCTAssertEqual(songs.map(\.id.rawValue), ["i.7PJNXv2f0Z6aYYv", "i.NJv8KLQHldKbYYR"], "still Favourite Songs")
-        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
         let shown = pending.applied(
             toFavourites: songs.map { song in
                 (
@@ -473,7 +473,7 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         let songs = try await editor.favouriteSongs()
 
         XCTAssertEqual(songs.count, 32)
-        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
     }
 
     /// A smart playlist of recently added songs that starts with 20 loved ones isn't Favourite
@@ -491,7 +491,7 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         let songs = try await editor.favouriteSongs()
 
         XCTAssertEqual(songs.count, 20)
-        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
     }
 
     /// A 21-song smart playlist whose first 20 are loved and whose last isn't: every song of a
@@ -509,7 +509,7 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         let songs = try await editor.favouriteSongs()
 
         XCTAssertEqual(songs.count, 20)
-        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
     }
 
     /// A 101-song smart playlist whose only unloved song (the 22nd) the spread doesn't reach
@@ -530,7 +530,318 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         let songs = try await editor.favouriteSongs()
 
         XCTAssertEqual(songs.count, 100)
-        XCTAssertEqual(pending.lastFavouritesCloudID, "p.xYUMXrPzza")
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+    }
+
+    // MARK: - Favourite Songs next to other playlists of loved songs (#1293)
+
+    private func favourites(_ numbers: some Sequence<Int>) throws -> [Song] {
+        try numbers.map { try AppleMusicFixtures.song(id: "i.fav\($0)", title: "Favourite \($0)") }
+    }
+
+    /// I unlike a song on my phone and Favourite Songs still lists it for a moment. It stays Liked
+    /// Songs; "Top 25 Most Played", all loved, doesn't take its place.
+    func testAnUnlikeElsewhereDoesntHandLikedSongsToAShorterLovedPlaylist() async throws {
+        cloud.readOnlyIDs = ["p.top25", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.top25"] = try favourites(5..<30)
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(0..<40)
+        cloud.lovedIDs = Set((0..<40).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+
+        cloud.lovedIDs.remove("i.fav0")
+        let behind = try await editor.favouriteSongs()
+        XCTAssertEqual(behind.count, 40, "still Favourite Songs, not the 25 songs")
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(1..<40)
+        let caughtUp = try await editor.favouriteSongs()
+        XCTAssertEqual(caughtUp.count, 39)
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+    }
+
+    /// A remembered playlist that keeps listing the same unloved song for over an hour isn't
+    /// catching up: Favourite Songs is looked for again. An unlike seen first after that hour is.
+    func testAnUnlovedSongThatStaysMakesTheSearchStartAgain() async throws {
+        let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_800_000_000))
+        makeEditor(now: { clock.withLock { $0 } })
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.smart"] = try favourites(0..<10)
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(0..<9)
+        cloud.lovedIDs = Set((0..<10).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.smart"])
+
+        clock.withLock { $0 += 5 * AppleMusicPendingLibraryEdits.favouritesCatchUp }
+        cloud.lovedIDs.remove("i.fav9")
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.smart"], "may be catching up")
+
+        clock.withLock { $0 += AppleMusicPendingLibraryEdits.favouritesCatchUp }
+        let songs = try await editor.favouriteSongs()
+        XCTAssertEqual(songs.count, 9)
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+    }
+
+    /// I unlike my 20 newest favourites on my phone at once, so none of the first songs Favourite
+    /// Songs still lists is loved. The ones after them are: a shorter playlist doesn't take over.
+    func testManyUnlikesElsewhereAtOnceDontHandLikedSongsToAShorterLovedPlaylist() async throws {
+        cloud.readOnlyIDs = ["p.oldest", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.oldest"] = try favourites(30..<40)
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(0..<40)
+        cloud.lovedIDs = Set((0..<40).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+
+        cloud.lovedIDs = Set((20..<40).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(20..<40)
+        let caughtUp = try await editor.favouriteSongs()
+        XCTAssertEqual(caughtUp.count, 20)
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+    }
+
+    /// The 21st unloved song, seen below the first 20, moves up when they are dropped. Its hour
+    /// started when it was first seen, not when it moved up.
+    func testAnUnlovedSongBelowTheFirstOnesKeepsItsHourWhenItMovesUp() async throws {
+        let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_800_000_000))
+        makeEditor(now: { clock.withLock { $0 } })
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.smart"] = try favourites(0..<40)
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(21..<40)
+        cloud.lovedIDs = Set((0..<40).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+
+        cloud.lovedIDs = Set((21..<40).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+        clock.withLock { $0 += AppleMusicPendingLibraryEdits.favouritesCatchUp / 2 }
+        cloud.songsByPlaylist["p.smart"] = try favourites(20..<40)
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.smart"], "may be catching up")
+
+        clock.withLock { $0 += AppleMusicPendingLibraryEdits.favouritesCatchUp / 2 }
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+    }
+
+    /// The hourly comparison a missing like causes keeps the playlist, but not a fresh hour for
+    /// the unloved song it lists.
+    func testAComparisonDoesntRestartAnUnlovedSongsHour() async throws {
+        let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_800_000_000))
+        makeEditor(now: { clock.withLock { $0 } })
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.smart"] = try favourites(0..<10)
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(0..<9)
+        cloud.lovedIDs = Set((0..<10).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+        pending.recordLovedSong(nil, keys: ["i.elsewhere"])
+
+        // Half an hour in, the unlike is first seen; at the hour the missing like compares.
+        clock.withLock { $0 += AppleMusicPendingLibraryEdits.favouritesCatchUp / 2 }
+        cloud.lovedIDs.remove("i.fav9")
+        _ = try await editor.favouriteSongs()
+        clock.withLock { $0 += AppleMusicPendingLibraryEdits.favouritesCatchUp / 2 }
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = []
+        cloud.reads = []
+        _ = try await editor.favouriteSongs()
+        XCTAssertTrue(cloud.reads.contains("readOnlyPlaylistIDs"), "compared")
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.smart"])
+
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(0..<9)
+        clock.withLock { $0 += AppleMusicPendingLibraryEdits.favouritesCatchUp / 2 }
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+    }
+
+    /// The songs only Favourite Songs has read as loved by their catalog ID alone (#1295): they
+    /// count as loved when it is compared with a shorter playlist of loved songs.
+    func testSongsLovedByTheirCatalogIDCountWhenChoosingFavouriteSongs() async throws {
+        let shared = try favourites(0..<10)
+        cloud.readOnlyIDs = ["p.small", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.small"] = shared
+        cloud.songsByPlaylist["p.xYUMXrPzza"] =
+            try (0..<3).map {
+                try AppleMusicFixtures.song(id: "i.liked\($0)", title: "Liked \($0)", catalogID: "100\($0)")
+            } + shared
+        cloud.lovedIDs = Set((0..<10).map { "i.fav\($0)" } + (0..<3).map { "100\($0)" })
+
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.count, 13)
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+    }
+
+    /// 3000 favourites and a small playlist of loved songs: choosing takes one ratings read of 25
+    /// songs, not one for every 25 of the 2990 songs it lacks.
+    func testChoosingBetweenLovedPlaylistsStaysFastWithThousandsOfFavourites() async throws {
+        cloud.readOnlyIDs = ["p.small", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.small"] = try favourites(0..<10)
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(0..<3000)
+        cloud.lovedIDs = Set((0..<3000).map { "i.fav\($0)" })
+
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.count, 3000)
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+        XCTAssertEqual(
+            cloud.reads.filter { $0.hasPrefix("lovedSongIDs") }.count, 4,
+            "the small one's songs, the long one's first songs and spread, and the comparison")
+    }
+
+    /// Two songs liked here moments ago are in a smart playlist already and not yet in Favourite
+    /// Songs. They say nothing about either playlist; the unloved song next to them does.
+    func testSongsLikedMomentsAgoDontOutvoteAnUnlovedOne() async throws {
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        // 105 songs, so the check of a long playlist (a spread) passes over the unloved 23rd.
+        let smart = try favourites(0..<105)
+        cloud.songsByPlaylist["p.smart"] = smart
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites((0..<105).filter { ![22, 50, 51].contains($0) })
+        cloud.lovedIDs = Set((0..<105).filter { $0 != 22 }.map { "i.fav\($0)" })
+        XCTAssertFalse(AppleMusicLibraryEditor.restSample(smart).contains { $0.id.rawValue == "i.fav22" })
+        pending.recordLovedSong(nil, keys: ["i.fav50"])
+        pending.recordLovedSong(nil, keys: ["i.fav51"])
+
+        _ = try await editor.favouriteSongs()
+
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+    }
+
+    /// A smart playlist sorted its own way that mirrors Favourite Songs: later reads go straight to
+    /// the two, and once a new favourite is on top of one of them, that one's order is shown.
+    func testAMirrorOfFavouriteSongsStaysFastAndKeepsItsOrder() async throws {
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.smart"] = try favourites(0..<3)
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites((0..<3).reversed())
+        cloud.lovedIDs = Set((0..<5).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+
+        cloud.reads = []
+        cloud.songsByPlaylist["p.smart"] = try favourites(0..<4)
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites((0..<4).reversed())
+        for _ in 0..<2 {
+            let songs = try await editor.favouriteSongs()
+            XCTAssertEqual(songs.map(\.id.rawValue), ["i.fav3", "i.fav2", "i.fav1", "i.fav0"], "newest first")
+        }
+        XCTAssertFalse(cloud.reads.contains("readOnlyPlaylistIDs"), "no search")
+        XCTAssertEqual(cloud.reads.count, 6, "both playlists and one ratings read, each time")
+
+        // The mirror drops a song I unliked on my phone before Favourite Songs does.
+        cloud.lovedIDs.remove("i.fav1")
+        cloud.songsByPlaylist["p.smart"] = try favourites([0, 2, 3])
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza", "p.smart"], "the mirror doesn't win")
+    }
+
+    /// Favourite Songs and its mirror are both remembered. I delete the mirror while Favourite
+    /// Songs still lists a song I unliked on my phone, on top or far down: "Top 25", all loved,
+    /// doesn't take over.
+    func testADeletedMirrorDoesntHandLikedSongsToAShorterLovedPlaylist() async throws {
+        cloud.readOnlyIDs = ["p.mirror", "p.top25", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.mirror"] = try favourites(0..<40)
+        cloud.songsByPlaylist["p.top25"] = try favourites(5..<30)
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(0..<40)
+        cloud.lovedIDs = Set((0..<40).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.mirror", "p.xYUMXrPzza"])
+
+        cloud.readOnlyIDs = ["p.top25", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.mirror"] = []
+        for unliked in [36, 0] {
+            cloud.lovedIDs = Set((0..<40).filter { $0 != unliked }.map { "i.fav\($0)" })
+            let behind = try await editor.favouriteSongs()
+            XCTAssertEqual(behind.count, 40, "still Favourite Songs, not the 25 songs")
+        }
+
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(1..<40)
+        let caughtUp = try await editor.favouriteSongs()
+        XCTAssertEqual(caughtUp.count, 39)
+    }
+
+    /// A new favourite only Favourite Songs takes tells it from its mirror, also while it still
+    /// lists a song far down that I unliked on my phone: "Top 25" doesn't take over.
+    func testANewFavouriteNextToAnUnlikeElsewhereSettlesATieOnFavouriteSongs() async throws {
+        cloud.readOnlyIDs = ["p.mirror", "p.top25", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.mirror"] = try favourites(1..<40)
+        cloud.songsByPlaylist["p.top25"] = try favourites(5..<30)
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(1..<40)
+        cloud.lovedIDs = Set((0..<40).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.mirror", "p.xYUMXrPzza"])
+
+        cloud.lovedIDs.remove("i.fav36")
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(0..<40)
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.count, 40)
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+    }
+
+    /// I unlike a song in Wax and Favourite Songs drops it before the mirror does. The mirror is
+    /// longer only by that song: it isn't settled on, by the next read or by a new search.
+    func testAnUnlikeHereDoesntSettleATieOnTheMirror() async throws {
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.smart"] = try favourites(0..<4)
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites((0..<4).reversed())
+        cloud.lovedIDs = Set((0..<4).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+
+        pending.recordUnlovedSong(["i.fav1"])
+        cloud.lovedIDs.remove("i.fav1")
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites([3, 2, 0])
+        cloud.reads = []
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.smart", "p.xYUMXrPzza"], "still tied")
+        XCTAssertFalse(cloud.reads.contains("readOnlyPlaylistIDs"), "no search")
+
+        pending.recordFavourites([])
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.smart", "p.xYUMXrPzza"], "a search finds the tie too")
+    }
+
+    /// Apple still lists a song I unliked elsewhere after the hour, and no other playlist passes:
+    /// Liked Songs keeps showing Favourite Songs. Once none of its songs is loved, it is empty.
+    func testFavouriteSongsFarBehindIsShownInsteadOfAnEmptyLikedSongs() async throws {
+        let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_800_000_000))
+        makeEditor(now: { clock.withLock { $0 } })
+        cloud.readOnlyIDs = ["p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(0..<35)
+        cloud.lovedIDs = Set((0..<35).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+
+        cloud.lovedIDs.remove("i.fav0")
+        _ = try await editor.favouriteSongs()
+        clock.withLock { $0 += AppleMusicPendingLibraryEdits.favouritesCatchUp }
+        let behind = try await editor.favouriteSongs()
+        XCTAssertEqual(behind.count, 35)
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+
+        cloud.lovedIDs = []
+        let none = try await editor.favouriteSongs()
+        XCTAssertEqual(none, [])
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, [])
+    }
+
+    /// A shorter playlist of loved songs was remembered. A like from here it doesn't list after an
+    /// hour makes one comparison with the others, and the longer Favourite Songs wins back.
+    func testALikeTheRememberedPlaylistNeverListsBringsFavouriteSongsBack() async throws {
+        let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_800_000_000))
+        makeEditor(now: { clock.withLock { $0 } })
+        cloud.readOnlyIDs = ["p.top25"]
+        cloud.songsByPlaylist["p.top25"] = try favourites(1..<4)
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(0..<5)
+        cloud.lovedIDs = Set((0..<5).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.top25"])
+
+        cloud.readOnlyIDs = ["p.top25", "p.xYUMXrPzza"]
+        pending.recordLovedSong(nil, keys: ["i.fav0"])
+        let early = try await editor.favouriteSongs()
+        XCTAssertEqual(early.count, 3, "it may only be catching up")
+
+        clock.withLock { $0 += AppleMusicPendingLibraryEdits.favouritesCatchUp }
+        let songs = try await editor.favouriteSongs()
+        XCTAssertEqual(songs.count, 5)
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
     }
 
     /// A longer playlist is checked on a spread that ends with its last song.
@@ -2014,11 +2325,20 @@ final class MockCloudLibrary: AppleMusicCloudLibrary, @unchecked Sendable {
     /// The playlists the account can't edit, in the order the API lists them.
     var readOnlyIDs: [String] = []
     /// Reads behind Liked Songs and song statuses, kept apart from the edits in `calls`.
-    var reads: [String] = []
+    var reads: [String] {
+        get { lockedReads.withLock { $0 } }
+        set { lockedReads.withLock { $0 = newValue } }
+    }
+    /// Tied playlists are read at the same time (#1293).
+    private let lockedReads = OSAllocatedUnfairLock(initialState: [String]())
     var lovedSongIDsError: Error?
 
+    private func record(_ read: String) {
+        lockedReads.withLock { $0.append(read) }
+    }
+
     func readOnlyPlaylistIDs() async throws -> [String] {
-        reads.append("readOnlyPlaylistIDs")
+        record("readOnlyPlaylistIDs")
         return (favourites == nil ? [] : [Self.favouritesID]) + readOnlyIDs
     }
 
@@ -2029,7 +2349,7 @@ final class MockCloudLibrary: AppleMusicCloudLibrary, @unchecked Sendable {
     private var favouriteIDs: Set<String> = []
 
     func lovedSongIDs(libraryIDs: [String], catalogIDs: [String]) async throws -> Set<String> {
-        reads.append(
+        record(
             "lovedSongIDs(library:\(libraryIDs.joined(separator: ",")) catalog:\(catalogIDs.joined(separator: ",")))")
         if let lovedSongIDsError { throw lovedSongIDsError }
         return Set(libraryIDs + catalogIDs).intersection(lovedIDs.union(favouriteIDs))
@@ -2061,7 +2381,7 @@ final class MockCloudLibrary: AppleMusicCloudLibrary, @unchecked Sendable {
     var songsByPlaylist: [String: [Song]] = [:]
     func playlistTracks(cloudPlaylistID: String, maxPages: Int) async throws -> [Song] {
         let isWhole = maxPages >= MusicDataRequestCloudLibrary.maxPlaylistTrackPages
-        reads.append(
+        record(
             isWhole ? "playlistTracks(\(cloudPlaylistID))" : "playlistTracks(\(cloudPlaylistID), pages:\(maxPages))")
         let songs: [Song]
         if cloudPlaylistID == Self.favouritesID, let favourites {
