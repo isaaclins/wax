@@ -568,6 +568,50 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(viewModel.detailSession, session)
     }
 
+    /// The same for an album opened over the playlist's pin (#1395).
+    func testBackToAnAlbumOpenedOverThePinOfADeletedPlaylistSelectsHome() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let doomed = playlist("-1", "Spotiglass test")
+        api.playlists = [doomed, playlist("-2", "Italian")]
+        let viewModel = await makeViewModel(api)
+        await viewModel.selectPlaylist(summary: doomed, openedFrom: .pinnedItem("playlist:-1"))
+        await viewModel.selectAlbum(id: "album", displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil)
+        await viewModel.selectSidebar(.playlist("-2"))
+
+        await viewModel.deletePlaylist(doomed)
+        await viewModel.navigateBack()
+
+        guard case .album("album", _, _, _)? = viewModel.currentNavigationTarget else {
+            return XCTFail("the album isn't open")
+        }
+        XCTAssertEqual(viewModel.navigation.sidebar.selection, .home)
+    }
+
+    /// Deleted on another device, the playlist keeps its pin, so Back selects that, and the next
+    /// refresh leaves the album open (#1395).
+    func testBackToAnAlbumOpenedOverThePinOfAPlaylistDeletedElsewhereSelectsThePin() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let doomed = playlist("-1", "Spotiglass test")
+        api.playlists = [doomed, playlist("-2", "Italian")]
+        let viewModel = await makeViewModel(api)
+        await viewModel.selectPlaylist(summary: doomed, openedFrom: .pinnedItem("playlist:-1"))
+        await viewModel.selectAlbum(id: "album", displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil)
+        await viewModel.selectSidebar(.playlist("-2"))
+
+        api.playlists = [playlist("-2", "Italian")]
+        await viewModel.refreshPlaylists(trigger: .automatic)
+        await viewModel.navigateBack()
+        XCTAssertEqual(viewModel.navigation.sidebar.selection, .pinnedItem("playlist:-1"))
+
+        let session = viewModel.detailSession
+        await viewModel.refreshPlaylists(trigger: .automatic)
+        guard case .album("album", _, _, _)? = viewModel.currentNavigationTarget else {
+            return XCTFail("the album isn't open")
+        }
+        XCTAssertEqual(viewModel.detailSession, session)
+        XCTAssertEqual(viewModel.navigation.sidebar.selection, .pinnedItem("playlist:-1"))
+    }
+
     /// Deleting a playlist while an artist opened from it is showing: back goes
     /// to the place before the playlist, and the title follows instead of
     /// keeping the deleted playlist's name.
