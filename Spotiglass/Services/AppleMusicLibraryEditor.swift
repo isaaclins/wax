@@ -361,9 +361,10 @@ struct AppleMusicLibraryEditor: Sendable {
 
     /// Whether `songs` can be Favourite Songs next to each shorter playlist. If a shorter one were
     /// Favourite Songs, no song it lacks would be loved, so a few of those songs tell, however
-    /// long the lists are: one ratings read for each shorter playlist (#1293). Most of them
-    /// decide, since either playlist may be a song behind. Songs liked or unliked here moments ago
-    /// have no say, so they don't count towards that majority either.
+    /// long the lists are: one ratings read for each shorter playlist (#1293), and a second by
+    /// catalog ID only for songs that don't read as loved. Most of them decide, since either
+    /// playlist may be a song behind. Songs liked or unliked here moments ago have no say, so
+    /// they don't count towards that majority either.
     private func holdsLovedSongsBeyond(
         _ shorter: ArraySlice<AppleMusicFavouritesList>, _ songs: [Song]
     ) async throws -> Bool {
@@ -398,7 +399,9 @@ struct AppleMusicLibraryEditor: Sendable {
     /// A song whose library rating doesn't say loved is asked about by its catalog song before it
     /// counts as not loved (#1295): a like from here sets the catalog song's rating.
     private func unlovedIDs(_ songs: ArraySlice<Song>) async throws -> Set<String> {
-        let asked = ratingsCanTell(songs).map { (id: $0.id.rawValue, catalogID: AppleMusicSongIdentity(encoding: $0).catalogID) }
+        let asked = ratingsCanTell(songs).map {
+            (id: $0.id.rawValue, catalogID: AppleMusicSongIdentity(encoding: $0).catalogID)
+        }
         guard !asked.isEmpty else { return [] }
         let loved = try await cloud.lovedSongIDs(libraryIDs: asked.map(\.id), catalogIDs: [])
         let unconfirmed = asked.filter { !loved.contains($0.id) }

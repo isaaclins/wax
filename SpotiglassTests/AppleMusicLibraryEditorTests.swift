@@ -378,7 +378,7 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         let songs = try await later.favouriteSongs()
 
         XCTAssertEqual(songs.map(\.id.rawValue), ["i.computerlove", "i.fav1"])
-        XCTAssertEqual(laterPending.lastFavouritesCloudID, "p.xYUMXrPzza")
+        XCTAssertEqual(laterPending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
         XCTAssertEqual(
             cloud.reads.filter { $0.hasPrefix("lovedSongIDs") },
             [
@@ -400,7 +400,7 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         let songs = try await editor.favouriteSongs()
 
         XCTAssertEqual(songs, [])
-        XCTAssertNil(pending.lastFavouritesCloudID)
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, [])
     }
 
     /// Unliking the newest favourite, then Liked Songs reads again at once (what the browser does
@@ -650,6 +650,24 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(0..<9)
         clock.withLock { $0 += AppleMusicPendingLibraryEdits.favouritesCatchUp / 2 }
         _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+    }
+
+    /// The songs only Favourite Songs has read as loved by their catalog ID alone (#1295): they
+    /// count as loved when it is compared with a shorter playlist of loved songs.
+    func testSongsLovedByTheirCatalogIDCountWhenChoosingFavouriteSongs() async throws {
+        let shared = try favourites(0..<10)
+        cloud.readOnlyIDs = ["p.small", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.small"] = shared
+        cloud.songsByPlaylist["p.xYUMXrPzza"] =
+            try (0..<3).map {
+                try AppleMusicFixtures.song(id: "i.liked\($0)", title: "Liked \($0)", catalogID: "100\($0)")
+            } + shared
+        cloud.lovedIDs = Set((0..<10).map { "i.fav\($0)" } + (0..<3).map { "100\($0)" })
+
+        let songs = try await editor.favouriteSongs()
+
+        XCTAssertEqual(songs.count, 13)
         XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
     }
 
