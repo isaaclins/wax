@@ -2,6 +2,20 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.297] - 2026-12-23
+
+### Fixed
+
+- Clicking Play/Pause in the pop-out window sometimes lagged past half a second's worth of response when the Mac was busy, so the button felt late. The pop-out's Play/Pause button now reacts right away, even when the Mac is busy. ([#1289](https://github.com/isaaclins/wax/issues/1289), [#1364](https://github.com/isaaclins/wax/pull/1364))
+- Pinning with ⌥⌘P right after a click could feel slow on a busy Mac, and a pin could be lost if you signed out right after pinning. The pin shows on the song at once, and it is saved before the rest of the update runs, so signing out straight after pinning keeps it. ([#1289](https://github.com/isaaclins/wax/issues/1289), [#1364](https://github.com/isaaclins/wax/pull/1364))
+- Opening lyrics with ⌥⌘L could feel late on a busy Mac, and the lyrics sometimes stalled before they appeared. Lyrics open with ⌥⌘L without the delay, and the lyrics fade in as their own layer. ([#1289](https://github.com/isaaclins/wax/issues/1289), [#1364](https://github.com/isaaclins/wax/pull/1364))
+- Choosing View › Edit Look… could take a noticeable moment to open on a busy Mac. Edit Look… opens at once, even when the Mac is busy. ([#1289](https://github.com/isaaclins/wax/issues/1289), [#1364](https://github.com/isaaclins/wax/pull/1364))
+
+### Improved
+
+- When lyrics opened, the whole page faded out at the same time, and every line slid from wherever the song was the last time they were open. The lyrics fade in over the page, and they open already on the current line. ([#1289](https://github.com/isaaclins/wax/issues/1289), [#1364](https://github.com/isaaclins/wax/pull/1364))
+- Typing a letter in the command palette could lag a little on a busy Mac. Each letter typed in the palette takes about half as much work, so it keeps up better. ([#1289](https://github.com/isaaclins/wax/issues/1289), [#1364](https://github.com/isaaclins/wax/pull/1364))
+
 ## [0.8.296] - 2026-12-23
 
 ### Fixed
