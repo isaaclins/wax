@@ -148,99 +148,103 @@ struct PlaylistBrowserMainDetailColumn: View {
             let _ = ViewBodyTally.record("PlaylistBrowserMainDetailColumn")
         #endif
         VStack(spacing: 0) {
-            switch drawn.page.state {
-            case .loading:
-                // ``PageLoadingCover`` shows the loading sign.
-                Color.clear
-            case .loaded(let content), .refreshing(let content), .staleCache(let content, _):
-                // The page stays built under the lyrics, hidden by the browser (`HiddenUnderLyrics`):
-                // swapping it out for an empty view built the page and every song row on screen
-                // again each time the lyrics closed (#674).
-                Group {
-                    switch content {
-                    case .home:
-                        HomeView(
-                            viewModel: viewModel,
-                            playbackViewModel: playbackViewModel,
-                            queueViewModel: queueViewModel,
-                            hasPlaybackDevice: hasPlaybackDevice,
-                            signInPaused: signInPaused,
-                            onRequestCreatePlaylist: onRequestCreatePlaylist,
-                            onRequestLibraryContinuation: onRequestLibraryContinuation
-                        )
-                    case .search:
-                        CatalogSearchView(
-                            viewModel: viewModel,
-                            searchViewModel: viewModel.catalogSearch,
-                            playbackViewModel: playbackViewModel,
-                            queueViewModel: queueViewModel,
-                            hasPlaybackDevice: hasPlaybackDevice,
-                            onRequestCreatePlaylist: onRequestCreatePlaylist,
-                            onRequestLibraryContinuation: onRequestLibraryContinuation
-                        )
-                    case .playlist(let detail):
-                        playlistDetailView(detail)
-                    case .artist(let detail):
-                        artistDetailView(detail)
+            // The stack keeps the page's identity to the page: on the stack itself it reached the
+            // lyrics and the look editor laid over this column, and each load built them again.
+            Group {
+                switch drawn.page.state {
+                case .loading:
+                    // ``PageLoadingCover`` shows the loading sign.
+                    Color.clear
+                case .loaded(let content), .refreshing(let content), .staleCache(let content, _):
+                    // The page stays built under the lyrics, hidden by the browser (`HiddenUnderLyrics`):
+                    // swapping it out for an empty view built the page and every song row on screen
+                    // again each time the lyrics closed (#674).
+                    Group {
+                        switch content {
+                        case .home:
+                            HomeView(
+                                viewModel: viewModel,
+                                playbackViewModel: playbackViewModel,
+                                queueViewModel: queueViewModel,
+                                hasPlaybackDevice: hasPlaybackDevice,
+                                signInPaused: signInPaused,
+                                onRequestCreatePlaylist: onRequestCreatePlaylist,
+                                onRequestLibraryContinuation: onRequestLibraryContinuation
+                            )
+                        case .search:
+                            CatalogSearchView(
+                                viewModel: viewModel,
+                                searchViewModel: viewModel.catalogSearch,
+                                playbackViewModel: playbackViewModel,
+                                queueViewModel: queueViewModel,
+                                hasPlaybackDevice: hasPlaybackDevice,
+                                onRequestCreatePlaylist: onRequestCreatePlaylist,
+                                onRequestLibraryContinuation: onRequestLibraryContinuation
+                            )
+                        case .playlist(let detail):
+                            playlistDetailView(detail)
+                        case .artist(let detail):
+                            artistDetailView(detail)
+                        }
                     }
-                }
-                .overlay(alignment: .bottom) {
-                    if case .staleCache(_, let error) = drawn.page.state {
-                        ErrorBanner(
-                            error: error, style: .floating,
-                            retry: error?.canRetry == false
-                                ? nil
-                                : {
+                    .overlay(alignment: .bottom) {
+                        if case .staleCache(_, let error) = drawn.page.state {
+                            ErrorBanner(
+                                error: error, style: .floating,
+                                retry: error?.canRetry == false
+                                    ? nil
+                                    : {
+                                        Task { await viewModel.retryFailedDetail() }
+                                    })
+                        } else if case .refreshing = drawn.page.state {
+                            ProgressView(SpotiglassL10n.string("browser.refreshingDetail"))
+                                .controlSize(.small)
+                                .padding(.horizontal, SpotiglassDesign.spacingM)
+                                .spotiglassGlassCapsule()
+                                .padding(SpotiglassDesign.spacingM)
+                        }
+                    }
+                case .empty(let text):
+                    let message = text.string
+                    let emptyPlaylist = viewModel.playlistShownEmpty(text)
+                    EmptyStateView(
+                        title: SpotiglassL10n.string(
+                            text == .syncLibraryOff ? "browser.syncLibraryOff.title" : "browser.noTracks.title"),
+                        message: message
+                    ) {
+                        if let emptyPlaylist {
+                            DetailHeaderDescription(
+                                descriptions: viewModel.collectionDescriptions, id: emptyPlaylist.id, centered: true)
+                        }
+                    }
+                    .task(id: emptyPlaylist?.id) {
+                        guard let emptyPlaylist else { return }
+                        await viewModel.loadDescription(for: emptyPlaylist)
+                    }
+                case .error(let error):
+                    if let locked = error.lockedPlaylist {
+                        FollowedPlaylistLockedView(
+                            error: error, info: locked, playbackViewModel: playbackViewModel,
+                            descriptions: viewModel.collectionDescriptions
+                        )
+                        .task(id: locked.playlistID) {
+                            guard let playlist = playlistRow(id: locked.playlistID) else { return }
+                            await viewModel.loadDescription(for: playlist)
+                        }
+                    } else {
+                        // The page that failed is asked again from here (#465), when asking
+                        // again can help: not for "Sign in again" or "Access denied".
+                        ErrorPage(
+                            error: error,
+                            retry: error.canRetry
+                                ? {
                                     Task { await viewModel.retryFailedDetail() }
-                                })
-                    } else if case .refreshing = drawn.page.state {
-                        ProgressView(SpotiglassL10n.string("browser.refreshingDetail"))
-                            .controlSize(.small)
-                            .padding(.horizontal, SpotiglassDesign.spacingM)
-                            .spotiglassGlassCapsule()
-                            .padding(SpotiglassDesign.spacingM)
+                                } : nil)
                     }
-                }
-            case .empty(let text):
-                let message = text.string
-                let emptyPlaylist = viewModel.playlistShownEmpty(text)
-                EmptyStateView(
-                    title: SpotiglassL10n.string(
-                        text == .syncLibraryOff ? "browser.syncLibraryOff.title" : "browser.noTracks.title"),
-                    message: message
-                ) {
-                    if let emptyPlaylist {
-                        DetailHeaderDescription(
-                            descriptions: viewModel.collectionDescriptions, id: emptyPlaylist.id, centered: true)
-                    }
-                }
-                .task(id: emptyPlaylist?.id) {
-                    guard let emptyPlaylist else { return }
-                    await viewModel.loadDescription(for: emptyPlaylist)
-                }
-            case .error(let error):
-                if let locked = error.lockedPlaylist {
-                    FollowedPlaylistLockedView(
-                        error: error, info: locked, playbackViewModel: playbackViewModel,
-                        descriptions: viewModel.collectionDescriptions
-                    )
-                    .task(id: locked.playlistID) {
-                        guard let playlist = playlistRow(id: locked.playlistID) else { return }
-                        await viewModel.loadDescription(for: playlist)
-                    }
-                } else {
-                    // The page that failed is asked again from here (#465), when asking
-                    // again can help: not for "Sign in again" or "Access denied".
-                    ErrorPage(
-                        error: error,
-                        retry: error.canRetry
-                            ? {
-                                Task { await viewModel.retryFailedDetail() }
-                            } : nil)
                 }
             }
+            .id(drawn.page.visit)
         }
-        .id(drawn.page.visit)
         .modifier(PageLoadingCover(page: viewModel.page))
         // Over every state, loading and errors included: a toast set while the page loads
         // used to wait for the rows and show up late (#608).

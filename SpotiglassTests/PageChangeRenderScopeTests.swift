@@ -201,7 +201,9 @@ final class PageChangeRenderScopeTests: XCTestCase {
         await AppKitTestSupport.settle()
         XCTAssertEqual(window.title, "Album")
         XCTAssertNotNil(ViewBodyTally.counts?["PlaylistBrowserMainDetailColumn"], "the page didn't show the change")
-        for view in ["PlaylistBrowserView", "PlaylistBrowserSidebar", "BrowserTransportBar"] {
+        // The closed lyrics over the page stay built (#674): the page's own identity must not reach
+        // what is laid over it, or each load throws them away and builds them again.
+        for view in ["PlaylistBrowserView", "PlaylistBrowserSidebar", "BrowserTransportBar", "LyricsOverlayLayer"] {
             XCTAssertNil(ViewBodyTally.counts?[view], "\(view) ran for a change of the page")
         }
     }
