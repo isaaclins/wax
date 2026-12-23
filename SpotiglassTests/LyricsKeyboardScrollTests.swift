@@ -224,10 +224,13 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         var start = lyrics.top
         try lyrics.press(.up)
         await assertScrolls(lyrics, "↑", file: file, line: line) { abs($0 - (start - step)) < 1 }
-        // What shows "Return to current line".
         XCTAssertEqual(
             LyricsScrollTrace.events?.contains("left where scrolled"), true,
             "the lyrics still follow the song after ↑", file: file, line: line)
+        let offersReturn = await AppKitTestSupport.settle(until: {
+            LyricsScrollTrace.events?.contains("offers the way back") == true
+        })
+        XCTAssertTrue(offersReturn, "\"Return to current line\" didn't show after ↑", file: file, line: line)
 
         start = lyrics.top
         try lyrics.press(.down)

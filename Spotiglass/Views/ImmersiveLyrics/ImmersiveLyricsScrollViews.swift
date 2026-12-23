@@ -591,18 +591,34 @@ private struct LyricsReturnToCurrentLine: View {
     /// Called when the lyrics start or stop following the song.
     let followsSong: (Bool) -> Void
 
+    /// Shows a moment after the scroll that brings it up: building the button took part of the
+    /// frame that shows a key's first bit of scrolling, which then missed the 50 ms (#1365).
+    @State private var isOffered = false
+
     var body: some View {
         ZStack {
-            if !controller.isAutoCentering {
+            if isOffered, !controller.isAutoCentering {
                 LyricsReturnToCurrentLinePill(action: returnToLine)
                     .padding(.bottom, ImmersiveLyricsLayout.resumePillBottomInset)
                     .transition(transition)
             }
         }
-        .onChange(of: controller.isAutoCentering) { _, engaged in followsSong(engaged) }
+        .onChange(of: controller.isAutoCentering) { _, engaged in
+            followsSong(engaged)
+            if engaged {
+                isOffered = false
+            } else {
+                AfterThisFrame.run { isOffered = !controller.isAutoCentering }
+            }
+        }
+        #if DEBUG
+            .onChange(of: isOffered) { _, offered in
+                LyricsScrollTrace.record(offered ? "offers the way back" : "no way back needed")
+            }
+        #endif
         .animation(
             LyricsMotion.animation(LyricsMotion.engageSpring, reduceMotion: reduceMotion),
-            value: controller.isAutoCentering
+            value: isOffered
         )
     }
 
