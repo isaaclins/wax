@@ -56,7 +56,7 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         let start = lyrics.top
         for _ in 0..<4 { try lyrics.press(.up) }
         await assertScrolls(lyrics, "four presses of ↑") {
-            abs($0 - (start - 4 * ImmersiveLyricsLayout.keyScrollStep)) < 1
+            abs($0 - (start - 4 * Self.line)) < 1
         }
     }
 
@@ -76,7 +76,69 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         }
     }
 
+    /// ↑ and ↓ move by a line of the lyrics' text size.
+    func testTheStepIsOneLineOfTheTextSize() {
+        let scroll = LyricsKeyScroll()
+        scroll.geometry = .init(offset: 1_000, visibleHeight: 500, contentHeight: 5_000)
+        for size in [LyricsTextMetrics.small, .medium, .large, LyricsTextSize.large.metrics(scale: 3)] {
+            XCTAssertEqual(scroll.offset(after: .lineUp, line: size.timedLinePitch), 1_000 - size.timedLinePitch)
+            XCTAssertEqual(scroll.offset(after: .lineDown, line: size.plainLinePitch), 1_000 + size.plainLinePitch)
+        }
+    }
+
+    /// With Reduce Motion the list jumps, and presses handled before it is laid out again add up.
+    /// None of them builds the lines again: that made a key miss the 50 ms.
+    func testPressesWithReduceMotionAddUp() async throws {
+        LyricsScrollTrace.clock = ManualPlaybackClock()
+        let probe = LyricsKeyboardFocusProbe()
+        @MainActor final class Builds {
+            var count = 0
+            func add() { count += 1 }
+        }
+        let builds = Builds()
+        let host = NSHostingView(
+            rootView: ImmersiveLyricsScrollCore(
+                activeID: 30, reduceMotion: true, usesLyricsScrollEdgeFade: false, linePitch: Self.line
+            ) { _ in
+                let _ = builds.add()
+                VStack(spacing: 0) {
+                    ForEach(0..<60, id: \.self) { Text("Line \($0)").frame(height: Self.line).id($0) }
+                }
+                .scrollTargetLayout()
+            }
+            .environment(\.lyricsKeyboardFocus, probe))
+        let window = KeyOffscreenTestWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 500), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFront(nil)
+        defer { AppKitTestSupport.closeWindowSafely(window) }
+        func list(_ view: NSView) -> NSScrollView? {
+            (view as? NSScrollView) ?? view.subviews.lazy.compactMap(list).first
+        }
+        var top: CGFloat { list(host)?.contentView.bounds.minY ?? 0 }
+        let opened = await AppKitTestSupport.settle(until: { top > 0 })
+        XCTAssertTrue(opened, "the list never went to its current line")
+        await AppKitTestSupport.settle(passes: 5)
+
+        LyricsScrollTrace.events = []
+        builds.count = 0
+        for presses in [3, 2] {
+            let start = top
+            for _ in 0..<presses { probe.scrollKeys.send(.lineUp) }
+            let target = start - CGFloat(presses) * Self.line
+            let arrived = await AppKitTestSupport.settle(until: { abs(top - target) < 1 }, timeout: 10)
+            XCTAssertTrue(arrived, "\(presses) presses from \(start) left the list at \(top)")
+        }
+        XCTAssertEqual(LyricsScrollTrace.events?.contains("left where scrolled"), true)
+        XCTAssertEqual(builds.count, 0, "the keys built the lines again")
+    }
+
     // MARK: - Helpers
+
+    /// A line at the default text size, which the hosted lyrics use.
+    private static let line = LyricsTextMetrics.medium.timedLinePitch
 
     fileprivate enum Key: UInt16 {
         case up = 126
@@ -106,7 +168,7 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         XCTAssertTrue(ready, "the keyboard isn't in the lyrics", file: file, line: line)
         await AppKitTestSupport.settle(passes: 5)
         LyricsScrollTrace.events = []
-        let step = ImmersiveLyricsLayout.keyScrollStep
+        let step = Self.line
 
         var start = lyrics.top
         try lyrics.press(.up)

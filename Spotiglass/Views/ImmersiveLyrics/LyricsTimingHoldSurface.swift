@@ -79,7 +79,7 @@ private struct LyricsTimingHoldModifier: ViewModifier {
     private func updateContext() {
         let songID = songID
         let lines: [SyncedLyricLine]? = if case .synced(let lines)? = lyrics, !lines.isEmpty { lines } else { nil }
-        let pitch = linePitch ?? textSize.inactiveFontSize * 1.25 + textSize.timedLineSpacing
+        let pitch = linePitch ?? textSize.timedLinePitch
         let store = store
         let playbackViewModel = playbackViewModel
         input?.context = {

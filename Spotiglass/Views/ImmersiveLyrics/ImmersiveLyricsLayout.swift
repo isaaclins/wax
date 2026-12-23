@@ -7,8 +7,6 @@ enum ImmersiveLyricsLayout {
     /// Idle window after the user stops scrolling before auto-centering re-engages.
     static let autoCenterResumeDelay: Duration = .seconds(2)
 
-    /// How far ↑ and ↓ scroll the lyrics, about one line (#1365).
-    static let keyScrollStep: CGFloat = 60
     /// The share of the visible height Page Up and Page Down scroll: the lines at the edges fade
     /// out, so less than a full page keeps some of them in view.
     static let keyScrollPageShare: CGFloat = 0.8

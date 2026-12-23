@@ -137,7 +137,8 @@ private struct LyricsListFocusKey: EnvironmentKey {
 
 extension EnvironmentValues {
     /// Where ``ImmersiveLyricsView`` puts keyboard focus when the lyrics open: the lyrics list
-    /// itself, so the arrow and page keys scroll it and VoiceOver starts at the lyrics (#438).
+    /// itself, so VoiceOver starts at the lyrics (#438). The keys that scroll it come through
+    /// ``LyricsKeyboardFocusProbe/scrollKeys`` (#1365).
     var lyricsListFocus: FocusState<Bool>.Binding? {
         get { self[LyricsListFocusKey.self] }
         set { self[LyricsListFocusKey.self] = newValue }
@@ -187,6 +188,8 @@ private struct LyricsListFocusModifier: ViewModifier {
 @Observable
 final class LyricsAutoCenterController {
     var isAutoCentering: Bool = true
+    /// Sends when a tapped line asks for the current line again.
+    @ObservationIgnored let returnRequests = PassthroughSubject<Void, Never>()
     private var idleTask: Task<Void, Never>?
     /// The idle wait runs on this clock (a test steps it).
     @ObservationIgnored private let clock: any PlaybackClock
@@ -231,18 +234,18 @@ final class LyricsKeyScroll {
     }
 
     var geometry = Geometry()
-    /// Where the glide of the last key ends, while it plays: a held key goes on from there, not
+    /// Where the last key takes the list, until it is there: a held key goes on from there, not
     /// from wherever the list has got to.
     var glideTarget: CGFloat?
 
-    /// How far down the list `key` scrolls it.
-    func offset(after key: LyricsScrollKey) -> CGFloat {
+    /// How far down the list `key` scrolls it; ↑ and ↓ move it by one `line`.
+    func offset(after key: LyricsScrollKey, line: CGFloat) -> CGFloat {
         let from = glideTarget ?? geometry.offset
         let page = geometry.visibleHeight * ImmersiveLyricsLayout.keyScrollPageShare
         let wanted =
             switch key {
-            case .lineUp: from - ImmersiveLyricsLayout.keyScrollStep
-            case .lineDown: from + ImmersiveLyricsLayout.keyScrollStep
+            case .lineUp: from - line
+            case .lineDown: from + line
             case .pageUp: from - page
             case .pageDown: from + page
             case .top: CGFloat.zero
@@ -280,6 +283,8 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
     let activeID: ID
     let reduceMotion: Bool
     let usesLyricsScrollEdgeFade: Bool
+    /// From one line to the next: how far ↑ and ↓ scroll (#1365).
+    let linePitch: CGFloat
     /// While the lyrics are held to fix their timing, the active line stays centred whatever
     /// the user scrolled before, and follows the drag quickly.
     var isHolding = false
@@ -290,6 +295,54 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
     @ViewBuilder var content: (_ engageAutoCenter: @escaping () -> Void) -> Content
 
     @State private var controller = LyricsAutoCenterController()
+
+    var body: some View {
+        scrollView.modifier(
+            LyricsScrolling(
+                activeID: activeID, reduceMotion: reduceMotion, linePitch: linePitch, isHolding: isHolding,
+                controller: controller))
+    }
+
+    @ViewBuilder
+    private var scrollView: some View {
+        let inner = ScrollView {
+            // Half the view's height before the first line and after the last, so every line,
+            // the first and last too, can sit in the middle where the current line is shown. A
+            // timing hold's highlight stays there while the lyrics move under it (#640).
+            VStack(spacing: 0) {
+                Self.edgeRoom
+                content { controller.returnRequests.send() }
+                Self.edgeRoom
+            }
+        }
+        if usesLyricsScrollEdgeFade {
+            // Wider than the lyrics, so the timing highlight's box around a line isn't cut off.
+            inner.mask {
+                ImmersiveLyricsLayout.scrollEdgeFadeGradient
+                    .padding(.horizontal, -SpotiglassDesign.spacingL)
+            }
+        } else {
+            inner
+        }
+    }
+
+    private static var edgeRoom: some View {
+        Color.clear
+            .containerRelativeFrame(.vertical) { length, _ in length / 2 }
+            .accessibilityHidden(true)
+    }
+}
+
+/// Where the lyrics list is scrolled to, and everything that scrolls it. Apart from
+/// ``ImmersiveLyricsScrollCore``, which builds the lines: while the position was the core's own,
+/// every key that scrolled built all the lines on screen again (#1365).
+private struct LyricsScrolling<ID: Hashable>: ViewModifier {
+    let activeID: ID
+    let reduceMotion: Bool
+    let linePitch: CGFloat
+    let isHolding: Bool
+    let controller: LyricsAutoCenterController
+
     @State private var position = ScrollPosition()
     /// From opening until the next line starts, a timing hold starts or the user scrolls (plain
     /// lyrics, whose line never changes, only the last two): the list and the room around its
@@ -301,9 +354,9 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
     @Environment(\.lyricsKeyboardFocus) private var keyboardFocus
     @Environment(\.lyricsAreShowing) private var isShowing
 
-    var body: some View {
+    func body(content: Content) -> some View {
         ZStack(alignment: .bottom) {
-            scrollView
+            content
                 .modifier(LyricsListFocusModifier(focus: listFocus))
                 .scrollPosition($position, anchor: .center)
                 // The sizes that move the lines under a fixed scroll position: the visible height,
@@ -321,8 +374,11 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
                         contentHeight: $0.contentSize.height)
                 } action: { _, geometry in
                     keyScroll.geometry = geometry
+                    // Without a glide the list is there at once, and no scroll phase says so.
+                    if reduceMotion { keyScroll.glideTarget = nil }
                 }
                 .onReceive(keyboardFocus?.scrollKeys ?? LyricsKeyboardFocusProbe.noScrollKeys) { scroll(by: $0) }
+                .onReceive(controller.returnRequests) { returnToCurrentLine() }
                 .scrollClipDisabled()
                 .onScrollPhaseChange { _, newPhase in
                     trace("scroll \(newPhase)")
@@ -367,66 +423,15 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
                     isSettlingOpen = true
                     snapTo(activeID)
                 }
-                .onChange(of: controller.isAutoCentering) { _, engaged in
-                    trace(engaged ? "follows the song" : "left where scrolled")
-                    guard engaged else { return }
-                    centerOn(activeID, animated: !reduceMotion)
-                }
 
-            if !controller.isAutoCentering {
-                LyricsReturnToCurrentLinePill {
-                    controller.engageImmediately()
-                    centerOn(activeID, animated: !reduceMotion)
-                }
-                .padding(.bottom, ImmersiveLyricsLayout.resumePillBottomInset)
-                .transition(resumePillTransition)
+            LyricsReturnToCurrentLine(controller: controller, reduceMotion: reduceMotion) {
+                returnToCurrentLine()
+            } followsSong: { engaged in
+                trace(engaged ? "follows the song" : "left where scrolled")
+                guard engaged else { return }
+                centerOn(activeID, animated: !reduceMotion)
             }
         }
-        .animation(
-            LyricsMotion.animation(LyricsMotion.engageSpring, reduceMotion: reduceMotion),
-            value: controller.isAutoCentering
-        )
-    }
-
-    private var resumePillTransition: AnyTransition {
-        guard LyricsMotion.shouldAnimate(reduceMotion: reduceMotion) else { return .identity }
-        return .asymmetric(
-            insertion: .scale(scale: 0.85, anchor: .bottom)
-                .combined(with: .opacity)
-                .combined(with: .offset(y: SpotiglassDesign.spacingS)),
-            removal: .scale(scale: 0.9, anchor: .bottom)
-                .combined(with: .opacity)
-                .combined(with: .offset(y: SpotiglassDesign.spacingXS))
-        )
-    }
-
-    @ViewBuilder
-    private var scrollView: some View {
-        let inner = ScrollView {
-            // Half the view's height before the first line and after the last, so every line,
-            // the first and last too, can sit in the middle where the current line is shown. A
-            // timing hold's highlight stays there while the lyrics move under it (#640).
-            VStack(spacing: 0) {
-                Self.edgeRoom
-                content(engageAutoCenter)
-                Self.edgeRoom
-            }
-        }
-        if usesLyricsScrollEdgeFade {
-            // Wider than the lyrics, so the timing highlight's box around a line isn't cut off.
-            inner.mask {
-                ImmersiveLyricsLayout.scrollEdgeFadeGradient
-                    .padding(.horizontal, -SpotiglassDesign.spacingL)
-            }
-        } else {
-            inner
-        }
-    }
-
-    private static var edgeRoom: some View {
-        Color.clear
-            .containerRelativeFrame(.vertical) { length, _ in length / 2 }
-            .accessibilityHidden(true)
     }
 
     /// A key scrolls as the wheel does: the lyrics stop following the song, and "Return to
@@ -436,7 +441,7 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
         trace("key \(key)")
         isSettlingOpen = false
         controller.noteUserScrollActivity()
-        let offset = keyScroll.offset(after: key)
+        let offset = keyScroll.offset(after: key, line: linePitch)
         var transaction = Transaction(animation: reduceMotion ? nil : LyricsMotion.keyScrollSpring)
         transaction.disablesAnimations = reduceMotion
         withTransaction(transaction) {
@@ -447,10 +452,10 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
             default: position.scrollTo(y: offset)
             }
         }
-        keyScroll.glideTarget = reduceMotion ? nil : offset
+        keyScroll.glideTarget = offset
     }
 
-    private func engageAutoCenter() {
+    private func returnToCurrentLine() {
         controller.engageImmediately()
         centerOn(activeID, animated: !reduceMotion)
     }
@@ -504,6 +509,42 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
     }
 }
 
+/// "Return to current line", while the lyrics are left where they were scrolled.
+private struct LyricsReturnToCurrentLine: View {
+    let controller: LyricsAutoCenterController
+    let reduceMotion: Bool
+    let returnToLine: () -> Void
+    /// Called when the lyrics start or stop following the song.
+    let followsSong: (Bool) -> Void
+
+    var body: some View {
+        ZStack {
+            if !controller.isAutoCentering {
+                LyricsReturnToCurrentLinePill(action: returnToLine)
+                    .padding(.bottom, ImmersiveLyricsLayout.resumePillBottomInset)
+                    .transition(transition)
+            }
+        }
+        .onChange(of: controller.isAutoCentering) { _, engaged in followsSong(engaged) }
+        .animation(
+            LyricsMotion.animation(LyricsMotion.engageSpring, reduceMotion: reduceMotion),
+            value: controller.isAutoCentering
+        )
+    }
+
+    private var transition: AnyTransition {
+        guard LyricsMotion.shouldAnimate(reduceMotion: reduceMotion) else { return .identity }
+        return .asymmetric(
+            insertion: .scale(scale: 0.85, anchor: .bottom)
+                .combined(with: .opacity)
+                .combined(with: .offset(y: SpotiglassDesign.spacingS)),
+            removal: .scale(scale: 0.9, anchor: .bottom)
+                .combined(with: .opacity)
+                .combined(with: .offset(y: SpotiglassDesign.spacingXS))
+        )
+    }
+}
+
 // MARK: - Timed lyrics
 
 struct ImmersiveLyricsTimedLyricsScrollView: View {
@@ -541,6 +582,7 @@ struct ImmersiveLyricsTimedLyricsScrollView: View {
             activeID: renderModel.activeID,
             reduceMotion: reduceMotion,
             usesLyricsScrollEdgeFade: usesLyricsScrollEdgeFade,
+            linePitch: lyricsTextSize.timedLinePitch,
             isHolding: renderModel.isHolding
         ) { engageAutoCenter in
             LazyVStack(alignment: .leading, spacing: lyricsTextSize.timedLineSpacing) {
@@ -679,7 +721,8 @@ struct ImmersiveLyricsPlainLyricsScrollView: View {
         ImmersiveLyricsScrollCore(
             activeID: renderModel.activeID,
             reduceMotion: reduceMotion,
-            usesLyricsScrollEdgeFade: usesLyricsScrollEdgeFade
+            usesLyricsScrollEdgeFade: usesLyricsScrollEdgeFade,
+            linePitch: lyricsTextSize.plainLinePitch
         ) { _ in
             // Plain unsynced lyrics have no per-line timestamp to seek to, so
             // they're not tappable and don't need the engageAutoCenter hook.

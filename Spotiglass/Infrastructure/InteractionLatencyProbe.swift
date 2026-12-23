@@ -1226,10 +1226,10 @@ final class InteractionLatencyProbe {
         [
             Step(
                 id: "lyrics.scrollKey",
-                title: "↑ scrolls the open lyrics",
+                title: "↑ scrolls the open lyrics, the first press",
                 prepare: { await $0.openLyricsForKeys() },
                 start: { $0.pressLyricsScrollKey() },
-                done: { await $0.closeLyrics(.lyrics) }
+                finish: { await $0.closeLyrics(.lyrics) }
             )
         ]
     }
@@ -3196,8 +3196,9 @@ final class InteractionLatencyProbe {
             .max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }
     }
 
-    /// Untimed: opens the lyrics, waits until the keyboard is in their list and scrolls them off
-    /// the current line, so a line of the song starting meanwhile doesn't move them.
+    /// Untimed: opens the lyrics and waits until the keyboard is in their list and they follow the
+    /// song. Every try opens them again, so each one times a first key press: the one that also
+    /// lets go of the song and brings up "Return to current line".
     private func openLyricsForKeys() async -> Bool {
         if !scene.lyricsOverlayController.isPresented { press(.l, [.command, .option]) }
         // The lyrics come from LRCLIB, as in a normal run (docs/screenshots.md).
@@ -3209,12 +3210,10 @@ final class InteractionLatencyProbe {
                         let responder = probe.window?.firstResponder as? NSView
                     else { return false }
                     return list.contentView.bounds.minY > 0 && Self.lyricsHaveKeyboard(responder)
-                }), let moved = pressLyricsScrollKey()
+                })
         else { return false }
-        inputSentAt = nil
-        guard await waitUntil({ _ in moved() }) else { return false }
-        // try?: only cancelled when the app quits. The key's glide is over by then.
-        try? await Task.sleep(for: .milliseconds(500))
+        // try?: only cancelled when the app quits. The lyrics have settled on their line by then.
+        try? await Task.sleep(for: .milliseconds(700))
         return true
     }
 
@@ -3222,12 +3221,12 @@ final class InteractionLatencyProbe {
         sequence(first: responder, next: \.superview).contains { $0 is any LyricsKeyboardFocusOwner }
     }
 
-    /// Timed: ↑, or ↓ near the top; shown once the list has moved.
+    /// Timed: ↑, shown once the list has moved up. Following the song only ever moves it down.
     private func pressLyricsScrollKey() -> (() -> Bool)? {
         guard let list = lyricsList() else { return nil }
         let before = list.contentView.bounds.minY
-        press(before > ImmersiveLyricsLayout.keyScrollStep * 2 ? .upArrow : .downArrow)
-        return { list.contentView.bounds.minY != before }
+        press(.upArrow)
+        return { list.contentView.bounds.minY < before }
     }
 
     /// Untimed: shows the lyrics at `place`, waits for their timed lines and starts a hold on
