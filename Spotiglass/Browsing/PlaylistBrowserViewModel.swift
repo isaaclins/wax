@@ -703,9 +703,10 @@ final class BrowserSidebarState: ObservableObject {
         }
         // Its own echo of a selection made elsewhere, or a return to the row it just left:
         // there is nothing to change, and a pick still on its way is off.
+        let hasLeftRestingRow = wasResting || listPick?.hasLeftRestingRow == true
         guard row != selection else {
             listPick = nil
-            guard wasResting else { return }
+            guard hasLeftRestingRow else { return }
             DispatchQueue.main.async { [self] in
                 guard listPick == nil else { return }
                 returnsToPageRow += 1
@@ -713,7 +714,7 @@ final class BrowserSidebarState: ObservableObject {
             return
         }
         let isOnItsWay = listPick != nil && !wasResting
-        listPick = ListPick(row: row, replaced: selection, rests: rests)
+        listPick = ListPick(row: row, replaced: selection, rests: rests, hasLeftRestingRow: hasLeftRestingRow)
         guard !isOnItsWay else { return }
         DispatchQueue.main.async { [self] in applyListPick() }
     }
@@ -788,6 +789,8 @@ final class BrowserSidebarState: ObservableObject {
         var replaced: SidebarSelection?
         /// Whether the list only stops on the row, and whether it has.
         let rests: Bool
+        /// Whether the list came from a row it rested on, maybe over others picked too fast to count.
+        let hasLeftRestingRow: Bool
         var isResting = false
     }
 }

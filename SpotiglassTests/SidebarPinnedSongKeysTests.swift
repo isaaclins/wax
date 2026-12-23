@@ -172,6 +172,52 @@ final class SidebarPinnedSongKeysTests: XCTestCase {
         XCTAssertEqual(browser.currentNavigationTarget, .sidebar(.home))
     }
 
+    /// The ✕ that unpins the song shows only under a real pointer, so its area is put there by hand.
+    func testAPressOnAButtonInTheRowTheKeysStoppedOnPlaysNothing() async throws {
+        try await press(.up)
+        let rowView = try XCTUnwrap(table.rowView(atRow: homeRow - 1, makeIfNecessary: false))
+        let area = SidebarRowButtonArea.Area(frame: rowView.bounds)
+        rowView.addSubview(area)
+        try await click(row: homeRow - 1)
+        await AppKitTestSupport.settle(passes: 20)
+        XCTAssertEqual(plays, 0, "the press on the button played the song")
+        XCTAssertEqual(table.selectedRow, homeRow - 1)
+        area.removeFromSuperview()
+        try await click(row: homeRow - 1)
+        let played = await AppKitTestSupport.settle(until: { self.plays == 1 }, timeout: 10)
+        XCTAssertTrue(played, "a click beside the button plays it")
+    }
+
+    /// The row stays selected when it is dropped where it was. A drag fills the drag pasteboard.
+    func testDraggingTheSongTheKeysStoppedOnPlaysNothing() async throws {
+        try await press(.up)
+        // Right after the press, whether this monitor hears of it before the sidebar's or after.
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+            NSPasteboard(name: .drag).clearContents()
+            RunLoop.main.perform(inModes: [.default]) { NSPasteboard(name: .drag).clearContents() }
+            return event
+        }
+        defer { monitor.map(NSEvent.removeMonitor) }
+        try await click(row: homeRow - 1)
+        await AppKitTestSupport.settle(passes: 20)
+        XCTAssertEqual(plays, 0, "the drag played the song")
+        XCTAssertEqual(table.selectedRow, homeRow - 1)
+    }
+
+    /// Two presses before the app gets to act on the first count like two slow ones.
+    func testComingBackFastOverASecondSongClosesAnAlbumOpenedOverThePage() async throws {
+        await browser.selectAlbum(id: "open", displayTitle: "Open", displaySubtitle: "Artist", artworkURL: nil)
+        try await press(.up)
+        let sidebar = browser.navigation.sidebar
+        let other = try XCTUnwrap(Self.songs.first { .pinnedItem($0.id) != sidebar.restingRow })
+        sidebar.pick(.pinnedItem(other.id), rests: true)
+        sidebar.pick(.home, rests: false)
+        let isBack = await AppKitTestSupport.settle(
+            until: { self.browser.currentNavigationTarget == .sidebar(.home) }, timeout: 10)
+        XCTAssertTrue(isBack, "the album is still open")
+        XCTAssertEqual(plays, 0)
+    }
+
     private func expect(_ selection: SidebarSelection, line: UInt = #line) async throws {
         let followed = await AppKitTestSupport.settle(
             until: {

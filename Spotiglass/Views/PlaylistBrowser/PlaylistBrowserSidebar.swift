@@ -347,15 +347,22 @@ private struct SidebarClickWatcher: NSViewRepresentable {
             else { return }
             let row = table.row(at: table.convert(event.locationInWindow, from: nil))
             guard row >= 0 else { return }
-            let isRepeatClick = table.selectedRowIndexes.contains(row)
+            let isRepeatClick =
+                table.selectedRowIndexes.contains(row)
+                && !SidebarRowButtonArea.contains(
+                    event.locationInWindow, in: table.rowView(atRow: row, makeIfNecessary: false))
             giveKeyboard(to: table, onceSelected: row)
             guard isRepeatClick else { return }
+            let drags = NSPasteboard(name: .drag).changeCount
             // Once the list is done with the click (the default mode comes back only after its
             // mouse tracking ends): the page changes after the button is up, and a click that
             // moved the highlight is already told apart from this one.
             RunLoop.main.perform(inModes: [.default]) { [weak self, weak table] in
                 MainActor.assumeIsolated {
-                    guard let self, let table, table.selectedRowIndexes.contains(row) else { return }
+                    guard let self, let table, table.selectedRowIndexes.contains(row),
+                        // The press became a drag of the row.
+                        NSPasteboard(name: .drag).changeCount == drags
+                    else { return }
                     self.onRepeatClick()
                 }
             }
@@ -403,6 +410,23 @@ private struct SidebarClickWatcher: NSViewRepresentable {
             table = anchor.flatMap(TrackListTableFocus.table(around:))
             return table
         }
+    }
+}
+
+/// Marks a button inside a sidebar row, such as a pin's ✕: a press on it is no click on the row.
+/// SwiftUI draws such a button without a view of its own, so the press alone doesn't tell (#1389).
+struct SidebarRowButtonArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Area() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    static func contains(_ pointInWindow: NSPoint, in view: NSView?) -> Bool {
+        guard let view else { return false }
+        if view is Area { return view.bounds.contains(view.convert(pointInWindow, from: nil)) }
+        return view.subviews.contains { contains(pointInWindow, in: $0) }
+    }
+
+    final class Area: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 

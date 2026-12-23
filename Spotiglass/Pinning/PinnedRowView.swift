@@ -44,6 +44,7 @@ struct PinnedRowView: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
+                .background(SidebarRowButtonArea())
                 .help(SpotiglassL10n.string("tooltip.pin.unpin", locale: spotiglassLocale))
                 .accessibilityLabel(
                     String(format: SpotiglassL10n.string("pin.unpin"), item.localizedTitle(locale: spotiglassLocale)))
