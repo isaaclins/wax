@@ -2,6 +2,17 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.294] - 2026-12-23
+
+### Fixed
+
+- Pressing an equalizer band's arrow key twice in quick succession moved the band only one step instead of two. Each arrow key press on an equalizer band now moves it one step, even when presses come quickly. ([#1341](https://github.com/isaaclins/wax/issues/1341), [#1356](https://github.com/isaaclins/wax/pull/1356))
+
+### Behind the scenes
+
+- On launch, sidebar clicks and equalizer arrow keys, SwiftUI logged 'Publishing changes from within view updates is not allowed' warnings, which hid real warnings in the log. The launch, sidebar and equalizer updates now run after SwiftUI's update pass, so those warnings no longer appear, and the interactions are no slower. ([#1341](https://github.com/isaaclins/wax/issues/1341), [#1356](https://github.com/isaaclins/wax/pull/1356))
+- In the latency report, a launch whose window was behind another app reported the time until the window was brought forward, not the real launch time, so a launch behind a system prompt showed 30 s or 310 s. The report now times a hidden launch from when the window was ordered in, so the numbers match the real launch. ([#1276](https://github.com/isaaclins/wax/issues/1276), [#1355](https://github.com/isaaclins/wax/pull/1355))
+
 ## [0.8.293] - 2026-12-23
 
 ### Fixed
