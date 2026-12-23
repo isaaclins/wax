@@ -84,12 +84,14 @@ final class LyricsKeyboardScrollTests: XCTestCase {
             let start = lyrics.top
             let presses = 8
             for press in 1...presses {
+                let before = lyrics.top
+                let way = abs(start + direction * CGFloat(press) * Self.line - before)
                 try lyrics.press(key)
-                await AppKitTestSupport.settle(passes: 1)
                 guard press < presses else { break }
-                // The next press comes once the glide has moved the list on from its first bit.
-                let first = lyrics.top
-                let glides = await AppKitTestSupport.settle(until: { abs(lyrics.top - first) > 2 })
+                // The next press comes once the glide has taken the list on from its first bit.
+                let glides = await AppKitTestSupport.settle(until: {
+                    abs(lyrics.top - before) > way * ImmersiveLyricsLayout.keyScrollFirstShare + 2
+                })
                 XCTAssertTrue(glides, "press \(press) started no glide: \(LyricsScrollTrace.events ?? [])")
             }
             await assertScrolls(lyrics, "\(presses) presses of \(key)") {
