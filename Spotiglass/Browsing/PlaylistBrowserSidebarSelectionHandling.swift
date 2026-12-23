@@ -187,7 +187,9 @@ enum PlaylistBrowserSidebarSelectionHandling {
     ) {
         let shouldMarkStale = PlaylistBrowserPinnedSidebarPolicy.itemShouldBeMarkedStale(for: callbacks.detailState())
         callbacks.markStale(item.id, shouldMarkStale)
-        guard shouldMarkStale else { return }
+        // An artist's page has no row to go back to, and selecting none shows the empty page. The
+        // pin's page stays instead: it says the item is gone, and Back goes to the artist (#1373).
+        guard shouldMarkStale, let fallbackSelection else { return }
         callbacks.setSidebarSelection(fallbackSelection)
     }
 }

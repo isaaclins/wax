@@ -54,11 +54,15 @@ extension PlaylistBrowserView {
         let store = pinnedStore
         // Where a pin found gone goes back to: the row of the page on screen. The row selected before
         // can be a pinned song's, and going back to that plays it again (#1371). Clicked on its own
-        // page, the pin falls back to the last regular row instead.
+        // page, or on that of another gone pin, which doesn't open again (#1373), the pin falls back
+        // to the last regular row instead.
         let pageRow = browserVM.navigation.sidebar.pageRow
+        let pageOpensAgain =
+            pageRow != .pinnedItem(item.id)
+            && !store.items.contains { $0.isStale && pageRow == .pinnedItem($0.id) }
         await PlaylistBrowserSidebarSelectionHandling.activatePinnedItem(
             item,
-            previousSelection: pageRow == .pinnedItem(item.id) ? nil : pageRow,
+            previousSelection: pageOpensAgain ? pageRow : nil,
             lastNonPinnedSelection: lastNonPinnedSelection,
             callbacks: .init(
                 setSidebarSelection: { browserVM.sidebarSelection = $0 },

@@ -613,6 +613,76 @@ final class PublishingInsideUpdatesTests: XCTestCase {
             .album, over: .pinnedItem(PinnedItem.id(forKind: .artist, spotifyID: "kept")))
     }
 
+    /// Clicks pins whose items turn out to be gone, one after the other, on an artist's page. That
+    /// page has no row to go back to, so the last pin's page stays, saying so, with Back to the
+    /// page before (#1373).
+    private func checkPinsFoundGoneOnAnArtistsPage(
+        _ kinds: [PinnedItemKind], leave row: SidebarSelection?, page: BrowserNavigationTarget, line: UInt = #line
+    ) async throws {
+        let gone = SpotifyAPIError.notFound(message: nil)
+        let browser = try await browserWithPins(
+            MockBrowsingAPI(
+                playlistResults: [.success([])],
+                trackResults: ["pinned": Array(repeating: .failure(gone), count: 4)],
+                artistAlbumsPageHandler: { id, _, _, _, _ in
+                    guard id == "artist" else { return MusicArtistAlbumsPage(items: [], next: nil) }
+                    throw gone
+                },
+                albumTracksHandler: { _, _, _ in throw gone }))
+        await browser.selectSidebar(.home)
+        await AppKitTestSupport.settle()
+        await browser.selectArtist(id: "open", origin: .reset, displayName: "Open")
+        await AppKitTestSupport.settle()
+        XCTAssertNil(browser.sidebarSelection, line: line)
+        XCTAssertEqual(browser.currentNavigationTarget, .artist("open"), line: line)
+
+        for kind in kinds {
+            let pin = try XCTUnwrap(Self.pins.first { $0.kind == kind })
+            let before = browser.detailSession
+            browser.navigation.sidebar.listSelection = .pinnedItem(pin.id)
+            let hasAnswered = await AppKitTestSupport.settle(
+                until: {
+                    guard browser.detailSession > before, case .error = browser.detailState else { return false }
+                    return true
+                }, timeout: 10)
+            XCTAssertTrue(hasAnswered, "the pin never opened its page", line: line)
+            // The empty page came a turn after the answer.
+            await AppKitTestSupport.settle(passes: 10)
+        }
+
+        guard case .error(let error) = browser.detailState else {
+            return XCTFail("the page is \(browser.detailState)", line: line)
+        }
+        XCTAssertTrue(PlaylistBrowserPinnedSidebarPolicy.isPermanentPinnedLoadError(error), line: line)
+        XCTAssertEqual(browser.sidebarSelection, row, line: line)
+        XCTAssertEqual(browser.currentNavigationTarget, page, line: line)
+        if kinds.count == 1 {
+            XCTAssertEqual(browser.backDestination, .artist("open"), line: line)
+        }
+    }
+
+    private static let goneAlbumPage = BrowserNavigationTarget.album(
+        id: "album", title: "Album", subtitle: "Artist", artworkURL: nil)
+
+    func testAPinnedAlbumFoundGoneOnAnArtistsPageSaysSo() async throws {
+        try await checkPinsFoundGoneOnAnArtistsPage(
+            [.album], leave: .pinnedItem(Self.pins[2].id), page: Self.goneAlbumPage)
+    }
+
+    func testAPinnedPlaylistFoundGoneOnAnArtistsPageSaysSo() async throws {
+        try await checkPinsFoundGoneOnAnArtistsPage(
+            [.playlist], leave: .playlist("pinned"), page: .sidebar(.playlist("pinned")))
+    }
+
+    func testAPinnedArtistFoundGoneOnAnArtistsPageSaysSo() async throws {
+        try await checkPinsFoundGoneOnAnArtistsPage([.artist], leave: nil, page: .artist("artist"))
+    }
+
+    /// The first pin's row is still selected then, and must not come back over the second's page.
+    func testASecondPinFoundGoneDoesNotGoBackToTheFirst() async throws {
+        try await checkPinsFoundGoneOnAnArtistsPage([.album, .artist], leave: nil, page: .artist("artist"))
+    }
+
     func testGoingBackToTheRowTheListJustLeftChangesNothing() {
         let navigation = BrowserNavigationState()
         navigation.sidebarSelection = .home
