@@ -38,6 +38,7 @@ final class PlaylistBrowserPinnedSidebarPolicyTests: XCTestCase {
             lastNonPinnedSelection: .home,
             callbacks: .init(
                 setSidebarSelection: { selection = $0 },
+                goBackToPageRow: { XCTFail("the album opens a page of its own") },
                 selectSidebarPlaylist: { _ in },
                 selectArtist: { _, _, _ in },
                 selectAlbum: { id, title, subtitle, artwork, origin in
