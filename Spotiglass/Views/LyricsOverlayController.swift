@@ -203,6 +203,8 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
 
     func isForThePage(_ event: NSEvent) -> Bool {
         guard let window, event.window === window else { return false }
+        // What is left of a scroll's momentum is the lyrics'.
+        if event.type == .scrollWheel { return event.momentumPhase.isEmpty }
         // Playing, skipping or opening the lyrics again works the same wherever the keyboard is.
         return event.type != .keyDown || !matchesGlobalCommandBinding(event)
     }
@@ -569,8 +571,8 @@ final class LyricsOverlayController: ObservableObject {
     let chromePresentation = LyricsPresentationState()
     /// Whether the page under the lyrics is off for the keyboard and the pointer. Switching that
     /// reaches every view of the page, and moving the keyboard every view of the window, 10-16 ms
-    /// each: both wait until the fade has played. Closing, the first key or click for the page
-    /// before that brings it back at once (``bringPageBack(for:)``, #1363).
+    /// each: both wait until the fade has played. Closing, the first key, click or scroll for
+    /// the page before that brings it back at once (``bringPageBack(for:)``, #1363).
     let coverPresentation = LyricsPresentationState()
     /// The same for VoiceOver, once the fade has played either way: together with the keyboard it was a
     /// pass of about 15 ms over the page in the closing fade (#1289).
@@ -634,13 +636,13 @@ final class LyricsOverlayController: ObservableObject {
         scheduleFollowUps()
     }
 
-    /// Watches for a key or click for the page while the closing lyrics fade out.
+    /// Watches for a key, click or scroll for the page while the closing lyrics fade out.
     private var pageInputMonitor: Any?
 
     private func waitForPageInput() {
         guard pageInputMonitor == nil else { return }
         pageInputMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+            matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
         ) { [weak self] event in
             MainActor.assumeIsolated { self?.bringPageBack(for: event) ?? false } ? nil : event
         }
