@@ -225,6 +225,31 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         }
     }
 
+    /// A glide that ends short goes on, to the end's new place too, but not forever (#1370).
+    func testAGlideThatEndsShortGoesOnAtMostThreeTimes() {
+        let scroll = LyricsKeyScroll()
+        scroll.geometry = .init(offset: 1_000, visibleHeight: 500, contentHeight: 5_000)
+
+        XCTAssertTrue(scroll.aim(at: 4_500, with: .bottom))
+        XCTAssertNil(scroll.rest(), "its glide hasn't started: this was the end of the one before")
+        XCTAssertEqual(scroll.takeWaitingKey(), .bottom)
+        scroll.geometry = .init(offset: 3_000, visibleHeight: 500, contentHeight: 5_200)
+        for _ in 0..<3 { XCTAssertEqual(scroll.rest(), 4_700, "End follows the lines' new height") }
+        XCTAssertNil(scroll.rest(), "it goes on at most three times")
+        XCTAssertNil(scroll.glideTarget)
+
+        _ = scroll.aim(at: 1_200, with: .lineDown)
+        _ = scroll.takeWaitingKey()
+        XCTAssertEqual(scroll.rest(), 1_200, "the next key may go on again")
+        scroll.geometry.offset = 1_200
+        XCTAssertNil(scroll.rest(), "it is there")
+
+        _ = scroll.aim(at: 1_400, with: .lineDown)
+        _ = scroll.takeWaitingKey()
+        scroll.stop()
+        XCTAssertNil(scroll.rest(), "the wheel took over")
+    }
+
     /// With Reduce Motion the list jumps, and presses handled before it is laid out again add up.
     /// None of them builds the lines again: that made a key miss the 50 ms.
     func testPressesWithReduceMotionAddUp() async throws {

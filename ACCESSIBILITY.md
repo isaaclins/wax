@@ -20,7 +20,7 @@ It covers Wax on macOS **26** or newer, the only version it runs on. Everything 
 - The app's commands live in the View, Playback and Help menus, so the usual macOS ways of reaching the menu bar from the keyboard work, and most of them have a shortcut.
 - The command palette (⌘K by default) runs any command by name: type `>` and then part of its name, for example `> lyrics`. Without `>` it searches the service on screen. Use the up and down arrows to move, Return to choose, Tab and Shift+Tab to switch the search category, and Esc to close.
 - You can change every shortcut in **Settings → Keyboard**: search for a command, click its field and press the keys you want. If another command already has those keys, it tells you which one and lets you move them. Space plays and pauses by default, but never while you are typing in a text field.
-- With the lyrics open in the main window and the keyboard in them, as it is when they open, the up and down arrows, Page Up, Page Down, Home and End scroll them. In the lyrics' own window they do whenever that window is in front.
+- With the lyrics open in the main window and the keyboard in them, as it is when they open, the up and down arrows, Page Up, Page Down, Home and End scroll them. In the lyrics' own window they do while that window has the keyboard, as after a click on it, and only in its full size: the two smaller sizes show no list to scroll.
 - Equalizer bands take the keyboard when focused: the arrow keys move a band up or down.
 - On the Spotify sign-in screen, Return connects and Esc cancels, the way Mac dialogs do.
 
