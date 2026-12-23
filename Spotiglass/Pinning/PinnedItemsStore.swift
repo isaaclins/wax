@@ -82,6 +82,10 @@ final class PinnedItemsStore: ObservableObject {
     /// pinned under its catalog ID, which the library listing keeps its cover under (#477).
     private let knownArtwork: (String) -> URL?
 
+    /// When a changed list is written to disk. The app writes it right after the frame that shows the
+    /// pin: in that frame the file was 2-3 ms of work, more when the disk was busy (#1289).
+    private let scheduleSave: @MainActor (@escaping @MainActor () -> Void) -> Void
+
     private var aliasLookup: Task<Void, Never>?
     /// Each pin's IDs, worked out once per pin and alias change instead of for every row that
     /// asks whether it's pinned. An entry holds the `aliasIDs` it was worked out from, so a pin
@@ -95,9 +99,11 @@ final class PinnedItemsStore: ObservableObject {
     init(
         cache: PinnedItemsCache?,
         aliases: PinnedItemAliasResolving? = nil,
+        scheduleSave: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void = { save in save() },
         knownArtwork: @escaping (String) -> URL? = { _ in nil }
     ) {
         self.cache = cache
+        self.scheduleSave = scheduleSave
         self.knownArtwork = knownArtwork
         self.resolver = aliases
         aliases?.aliasesDidChange = { [weak self] in self?.aliasesChanged() }
@@ -552,22 +558,31 @@ final class PinnedItemsStore: ObservableObject {
 
     private func persist() {
         guard let userID = boundUserID, let cache, !isSavingHeld else { return }
+        // The list as it is now: a sign-out before the save empties it, not what was pinned.
+        let items = items
+        scheduleSave { [weak self] in self?.save(items, userID: userID, to: cache) }
+    }
+
+    private func save(_ items: [PinnedItem], userID: String, to cache: PinnedItemsCache) {
         do {
             try cache.savePinnedItems(items, userID: userID)
-            if isShowingSaveFailure {
+            if isShowingSaveFailure, boundUserID == userID {
                 isShowingSaveFailure = false
                 fileNotice = keptCopyNotice
             }
         } catch {
             // A pin change that looks saved but is gone after a relaunch is worse than a line saying so.
-            isShowingSaveFailure = true
-            fileNotice = ErrorReporting.report(
+            let notice = ErrorReporting.report(
                 error,
                 while: "saving pinned items",
                 in: .pinning,
                 context: [.private("cause", UnreadableFileBackup.describe(error))],
                 showing: ErrorMessage(message: SpotiglassL10n.string("browser.pinned.saveFailed"))
             )
+            // Another account's list says nothing about this one's.
+            guard boundUserID == userID else { return }
+            isShowingSaveFailure = true
+            fileNotice = notice
         }
     }
 }
