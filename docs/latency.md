@@ -561,9 +561,10 @@ pointer, the wheel and the keyboard back as the lyrics start to close (before it
 
 - **The keyboard.** Moving it into the lyrics or back to the page updates the focus of every view in the
   window, 12-16 ms, and switching the page on again for it another 10. Both now wait until the fade has
-  played, about 0.25 s after ⌥⌘L. A key pressed before that moves the keyboard at once and then goes
-  where it belongs, and while the lyrics close a click or a scroll on the page does the same
-  (`LyricsOverlayController.moveTheKeyboard(for:)`), so no input is lost.
+  played, about 0.25 s after ⌥⌘L. While they close, the first key, click or scroll for the page
+  brings it back at once and is then sent on to it (`LyricsOverlayController.moveTheKeyboard(for:)`),
+  and another page (⌘F, a sidebar row) is on from its first frame. While they open, a key goes to the
+  lyrics instead of the page they cover.
 - **What the opening lyrics hold back** was an environment value, and each step that let go of
   something went through every line of the lyrics, 6-7 ms. It's an object now that only the views
   waiting for something follow (`LyricsCatchingUp`).

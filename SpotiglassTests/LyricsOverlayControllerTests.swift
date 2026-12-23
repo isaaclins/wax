@@ -296,21 +296,25 @@ final class LyricsOverlayControllerTests: XCTestCase {
     }
 
     /// #1363: closing, the keyboard going back updates every view of the window, 13-16 ms, and landed
-    /// in the lyrics' fade. It goes back once the fade has played.
+    /// in the lyrics' fade. It goes back once the fade has played, to a page that is on again.
     func testClosingGivesTheKeyboardBackOnceTheFadeHasPlayed() {
         let page = CoveredPage(keymapURL: makeCommandPaletteTestsTempSettingsURL())
         defer { page.tearDown() }
         page.openLyrics()
 
-        let closed = Date()
         page.controller.isPresented = false
+        page.waitUntilFading()
+        AppKitTestSupport.settle()
+        XCTAssertFalse(page.window.firstResponder === page.responder, "the keyboard moved while the lyrics faded out")
+        XCTAssertTrue(page.controller.coverPresentation.isPresented, "the page came back in the fade")
+
+        page.endFade()
         XCTAssertTrue(
             AppKitTestSupport.pumpRunLoop(until: { page.window.firstResponder === page.responder }),
             "the page never got the keyboard back")
-        XCTAssertGreaterThanOrEqual(
-            Date().timeIntervalSince(closed), LyricsOverlayController.fadeSeconds,
-            "the keyboard moved while the lyrics faded out")
         XCTAssertFalse(page.controller.coverPresentation.isPresented, "the keyboard went back to a page that was off")
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { page.container.isHidden }), "the closed lyrics stayed in reach")
     }
 
     /// #1363: a key for the page pressed while the lyrics still fade out isn't lost: the page comes
@@ -324,7 +328,6 @@ final class LyricsOverlayControllerTests: XCTestCase {
         page.send(commandJ)
         XCTAssertEqual(page.presses, 0, "a shortcut of the page worked under the open lyrics")
 
-        let closed = Date()
         page.controller.isPresented = false
         XCTAssertTrue(page.controller.coverPresentation.isPresented)
         XCTAssertFalse(page.window.firstResponder === page.responder)
@@ -338,47 +341,80 @@ final class LyricsOverlayControllerTests: XCTestCase {
         page.send(commandJ)
         XCTAssertFalse(page.controller.coverPresentation.isPresented)
         XCTAssertTrue(page.window.firstResponder === page.responder, "the page came back without the keyboard")
-        XCTAssertLessThan(
-            Date().timeIntervalSince(closed), LyricsOverlayController.fadeSeconds, "too slow to test the fade")
         XCTAssertEqual(page.presses, 1, "the page's shortcut has to run once")
+        page.waitUntilFading()
+        page.endFade()
         AppKitTestSupport.settle()
         XCTAssertEqual(page.presses, 1)
 
         // The same once the views have heard of the closing.
         page.openLyrics()
         page.controller.isPresented = false
-        XCTAssertTrue(
-            AppKitTestSupport.pumpRunLoop(until: { !page.controller.presentation.isPresented }),
-            "the closing never reached the views")
+        page.waitUntilFading()
         XCTAssertTrue(page.controller.coverPresentation.isPresented)
         page.send(commandJ)
         XCTAssertEqual(page.presses, 2)
         XCTAssertTrue(page.window.firstResponder === page.responder)
     }
 
-    /// #1363: the keyboard moving into the opening lyrics is the same window-wide update, so it waits for
-    /// their fade too. A key before that is the lyrics', not one for the page they cover.
-    func testTheOpeningLyricsTakeTheKeyboardAfterTheirFadeOrWithTheFirstKey() throws {
+    /// #1363: ⌘F with the lyrics open closes them, and Search takes the caret as it appears. The page
+    /// coming back only after the fade would still be off then.
+    func testAnotherPageIsOnAsSoonAsItClosesTheLyrics() {
         let page = CoveredPage(keymapURL: makeCommandPaletteTestsTempSettingsURL())
         defer { page.tearDown() }
-        let opened = Date()
         page.openLyrics()
-        XCTAssertGreaterThanOrEqual(
-            try XCTUnwrap(page.lyricsTookTheKeyboardAt).timeIntervalSince(opened), LyricsOverlayController.fadeSeconds,
-            "the keyboard moved while the lyrics faded in")
+        page.controller.dismissForAnotherPage()
+        XCTAssertFalse(page.controller.isPresented)
+        XCTAssertFalse(page.controller.coverPresentation.isPresented, "the new page was off as it appeared")
+
+        // What the new page gave the keyboard to keeps it after the fade.
+        let field = LyricsTestFirstResponderView(frame: NSRect(x: 0, y: 40, width: 100, height: 32))
+        page.window.contentView?.addSubview(field)
+        XCTAssertTrue(page.window.makeFirstResponder(field))
+        page.waitUntilFading()
+        page.endFade()
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { !page.controller.menuPresentation.isPresented }))
+        XCTAssertTrue(page.window.firstResponder === field, "the closed lyrics took the keyboard from the new page")
+
+        // With the lyrics closed already, a page change publishes nothing (#675).
+        var changes = 0
+        let watch = page.controller.coverPresentation.objectWillChange.sink { changes += 1 }
+        defer { watch.cancel() }
+        page.controller.dismissForAnotherPage()
+        XCTAssertEqual(changes, 0)
+    }
+
+    /// #1363: the keyboard moving into the opening lyrics is the same window-wide update, so it waits for
+    /// their fade too. A key before that is the lyrics', not one for the page they cover.
+    func testTheOpeningLyricsTakeTheKeyboardAfterTheirFadeOrWithTheFirstKey() {
+        let page = CoveredPage(keymapURL: makeCommandPaletteTestsTempSettingsURL())
+        defer { page.tearDown() }
+        page.controller.isPresented = true
+        page.waitUntilFading()
+        AppKitTestSupport.settle()
+        XCTAssertTrue(page.window.firstResponder === page.responder, "the keyboard moved while the lyrics faded in")
+        page.endFade()
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { page.container.hasKeyboardFocus }),
+            "the lyrics never took the keyboard")
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { page.controller.menuPresentation.isPresented }))
+        XCTAssertNil(page.controller.inputMonitor)
         page.controller.isPresented = false
+        page.waitUntilFading()
+        page.endFade()
         XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { page.window.firstResponder === page.responder }))
+        XCTAssertNil(page.controller.inputMonitor)
 
         page.controller.isPresented = true
         XCTAssertTrue(page.window.firstResponder === page.responder)
         page.send(keyDown(keyCode: 125, windowNumber: page.window.windowNumber))
-        XCTAssertFalse(page.window.firstResponder === page.responder, "the keyboard stayed on the covered page")
+        XCTAssertTrue(page.container.hasKeyboardFocus, "the keyboard stayed on the covered page")
         XCTAssertEqual(page.responder.keys, 0, "↓ right after ⌥⌘L moved the page under the lyrics")
+        page.waitUntilFading()
+        page.endFade()
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { page.controller.menuPresentation.isPresented }))
 
         // Every wait for a key ends with its fade, also when nothing changed in the end.
-        XCTAssertNil(page.controller.inputMonitor)
-        page.openLyrics()
-        XCTAssertNil(page.controller.inputMonitor)
         page.controller.isPresented = false
         page.controller.isPresented = true
         XCTAssertTrue(
@@ -394,8 +430,9 @@ final class LyricsOverlayControllerTests: XCTestCase {
         page.window.contentView?.addSubview(sidebar)
 
         page.controller.isPresented = true
-        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { page.controller.presentation.isPresented }))
+        page.waitUntilFading()
         XCTAssertTrue(page.window.makeFirstResponder(sidebar))
+        page.endFade()
         XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { page.controller.menuPresentation.isPresented }))
         XCTAssertTrue(page.window.firstResponder === sidebar, "the lyrics took the keyboard from the sidebar")
     }
@@ -1343,8 +1380,9 @@ private final class CoveredPage {
     /// What has the keyboard on the page.
     let responder = LyricsTestFirstResponderView(frame: NSRect(x: 0, y: 0, width: 100, height: 32))
     private(set) var presses = 0
-    private(set) var lyricsTookTheKeyboardAt: Date?
-    private let container: LyricsOverlayFocusContainerView<Text>
+    /// What waits for the fade to play. It never ends by itself here, so no test races it.
+    private var afterFade: (() -> Void)?
+    let container: LyricsOverlayFocusContainerView<Text>
 
     init(keymapURL: URL) {
         container = LyricsOverlayFocusContainerView(
@@ -1369,18 +1407,32 @@ private final class CoveredPage {
         // A window number, which the events are sent by.
         window.orderFrontRegardless()
         controller.stage = container
+        controller.scheduleAfterFade = { [weak self] _, work in
+            self?.afterFade = work
+            return nil
+        }
         XCTAssertTrue(AppKitTestSupport.makeFirstResponder(responder, in: window))
+    }
+
+    /// Waits until the views have heard of the toggle and the fade plays.
+    func waitUntilFading() {
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { self.afterFade != nil }), "the fade never started")
+    }
+
+    func endFade() {
+        let work = afterFade
+        afterFade = nil
+        work?()
     }
 
     /// Opens the lyrics and waits until the page under them is off and they have the keyboard.
     func openLyrics() {
         controller.isPresented = true
+        waitUntilFading()
+        endFade()
         XCTAssertTrue(
             AppKitTestSupport.pumpRunLoop(until: {
-                if self.lyricsTookTheKeyboardAt == nil, self.container.hasKeyboardFocus {
-                    self.lyricsTookTheKeyboardAt = Date()
-                }
-                return self.controller.coverPresentation.isPresented && self.controller.menuPresentation.isPresented
+                self.controller.coverPresentation.isPresented && self.controller.menuPresentation.isPresented
                     && self.container.hasKeyboardFocus
             }), "the lyrics never opened")
         AppKitTestSupport.settle()
