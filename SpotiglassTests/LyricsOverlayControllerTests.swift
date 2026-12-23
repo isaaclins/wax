@@ -1256,7 +1256,8 @@ private struct FocusProbeLyrics: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        ImmersiveLyricsScrollCore(activeID: 0, reduceMotion: true, usesLyricsScrollEdgeFade: false) { _ in
+        ImmersiveLyricsScrollCore(activeID: 0, reduceMotion: true, usesLyricsScrollEdgeFade: false, linePitch: 40) {
+            _ in
             VStack { ForEach(0..<40) { Text("Line \($0)").id($0) } }
         }
         .environment(\.lyricsListFocus, $focused)
@@ -1291,7 +1292,9 @@ private struct CentreProbeLyrics: View {
     }
 
     var body: some View {
-        ImmersiveLyricsScrollCore(activeID: Self.activeLine, reduceMotion: true, usesLyricsScrollEdgeFade: false) { _ in
+        ImmersiveLyricsScrollCore(
+            activeID: Self.activeLine, reduceMotion: true, usesLyricsScrollEdgeFade: false, linePitch: 40
+        ) { _ in
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(0..<60) { index in
                     Text("Line \(index)")
@@ -1349,7 +1352,9 @@ private struct ReopenProbeLyrics: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            ImmersiveLyricsScrollCore(activeID: Self.activeLine, reduceMotion: true, usesLyricsScrollEdgeFade: false) {
+            ImmersiveLyricsScrollCore(
+                activeID: Self.activeLine, reduceMotion: true, usesLyricsScrollEdgeFade: false, linePitch: 40
+            ) {
                 _ in
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(0..<Self.lineCount, id: \.self) { index in
@@ -1467,7 +1472,9 @@ private struct LyricsHoldProbe: View {
 
     var body: some View {
         VStack {
-            ImmersiveLyricsScrollCore(activeID: 0, reduceMotion: true, usesLyricsScrollEdgeFade: false) { _ in
+            ImmersiveLyricsScrollCore(
+                activeID: 0, reduceMotion: true, usesLyricsScrollEdgeFade: false, linePitch: 40
+            ) { _ in
                 let _ = seen.noteLines()
                 Text(verbatim: "Line").id(0)
             }
