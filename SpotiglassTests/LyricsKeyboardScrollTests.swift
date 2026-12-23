@@ -6,12 +6,14 @@ import XCTest
 @testable import Spotiglass
 
 /// #1365: ↑, ↓, Page Up, Page Down, Home and End scroll the open lyrics. The keys are the
-/// keyboard's own, sent to the window; the lyrics are the main window's, in their focus container.
+/// keyboard's own, sent to the window; the lyrics are the main window's, in their focus container,
+/// or the pop-out's (#1370).
 @MainActor
 final class LyricsKeyboardScrollTests: XCTestCase {
     override func tearDown() {
         LyricsScrollTrace.events = nil
         LyricsScrollTrace.clock = nil
+        ViewTestHost.tearDownAll()
         ImmersiveLyricsViewModel.resetSharedStateForTesting()
         super.tearDown()
     }
@@ -162,6 +164,48 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         await assertScrolls(lyrics, "Home") { abs($0) < 1 }
     }
 
+    func testTheKeysScrollThePopOutsLyrics() async throws {
+        let popOut = try await openPopOut()
+        try await assertEachKeyScrolls(popOut)
+    }
+
+    /// The strip and the medium size show no list: the keys leave the hidden one alone.
+    func testTheKeysLeaveThePopOutsHiddenLyricsAlone() async throws {
+        let popOut = try await openPopOut()
+        LyricsScrollTrace.events = []
+        let start = popOut.top
+        for size in [LyricsPopOutSize.slim, .medium] {
+            LyricsPopOutSizeStore.shared.size = size
+            await AppKitTestSupport.settle(passes: 5)
+            for key in Key.allCases { try popOut.press(key) }
+            await AppKitTestSupport.settle(passes: 5)
+        }
+        // The list may settle by a point meanwhile; the smallest key scroll is a whole line.
+        XCTAssertEqual(popOut.top, start, accuracy: Self.line / 2)
+        // Back with the lyrics, the next key is the first one they take.
+        LyricsPopOutSizeStore.shared.size = .lyrics
+        await AppKitTestSupport.settle(passes: 5)
+        try popOut.press(.home)
+        await assertScrolls(popOut, "Home") { abs($0) < 1 }
+        XCTAssertEqual(LyricsScrollTrace.events?.filter { $0.hasPrefix("key") }, ["key top"])
+    }
+
+    /// An arrow key you gave to a command of the pop-out stays that command, also while it is held.
+    func testAnArrowKeyBoundToPlayPauseDoesNotScrollThePopOut() async throws {
+        let keymap = CommandPaletteKeymapStore(settingsStore: try ViewTestHost.makeSettingsStore())
+        let popOut = try await openPopOut(keymap: keymap)
+        XCTAssertNil(LyricsPopOutTransport.commandID(for: try popOut.event(.down, down: true), keymapStore: keymap))
+        try keymap.setBinding(
+            commandID: CommandPaletteCommandID.togglePlayback, shortcut: try CommandShortcut(keystroke: "down"),
+            replaceConflicting: true)
+        LyricsScrollTrace.events = []
+        try popOut.press(.down)
+        NSApp.sendEvent(try popOut.event(.down, down: true, isARepeat: true))
+        try popOut.press(.up)
+        await AppKitTestSupport.settle(passes: 5)
+        XCTAssertEqual(LyricsScrollTrace.events?.filter { $0.hasPrefix("key") }, ["key lineUp"])
+    }
+
     func testAKeyWithAModifierIsAShortcutNotAScroll() throws {
         for modifier: NSEvent.ModifierFlags in [.command, .option, .control, .shift] {
             let event = try XCTUnwrap(
@@ -234,7 +278,7 @@ final class LyricsKeyboardScrollTests: XCTestCase {
     /// A line at the default text size, which the hosted lyrics use.
     private static let line = LyricsTextMetrics.medium.timedLinePitch
 
-    fileprivate enum Key: UInt16 {
+    fileprivate enum Key: UInt16, CaseIterable {
         case up = 126
         case down = 125
         case pageUp = 116
@@ -255,12 +299,32 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         return lyrics
     }
 
+    private func openPopOut(keymap: CommandPaletteKeymapStore? = nil) async throws -> HostedPopOut {
+        LyricsScrollTrace.clock = ManualPlaybackClock()
+        let sizes = LyricsPopOutSizeStore.shared
+        let size = sizes.size
+        addTeardownBlock { @MainActor in sizes.size = size }
+        let popOut = try HostedPopOut(keymap: keymap)
+        let ready = await AppKitTestSupport.settle(until: {
+            popOut.top > 0 && LyricsPopOutWindow.isPopOut(popOut.window)
+        })
+        XCTAssertTrue(ready, "the pop-out never opened on the current line")
+        await AppKitTestSupport.settle(passes: 5)
+        return popOut
+    }
+
     private func assertTheKeysScroll(
         _ lyrics: HostedLyrics, file: StaticString = #filePath, line: UInt = #line
     ) async throws {
         let ready = await AppKitTestSupport.settle(until: { lyrics.top > 0 && lyrics.container.hasKeyboardFocus })
         XCTAssertTrue(ready, "the keyboard isn't in the lyrics", file: file, line: line)
         await AppKitTestSupport.settle(passes: 5)
+        try await assertEachKeyScrolls(lyrics, file: file, line: line)
+    }
+
+    private func assertEachKeyScrolls(
+        _ lyrics: some KeyScrolledLyrics, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
         LyricsScrollTrace.events = []
         let step = Self.line
 
@@ -307,7 +371,7 @@ final class LyricsKeyboardScrollTests: XCTestCase {
     }
 
     private func assertScrolls(
-        _ lyrics: HostedLyrics, _ key: String, file: StaticString = #filePath, line: UInt = #line,
+        _ lyrics: some KeyScrolledLyrics, _ key: String, file: StaticString = #filePath, line: UInt = #line,
         to arrived: (CGFloat) -> Bool
     ) async {
         let scrolled = await AppKitTestSupport.settle(until: { arrived(lyrics.top) }, timeout: 10)
@@ -319,7 +383,7 @@ final class LyricsKeyboardScrollTests: XCTestCase {
 
 /// The main window's lyrics on line 30 of 60 of a paused song, in their focus container.
 @MainActor
-private final class HostedLyrics {
+private final class HostedLyrics: KeyScrolledLyrics {
     let window: NSWindow
     let container: LyricsOverlayFocusContainerView<AnyView>
     private let controller = LyricsOverlayController()
@@ -338,11 +402,8 @@ private final class HostedLyrics {
             playbackSession: playback,
             pollIntervalNanoseconds: 60_000_000_000
         )
-        let track = Self.track(uri: trackURI, onLine: 30)
-        playback.handle(.ready(deviceID: "device-1"))
-        playback.handle(.stateChanged(track, isPaused: true, nextTracks: []))
-        let lines = (0..<60).map { SyncedLyricLine(id: $0, startTimeMs: $0 * 3_000, words: "Line \($0)") }
-        let model = ImmersiveLyricsViewModel { _ in .synced(lines) }
+        let track = Self.pause(playback, uri: trackURI)
+        let model = Self.lyrics()
         await model.load(track: track)
         let probe = LyricsKeyboardFocusProbe()
         container = LyricsOverlayFocusContainerView(
@@ -373,12 +434,6 @@ private final class HostedLyrics {
         await AppKitTestSupport.settle()
     }
 
-    private static func track(uri: String, onLine line: Int) -> PlaybackNowPlaying {
-        PlaybackNowPlaying(
-            name: "Title", artists: ["Artist"], albumName: "Album", albumID: "album-1", albumArtURL: nil,
-            durationMilliseconds: 180_000, positionMilliseconds: line * 3_000 + 500, uri: uri)
-    }
-
     /// The song goes to `line`.
     func play(line: Int) {
         playback.handle(.stateChanged(Self.track(uri: trackURI, onLine: line), isPaused: true, nextTracks: []))
@@ -392,32 +447,103 @@ private final class HostedLyrics {
         AppKitTestSupport.closeWindowSafely(window)
     }
 
-    /// The lyrics list: the tallest scroll view, next to the one of the song's details.
-    private var list: NSScrollView? {
-        func find(_ view: NSView) -> [NSScrollView] {
-            ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(find)
-        }
-        return find(container).max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }
-    }
-
-    var top: CGFloat { list?.contentView.bounds.minY ?? 0 }
-    /// How far Page Up and Page Down go.
-    var pageStep: CGFloat {
-        (list?.contentView.bounds.height ?? 0) * ImmersiveLyricsLayout.keyScrollPageShare
-    }
-    /// Where the list is at its end.
-    var lastTop: CGFloat {
-        guard let list, let lines = list.documentView else { return 0 }
-        return lines.frame.height - list.contentView.bounds.height
-    }
+    var root: NSView? { container }
 
     func press(_ key: LyricsKeyboardScrollTests.Key) throws {
         window.sendEvent(try event(key, down: true))
         window.sendEvent(try event(key, down: false))
     }
+}
+
+/// The pop-out with the same lyrics, in its real size.
+@MainActor
+private final class HostedPopOut: KeyScrolledLyrics {
+    let window: NSWindow
+
+    init(keymap: CommandPaletteKeymapStore?) throws {
+        let playback = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
+        Self.pause(playback)
+        let model = Self.lyrics()
+        LyricsPopOutSizeStore.shared.size = .lyrics
+        let settings = try ViewTestHost.makeSettingsStore()
+        let room = LyricsPopOutWindow.roomSize
+        let controller = ViewTestHost.host(
+            LyricsPopOutView(
+                player: playback,
+                keymapStore: keymap ?? CommandPaletteKeymapStore(settingsStore: settings),
+                makeLyricsModel: { model }
+            )
+            .environmentObject(settings),
+            size: room, takesClicks: true)
+        window = try XCTUnwrap(controller.view.window)
+        controller.sizingOptions = []
+        window.setContentSize(room)
+    }
+
+    var root: NSView? { window.contentView }
+
+    /// Through the app, where the pop-out's key monitor listens.
+    func press(_ key: LyricsKeyboardScrollTests.Key) throws {
+        NSApp.sendEvent(try event(key, down: true))
+        NSApp.sendEvent(try event(key, down: false))
+    }
+}
+
+@MainActor
+private protocol KeyScrolledLyrics: AnyObject {
+    var window: NSWindow { get }
+    /// What the lyrics list is somewhere in.
+    var root: NSView? { get }
+    func press(_ key: LyricsKeyboardScrollTests.Key) throws
+}
+
+extension KeyScrolledLyrics {
+    fileprivate static func track(uri: String, onLine line: Int) -> PlaybackNowPlaying {
+        PlaybackNowPlaying(
+            name: "Title", artists: ["Artist"], albumName: "Album", albumID: "album-1", albumArtURL: nil,
+            durationMilliseconds: 180_000, positionMilliseconds: line * 3_000 + 500, uri: uri)
+    }
+
+    /// Line 30 of 60 of a paused song.
+    @discardableResult
+    fileprivate static func pause(
+        _ playback: PlaybackSessionViewModel, uri: String = "spotify:track:keys-\(UUID().uuidString)"
+    ) -> PlaybackNowPlaying {
+        let track = track(uri: uri, onLine: 30)
+        playback.handle(.ready(deviceID: "device-1"))
+        playback.handle(.stateChanged(track, isPaused: true, nextTracks: []))
+        return track
+    }
+
+    fileprivate static func lyrics() -> ImmersiveLyricsViewModel {
+        let lines = (0..<60).map { SyncedLyricLine(id: $0, startTimeMs: $0 * 3_000, words: "Line \($0)") }
+        return ImmersiveLyricsViewModel { _ in .synced(lines) }
+    }
+
+    /// The lyrics list: the tallest scroll view, next to the one of the song's details.
+    private var list: NSScrollView? {
+        func find(_ view: NSView) -> [NSScrollView] {
+            ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(find)
+        }
+        return root.map(find)?.max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }
+    }
+
+    fileprivate var top: CGFloat { list?.contentView.bounds.minY ?? 0 }
+    /// How far Page Up and Page Down go.
+    fileprivate var pageStep: CGFloat {
+        (list?.contentView.bounds.height ?? 0) * ImmersiveLyricsLayout.keyScrollPageShare
+    }
+    /// Where the list is at its end.
+    fileprivate var lastTop: CGFloat {
+        guard let list, let lines = list.documentView else { return 0 }
+        return lines.frame.height - list.contentView.bounds.height
+    }
 
     /// The keyboard's own key, addressed to this window.
-    func event(_ key: LyricsKeyboardScrollTests.Key, down: Bool) throws -> NSEvent {
+    fileprivate func event(
+        _ key: LyricsKeyboardScrollTests.Key, down: Bool, isARepeat: Bool = false
+    ) throws -> NSEvent {
         let pressed = try XCTUnwrap(
             InteractionLatencyProbe.keyEvent(code: key.rawValue, [], arrow: true, keyDown: down))
         return try XCTUnwrap(
@@ -426,6 +552,6 @@ private final class HostedLyrics {
                 timestamp: pressed.timestamp, windowNumber: window.windowNumber, context: nil,
                 characters: pressed.characters ?? "",
                 charactersIgnoringModifiers: pressed.charactersIgnoringModifiers ?? "",
-                isARepeat: false, keyCode: key.rawValue))
+                isARepeat: isARepeat, keyCode: key.rawValue))
     }
 }

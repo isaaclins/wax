@@ -180,6 +180,7 @@
     "menu.pinAfterClick": 84,
     "menu.enqueueAfterClick": 33,
     "lyrics.scrollKey": null,
+    "popOut.scrollKey": null,
     "lyrics.holdLine": 79,
     "lyrics.holdRelease": 73,
     "popOut.toggle.click": null,
