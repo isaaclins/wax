@@ -469,14 +469,16 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
 @MainActor
 final class LyricsPresentationState: ObservableObject {
     @Published fileprivate(set) var isPresented = false
+    /// Whether that changed right after the frame that shows the lyrics, not in it (#1289).
+    fileprivate(set) var followsItsFrame = false
 }
 
 /// Runs `work` right after a frame is committed (``MainRunLoop/afterThisFrame(_:)``), one piece of
 /// work per frame, in the order they were asked for: opening the lyrics leaves the toolbar, the
 /// keyboard and the lyrics following the song for after its first frame, and run together they
 /// made the next frame about 37 ms, so the lyrics' fade skipped two steps (#752). Each of them
-/// fits in a frame on its own. Two short frames in one display refresh add up as well, so pieces are
-/// a refresh apart (#1289).
+/// fits in a frame on its own. Two short frames in one display refresh add up as well, and a piece's
+/// frame can run into the next refresh, so pieces are two refreshes apart (#1289).
 @MainActor
 enum AfterThisFrame {
     private static var queue: [@MainActor () -> Void] = []
@@ -504,11 +506,11 @@ enum AfterThisFrame {
         lastRanAt = -Double.infinity
     }
 
-    /// Runs the next piece after this frame, or after the first frame a display refresh from the
+    /// Runs the next piece after this frame, or after the first frame two display refreshes from the
     /// last piece.
     private static func runNext() {
         let refresh = 1 / Double(max(NSScreen.main?.maximumFramesPerSecond ?? 60, 1))
-        let wait = lastRanAt + refresh - CACurrentMediaTime()
+        let wait = lastRanAt + 2 * refresh - CACurrentMediaTime()
         guard wait > 0 else { return runNextAfterThisFrame() }
         let scheduledIn = generation
         let timer = Timer(timeInterval: wait, repeats: false) { _ in
@@ -548,10 +550,6 @@ final class LyricsOverlayController: ObservableObject {
 
     /// The lyrics themselves: their views follow right after the frame that answers ⌥⌘L.
     let presentation = LyricsPresentationState()
-    /// The page under the lyrics. Closing, it fades in from the frame after the lyrics' views have
-    /// followed: both in one frame took it past the display's refresh. Opening, it stays as it is
-    /// under the lyrics fading in over it, and goes once they cover it (#1289).
-    let pagePresentation = LyricsPresentationState()
     /// The player bar's Lyrics buttons follow in a frame of their own while the lyrics fade (#674,
     /// #752).
     let chromePresentation = LyricsPresentationState()
@@ -583,12 +581,13 @@ final class LyricsOverlayController: ObservableObject {
         return chromePresentation.isPresented == presented && (presented || !coverPresentation.isPresented)
     }
 
-    /// Opening and closing animate: the lyrics fade in over the page, and out while it fades in.
+    /// Opening and closing animate: the lyrics fade in over the page, and out to show it again.
     var isPresented: Bool {
         get { fadingTo ?? presentation.isPresented }
         set {
             guard newValue != isPresented else { return }
             guard let stage, stage.fade(shown: newValue) else {
+                presentation.followsItsFrame = false
                 present(newValue)
                 return
             }
@@ -596,6 +595,7 @@ final class LyricsOverlayController: ObservableObject {
             AfterThisFrame.run(ahead: true) { [weak self] in
                 // Toggled again before the frame, the last one counts.
                 guard let self, let shown = fadingTo else { return }
+                presentation.followsItsFrame = true
                 present(shown)
             }
         }
@@ -620,10 +620,7 @@ final class LyricsOverlayController: ObservableObject {
     /// Everything that frames the lyrics follows them in the frames after, one piece per frame
     /// (``AfterThisFrame``), so no frame of the fade takes longer than the display's refresh.
     private func scheduleFollowUps() {
-        if !presentation.isPresented {
-            follow(pagePresentation, animated: true)
-            follow(coverPresentation)
-        }
+        if !presentation.isPresented { follow(coverPresentation) }
         // Animated as before #752: the bar's Lyrics buttons change their tint with the fade.
         follow(chromePresentation, animated: true)
         afterFade?.invalidate()
@@ -641,7 +638,6 @@ final class LyricsOverlayController: ObservableObject {
                     // Only for this toggle: if the lyrics toggle again before these frames,
                     // its own fade is playing and its own wait brings them up to date.
                     self.follow(self.toolbarPresentation, onlyFor: generation)
-                    self.follow(self.pagePresentation, onlyFor: generation)
                     self.follow(self.coverPresentation, onlyFor: generation)
                     self.follow(self.menuPresentation, onlyFor: generation)
                 }
@@ -851,7 +847,7 @@ struct LyricsOverlayContent: View {
             navigateToAlbum: navigateToAlbum,
             onDismiss: onDismiss
         )
-        .modifier(LyricsFollowSongOnceShown(isShowing: isShowing))
+        .modifier(LyricsFollowSongOnceShown(isShowing: isShowing, isShown: presentation.followsItsFrame))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -864,6 +860,8 @@ struct LyricsOverlayContent: View {
 /// can't be seen.
 struct LyricsFollowSongOnceShown: ViewModifier {
     let isShowing: Bool
+    /// Whether the frame that shows them has been drawn already, so they can start at once.
+    var isShown = false
 
     @State private var followsSong = false
     @State private var hold = LyricsFollowHold.scrollAndLoading
@@ -887,7 +885,12 @@ struct LyricsFollowSongOnceShown: ViewModifier {
             return
         }
         // Opened again while they still faded out, they go on from where they were.
-        catchUp([.scrollAndLoading, .loading, .keyboard, .nothing].filter { !followsSong || $0 < hold }, for: change)
+        let steps = [LyricsFollowHold.scrollAndLoading, .loading, .keyboard, .nothing].filter {
+            !followsSong || $0 < hold
+        }
+        guard isShown, let first = steps.first else { return catchUp(steps, for: change) }
+        release(to: first)
+        catchUp(Array(steps.dropFirst()), for: change)
     }
 
     /// Fading out, the lyrics go on with the song: stopping them all at once took 12-17 ms in the fade's
@@ -906,19 +909,23 @@ struct LyricsFollowSongOnceShown: ViewModifier {
         RunLoop.main.add(timer, forMode: .common)
     }
 
-    /// First of what waits, while the lyrics are still nearly clear: one hold less each display refresh.
     /// At once, not gliding: every line on its way from the song's last position to this one ran springs
     /// through the whole fade (#1289).
+    private func release(to next: LyricsFollowHold) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            hold = next
+            followsSong = true
+        }
+    }
+
+    /// First of what waits, while the lyrics are still nearly clear: one hold less at a time.
     private func catchUp(_ holds: [LyricsFollowHold], for open: Int) {
         guard let next = holds.first else { return }
         AfterThisFrame.run(ahead: true) {
             guard change == open else { return }
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                hold = next
-                followsSong = true
-            }
+            release(to: next)
             catchUp(Array(holds.dropFirst()), for: open)
         }
     }

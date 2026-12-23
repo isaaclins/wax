@@ -156,8 +156,8 @@ final class LyricsOverlayControllerTests: XCTestCase {
     }
 
     /// #1289: two short frames in one display refresh are one long frame for the fade, so the pieces
-    /// wait a refresh for each other. Work that can't wait its turn goes ahead of the rest.
-    func testWorkLeftForAfterAFrameIsADisplayRefreshApart() {
+    /// wait two refreshes for each other. Work that can't wait its turn goes ahead of the rest.
+    func testWorkLeftForAfterAFrameIsDisplayRefreshesApart() {
         let refresh = 1 / Double(max(NSScreen.main?.maximumFramesPerSecond ?? 60, 1))
         var ran: [(name: String, at: Double)] = []
         for name in ["first", "second"] { AfterThisFrame.run { ran.append((name, CACurrentMediaTime())) } }
@@ -165,7 +165,7 @@ final class LyricsOverlayControllerTests: XCTestCase {
         XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { ran.count == 3 }), "the work left for later never ran")
         XCTAssertEqual(ran.map(\.name), ["ahead", "first", "second"])
         for (earlier, later) in zip(ran, ran.dropFirst()) {
-            XCTAssertGreaterThanOrEqual(later.at - earlier.at, refresh, "two pieces shared a display refresh")
+            XCTAssertGreaterThanOrEqual(later.at - earlier.at, 2 * refresh, "two pieces shared a display refresh")
         }
     }
 
