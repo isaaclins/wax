@@ -125,32 +125,33 @@ final class PlaylistBrowserSidebarSelectionHandlingTests: XCTestCase {
 
     func testActivatePinnedTrackPlaysAndRevertsSelection() async {
         var playedURI: String?
-        var sidebar: SidebarSelection?
+        var wentBack = 0
         let track = PlaylistBrowsingTestFixtures.fallbackTrack(id: "t1", name: "Track", artistId: "a1")
         await PlaylistBrowserSidebarSelectionHandling.activatePinnedItem(
             PinnedItem.track(track),
             previousSelection: .playlist("prev"),
             lastNonPinnedSelection: .home,
             callbacks: makeCallbacks(
-                setSidebarSelection: { sidebar = $0 },
+                setSidebarSelection: { XCTFail("selected \(String(describing: $0))") },
+                goBackToPageRow: { wentBack += 1 },
                 playURI: { playedURI = $0 }
             )
         )
         XCTAssertEqual(playedURI, track.uri)
-        XCTAssertEqual(sidebar, .playlist("prev"))
+        XCTAssertEqual(wentBack, 1)
     }
 
     func testActivateStalePinnedRevertsSelection() async {
         var item = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p1", name: "One"))
         item.isStale = true
-        var sidebar: SidebarSelection?
+        var wentBack = 0
         await PlaylistBrowserSidebarSelectionHandling.activatePinnedItem(
             item,
-            previousSelection: .pinnedItem(item.id),
+            previousSelection: .home,
             lastNonPinnedSelection: .home,
-            callbacks: makeCallbacks(setSidebarSelection: { sidebar = $0 })
+            callbacks: makeCallbacks(goBackToPageRow: { wentBack += 1 })
         )
-        XCTAssertEqual(sidebar, .home)
+        XCTAssertEqual(wentBack, 1)
     }
 
     /// #1056: a repeat click on a highlighted pinned album passes no previous selection, so an
@@ -177,8 +178,63 @@ final class PlaylistBrowserSidebarSelectionHandlingTests: XCTestCase {
         XCTAssertEqual(selections, [.home])
     }
 
+    private static let album = PinnedItem(
+        id: PinnedItem.id(forKind: .album, spotifyID: "a1"), kind: .album, title: "Album", subtitle: "Artist",
+        artworkURL: nil, spotifyURI: "spotify:album:a1", isStale: false)
+    private static let playlist = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p1", name: "One"))
+    private static let song = PinnedItem.track(
+        PlaylistBrowsingTestFixtures.fallbackTrack(id: "t1", name: "Track", artistId: "a1"))
+
+    /// A pin that ends its load after the user went elsewhere changes neither the row nor
+    /// whether it counts as gone: the page on screen, here one not found, isn't its own (#1360).
+    func testAPinTheUserMovedOnFromChangesNothing() async {
+        let artist = PinnedItem.artist(
+            MusicArtist(id: "artist", name: "Artist", imageURL: nil, uri: "spotify:artist:artist"))
+        for pin in [Self.album, Self.playlist, Self.song, artist] {
+            var callbacks = makeCallbacks(
+                setSidebarSelection: { XCTFail("\(pin.kind) selected \(String(describing: $0))") },
+                goBackToPageRow: { XCTFail("\(pin.kind) went back to the row before") },
+                markStale: { _, stale in XCTFail("\(pin.kind) marked stale: \(stale)") },
+                detailState: .error(
+                    DisplayError.reported(ErrorMessage(title: "Not Found", message: "x", canRetry: false))))
+            callbacks.hasMovedOn = { true }
+            await PlaylistBrowserSidebarSelectionHandling.activatePinnedItem(
+                pin, previousSelection: .home, lastNonPinnedSelection: .home, callbacks: callbacks)
+        }
+    }
+
+    /// Another album opened from the page or the palette leaves the sidebar on the pin's row.
+    func testAnAlbumOpenedOverAPinsPageMovesOnFromIt() async throws {
+        for pin in [Self.album, Self.playlist] {
+            let browser = PlaylistBrowserViewModel(
+                api: MockBrowsingAPI(playlistResults: [.success([])], trackResults: [:]), cache: MockBrowsingCache())
+            browser.sidebarSelection = .pinnedItem(pin.id)
+            if pin.kind == .album {
+                await browser.selectAlbum(id: "a1", displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil)
+            } else {
+                await browser.selectPlaylist(summary: try XCTUnwrap(pin.playlistSummary))
+            }
+            XCTAssertFalse(PlaylistBrowserSidebarSelectionHandling.hasMovedOn(from: pin, in: browser), "\(pin.kind)")
+
+            let row = browser.sidebarSelection
+            await browser.selectAlbum(id: "other", displayTitle: "Other", displaySubtitle: "Artist", artworkURL: nil)
+            XCTAssertEqual(browser.sidebarSelection, row)
+            XCTAssertTrue(PlaylistBrowserSidebarSelectionHandling.hasMovedOn(from: pin, in: browser), "\(pin.kind)")
+        }
+    }
+
+    func testARowPickedWhileAPinnedSongStartsMovesOnFromIt() {
+        let browser = PlaylistBrowserViewModel(
+            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]), cache: MockBrowsingCache())
+        browser.sidebarSelection = .pinnedItem(Self.song.id)
+        XCTAssertFalse(PlaylistBrowserSidebarSelectionHandling.hasMovedOn(from: Self.song, in: browser))
+        browser.navigation.sidebar.listSelection = .search
+        XCTAssertTrue(PlaylistBrowserSidebarSelectionHandling.hasMovedOn(from: Self.song, in: browser))
+    }
+
     private func makeCallbacks(
         setSidebarSelection: @escaping (SidebarSelection?) -> Void = { _ in },
+        goBackToPageRow: @escaping () -> Void = {},
         selectSidebarPlaylist: @escaping (MusicPlaylistSummary) async -> Void = { _ in },
         selectArtist: @escaping (String, BrowserNavigationOrigin, String?) async -> Void = { _, _, _ in },
         selectAlbum: @escaping (String, String, String, URL?, BrowserNavigationOrigin) async -> Void = {
@@ -190,6 +246,7 @@ final class PlaylistBrowserSidebarSelectionHandlingTests: XCTestCase {
     ) -> PlaylistBrowserSidebarSelectionHandling.ActivationCallbacks {
         .init(
             setSidebarSelection: setSidebarSelection,
+            goBackToPageRow: goBackToPageRow,
             selectSidebarPlaylist: selectSidebarPlaylist,
             selectArtist: selectArtist,
             selectAlbum: selectAlbum,

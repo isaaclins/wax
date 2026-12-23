@@ -3753,13 +3753,15 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
     @MainActor
     private func openPin(_ pin: PinnedItem, in viewModel: PlaylistBrowserViewModel) async {
         let previous = viewModel.sidebarSelection
-        viewModel.sidebarSelection = .pinnedItem(pin.id)
+        viewModel.navigation.sidebar.listSelection = .pinnedItem(pin.id)
+        XCTAssertTrue(viewModel.navigation.sidebar.isStillSelected(.pinnedItem(pin.id)))
         await PlaylistBrowserSidebarSelectionHandling.activatePinnedItem(
             pin,
             previousSelection: previous,
             lastNonPinnedSelection: previous,
             callbacks: .init(
                 setSidebarSelection: { viewModel.sidebarSelection = $0 },
+                goBackToPageRow: { viewModel.navigation.sidebar.goBackToPageRow() },
                 selectSidebarPlaylist: { await viewModel.selectPlaylist(summary: $0) },
                 selectArtist: { _, _, _ in },
                 selectAlbum: { _, _, _, _, _ in },

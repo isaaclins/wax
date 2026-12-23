@@ -131,6 +131,79 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         XCTAssertNoThrow(try failed.inspect().find(text: failureLine))
     }
 
+    /// #1296: Spotify refused the saved albums and the sidebar showed no Albums section at all. It
+    /// shows with the line and its way out; while the sign-in is paused the header says it.
+    func testTheAlbumsSectionSaysThatItsReadFailed() throws {
+        let browserVM = PlaylistBrowserViewModel(
+            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
+            cache: MockBrowsingCache()
+        )
+        let playbackVM = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
+        let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
+        let line = SpotiglassL10n.string("browser.albums.loadFailed")
+
+        func sidebar(signInPaused: Bool) -> some View {
+            PlaylistBrowserSidebar(
+                viewModel: browserVM,
+                sidebar: browserVM.navigation.sidebar,
+                playbackViewModel: playbackVM,
+                libraryRowOrder: [LibrarySidebarOrder.homeToken],
+                signInPaused: signInPaused,
+                likedSongsStubRow: PlaylistRowViewModel(
+                    likedSongsOwnerDisplay: "You", totalTrackCount: nil, artworkURL: nil),
+                playlistSummaryFromRow: { row in
+                    MusicPlaylistSummary(
+                        id: row.id, name: row.title, ownerID: "o", ownerName: row.owner,
+                        imageURL: nil, trackCount: 0, snapshotID: row.snapshotID)
+                },
+                onLibraryAppear: {},
+                onSidebarListSelectionChange: { _, _ in },
+                moveLibraryRows: { _, _ in },
+                pinDroppedTransfers: { _ in false },
+                pinDroppedTransfersAtLibraryRow: { _, _ in false }
+            )
+            .pinnedItemsStore(store)
+        }
+
+        browserVM.savedAlbumsError = DisplayError.reported(
+            PlaylistBrowserViewModel.savedAlbumsErrorMessage(for: URLError(.timedOut)))
+        let failed = sidebar(signInPaused: false)
+        ViewTestHost.host(failed, size: CGSize(width: 280, height: 480))
+        XCTAssertNoThrow(try failed.inspect().find(text: SpotiglassL10n.string("browser.albums")))
+        XCTAssertNoThrow(try failed.inspect().find(text: line))
+
+        let paused = sidebar(signInPaused: true)
+        ViewTestHost.host(paused, size: CGSize(width: 280, height: 480))
+        XCTAssertThrowsError(try paused.inspect().find(text: line))
+    }
+
+    func testTheAlbumsLineOffersRetryOrReconnect() throws {
+        var retried = false
+        let failed = SavedAlbumsFailureLine(
+            error: .reported(PlaylistBrowserViewModel.savedAlbumsErrorMessage(for: URLError(.timedOut))),
+            isRetrying: false, retry: { retried = true })
+        ViewTestHost.host(failed)
+        try failed.inspect().find(button: SpotiglassL10n.string("browser.retry")).tap()
+        XCTAssertTrue(retried)
+
+        let missing = SpotifyAPIError.insufficientScope(
+            requiredScopes: ["user-library-read"], message: nil, details: nil)
+        let reconnect = SavedAlbumsFailureLine(
+            error: .reported(PlaylistBrowserViewModel.savedAlbumsErrorMessage(for: missing)),
+            isRetrying: false, retry: {})
+        ViewTestHost.host(reconnect)
+        XCTAssertNoThrow(try reconnect.inspect().find(button: SpotiglassL10n.string("auth.reconnect.button")))
+        XCTAssertThrowsError(try reconnect.inspect().find(button: SpotiglassL10n.string("browser.retry")))
+
+        // Other pages show these without a button; here the line would be a dead end.
+        let refused = SpotifyAPIError.forbidden(message: nil, details: nil)
+        XCTAssertEqual(PlaylistBrowserViewModel.savedAlbumsErrorMessage(for: refused).action, .retry)
+        XCTAssertEqual(
+            PlaylistBrowserViewModel.savedAlbumsErrorMessage(for: SpotifyAPIError.unauthorized).action,
+            .reauthenticate)
+    }
+
     /// #846: while Spotify answered "busy" (503) and the sign-in was paused, Home's rows showed the
     /// warning triangle with Retry next to the calm "Spotify is busy" line, although Home loads again
     /// by itself once the sign-in is back. Paused: one calm line, no failure. Not paused: as before.

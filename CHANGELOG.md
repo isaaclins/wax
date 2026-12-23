@@ -2,6 +2,27 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.300] - 2026-12-23
+
+### Fixed
+
+- When Spotify couldn't return your saved albums, the Albums section in the sidebar stayed empty with no explanation. A missing permission looked the same as a failed read. The Albums section now shows one line saying the albums couldn't be read, with Retry for a failed read and Reconnect when the sign-in is missing the permission. ([#1296](https://github.com/isaaclins/wax/issues/1296), [#1358](https://github.com/isaaclins/wax/pull/1358))
+
+## [0.8.299] - 2026-12-23
+
+### Fixed
+
+- Clicking a pinned album or artist that turned out to be deleted could play the pinned song clicked just before it again, and the sidebar stayed on that song's row with the "Not found" page still open. A pin that is gone now takes you back to the page you were on, without replaying the song. ([#1371](https://github.com/isaaclins/wax/issues/1371), [#1372](https://github.com/isaaclins/wax/pull/1372))
+- Clicking a pinned song while an album was open closed that album and opened the page of the row selected before, such as Home. The same happened on an artist's page, which went empty, and when clicking a pin that was gone or a pinned playlist that isn't on this Mac. Clicking a pinned song now plays it and leaves the page on screen as it is. ([#1367](https://github.com/isaaclins/wax/issues/1367), [#1369](https://github.com/isaaclins/wax/pull/1369))
+
+## [0.8.298] - 2026-12-23
+
+### Fixed
+
+- Picking another sidebar row while a pinned artist, playlist or Liked Songs was still opening was lost. The pinned page opened anyway and its row was selected again. The row you picked stays selected, and its page opens. ([#1360](https://github.com/isaaclins/wax/issues/1360), [#1366](https://github.com/isaaclins/wax/pull/1366))
+- A pinned playlist or album was shown as gone after I opened an album over it that wasn't found. A pinned playlist or album stays as it was when an album opened over it isn't found. ([#1360](https://github.com/isaaclins/wax/issues/1360), [#1366](https://github.com/isaaclins/wax/pull/1366))
+- A pinned song put its old row back if I picked another row while playback was starting. The row you picked during playback start stays selected. ([#1360](https://github.com/isaaclins/wax/issues/1360), [#1366](https://github.com/isaaclins/wax/pull/1366))
+
 ## [0.8.297] - 2026-12-23
 
 ### Fixed

@@ -80,9 +80,16 @@ final class PlaylistBrowserViewModel: ObservableObject {
     @Published internal(set) var savedAlbums: [MusicAlbum] = []
     /// The service's last list of saved albums.
     var listedSavedAlbums: [MusicAlbum] = []
+    /// Whether the service has answered with that list, which may be empty.
+    var hasReadSavedAlbums = false
     /// Albums added or removed from here that the service's list may not show yet, by album ID.
     var savedAlbumEdits: [String: SavedAlbumEdit] = [:]
     var savedAlbumsTask: Task<Void, Never>?
+    /// Why the Albums section has nothing from the service to list: its read failed (#1296).
+    /// `nil` once a read went through, and while the list from an earlier read is still there.
+    @Published internal(set) var savedAlbumsError: DisplayError?
+    /// Whether Retry in the Albums section is reading the list again.
+    @Published internal(set) var isRetryingSavedAlbums = false
     /// Albums whose saved state couldn't be found out, after the tries again too (#1115).
     @Published internal(set) var albumStateCheckFailures: Set<String> = []
     /// The playlist whose header should start editing its name when it shows
@@ -517,6 +524,9 @@ final class PlaylistBrowserViewModel: ObservableObject {
         savedAlbumsTask = nil
         savedAlbums = []
         listedSavedAlbums = []
+        hasReadSavedAlbums = false
+        savedAlbumsError = nil
+        isRetryingSavedAlbums = false
         savedAlbumEdits = [:]
         albumStateCheckFailures = []
         collectionDescriptions.removeAll()
@@ -589,7 +599,26 @@ final class BrowserNavigationState: ObservableObject {
 final class BrowserSidebarState: ObservableObject {
     let objectWillChange = ObservableObjectPublisher()
     // Writing the value already there announces nothing: the sidebar's list writes its selection back.
-    @PublishedWhenChanged var selection: SidebarSelection?
+    @PublishedWhenChanged var selection: SidebarSelection? {
+        didSet {
+            pageRow = selection
+            isBackOnPageRow = false
+        }
+    }
+
+    /// The row the page on screen was opened from. A row the list picks is selected before its page
+    /// opens, and a pinned song opens none.
+    private(set) var pageRow: SidebarSelection?
+    /// Whether ``selection`` went back to its page's row, which must not open that page again:
+    /// an album can be open over it (#1367).
+    private(set) var isBackOnPageRow = false
+
+    /// For a picked row that opened no page: the page on screen stays, and its row is selected again.
+    func goBackToPageRow() {
+        guard selection != pageRow else { return }
+        selection = pageRow
+        isBackOnPageRow = true
+    }
 
     /// ``selection`` for the sidebar's list. The list writes a clicked row, or one reached
     /// with the arrow keys, inside SwiftUI's update, where nothing observed may change (#1341).
@@ -618,7 +647,10 @@ final class BrowserSidebarState: ObservableObject {
         guard let pick = listPick else { return }
         listPick = nil
         // A page opened from elsewhere meanwhile is the later choice.
-        if pick.replaced == selection { selection = pick.row }
+        guard pick.replaced == selection else { return }
+        let pageRow = pageRow
+        selection = pick.row
+        self.pageRow = pageRow
     }
 
     /// Whether `row`'s page should still open: it opens a moment after its row is selected, and a

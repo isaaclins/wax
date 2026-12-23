@@ -3,12 +3,24 @@
     <channel>
         <title>Wax</title>
         <item>
-            <title>0.8.297</title>
-            <pubDate>Wed, 23 Dec 2026 13:58:46 +0100</pubDate>
-            <sparkle:version>308</sparkle:version>
-            <sparkle:shortVersionString>0.8.297</sparkle:shortVersionString>
+            <title>0.8.300</title>
+            <pubDate>Wed, 23 Dec 2026 17:30:49 +0100</pubDate>
+            <sparkle:version>311</sparkle:version>
+            <sparkle:shortVersionString>0.8.300</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="plain-text"><![CDATA[0.8.297
+            <description sparkle:format="plain-text"><![CDATA[0.8.300
+• The Albums section now says when your saved albums can't be read, with a Retry or Reconnect button.
+
+0.8.299
+• A pinned album or artist that is gone no longer replays the song you clicked just before it.
+• Clicking a pinned song plays it and leaves the album or artist page you have open where it is.
+
+0.8.298
+• Picking another sidebar row while a pinned artist or playlist loads now sticks.
+• A pinned playlist or album no longer shows as missing after you open an album that isn't found.
+• A pinned song no longer jumps the sidebar back to an old row when you pick another one as it starts playing.
+
+0.8.297
 • Play/Pause in the pop-out window responds immediately, even when the Mac is busy.
 • Pinning with ⌥⌘P shows up at once, and the pin is kept even if you sign out right after.
 • Lyrics open with ⌥⌘L without the delay on a busy Mac.
@@ -690,18 +702,9 @@
 0.8.89
 • If an edit fails partway through, the app now shows which changes already went through, so your library and the screen match.
 
-0.8.88
-• Opening or closing the queue no longer makes the sidebar and page redraw.
-
-0.8.87
-• Volume keys now change the loudness with the equalizer on, even on USB DAC and HDMI outputs.
-
-0.8.86
-• You can remove the equalizer driver now, and your Mac's sound no longer gets stuck on a device that plays nothing.
-
 Notes for older versions: https://github.com/isaaclins/wax/releases
 ]]></description>
-            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.297/Wax-0.8.297.zip" length="23732344" type="application/octet-stream" sparkle:edSignature="WwzRgXAhss/4XF3ZzYSHnd5gTQGoiSFQMiqKmHcjf6/N+GdUqtZCuKR5Giom5GzwmePW5XmuwIavPot8AUXNCA=="/>
+            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.300/Wax-0.8.300.zip" length="23769235" type="application/octet-stream" sparkle:edSignature="xCXdzLrBemuqFds0p9BUz4fGgiCI3Wpi4eAimqLJ6KYAEr4m/6HtWUBbxuqRzCPAvvf9CHmdSEdgIPGetLebCg=="/>
         </item>
     </channel>
 </rss>

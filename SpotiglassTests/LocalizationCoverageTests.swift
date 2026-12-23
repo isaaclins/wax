@@ -735,12 +735,12 @@ final class LocalizationCoverageTests: XCTestCase {
         XCTAssertEqual(artistPin.localizedSubtitle(locale: locale), "Künstler")
         // Opening a pin shows what the pin shows.
         XCTAssertEqual(
-            PlaylistBrowserPinnedItemActivation.route(for: artistPin, previousSelection: nil),
+            PlaylistBrowserPinnedItemActivation.route(for: artistPin),
             .selectArtist(id: "a1", displayName: "Unbekannter Künstler")
         )
         guard
             case .selectAlbum(_, _, let albumSubtitle, _)? = PlaylistBrowserPinnedItemActivation.route(
-                for: pins[2], previousSelection: nil
+                for: pins[2]
             )
         else { return XCTFail("expected an album route") }
         // The route hands the line on as saved; the album page says it in the language of the moment (#571).
