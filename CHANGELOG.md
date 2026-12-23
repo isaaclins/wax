@@ -2,6 +2,23 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.288] - 2026-12-23
+
+### Fixed
+
+- With an orange, green or graphite accent, the title on a selected filter pill (such as Search's All) was hard to read, at about 2:1 contrast. In a background window, most accents turned the title black on dark grey, which was also hard to read. Selected pill titles reach readable contrast with every macOS accent color, in light and dark mode, in both active and background windows. ([#1243](https://github.com/isaaclins/wax/issues/1243), [#1333](https://github.com/isaaclins/wax/pull/1333))
+
+## [0.8.287] - 2026-12-23
+
+### Improved
+
+- In Apple Music mode, Liked Songs could turn empty if Apple stored a song's like on only one of its two rating records, because the check only read the library copy of each song. Nothing has gone wrong on a real account so far. Liked Songs is found whichever of the two rating records holds the like. ([#1295](https://github.com/isaaclins/wax/issues/1295), [#1351](https://github.com/isaaclins/wax/pull/1351))
+
+### Behind the scenes
+
+- The test for the look colours never checked the increased-contrast window shade and accent, because it looked for a name that never appears in the appearance's raw value. So those colours were never tested. The test compares the appearance names directly and checks the increased-contrast shade and accent for every colour in both high-contrast appearances. ([#1321](https://github.com/isaaclins/wax/issues/1321), [#1345](https://github.com/isaaclins/wax/pull/1345))
+- If the app quit before the latency script found its process, the wait ignored that and sat out its full 300-second limit, then reported a stuck launch. The script was looking for a process that was already gone. The wait stops at once and reports that the app quit during the launch, unless the app already wrote its report. ([#1251](https://github.com/isaaclins/wax/issues/1251), [#1342](https://github.com/isaaclins/wax/pull/1342))
+
 ## [0.8.286] - 2026-12-22
 
 ### Fixed

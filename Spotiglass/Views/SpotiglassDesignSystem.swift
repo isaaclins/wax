@@ -70,30 +70,31 @@ enum SpotiglassDesign {
         )
     }
 
-    /// Foreground for label content drawn on top of an ``accent(appearsActive:)`` fill.
-    ///
-    /// A fixed white label is wrong here. ``subduedForInactiveWindow(_:saturationScale:)``
-    /// keeps the accent's brightness while dropping its saturation, so the default bright
-    /// blue accent resolves to plain white in a background window, and white on white is
-    /// invisible. Pick the label from the fill's luminance instead, so the selected control
-    /// stays readable both while the window is key and while it is not.
-    static func onAccent(appearsActive: Bool, look: AppLook? = nil) -> Color {
-        if let look {
-            let accents = LookAccentCache.shared.accents(look)
-            return appearsActive ? accents.onAccent : accents.onInactiveAccent
-        }
-        return Color(
-            nsColor: NSColor(name: nil) { appearance in
-                var fill = NSColor.controlAccentColor
-                appearance.performAsCurrentDrawingAppearance {
-                    fill =
-                        appearsActive
-                        ? .controlAccentColor
-                        : subduedForInactiveWindow(.controlAccentColor)
-                }
-                return contrastingLabel(on: fill)
-            })
+    /// The contrast a white label needs against the accent itself. Glass draws the accent lighter
+    /// than the color it is tinted with, so white at 3.5:1 on the color still reaches 3:1 on the
+    /// drawn pill, WCAG's floor for user interface components (measured on macOS 27: pink and dark
+    /// mode's red are 3.2:1 on paper and 2.6:1 on the glass).
+    static let minimumWhiteLabelContrast: CGFloat = 3.5
+
+    /// The brightest fill a white label still reaches ``minimumWhiteLabelContrast`` on:
+    /// (1 + 0.05) / 3.5 - 0.05 = 0.25. Black on anything brighter reaches at least 6:1.
+    static let whiteLabelLuminanceLimit: CGFloat = (1 + 0.05) / minimumWhiteLabelContrast - 0.05
+
+    /// Foreground for label content drawn on top of the live accent (or a look's), picked by the
+    /// accent's own luminance: a fixed white label doesn't read on orange, yellow or green.
+    static func onAccent(look: AppLook? = nil) -> Color {
+        if let look { return LookAccentCache.shared.accents(look).onAccent }
+        return onControlAccent
     }
+
+    private static let onControlAccent = Color(
+        nsColor: NSColor(name: nil) { appearance in
+            var label = NSColor.white
+            appearance.performAsCurrentDrawingAppearance {
+                label = contrastingLabel(on: .controlAccentColor)
+            }
+            return label
+        })
 
     /// Where a label on a look's accent turns from white to black: the plain WCAG crossover
     /// (#1205). The look's accent is light in dark mode, where a white label would not read.
@@ -101,12 +102,15 @@ enum SpotiglassDesign {
 
     /// A light or dark label, whichever stays legible on `background`.
     ///
-    /// Deliberately not the raw WCAG crossover at 0.179. macOS paints white on
-    /// `controlAccentColor`, and the default blue sits at luminance 0.21, so the strict
-    /// crossover would flip every accent control to black text and stop looking like a Mac.
-    /// The job here is only to stop the label disappearing, which happens when the drained
-    /// inactive accent turns near white, so the flip waits until the fill is genuinely light.
-    static func contrastingLabel(on background: NSColor, threshold: CGFloat = 0.5) -> NSColor {
+    /// White as long as white reaches ``minimumWhiteLabelContrast`` on the fill, black past that.
+    /// Deliberately not the raw WCAG crossover at 0.179: macOS paints white on
+    /// `controlAccentColor`, and the default blue sits at luminance 0.2, so the strict crossover
+    /// would flip every accent control to black text and stop looking like a Mac. The flip used to
+    /// wait until 0.5, which left orange (0.36) and green (0.38) with a white title at about 2:1
+    /// (#1243).
+    static func contrastingLabel(
+        on background: NSColor, threshold: CGFloat = whiteLabelLuminanceLimit
+    ) -> NSColor {
         guard let rgb = background.usingColorSpace(.sRGB) else { return .white }
         func linear(_ component: CGFloat) -> CGFloat {
             component <= 0.03928 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
@@ -688,7 +692,7 @@ enum WaxLook {
         /// mode, where a white glyph wouldn't read, so there the glyph is picked by the color's own
         /// luminance, like a label on an accent fill (#1205).
         static func glyph(look: AppLook?) -> Color {
-            look.map { SpotiglassDesign.onAccent(appearsActive: true, look: $0) } ?? .white
+            look.map { SpotiglassDesign.onAccent(look: $0) } ?? .white
         }
 
         func gradient(look: AppLook?) -> (top: Color, bottom: Color) {

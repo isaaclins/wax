@@ -3,12 +3,18 @@
     <channel>
         <title>Wax</title>
         <item>
-            <title>0.8.286</title>
-            <pubDate>Tue, 22 Dec 2026 23:00:59 +0100</pubDate>
-            <sparkle:version>297</sparkle:version>
-            <sparkle:shortVersionString>0.8.286</sparkle:shortVersionString>
+            <title>0.8.288</title>
+            <pubDate>Wed, 23 Dec 2026 05:08:41 +0100</pubDate>
+            <sparkle:version>299</sparkle:version>
+            <sparkle:shortVersionString>0.8.288</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="plain-text"><![CDATA[0.8.286
+            <description sparkle:format="plain-text"><![CDATA[0.8.288
+• Selected filter pills like All in Search are easy to read with any accent color, in every window.
+
+0.8.287
+• Liked Songs in Apple Music mode stays filled even when a song's like is stored only on the catalog version.
+
+0.8.286
 • Focus rings on search results are no longer cut off at the top or bottom edge.
 
 0.8.285
@@ -687,15 +693,9 @@
 0.8.73
 • Apple Music shows the song you start right away, before it begins playing.
 
-0.8.72
-• Lyrics that LRCLIB has now show up for singles and smaller artists, instead of "No lyrics found".
-
-0.8.71
-• Next and previous now show the new song right away instead of waiting for Spotify to report it.
-
 Notes for older versions: https://github.com/isaaclins/wax/releases
 ]]></description>
-            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.286/Wax-0.8.286.zip" length="23493497" type="application/octet-stream" sparkle:edSignature="loOs3EbAwbfsu9W4iwsWTRUwxIMIK5CwmZi1WWZy5aGsBWxeELbgnpR2Nj9CHxex19r4lcbA9GLG92sxlmOjCQ=="/>
+            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.288/Wax-0.8.288.zip" length="23496461" type="application/octet-stream" sparkle:edSignature="wMIy5Ker0nQXUv0Pw2LPFYXWZT7NVY8U/4yPcXv+AT5b/UcWT1fRWgCxhxs4HdDFMWAlbZ6XeDtgtHqGT9xLBw=="/>
         </item>
     </channel>
 </rss>

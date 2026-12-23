@@ -85,7 +85,7 @@ extension EnvironmentValues {
 /// that has the keyboard with white `.primary` and `.secondary` text, and tells the row's content
 /// nothing about it: fine on the system blue, unreadable on the light accent a look has in dark
 /// mode. There the row takes the label picked by the accent's luminance, as the app's other accent
-/// fills do (``SpotiglassDesign/onAccent(appearsActive:look:)``); a color set on the row wins over
+/// fills do (``SpotiglassDesign/onAccent(look:)``); a color set on the row wins over
 /// the list's white. With the Wax look, or on a row that isn't highlighted, it changes nothing.
 struct SidebarRowLabelOnLook: ViewModifier {
     let tag: AnyHashable
@@ -102,7 +102,7 @@ struct SidebarRowLabelOnLook: ViewModifier {
 
         func body(content: Content) -> some View {
             let label = look.flatMap { look in
-                highlight.row == tag ? SpotiglassDesign.onAccent(appearsActive: true, look: look) : nil
+                highlight.row == tag ? SpotiglassDesign.onAccent(look: look) : nil
             }
             // One shape whatever the state, so a row keeps its own state (a rename, a hover) when
             // it is highlighted.
