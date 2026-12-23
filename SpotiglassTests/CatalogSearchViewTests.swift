@@ -142,6 +142,135 @@ final class CatalogSearchViewTests: XCTestCase {
         ViewTestHost.assertFindLocalizedText("search.category.all", in: view)
     }
 
+    // MARK: - Keyboard focus
+
+    @MainActor
+    private final class ResultRows: ObservableObject {
+        /// The row that holds the keyboard, by its position in the results; 0 is none.
+        @Published var focused = 0
+        /// Where each row on screen sits in the results' scroll view, by its position.
+        var frames: [Int: CGRect] = [:]
+        /// Every height the results were scrolled to.
+        var offsets: [CGFloat] = []
+    }
+
+    /// Song rows in search results' scroll view and stack, under the Tracks heading, in a window too low for
+    /// three rows.
+    private struct KeyboardResults: View {
+        @ObservedObject var model: ResultRows
+        @State private var selection = TrackStackSelection()
+        @FocusState private var focused: Int?
+
+        static let height = TrackListRow.listRowHeight * 3.2
+        private static let tracks = (1...8).map { index in
+            TrackRowViewModel(
+                topTrack: PlaylistBrowsingTestFixtures.fallbackTrack(
+                    id: "r\(index)", name: "Row \(index)", artistId: "a1"),
+                listPosition: index)
+        }
+
+        var body: some View {
+            let order = Self.tracks.map(\.id)
+            LookRingRoomScrollView {
+                LazyVStack(spacing: SpotiglassDesign.Layout.sectionTitleSpacing) {
+                    HomeSectionHeader(title: "Tracks")
+                    ForEach(Self.tracks) { track in
+                        KeyboardResultRow(track: track, model: model)
+                            .focused($focused, equals: track.listPosition)
+                            .trackStackSelectable(track.id, in: order, selection: $selection)
+                    }
+                }
+                .trackStackKeyboard(order: order, selection: $selection) { _ in }
+            }
+            .onChange(of: model.focused) { focused = model.focused }
+            .onScrollGeometryChange(for: CGFloat.self) {
+                $0.contentOffset.y
+            } action: { _, offset in
+                model.offsets.append(offset)
+            }
+            .frame(width: 600, height: Self.height)
+            .coordinateSpace(.named("results"))
+        }
+    }
+
+    private struct KeyboardResultRow: View {
+        let track: TrackRowViewModel
+        let model: ResultRows
+
+        var body: some View {
+            TrackListRow(
+                trackNumber: track.listPosition, track: track, playURI: { _ in }, togglePlayPause: {},
+                isCurrent: false, isPlaying: false, openArtist: { _ in }
+            )
+            .onGeometryChange(for: CGRect.self) {
+                $0.frame(in: .named("results"))
+            } action: { frame in
+                model.frames[track.listPosition] = frame
+            }
+            .onDisappear { model.frames[track.listPosition] = nil }
+        }
+    }
+
+    func testAResultRowThatTakesTheKeyboardOutOfViewScrollsWhollyIntoView() async throws {
+        // Tab moved the keyboard onto a row half below the results' bottom edge and left it there,
+        // while the arrow keys scrolled (#1320).
+        let model = ResultRows()
+        let view = KeyboardResults(model: model)
+            .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        let controller = ViewTestHost.host(
+            view, size: CGSize(width: 600, height: KeyboardResults.height), takesClicks: true)
+        let window = try XCTUnwrap(controller.view.window)
+        window.orderFront(nil)
+        let laidOut = await AppKitTestSupport.settle(until: { model.frames[3] != nil })
+        XCTAssertTrue(laidOut, "the rows never came on screen")
+        let isWhollyInView = { (row: Int) -> Bool in
+            guard let frame = model.frames[row] else { return false }
+            // With its focus ring.
+            let ring = frame.insetBy(dx: 0, dy: -LookFocusRing<Rectangle>.outset)
+            return ring.minY >= -0.5 && ring.maxY <= KeyboardResults.height + 0.5
+        }
+        XCTAssertFalse(isWhollyInView(3), "row 3 has to start partly out of view")
+
+        // Tab gives row 3 the keyboard, cut by the bottom edge.
+        model.focused = 3
+        let scrolled = await AppKitTestSupport.settle(until: { isWhollyInView(3) }, timeout: 10)
+        XCTAssertTrue(scrolled, "row 3 stayed at \(String(describing: model.frames[3]))")
+        await AppKitTestSupport.settle()
+
+        // Shift-Tab to row 2, still wholly in view: nothing moves.
+        XCTAssertTrue(isWhollyInView(2))
+        model.offsets = []
+        model.focused = 2
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(model.offsets, [], "a row already in view made the results scroll")
+
+        // Shift-Tab again, to row 1, now cut by the top edge.
+        XCTAssertNotNil(model.frames[1], "row 1 isn't built")
+        XCTAssertFalse(isWhollyInView(1))
+        model.focused = 1
+        let scrolledBack = await AppKitTestSupport.settle(until: { isWhollyInView(1) }, timeout: 10)
+        XCTAssertTrue(scrolledBack, "row 1 stayed at \(String(describing: model.frames[1]))")
+    }
+
+    func testOnlyAMouseClickKeepsAFocusedResultRowWhereItIs() throws {
+        // A press gives the row the keyboard for a moment. Scrolling it into view then would move
+        // it away from under the second click of a double-click (#1320). On a busy Mac the release
+        // can be the current event by then.
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp] {
+            let click = try XCTUnwrap(
+                NSEvent.mouseEvent(
+                    with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            XCTAssertTrue(TrackStackFocusScroll.isMouseClick(click), "\(type.rawValue)")
+        }
+        let tab = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
+        XCTAssertFalse(TrackStackFocusScroll.isMouseClick(tab))
+        XCTAssertFalse(TrackStackFocusScroll.isMouseClick(nil))
+    }
+
     // MARK: - Category filtering
 
     func testCategoryPillNarrowsVisibleSections() async {

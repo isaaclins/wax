@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.289] - 2026-12-23
+
+### Fixed
+
+- In Search with a small window, pressing Tab to reach a song row that sat partly below the visible results left it cut off by the bottom edge, focus ring and all, because the results did not scroll. Arrow keys did scroll. Tab and Shift-Tab now scroll a song in the search results fully into view, focus ring included, and rows that are already visible don't make the results move. ([#1320](https://github.com/isaaclins/wax/issues/1320), [#1338](https://github.com/isaaclins/wax/pull/1338))
+
 ## [0.8.288] - 2026-12-23
 
 ### Fixed
