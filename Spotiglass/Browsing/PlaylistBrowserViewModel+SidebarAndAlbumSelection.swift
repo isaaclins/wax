@@ -43,17 +43,22 @@ extension PlaylistBrowserViewModel {
         {
             // The page can be loading for its pin, and its own row picked meanwhile.
             navigation.sidebar.select(selection, openedFrom: pinRow)
+            currentPageRow = pinRow
             return
         }
 
-        // Back from an album opened over a pin's page: the pin's row is still selected and stays.
-        let pinRow = pinRow ?? (origin == .backStackReplay ? navigation.sidebar.pinRow(of: selection) : nil)
         registerNavigationTransition(to: .sidebar(selection))
+        currentPageRow = pinRow
         applyBreadcrumbForSidebar(selection, origin: origin)
         ignoreNextNilSidebarSelectionForDetail = false
         detailSession += 1
         let session = detailSession
-        navigation.sidebar.select(selection, openedFrom: pinRow)
+        if origin == .backStackReplay, let pinRow {
+            // Back opens the page itself; the pin must not open it a second time (#1395).
+            navigation.sidebar.select(rowOfOpenPage: pinRow)
+        } else {
+            navigation.sidebar.select(selection, openedFrom: pinRow)
+        }
         await scheduleDetailLoad(for: selection, refreshCachedData: true, session: session)
     }
 

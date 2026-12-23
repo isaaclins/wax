@@ -527,7 +527,7 @@ struct PlaylistBrowserView: View {
                     // after the palette has been reset.
                     guard commandPaletteManager.isSignedIn else { return }
                     // Before the sidebar takes the row away.
-                    viewModel.navigation.sidebar.leavePinnedPageRow(unless: pinnedStore.isPinned(id:))
+                    viewModel.leaveRowsOfRemovedPins(isPinned: pinnedStore.isPinned(id:))
                     // The sidebar shows a new pin in its place in the frame after this one
                     // (`libraryRows` puts pins the order doesn't know yet where the sync will), so
                     // storing the order waits for that frame too: setting it renders the whole

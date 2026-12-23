@@ -23,6 +23,8 @@ final class SidebarPinnedPlaylistKeysTests: XCTestCase {
     private let playlistRow = 7
 
     override func setUp() async throws {
+        // The pins' order is saved per account, and a test that unpins leaves another one behind.
+        UserDefaults.standard.removeObject(forKey: LibraryRowOrderStore.key(forUserID: "u"))
         let playbackHost = SpotiglassPlaybackHost(
             provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
         browser = PlaylistBrowserViewModel(
@@ -68,6 +70,7 @@ final class SidebarPinnedPlaylistKeysTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        UserDefaults.standard.removeObject(forKey: LibraryRowOrderStore.key(forUserID: "u"))
         browser = nil
         store = nil
         window = nil
@@ -107,9 +110,74 @@ final class SidebarPinnedPlaylistKeysTests: XCTestCase {
         await browser.navigateBack()
         try await expect(.playlist("p1"), at: playlistPinRow)
         try await press(.down, opens: .playlist("p2"), at: secondPinRow)
-        // Back to a page left for another one selects the playlist's own row.
+        // Back to a page left for another one selects its pin too (#1395).
+        await browser.navigateBack()
+        try await expect(.playlist("p1"), at: playlistPinRow)
+    }
+
+    /// Back opens the page once and selects the pin again, and the arrow keys go on from it (#1395).
+    func testBackFromAnotherPageSelectsThePinAgain() async throws {
+        try await press(.up, opens: .playlist("p2"), at: secondPinRow)
+        let leaving: [(String, () async -> Void)] = [
+            ("artist", { await self.browser.selectArtist(id: "a", origin: .reset, displayName: "A") }),
+            ("Home", { self.browser.navigation.sidebar.listSelection = .home }),
+            ("own row of another playlist", { self.browser.navigation.sidebar.listSelection = .playlist("p1") }),
+        ]
+        for (name, leave) in leaving {
+            await leave()
+            let left = await AppKitTestSupport.settle(
+                until: { self.browser.currentNavigationTarget != .sidebar(.playlist("p2")) }, timeout: 10)
+            XCTAssertTrue(left, name)
+            await AppKitTestSupport.settle(passes: 10)
+            XCTAssertNotEqual(table.selectedRow, secondPinRow, name)
+
+            let session = browser.detailSession
+            await browser.navigateBack()
+            try await expect(.playlist("p2"), at: secondPinRow)
+            XCTAssertEqual(browser.detailSession, session + 1, "the page opened again after \(name)")
+            try await press(.down, opens: .home, at: homeRow)
+            try await press(.up, opens: .playlist("p2"), at: secondPinRow)
+        }
+    }
+
+    /// Back to the playlist's page opened from its own row still selects that row.
+    func testBackToThePlaylistsOwnRowDoesNotSelectThePin() async throws {
+        browser.navigation.sidebar.listSelection = .playlist("p1")
+        try await expect(.playlist("p1"), at: playlistRow)
+        await browser.selectArtist(id: "a", origin: .reset, displayName: "A")
+        await AppKitTestSupport.settle(passes: 10)
         await browser.navigateBack()
         try await expect(.playlist("p1"), at: playlistRow)
+    }
+
+    func testBackAfterUnpinningSelectsThePlaylistsOwnRow() async throws {
+        try await press(.up, opens: .playlist("p2"), at: secondPinRow)
+        try await press(.up, opens: .playlist("p1"), at: playlistPinRow)
+        await browser.selectArtist(id: "a", origin: .reset, displayName: "A")
+        await AppKitTestSupport.settle(passes: 10)
+        store.unpin(id: Self.playlist.id)
+        let isGone = await AppKitTestSupport.settle(until: { self.table.numberOfRows == 8 }, timeout: 10)
+        XCTAssertTrue(isGone)
+        await browser.navigateBack()
+        try await expect(.playlist("p1"), at: playlistRow - 1)
+    }
+
+    /// An album opened over the pin's page belongs to the pin's row, and the sidebar still knows
+    /// the playlist behind it.
+    func testBackToAnAlbumOpenedFromThePinSelectsThePin() async throws {
+        try await press(.up, opens: .playlist("p2"), at: secondPinRow)
+        await browser.selectAlbum(id: "open", displayTitle: "Open", displaySubtitle: "Artist", artworkURL: nil)
+        await AppKitTestSupport.settle(passes: 10)
+        try await press(.down, opens: .home, at: homeRow)
+        await browser.navigateBack()
+        await AppKitTestSupport.settle(passes: 10)
+        guard case .album("open", _, _, _)? = browser.currentNavigationTarget else {
+            return XCTFail("the album isn't open")
+        }
+        XCTAssertEqual(table.selectedRow, secondPinRow)
+        XCTAssertEqual(browser.sidebarSelection, .playlist("p2"))
+        await browser.navigateBack()
+        try await expect(.playlist("p2"), at: secondPinRow)
     }
 
     func testUnpinningTheOpenPlaylistKeepsItsPageAndSelectsItsOwnRow() async throws {
