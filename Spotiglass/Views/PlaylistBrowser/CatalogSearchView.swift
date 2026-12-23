@@ -78,12 +78,19 @@ struct CatalogSearchView: View {
     /// other Mac apps, so typing starts a new search.
     private func focusQueryFieldAgain() {
         if isQueryFieldFocused {
-            // Taking the keyboard selects the text; a field that has it already needs telling.
-            NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+            selectQueryText()
         } else {
-            // With the lyrics open, the page under them is off until the frame that closes them.
-            MainRunLoop.afterThisFrame { scheduleQueryFieldFocus() }
+            // With the lyrics open, the page under them is off until the frame that closes them. The
+            // closing palette may have handed the field its keyboard and old caret back by then.
+            MainRunLoop.afterThisFrame {
+                if isQueryFieldFocused { selectQueryText() } else { scheduleQueryFieldFocus() }
+            }
         }
+    }
+
+    /// Taking the keyboard selects the text; a field that has it already needs telling.
+    private func selectQueryText() {
+        NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
     }
 
     /// SwiftUI on macOS often ignores an immediate `@FocusState` update in

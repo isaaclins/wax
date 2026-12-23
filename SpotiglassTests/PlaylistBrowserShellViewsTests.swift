@@ -781,6 +781,14 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
 
         try await assertCommandFSearchesAnew(in: window, browser: hosted.browser, palette: hosted.palette)
 
+        // From the open palette, which closes for it.
+        hosted.browser.catalogSearch.query = "ni"
+        XCTAssertTrue(window.makeFirstResponder(sidebar))
+        hosted.palette.viewModel.show()
+        await AppKitTestSupport.settle()
+        try await assertCommandFSearchesAnew(in: window, browser: hosted.browser, palette: hosted.palette)
+        XCTAssertFalse(hosted.palette.viewModel.isPresented, "the palette stayed open over Search")
+
         // And with it there when the lyrics opened: closing, they hand it back there, and ⌘F has the
         // last word.
         hosted.browser.catalogSearch.query = "ni"
