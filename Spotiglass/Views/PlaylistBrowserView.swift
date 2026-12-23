@@ -430,6 +430,7 @@ struct PlaylistBrowserView: View {
                     if case .loaded(.home) = viewModel.detailState {
                         await viewModel.reloadHomeSections()
                     }
+                    await viewModel.reloadSavedAlbumsIfFailed()
                 }
             }
             .onAppear {
@@ -479,7 +480,7 @@ struct PlaylistBrowserView: View {
                     // Back). The new page would load out of sight under the lyrics, so going there
                     // closes them (#438).
                     coveredPageChanged: { [lyricsOverlay] oldPage, newPage in
-                        if lyricsOverlay.isPresented, newPage.isAnotherPage(than: oldPage) { lyricsOverlay.dismiss() }
+                        if newPage.isAnotherPage(than: oldPage) { lyricsOverlay.dismissForAnotherPage() }
                     }
                 )
             }
@@ -514,7 +515,7 @@ struct PlaylistBrowserView: View {
                 pinnedStore.fillMissingPlaylistArtwork(from: playlists)
             }
             .onReceive(viewModel.catalogSearch.fieldFocusRequests) { [lyricsOverlay] in
-                lyricsOverlay.dismissForThePage()
+                lyricsOverlay.dismissForAnotherPage()
             }
             // A shared playlist pinned from Search is pinned under its catalog ID, which only a
             // search result carries (#477).

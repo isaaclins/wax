@@ -311,8 +311,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `look.open` | View › Edit Look… opens or closes the look panel | 29-30 → 29-31 → 23-24 | 39-40 → 41-49 → 24-25 | new in #1205; fixed in #1289 (33 at load 25) |
 | `look.color` | A color moved on Edit Look's field with the panel open: the whole app takes it, frame by frame while dragging (a drag changes no setting until it ends) | 51 → 45 (load 26, panel closed); 45 (load 8-11, panel open); 48-54, the same with a look of my own saved (six runs, after merging main) | 53 → 45; 47; 50-70 | new in #1205, listed for #1244 |
 | `look.grain` | Edit Look's grain slider moved with the panel open: the grain changes on the whole app | 52 → 44 (load 26, panel closed); 44 (load 8-11, panel open); 48-56, the same with a look of my own saved (six runs, after merging main) | 55 → 45; 46; 50-66 | new in #1205, listed for #1244 |
-| `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 → 39-47 → 28-35 | 40 → 38 → 44-53 → 32-43 | fixed in #674 (was 114 / 123)‡, #870, #1289; over 40 once in three runs with eight cores busy, #1363 |
-| `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 → 14-17 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 → 16-20 per refresh | #752‖, #933, #987; listed with #1363 |
+| `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 → 39-47 → 28-35 | 40 → 38 → 44-53 → 32-43 | fixed in #674 (was 114 / 123)‡, #870, #1289; over 40 once in three runs with eight cores busy |
+| `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 → 14-17 → 8-9 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 → 16-20 → 10-12 per refresh | #752‖, #933, #987; fixed in #1363 |
 | `page.search` | ⌘F opens Search | 86 → 25-27 | 89 → 28-30 | fixed in #701 and #799° |
 | `page.back` | ⌘[ goes back a page | 41-62 → 35-38 → 24-28 | 45-63 → 38-48 → 30-42 | #730, #799°, the rest #675 (was never) |
 | `page.currentSong` | ⌘L goes to the song that's playing: the sample song plays from no list in Wax, so its album page opens. Every try starts on Home's page, not only with Home's row selected: before #1316 tries 2-8 started on the album and timed one frame | 17 → 66 → 24-30 | 17 → 80 → 28-38 | new in #1062, timed for real in #1316, fixed in #1325 (see below) |
@@ -498,9 +498,7 @@ keyboard moving into the lyrics and the lyrics catching up with the song, 32-42 
 the menu bar rebuilding in the next two (20-37 ms each). A Time Profiler trace put most of the first
 on the window's toolbar laying out its items again (about 20 ms) and the page's cover (about 15 ms).
 Now work left for after a frame runs one piece per frame (`AfterThisFrame`), and the toolbar, the
-cover (opening; closing it comes back for the keyboard while the lyrics fade out, so the page is
-usable as it shows, and for VoiceOver once they have, #1289)
-and the menu bar follow once the fade has played, where a long frame no longer lands in it. The
+cover (on or off again) and the menu bar follow once the fade has played, where a long frame no longer lands in it. The
 toolbar's items swap at once there, so there is no animation of theirs to cut short. For those
 0.22 s the menus keep the old Show/Hide Lyrics title and dimming (until #752, about three frames):
 ⌥⌘L itself reads the lyrics' state when pressed, and a page shortcut like ⌘F in that moment opens
@@ -561,8 +559,24 @@ meanwhile. What used to share the first frame, which this line leaves out, now l
 after it, and with the work spread that thin macOS keeps the main thread on an efficiency core, so the
 median went up (8-9 to 14-17 ms). Checked it is 16.4-20.0 ms, at most 3 of them for giving the page the
 pointer, the wheel and the keyboard back as the lyrics start to close (before it: 13.5, 15.9 and
-18.8 ms). With eight cores kept busy `lyrics.toggle` was 34.1, 38.8 and once 42.5 ms checked. The longest is the page coming back for the
-keyboard as the lyrics close, so it is listed under `known` with #1363.
+18.8 ms). With eight cores kept busy `lyrics.toggle` was 34.1, 38.8 and once 42.5 ms checked. That was
+#1363. Logging every pass of the fade with a Time Profiler trace showed three things in it:
+
+- **The keyboard.** Moving it into the lyrics or back to the page updates the focus of every view in the
+  window, 12-16 ms, and switching the page on again for it another 10. Both now wait until the fade has
+  played, about 0.25 s after ⌥⌘L. While they close, the first key, click or scroll for the page
+  brings it back at once and is then sent on to it (`LyricsOverlayController.moveTheKeyboard(for:)`),
+  and another page (⌘F, a sidebar row) is on from its first frame. While they open, a key goes to the
+  lyrics instead of the page they cover.
+- **What the opening lyrics hold back** was an environment value, and each step that let go of
+  something went through every line of the lyrics, 6-7 ms. It's an object now that only the views
+  waiting for something follow (`LyricsCatchingUp`).
+- **The scroll to the current line** ran every line again in its own frame, 11-15 ms together. The
+  scrolling is now a modifier around the list (`LyricsAutoScroll`), and the lines stay as they are: 4-7.
+
+Five Release runs of only `lyrics.toggle` on 2026-12-23, three at a load average of 9-25 and two at
+84-130: `lyrics.toggle.frames` medians 7.9-8.6 ms, checked 9.6, 11.6, 10.9, 11.0 and 9.6 ms;
+`lyrics.toggle` checked 35.0-39.5 ms.
 ¶ At the full window size the closed lyrics followed every skip: their cover, the song's details
 and Next in Queue were updated in the skip's own frame. That share is measured, not traced: with
 the lyrics not built at all, skips took 33-36 ms median, about what they take now. Now a song or play-state

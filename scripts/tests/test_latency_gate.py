@@ -222,32 +222,24 @@ class FadeFrameTests(unittest.TestCase):
         measurement["budgetMilliseconds"] = 16.7
         return measurement
 
-    def judge(self, mode, measurement, baseline=None):
-        return latency_gate.judge(report(measurement), baseline or self.REAL, mode)[1:]
+    def judge(self, mode, measurement):
+        return latency_gate.judge(report(measurement), self.REAL, mode)[1:]
 
     # A run at a load average of 8-14 before #933: checked 18.3 ms, over one refresh though far
     # under 50.
     BUSY = [12.5, 12.9, 17.0, 17.4, 17.4, 17.6, 18.3, 29.9]
 
-    def unlisted(self):
-        baseline = json.loads(json.dumps(self.REAL))
-        baseline["known"].pop("lyrics.toggle.frames", None)
-        return baseline
-
     def test_a_frame_over_one_refresh_fails(self):
-        self.assertEqual(self.judge("mac", self.frames(self.BUSY), self.unlisted())[0],
+        self.assertEqual(self.judge("mac", self.frames(self.BUSY))[0],
                          ["lyrics.toggle.frames (over its 16.7 ms)"])
 
     # Counted per display refresh (#937), the fade was over one refresh again: a run on
-    # 2026-12-07 at a load average of 5-8, checked 26.1 ms. It fails
-    # whether the fade is listed or not: listed since #1289 (#1363), it may take 22 ms.
+    # 2026-12-07 at a load average of 5-8, checked 26.1 ms.
     PER_REFRESH = [15.0, 15.3, 15.5, 15.5, 15.6, 16.0, 26.1, 31.0]
 
     def test_the_fade_per_refresh_from_before_987_fails(self):
-        self.assertEqual(self.judge("mac", self.frames(self.PER_REFRESH), self.unlisted())[0],
-                         ["lyrics.toggle.frames (over its 16.7 ms)"])
         self.assertEqual(self.judge("mac", self.frames(self.PER_REFRESH))[0],
-                         ["lyrics.toggle.frames (listed at 20 ms, over 22 for #1363)"])
+                         ["lyrics.toggle.frames (over its 16.7 ms)"])
 
     def test_the_fade_since_987_passes(self):
         # A run on 2026-12-08 at a load average of 22, checked 10.9 ms. The slowest try is the
@@ -260,7 +252,7 @@ class FadeFrameTests(unittest.TestCase):
         # first open, where the song's lyrics are laid out for the first time. Those were run loop
         # passes, before #937 counted them per refresh.
         after = [25.5, 7.6, 8.4, 8.0, 12.8, 7.4, 7.7, 7.0]
-        self.assertEqual(self.judge("mac", self.frames(after), self.unlisted()), ([], []))
+        self.assertEqual(self.judge("mac", self.frames(after)), ([], []))
 
 class LaunchTests(unittest.TestCase):
     """The launch's times are reported, never judged (#1236)."""

@@ -172,8 +172,18 @@ enum LyricsFollowHold: Int, Comparable {
     static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 }
 
+/// What the opened lyrics still hold back now. An object, so only the views that wait for something
+/// follow it: as an environment value, each step went through every line of the lyrics again, 6-7 ms
+/// for the ones that change nothing you see (#1363).
+@MainActor
+@Observable
+final class LyricsCatchingUp {
+    var hold = LyricsFollowHold.scrollAndLoading
+}
+
 extension EnvironmentValues {
-    @Entry var lyricsFollowHold = LyricsFollowHold.nothing
+    /// `nil` where the lyrics are there from the start (the pop-out): they hold back nothing.
+    @Entry var lyricsCatchingUp: LyricsCatchingUp?
     /// `false` from the moment the lyrics start to close. They follow the song until they have faded
     /// out (``lyricsAreShowing``), but the pointer and the keyboard are the page's again at once (#1289).
     @Entry var lyricsTakeInput = true
@@ -233,6 +243,15 @@ final class LyricsAutoCenterController {
         idleTask = nil
         isAutoCentering = true
     }
+
+    /// Counts the taps that ask for the current line: a line tapped to seek, or the pill.
+    private(set) var returnsToLine = 0
+
+    /// Follows the song again and scrolls to its line, from inside the list.
+    func returnToLine() {
+        engageImmediately()
+        returnsToLine += 1
+    }
 }
 
 #if DEBUG
@@ -271,22 +290,68 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
     @ViewBuilder var content: (_ engageAutoCenter: @escaping () -> Void) -> Content
 
     @State private var controller = LyricsAutoCenterController()
+    @Environment(\.lyricsListFocus) private var listFocus
+
+    var body: some View {
+        scrollView
+            .modifier(LyricsListFocusModifier(focus: listFocus))
+            .modifier(
+                LyricsAutoScroll(
+                    activeID: activeID, reduceMotion: reduceMotion, isHolding: isHolding, controller: controller))
+    }
+
+    @ViewBuilder
+    private var scrollView: some View {
+        let inner = ScrollView {
+            // Half the view's height before the first line and after the last, so every line,
+            // the first and last too, can sit in the middle where the current line is shown. A
+            // timing hold's highlight stays there while the lyrics move under it (#640).
+            VStack(spacing: 0) {
+                Self.edgeRoom
+                content { controller.returnToLine() }
+                Self.edgeRoom
+            }
+        }
+        if usesLyricsScrollEdgeFade {
+            // Wider than the lyrics, so the timing highlight's box around a line isn't cut off.
+            inner.mask {
+                ImmersiveLyricsLayout.scrollEdgeFadeGradient
+                    .padding(.horizontal, -SpotiglassDesign.spacingL)
+            }
+        } else {
+            inner
+        }
+    }
+
+    private static var edgeRoom: some View {
+        Color.clear
+            .containerRelativeFrame(.vertical) { length, _ in length / 2 }
+            .accessibilityHidden(true)
+    }
+}
+
+/// Keeps the current line of a lyrics list in the middle. Apart from the list, so scrolling doesn't run
+/// it again: a modifier's content stays as it is. In the list's own view, the scroll to the current line
+/// as the lyrics open ran every line in its frame, 11-15 ms together (#1363).
+private struct LyricsAutoScroll<ID: Hashable>: ViewModifier {
+    let activeID: ID
+    let reduceMotion: Bool
+    let isHolding: Bool
+    let controller: LyricsAutoCenterController
     @State private var position = ScrollPosition()
     /// From opening until the next line starts, a timing hold starts or the user scrolls (plain
     /// lyrics, whose line never changes, only the last two): the list and the room around its
     /// lines are still taking their real height, and each change moves the current line out of
     /// the middle again, so it is put back there at once (#644).
     @State private var isSettlingOpen = true
-    @Environment(\.lyricsListFocus) private var listFocus
     @Environment(\.lyricsAreShowing) private var lyricsAreShowing
-    @Environment(\.lyricsFollowHold) private var hold
+    @Environment(\.lyricsCatchingUp) private var catchingUp
     /// Whether the list scrolls with the song: open, and past the refreshes the lines catch up in.
-    private var isShowing: Bool { lyricsAreShowing && hold <= .loading }
+    private var isShowing: Bool { lyricsAreShowing && (catchingUp?.hold ?? .nothing) <= .loading }
 
-    var body: some View {
+    func body(content: Content) -> some View {
         ZStack(alignment: .bottom) {
-            scrollView
-                .modifier(LyricsListFocusModifier(focus: listFocus))
+            content
                 .scrollPosition($position, anchor: .center)
                 // The sizes that move the lines under a fixed scroll position: the visible height,
                 // and the height of the whole list, which changes as lines get their real size.
@@ -339,6 +404,9 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
                     isSettlingOpen = true
                     snapTo(activeID)
                 }
+                .onChange(of: controller.returnsToLine) {
+                    centerOn(activeID, animated: !reduceMotion)
+                }
                 .onChange(of: controller.isAutoCentering) { _, engaged in
                     trace(engaged ? "follows the song" : "left where scrolled")
                     guard engaged else { return }
@@ -346,12 +414,9 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
                 }
 
             if !controller.isAutoCentering {
-                LyricsReturnToCurrentLinePill {
-                    controller.engageImmediately()
-                    centerOn(activeID, animated: !reduceMotion)
-                }
-                .padding(.bottom, ImmersiveLyricsLayout.resumePillBottomInset)
-                .transition(resumePillTransition)
+                LyricsReturnToCurrentLinePill { controller.returnToLine() }
+                    .padding(.bottom, ImmersiveLyricsLayout.resumePillBottomInset)
+                    .transition(resumePillTransition)
             }
         }
         .animation(
@@ -370,40 +435,6 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
                 .combined(with: .opacity)
                 .combined(with: .offset(y: SpotiglassDesign.spacingXS))
         )
-    }
-
-    @ViewBuilder
-    private var scrollView: some View {
-        let inner = ScrollView {
-            // Half the view's height before the first line and after the last, so every line,
-            // the first and last too, can sit in the middle where the current line is shown. A
-            // timing hold's highlight stays there while the lyrics move under it (#640).
-            VStack(spacing: 0) {
-                Self.edgeRoom
-                content(engageAutoCenter)
-                Self.edgeRoom
-            }
-        }
-        if usesLyricsScrollEdgeFade {
-            // Wider than the lyrics, so the timing highlight's box around a line isn't cut off.
-            inner.mask {
-                ImmersiveLyricsLayout.scrollEdgeFadeGradient
-                    .padding(.horizontal, -SpotiglassDesign.spacingL)
-            }
-        } else {
-            inner
-        }
-    }
-
-    private static var edgeRoom: some View {
-        Color.clear
-            .containerRelativeFrame(.vertical) { length, _ in length / 2 }
-            .accessibilityHidden(true)
-    }
-
-    private func engageAutoCenter() {
-        controller.engageImmediately()
-        centerOn(activeID, animated: !reduceMotion)
     }
 
     private func centerOn(_ id: ID, animated: Bool) {
