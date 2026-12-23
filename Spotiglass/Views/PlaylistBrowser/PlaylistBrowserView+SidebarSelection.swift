@@ -61,7 +61,11 @@ extension PlaylistBrowserView {
             previousSelection: pageRow == .pinnedItem(item.id) ? nil : pageRow,
             lastNonPinnedSelection: lastNonPinnedSelection,
             callbacks: .init(
-                setSidebarSelection: { browserVM.sidebarSelection = $0 },
+                setSidebarSelection: { row in
+                    browserVM.sidebarSelection = row
+                    // The pin's own page is open; any other row still has to open its page.
+                    if row == .pinnedItem(item.id) { browserVM.currentPageRow = row }
+                },
                 goBackToPageRow: { browserVM.navigation.sidebar.goBackToPageRow() },
                 selectSidebarPlaylist: { summary in await browserVM.selectPlaylist(summary: summary) },
                 selectArtist: { id, origin, name in

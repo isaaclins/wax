@@ -22,10 +22,11 @@ extension PlaylistBrowserViewModel {
     }
 
     func navigateBack() async {
-        guard let target = popPreviousNavigationTarget() else {
+        guard let entry = popPreviousNavigationEntry() else {
             syncCanNavigateBack()
             return
         }
+        let target = entry.target
         if !breadcrumbPath.isEmpty {
             breadcrumbPath.removeLast()
         }
@@ -40,7 +41,13 @@ extension PlaylistBrowserViewModel {
             await selectSidebar(selection, origin: .backStackReplay)
         case .artist(let id):
             await selectArtist(id: id, forceRefresh: false, origin: .backStackReplay, displayName: nil)
+            // Once the page is there, as when its pin opened it, unless something else was picked.
+            if let row = entry.row, currentNavigationTarget == target, navigation.sidebar.listSelection == nil {
+                navigation.sidebar.select(rowOfOpenPage: row)
+                currentPageRow = row
+            }
         case .album(let id, let title, let subtitle, let artworkURL):
+            navigation.sidebar.select(rowOfOpenPage: entry.row)
             await selectAlbum(
                 id: id,
                 displayTitle: title,
@@ -53,6 +60,13 @@ extension PlaylistBrowserViewModel {
     }
 
     func registerNavigationTransition(to target: BrowserNavigationTarget) {
+        let rowBefore = currentPageRow
+        if case .album = target {
+            currentPageRow = navigation.sidebar.pageRow
+        } else if target != currentNavigationTarget {
+            // An artist's page has a row only once its pin selected it.
+            currentPageRow = nil
+        }
         if isPerformingBackNavigation {
             currentNavigationTarget = target
             syncCanNavigateBack()
@@ -66,9 +80,9 @@ extension PlaylistBrowserViewModel {
             return
         }
         if let currentNavigationTarget {
-            backNavigationStack.append(currentNavigationTarget)
-            if backNavigationStack.count > maxBackNavigationDepth {
-                backNavigationStack.removeFirst(backNavigationStack.count - maxBackNavigationDepth)
+            backNavigationEntries.append(BackNavigationEntry(target: currentNavigationTarget, row: rowBefore))
+            if backNavigationEntries.count > maxBackNavigationDepth {
+                backNavigationEntries.removeFirst(backNavigationEntries.count - maxBackNavigationDepth)
             }
         }
         currentNavigationTarget = target
@@ -78,7 +92,7 @@ extension PlaylistBrowserViewModel {
     /// Where ``navigateBack()`` goes next, without going there. The toolbar's
     /// back button names it, so the label always matches what a click does.
     var backDestination: BrowserNavigationTarget? {
-        backNavigationStack.last { $0 != currentNavigationTarget }
+        backNavigationEntries.last { $0.target != currentNavigationTarget }?.target
     }
 
     /// The name of a place the browser can go back to, in the words the
@@ -114,9 +128,9 @@ extension PlaylistBrowserViewModel {
         }
     }
 
-    private func popPreviousNavigationTarget() -> BrowserNavigationTarget? {
-        while let previous = backNavigationStack.popLast() {
-            if previous != currentNavigationTarget {
+    private func popPreviousNavigationEntry() -> BackNavigationEntry? {
+        while let previous = backNavigationEntries.popLast() {
+            if previous.target != currentNavigationTarget {
                 return previous
             }
         }
@@ -145,9 +159,13 @@ extension PlaylistBrowserViewModel {
 
     /// Takes a deleted playlist out of the history and out of the title's
     /// trail, so back neither names it nor opens an empty page, and going back
-    /// from a page opened in it doesn't leave its name in the title.
+    /// from a page opened in it doesn't leave its name in the title. An album opened in it goes
+    /// to Home's row, like the sidebar when its selected playlist is gone.
     func forgetDeletedPlaylist(id: String) {
-        backNavigationStack.removeAll { $0 == .sidebar(.playlist(id)) }
+        backNavigationEntries.removeAll { $0.target == .sidebar(.playlist(id)) }
+        for index in backNavigationEntries.indices where backNavigationEntries[index].row == .playlist(id) {
+            backNavigationEntries[index].row = .home
+        }
         breadcrumbPath.removeAll { $0.kind == .playlist(id: id) }
         syncCanNavigateBack()
     }
