@@ -498,7 +498,12 @@ final class CommandPaletteViewModel: ObservableObject {
         catchUpWithField()
         let items = visibleItems
         guard items.indices.contains(selectedIndex) else { return }
-        let item = items[selectedIndex]
+        await run(items[selectedIndex])
+    }
+
+    /// Runs a row. A clicked one comes here itself, not by its place in the list: the list may be about to
+    /// follow a letter (#1289).
+    func run(_ item: CommandPaletteItem) async {
         guard item.canExecute?() ?? true else { return }
         recordSearchIfNeeded(leadingTo: item)
         await item.action()

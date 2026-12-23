@@ -556,7 +556,7 @@ final class LyricsOverlayController: ObservableObject {
     let chromePresentation = LyricsPresentationState()
     /// Whether the page under the lyrics is off for the keyboard and the pointer. Switching that
     /// reaches every view of the page, about 15 ms: closing, it comes back in a frame of its own
-    /// while the page fades in, so it is usable as it shows; opening, it goes once the fade has
+    /// while the lyrics fade out, so it is usable as it shows; opening, it goes once the fade has
     /// played (the lyrics cover the page meanwhile).
     let coverPresentation = LyricsPresentationState()
     /// The same for VoiceOver, once the fade has played either way: together with the keyboard it was a

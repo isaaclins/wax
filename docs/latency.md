@@ -495,7 +495,8 @@ keyboard moving into the lyrics and the lyrics catching up with the song, 32-42 
 the menu bar rebuilding in the next two (20-37 ms each). A Time Profiler trace put most of the first
 on the window's toolbar laying out its items again (about 20 ms) and the page's cover (about 15 ms).
 Now work left for after a frame runs one piece per frame (`AfterThisFrame`), and the toolbar, the
-cover (opening; closing it comes back while the page fades in, so the page is usable as it shows)
+cover (opening; closing it comes back for the keyboard while the lyrics fade out, so the page is
+usable as it shows, and for VoiceOver once they have, #1289)
 and the menu bar follow once the fade has played, where a long frame no longer lands in it. The
 toolbar's items swap at once there, so there is no animation of theirs to cut short. For those
 0.22 s the menus keep the old Show/Hide Lyrics title and dimming (until #752, about three frames):
@@ -783,7 +784,7 @@ one without (50.4). In #1271 ⌥⌘P after a click, `look.open` and `palette.typ
 50 ms in eight more runs each, two of them with the look above saved (⌥⌘P checked 45.5 and 49.0),
 at a load of 3-28. The pop-out's Play/Pause and ⌥⌘L still went over in some. The Mac was never
 quiet in #1271, and with checked times of 40-49 the other three have little room left on a busy
-one, so all five were listed under `known` until #1289 cut their work.
+one, so all five were listed under `known` until #1289 cut their work (`palette.type` still is, with #1359).
 `queue.clickPlaying` and `queue.upToPlaying` were over 50 ms in every run, with and without the
 look (#1261, fixed since: see ※ above). The others over 50 ms are over it both ways and listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json).

@@ -222,6 +222,29 @@ final class CommandPalettePanelTests: XCTestCase {
         XCTAssertEqual(viewModel.query, "daft punk", "Return ran the row the old list had there")
     }
 
+    /// #1289: a row clicked before the list has followed a letter is the row that runs, whatever the new
+    /// list has in its place.
+    func testAClickRightAfterALetterRunsTheClickedRow() async {
+        let viewModel = CommandPaletteViewModel()
+        var ran: [String] = []
+        viewModel.staticItemsProvider = {
+            ["Pause", "Quit"].map { title in
+                CommandPaletteItem(
+                    id: title, title: title, subtitle: "", iconSystemName: "circle", section: .commands, keywords: [],
+                    action: { ran.append(title) })
+            }
+        }
+        viewModel.show()
+        viewModel.query = ">"
+        viewModel.queryDidChangeFromTextField()
+        viewModel.catchUpWithField()
+        let clicked = viewModel.visibleItems[1]
+        viewModel.query = ">pa"
+        viewModel.queryDidChangeFromTextField()
+        await viewModel.run(clicked)
+        XCTAssertEqual(ran, ["Quit"])
+    }
+
     /// #1289: an arrow pressed before the list has followed the letter moves over the new list, and the
     /// row it moved to stays highlighted. Commands and suggestions are listed without a search.
     func testAnArrowRightAfterALetterMovesOverTheNewList() async {
