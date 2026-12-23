@@ -732,6 +732,75 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza", "p.smart"], "the mirror doesn't win")
     }
 
+    /// Favourite Songs and its mirror are both remembered. I delete the mirror while Favourite
+    /// Songs still lists a song I unliked on my phone: "Top 25", all loved, doesn't take over, and
+    /// once Apple Music has caught up only Favourite Songs is remembered.
+    func testADeletedMirrorDoesntHandLikedSongsToAShorterLovedPlaylist() async throws {
+        cloud.readOnlyIDs = ["p.mirror", "p.top25", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.mirror"] = try favourites(0..<40)
+        cloud.songsByPlaylist["p.top25"] = try favourites(5..<30)
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(0..<40)
+        cloud.lovedIDs = Set((0..<40).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.mirror", "p.xYUMXrPzza"])
+
+        cloud.readOnlyIDs = ["p.top25", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.mirror"] = []
+        cloud.lovedIDs.remove("i.fav0")
+        let behind = try await editor.favouriteSongs()
+        XCTAssertEqual(behind.count, 40, "still Favourite Songs, not the 25 songs")
+
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(1..<40)
+        let caughtUp = try await editor.favouriteSongs()
+        XCTAssertEqual(caughtUp.count, 39)
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+    }
+
+    /// I unlike a song in Wax and Favourite Songs drops it before the mirror does. The mirror is
+    /// longer only by that song: it isn't settled on, by the next read or by a new search.
+    func testAnUnlikeHereDoesntSettleATieOnTheMirror() async throws {
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.smart"] = try favourites(0..<4)
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites((0..<4).reversed())
+        cloud.lovedIDs = Set((0..<4).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+
+        pending.recordUnlovedSong(["i.fav1"])
+        cloud.lovedIDs.remove("i.fav1")
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites([3, 2, 0])
+        cloud.reads = []
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.smart", "p.xYUMXrPzza"], "still tied")
+        XCTAssertFalse(cloud.reads.contains("readOnlyPlaylistIDs"), "no search")
+
+        pending.recordFavourites([])
+        _ = try await editor.favouriteSongs()
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.smart", "p.xYUMXrPzza"], "a search finds the tie too")
+    }
+
+    /// Apple still lists a song I unliked elsewhere after the hour, and no other playlist passes:
+    /// Liked Songs keeps showing Favourite Songs. Once none of its songs is loved, it is empty.
+    func testFavouriteSongsFarBehindIsShownInsteadOfAnEmptyLikedSongs() async throws {
+        let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_800_000_000))
+        makeEditor(now: { clock.withLock { $0 } })
+        cloud.readOnlyIDs = ["p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = try favourites(0..<35)
+        cloud.lovedIDs = Set((0..<35).map { "i.fav\($0)" })
+        _ = try await editor.favouriteSongs()
+
+        cloud.lovedIDs.remove("i.fav0")
+        _ = try await editor.favouriteSongs()
+        clock.withLock { $0 += AppleMusicPendingLibraryEdits.favouritesCatchUp }
+        let behind = try await editor.favouriteSongs()
+        XCTAssertEqual(behind.count, 35)
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+
+        cloud.lovedIDs = []
+        let none = try await editor.favouriteSongs()
+        XCTAssertEqual(none, [])
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, [])
+    }
+
     /// A shorter playlist of loved songs was remembered. A like from here it doesn't list after an
     /// hour makes one comparison with the others, and the longer Favourite Songs wins back.
     func testALikeTheRememberedPlaylistNeverListsBringsFavouriteSongsBack() async throws {

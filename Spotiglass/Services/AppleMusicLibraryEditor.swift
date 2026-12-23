@@ -261,6 +261,11 @@ struct AppleMusicLibraryEditor: Sendable {
         let lists = try await playlistSongs(pending.knownFavouritesCloudIDs)
         guard let kept = try await stillFavourites(lists) else {
             let found = try await searchFavourites(alreadyRead: lists)
+            if found.isEmpty {
+                // Every loved song is in Favourite Songs, so while the remembered playlist holds
+                // some, it is only far behind: shown, not an empty Liked Songs.
+                for list in lists where try await holdsLovedSongs(list.songs) { return list.songs }
+            }
             pending.recordFavourites(found)
             return found.first?.songs ?? []
         }
@@ -273,7 +278,7 @@ struct AppleMusicLibraryEditor: Sendable {
         }
         guard overdue.contains(where: { $0.isDisjoint(with: listed) }) else { return kept[0].songs }
         let found = try await searchFavourites(alreadyRead: lists)
-        let winner = (found.first?.songs.count ?? 0) > kept[0].songs.count ? found : kept
+        let winner = found.first.map { likedCount($0.songs) > likedCount(kept[0].songs) } ?? false ? found : kept
         pending.recordFavourites(winner)
         return winner[0].songs
     }
@@ -295,9 +300,10 @@ struct AppleMusicLibraryEditor: Sendable {
 
     /// The remembered playlist, or the remembered ones that can't be told apart, best first, when
     /// they still pass; `nil` when Favourite Songs has to be looked for.
-    private func stillFavourites(_ lists: [AppleMusicFavouritesList]) async throws -> [AppleMusicFavouritesList]? {
-        // Empty now (everything unliked, or gone): looked for again, which finds the same.
-        guard let first = lists.first, lists.allSatisfy({ !$0.songs.isEmpty }) else { return nil }
+    private func stillFavourites(_ known: [AppleMusicFavouritesList]) async throws -> [AppleMusicFavouritesList]? {
+        // One that is empty now (everything unliked, or gone) says nothing about the others.
+        let lists = known.filter { !$0.songs.isEmpty }
+        guard let first = lists.first else { return nil }
         // What only some of them list: one may be behind.
         let ids = lists.map { Set($0.songs.map(\.id.rawValue)) }
         var seen = ids.dropFirst().reduce(ids[0]) { $0.intersection($1) }
@@ -316,8 +322,12 @@ struct AppleMusicLibraryEditor: Sendable {
         // is no other playlist: a search now would settle on a shorter one of loved songs (#1293).
         let isCatchingUp = pending.favouritesAreCatchingUp(unloved: unloved)
         if !unloved.isEmpty { return holdsLovedSongs && isCatchingUp ? lists : nil }
-        // One lists a loved song another doesn't: a search tells them apart now.
-        guard apart.isEmpty else { return nil }
+        // One is gone: a search finds which are left.
+        guard lists.count == known.count else { return nil }
+        // One lists a loved song another doesn't: a search tells them apart now. A song unliked
+        // here doesn't tell: one of them only drops it sooner.
+        guard apart.allSatisfy({ setHere($0) == false }) else { return nil }
+        guard apart.isEmpty else { return lists }
         return lists.count > 1 ? pending.recordTiedFavourites(lists) : lists
     }
 
@@ -348,13 +358,13 @@ struct AppleMusicLibraryEditor: Sendable {
         }
         // A smart playlist of loved songs only ("Top 25 Most Played", all loved) passes as well,
         // but Favourite Songs holds every loved song, so it is the longest of them.
-        let ranked = candidates.sorted { $0.songs.count > $1.songs.count }
+        let ranked = candidates.sorted { likedCount($0.songs) > likedCount($1.songs) }
         for (index, candidate) in ranked.enumerated() {
             guard try await holdsLovedSongsBeyond(ranked[(index + 1)...], candidate.songs) else { continue }
             // As long as another one holds just as many, they can't be told apart yet (a smart
             // playlist of loved songs that holds every one of them): all are remembered, and read
             // together until a favourite only Favourite Songs takes tells.
-            return ranked[index...].filter { $0.songs.count == candidate.songs.count }
+            return ranked[index...].filter { likedCount($0.songs) == likedCount(candidate.songs) }
         }
         return []
     }
@@ -420,10 +430,24 @@ struct AppleMusicLibraryEditor: Sendable {
     /// Favourite Songs and showed nothing), and a like is sent by the catalog song, which the
     /// library song's rating may not show yet.
     private func ratingsCanTell(_ songs: ArraySlice<Song>) -> [Song] {
-        songs.filter { song in
-            pending.isLoved(AppleMusicSongIdentity(encoding: song).keys(itemID: song.id.rawValue), readCanTell: false)
-                == nil
-        }
+        songs.filter { setHere($0) == nil }
+    }
+
+    /// Whether this song was liked (`true`) or unliked (`false`) here moments ago; `nil` for neither.
+    private func setHere(_ song: Song) -> Bool? {
+        pending.isLoved(AppleMusicSongIdentity(encoding: song).keys(itemID: song.id.rawValue), readCanTell: false)
+    }
+
+    /// How many songs a playlist holds without those unliked here moments ago, which one playlist
+    /// drops sooner than another.
+    private func likedCount(_ songs: [Song]) -> Int {
+        songs.count { setHere($0) != false }
+    }
+
+    /// Whether any of the songs checked of this playlist is loved.
+    private func holdsLovedSongs(_ songs: [Song]) async throws -> Bool {
+        let asked = ratingsCanTell(songs.prefix(Self.favouritesSample) + Self.restSample(songs))
+        return try await unlovedIDs(asked[...]).count < asked.count
     }
 
     /// A like loves the song, and saves it to the library first when it isn't there, the way the
