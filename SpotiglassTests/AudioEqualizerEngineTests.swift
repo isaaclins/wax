@@ -271,8 +271,12 @@ final class AudioEqualizerEngineTests: XCTestCase {
         XCTAssertEqual(hardware.tapsCreated, 1)
         XCTAssertTrue(hardware.isRendering)
 
+        // The rebuild starts right away on the route queue: hold it until the test has looked.
+        let gate = DispatchSemaphore(value: 0)
+        hardware.aggregateGate = gate
         hardware.restartSoundService()
         XCTAssertFalse(hardware.isRendering, "the music plays unfiltered now")
+        gate.signal()
         await settle(engine)
 
         XCTAssertEqual(engine.state, .live)
