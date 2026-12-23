@@ -35,9 +35,9 @@ struct LyricsOverlayFocusContainer<Content: View>: NSViewRepresentable {
         let view = LyricsOverlayFocusContainerView(
             content: content,
             isActive: isActive,
-            keymapStore: keymapStore ?? CommandPaletteKeymapStore()
+            keymapStore: keymapStore ?? CommandPaletteKeymapStore(),
+            keyboardFocus: keyboardFocus
         )
-        keyboardFocus?.container = view
         overlay?.stage = view
         if let songChanges { view.followSongChanges(songChanges) }
         return view
@@ -84,9 +84,32 @@ private enum LyricsOverlayGlobalCommands {
 @MainActor
 final class LyricsKeyboardFocusProbe {
     weak var container: (any LyricsKeyboardFocusOwner)?
+    /// The scroll keys pressed while the keyboard is in the lyrics; the lyrics list follows them.
+    let scrollKeys = PassthroughSubject<LyricsScrollKey, Never>()
+    /// For lyrics without a probe (the pop-out): never sends.
+    static let noScrollKeys = PassthroughSubject<LyricsScrollKey, Never>()
 
     var userMovedFocusAway: Bool {
         container?.keyboardFocusMovedAway ?? false
+    }
+}
+
+/// The keys that scroll the lyrics (#1365).
+enum LyricsScrollKey {
+    case lineUp, lineDown, pageUp, pageDown, top, bottom
+
+    /// `nil` for any other key, and with a modifier held: those are shortcuts.
+    init?(_ event: NSEvent) {
+        guard event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]) else { return nil }
+        switch event.keyCode {
+        case 126: self = .lineUp
+        case 125: self = .lineDown
+        case 116: self = .pageUp
+        case 121: self = .pageDown
+        case 115: self = .top
+        case 119: self = .bottom
+        default: return nil
+        }
     }
 }
 
@@ -133,6 +156,7 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
 {
     private let hostingView: NSHostingView<Content>
     private let keymapStore: CommandPaletteKeymapStore
+    private weak var keyboardFocus: LyricsKeyboardFocusProbe?
     private var overlayIsActive: Bool
     /// What the last fade went to. Ahead of ``overlayIsActive`` by a frame when the controller fades
     /// the lyrics (#1289).
@@ -149,12 +173,19 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
     private var songChangeSubscription: AnyCancellable?
     private var settleTimer: Timer?
 
-    init(content: Content, isActive: Bool, keymapStore: CommandPaletteKeymapStore) {
+    init(
+        content: Content,
+        isActive: Bool,
+        keymapStore: CommandPaletteKeymapStore,
+        keyboardFocus: LyricsKeyboardFocusProbe? = nil
+    ) {
         hostingView = NSHostingView(rootView: content)
         self.keymapStore = keymapStore
+        self.keyboardFocus = keyboardFocus
         overlayIsActive = isActive
         isShown = isActive
         super.init(frame: .zero)
+        keyboardFocus?.container = self
         wantsLayer = true
         alphaValue = isActive ? 1 : 0
         isHidden = !isActive
@@ -359,7 +390,15 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
     /// Shift-Tab move on to the sidebar, the queue and the player bar, which stay usable next
     /// to the lyrics (#438); without a lyrics list (loading, instrumental, no lyrics) this
     /// container is all that has the keyboard.
+    ///
+    /// The scroll keys go to the lyrics list from here, whatever in the lyrics has the keyboard:
+    /// SwiftUI doesn't scroll a focused `ScrollView` for them, and opened again while they were
+    /// still fading out, the lyrics leave the keyboard on this container (#1365).
     override func keyDown(with event: NSEvent) {
+        if let key = LyricsScrollKey(event) {
+            keyboardFocus?.scrollKeys.send(key)
+            return
+        }
         guard event.keyCode == 48, let window else { return }
         if event.modifierFlags.contains(.shift) {
             window.selectPreviousKeyView(self)
@@ -381,6 +420,8 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
         else {
             return super.performKeyEquivalent(with: event)
         }
+        // AppKit can offer the arrow and page keys here first, and claiming one ends it.
+        if let key = LyricsScrollKey(event) { keyboardFocus?.scrollKeys.send(key) }
         return true
     }
 
