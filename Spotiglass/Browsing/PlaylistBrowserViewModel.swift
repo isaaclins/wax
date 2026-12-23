@@ -590,6 +590,55 @@ final class BrowserSidebarState: ObservableObject {
     let objectWillChange = ObservableObjectPublisher()
     // Writing the value already there announces nothing: the sidebar's list writes its selection back.
     @PublishedWhenChanged var selection: SidebarSelection?
+
+    /// ``selection`` for the sidebar's list. The list writes a clicked row, or one reached
+    /// with the arrow keys, inside SwiftUI's update, where nothing observed may change (#1341).
+    /// ``selection`` follows just after, still before the frame is drawn; the list reads
+    /// the new row at once, so it never goes back to the old one in between.
+    var listSelection: SidebarSelection? {
+        get {
+            guard let listPick, listPick.replaced == selection else { return selection }
+            return listPick.row
+        }
+        set {
+            // Its own echo of a selection made elsewhere, or a return to the row it just left:
+            // there is nothing to change, and a pick still on its way is off.
+            guard newValue != selection else {
+                listPick = nil
+                return
+            }
+            let isOnItsWay = listPick != nil
+            listPick = (newValue, selection)
+            guard !isOnItsWay else { return }
+            DispatchQueue.main.async { [self] in applyListPick() }
+        }
+    }
+
+    private func applyListPick() {
+        guard let pick = listPick else { return }
+        listPick = nil
+        // A page opened from elsewhere meanwhile is the later choice.
+        if pick.replaced == selection { selection = pick.row }
+    }
+
+    /// Whether `row`'s page should still open: it opens a moment after its row is selected, and a
+    /// row the list picked since is the later choice. Not for use inside SwiftUI's update.
+    func isStillSelected(_ row: SidebarSelection) -> Bool {
+        applyListPick()
+        return selection == row
+    }
+
+    /// For an album or artist opened meanwhile, the later choice too: ``selection`` can stay
+    /// as it is then, since an album keeps the sidebar on the row it was opened from.
+    func dropListPick() {
+        guard listPick != nil else { return }
+        // The list goes back to the row that stays selected.
+        objectWillChange.send()
+        listPick = nil
+    }
+
+    /// The row the list picked and the selection it replaces, until ``selection`` has it.
+    private var listPick: (row: SidebarSelection?, replaced: SidebarSelection?)?
 }
 
 /// What the page shows (``PlaylistBrowserViewModel/detailState``), observed on its own like

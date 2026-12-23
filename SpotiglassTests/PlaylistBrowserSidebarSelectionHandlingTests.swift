@@ -9,7 +9,8 @@ final class PlaylistBrowserSidebarSelectionHandlingTests: XCTestCase {
         let action = PlaylistBrowserSidebarSelectionHandling.selectionChangeAction(
             oldValue: .home,
             newValue: .pinnedItem(item.id),
-            pinnedItems: [item]
+            pinnedItems: [item],
+            sidebar: .on(.pinnedItem(item.id))
         )
         guard case .activatePinned(let activated) = action else {
             return XCTFail("expected activatePinned, got \(action)")
@@ -21,7 +22,8 @@ final class PlaylistBrowserSidebarSelectionHandlingTests: XCTestCase {
         let action = PlaylistBrowserSidebarSelectionHandling.selectionChangeAction(
             oldValue: .home,
             newValue: .playlist("p1"),
-            pinnedItems: []
+            pinnedItems: [],
+            sidebar: .on(.playlist("p1"))
         )
         XCTAssertEqual(action, .selectSidebar(.playlist("p1")))
     }
@@ -31,7 +33,8 @@ final class PlaylistBrowserSidebarSelectionHandlingTests: XCTestCase {
             PlaylistBrowserSidebarSelectionHandling.selectionChangeAction(
                 oldValue: .home,
                 newValue: .home,
-                pinnedItems: []
+                pinnedItems: [],
+                sidebar: .on(.home)
             ),
             .none
         )
@@ -194,5 +197,14 @@ final class PlaylistBrowserSidebarSelectionHandlingTests: XCTestCase {
             markStale: markStale,
             detailState: { detailState }
         )
+    }
+}
+
+extension BrowserSidebarState {
+    /// The sidebar with `row` selected.
+    static func on(_ row: SidebarSelection) -> BrowserSidebarState {
+        let sidebar = BrowserSidebarState()
+        sidebar.selection = row
+        return sidebar
     }
 }
