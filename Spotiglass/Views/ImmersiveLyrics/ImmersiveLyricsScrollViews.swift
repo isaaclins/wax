@@ -262,6 +262,11 @@ final class LyricsKeyScroll {
     private(set) var glideTarget: CGFloat?
     /// The last key, until its glide starts, right after the frame that took it.
     private(set) var waitingKey: LyricsScrollKey?
+    /// The list is gliding, whoever started it: a key or the next line of the song.
+    var isAnimating = false
+
+    /// A glide is under way, or asked for and about to start.
+    var isGliding: Bool { isAnimating || (glideTarget != nil && waitingKey == nil) }
 
     /// The list goes somewhere else: whatever the last key started is over.
     func stop() {
@@ -434,6 +439,7 @@ private struct LyricsScrolling<ID: Hashable>: ViewModifier {
                 .scrollClipDisabled()
                 .onScrollPhaseChange { _, newPhase in
                     trace("scroll \(newPhase)")
+                    keyScroll.isAnimating = newPhase == .animating
                     switch newPhase {
                     case .tracking, .interacting, .decelerating:
                         isSettlingOpen = false
@@ -496,15 +502,26 @@ private struct LyricsScrolling<ID: Hashable>: ViewModifier {
         isSettlingOpen = false
         controller.noteUserScrollActivity()
         let target = keyScroll.offset(after: key, line: linePitch)
+        let shown = keyScroll.geometry.offset
+        let isGliding = keyScroll.isGliding
+        // At rest at the end the key asks for: no glide would come, or end.
+        if !isGliding, keyScroll.waitingKey == nil, abs(target - shown) < 0.5 { return }
         let startsGlide = keyScroll.aim(at: target, with: key)
         guard !reduceMotion else {
             _ = keyScroll.takeWaitingKey()
             go(to: key, animation: nil)
             return
         }
-        // SwiftUI moves the list one display refresh after a glide is asked for, so the first bit
-        // goes without one, in the key's own frame: it shows within 50 ms (#656).
-        let shown = keyScroll.geometry.offset
+        // A glide under way only turns to the new target. A scroll without motion in between made
+        // SwiftUI play the next one on what was left of the old spring: the list jumped there, or,
+        // when that spring ended just then, fell back to where it had been.
+        if isGliding {
+            _ = keyScroll.takeWaitingKey()
+            go(to: key, animation: LyricsMotion.keyScrollSpring)
+            return
+        }
+        // SwiftUI moves the list one display refresh after a glide is asked for, so from rest the
+        // first bit goes without one, in the key's own frame: it shows within 50 ms (#656).
         withTransaction(Self.withoutMotion) {
             position.scrollTo(y: shown + (target - shown) * ImmersiveLyricsLayout.keyScrollFirstShare)
         }

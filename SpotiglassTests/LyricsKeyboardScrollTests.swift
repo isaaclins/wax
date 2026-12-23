@@ -111,6 +111,49 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         }
     }
 
+    /// A key pressed near the end of a glide turns that glide. A jump in between left the list
+    /// where the jump had put it when the old glide ended just then.
+    func testAKeyTurnsAGlideThatIsAboutToEnd() async throws {
+        let lyrics = try await openLyrics()
+        defer { lyrics.close() }
+        let start = lyrics.top
+        LyricsScrollTrace.events = []
+        try lyrics.press(.pageUp)
+        let nearlyThere = await AppKitTestSupport.settle(until: { lyrics.top < start - 0.7 * lyrics.pageStep })
+        XCTAssertTrue(nearlyThere, "Page Up left the lyrics at \(lyrics.top)")
+        try await assertHomeTurnsTheGlide(lyrics)
+    }
+
+    /// The same while the lyrics glide to the song's next line.
+    func testAKeyTurnsTheGlideToTheNextLine() async throws {
+        let lyrics = try await openLyrics()
+        defer { lyrics.close() }
+        let start = lyrics.top
+        LyricsScrollTrace.events = []
+        lyrics.play(line: 34)
+        let glides = await AppKitTestSupport.settle(until: { lyrics.top > start + Self.line })
+        XCTAssertTrue(glides, "the lyrics didn't follow the song: \(LyricsScrollTrace.events ?? [])")
+        try await assertHomeTurnsTheGlide(lyrics)
+    }
+
+    /// Home at the very top starts nothing, so the next key still moves the list in its own frame.
+    func testAKeyAfterOneThatHadNowhereToGoMovesInItsOwnFrame() async throws {
+        let lyrics = try await openLyrics()
+        defer { lyrics.close() }
+        LyricsScrollTrace.events = []
+        try lyrics.press(.home)
+        await assertScrolls(lyrics, "Home") { abs($0) < 1 }
+        let rests = await AppKitTestSupport.settle(until: { LyricsScrollTrace.events?.last == "scroll idle" })
+        XCTAssertTrue(rests, "the glide to the top never ended: \(LyricsScrollTrace.events ?? [])")
+        let top = lyrics.top
+        try lyrics.press(.home)
+        await AppKitTestSupport.settle(passes: 5)
+        try lyrics.press(.down)
+        func oneFrame() { AppKitTestSupport.settle(passes: 1) }
+        oneFrame()
+        XCTAssertGreaterThan(lyrics.top, top)
+    }
+
     /// AppKit can offer a key to the views as a key equivalent before it is a key press.
     func testAKeyOfferedAsAKeyEquivalentScrollsToo() async throws {
         let lyrics = try await openLyrics()
@@ -249,6 +292,20 @@ final class LyricsKeyboardScrollTests: XCTestCase {
             "the lyrics went back to the current line", file: file, line: line)
     }
 
+    /// The list goes on to the top in one glide: it doesn't come to rest on the way.
+    private func assertHomeTurnsTheGlide(
+        _ lyrics: HostedLyrics, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        LyricsScrollTrace.events = []
+        try lyrics.press(.home)
+        await assertScrolls(lyrics, "Home", file: file, line: line) { abs($0) < 1 }
+        let rests = await AppKitTestSupport.settle(until: { LyricsScrollTrace.events?.last == "scroll idle" })
+        XCTAssertTrue(rests, "the glide never ended", file: file, line: line)
+        let events = LyricsScrollTrace.events ?? []
+        XCTAssertEqual(events.filter { $0 == "scroll idle" }.count, 1, "\(events)", file: file, line: line)
+        XCTAssertLessThan(abs(lyrics.top), 1, "Home didn't stay at the top", file: file, line: line)
+    }
+
     private func assertScrolls(
         _ lyrics: HostedLyrics, _ key: String, file: StaticString = #filePath, line: UInt = #line,
         to arrived: (CGFloat) -> Bool
@@ -266,23 +323,22 @@ private final class HostedLyrics {
     let window: NSWindow
     let container: LyricsOverlayFocusContainerView<AnyView>
     private let controller = LyricsOverlayController()
+    private let playback: PlaybackSessionViewModel
+    private let trackURI = "spotify:track:keys-\(UUID().uuidString)"
 
     init() async throws {
         let keymapURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("lyrics-keys-\(UUID().uuidString).json")
         let settings = try ViewTestHost.makeSettingsStore()
         let api = MockPlaybackAPI()
-        let playback = PlaybackSessionViewModel(
+        playback = PlaybackSessionViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
         let queue = QueueViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: api),
             playbackSession: playback,
             pollIntervalNanoseconds: 60_000_000_000
         )
-        let track = PlaybackNowPlaying(
-            name: "Title", artists: ["Artist"], albumName: "Album", albumID: "album-1", albumArtURL: nil,
-            durationMilliseconds: 180_000, positionMilliseconds: 90_500,
-            uri: "spotify:track:keys-\(UUID().uuidString)")
+        let track = Self.track(uri: trackURI, onLine: 30)
         playback.handle(.ready(deviceID: "device-1"))
         playback.handle(.stateChanged(track, isPaused: true, nextTracks: []))
         let lines = (0..<60).map { SyncedLyricLine(id: $0, startTimeMs: $0 * 3_000, words: "Line \($0)") }
@@ -317,6 +373,17 @@ private final class HostedLyrics {
         await AppKitTestSupport.settle()
     }
 
+    private static func track(uri: String, onLine line: Int) -> PlaybackNowPlaying {
+        PlaybackNowPlaying(
+            name: "Title", artists: ["Artist"], albumName: "Album", albumID: "album-1", albumArtURL: nil,
+            durationMilliseconds: 180_000, positionMilliseconds: line * 3_000 + 500, uri: uri)
+    }
+
+    /// The song goes to `line`.
+    func play(line: Int) {
+        playback.handle(.stateChanged(Self.track(uri: trackURI, onLine: line), isPaused: true, nextTracks: []))
+    }
+
     /// Opens or closes them as ⌥⌘L does.
     func show(_ showing: Bool) { controller.isPresented = showing }
 
@@ -334,6 +401,10 @@ private final class HostedLyrics {
     }
 
     var top: CGFloat { list?.contentView.bounds.minY ?? 0 }
+    /// How far Page Up and Page Down go.
+    var pageStep: CGFloat {
+        (list?.contentView.bounds.height ?? 0) * ImmersiveLyricsLayout.keyScrollPageShare
+    }
     /// Where the list is at its end.
     var lastTop: CGFloat {
         guard let list, let lines = list.documentView else { return 0 }
