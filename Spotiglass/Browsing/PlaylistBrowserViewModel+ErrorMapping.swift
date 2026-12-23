@@ -44,7 +44,8 @@ extension PlaylistBrowserViewModel {
                     title: SpotiglassL10n.string("error.browsing.accessDenied.title"),
                     message: SpotiglassL10n.string("error.browsing.accessDenied.message"),
                     canRetry: false,
-                    diagnosticDetails: serverDiagnostics(message, details)
+                    diagnosticDetails: serverDiagnostics(message, details),
+                    isItemGone: true
                 )
             case .rateLimited(let retryAfter):
                 return ErrorMessage(
@@ -59,7 +60,8 @@ extension PlaylistBrowserViewModel {
                 return ErrorMessage(
                     title: SpotiglassL10n.string("error.browsing.notFound.title"),
                     message: message ?? SpotiglassL10n.string("error.browsing.notFound.message"),
-                    canRetry: true
+                    canRetry: true,
+                    isItemGone: true
                 )
             case .network(let message):
                 return ErrorMessage(

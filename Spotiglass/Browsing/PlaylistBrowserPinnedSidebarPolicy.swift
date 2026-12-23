@@ -17,11 +17,6 @@ enum PlaylistBrowserPinnedSidebarPolicy {
     }
 
     static func isPermanentPinnedLoadError(_ error: DisplayError) -> Bool {
-        let title = error.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if title == "not found" || title == "access denied" || title == "playlist unavailable" {
-            return true
-        }
-        let message = error.message.lowercased()
-        return message.contains("no longer accessible") || message.contains("no longer available")
+        error.isItemGone
     }
 }
