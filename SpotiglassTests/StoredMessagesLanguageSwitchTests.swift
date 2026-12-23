@@ -308,7 +308,7 @@ final class StoredMessagesLanguageSwitchTests: XCTestCase {
         guard
             case .selectAlbum(let id, let title, let subtitle, let artworkURL)? =
                 PlaylistBrowserPinnedItemActivation.route(
-                    for: pin, previousSelection: nil
+                    for: pin
                 )
         else { return XCTFail("The pin did not open an album") }
         await browser.selectAlbum(id: id, displayTitle: title, displaySubtitle: subtitle, artworkURL: artworkURL)
