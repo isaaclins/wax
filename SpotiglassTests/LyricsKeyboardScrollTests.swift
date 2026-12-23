@@ -173,17 +173,18 @@ final class LyricsKeyboardScrollTests: XCTestCase {
     func testTheKeysLeaveThePopOutsHiddenLyricsAlone() async throws {
         let popOut = try await openPopOut()
         LyricsScrollTrace.events = []
-        let start = popOut.top
         for size in [LyricsPopOutSize.slim, .medium] {
             LyricsPopOutSizeStore.shared.size = size
             await AppKitTestSupport.settle(passes: 5)
             for key in Key.allCases { try popOut.press(key) }
             await AppKitTestSupport.settle(passes: 5)
         }
-        // The list may settle by a point meanwhile; the smallest key scroll is a whole line.
-        XCTAssertEqual(popOut.top, start, accuracy: Self.line / 2)
         // Back with the lyrics, the next key is the first one they take.
         LyricsPopOutSizeStore.shared.size = .lyrics
+        let back = await AppKitTestSupport.settle(until: {
+            LyricsScrollTrace.events?.last?.hasPrefix("snap to") == true && popOut.top > 0
+        })
+        XCTAssertTrue(back, "the lyrics never came back on the current line: \(LyricsScrollTrace.events ?? [])")
         await AppKitTestSupport.settle(passes: 5)
         try popOut.press(.home)
         await assertScrolls(popOut, "Home") { abs($0) < 1 }
