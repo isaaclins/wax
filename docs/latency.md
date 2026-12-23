@@ -327,7 +327,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `settings.font` | Click another font in Settings (the switch shows it; the windows follow right after) | 25-26 | 26-30 | new in #1206 |
 | `settings.font.everywhere` | Click another font in Settings (every window draws from it) | 74-85 | 91-106 | #796¶, new in #1206 |
 | `settings.shortcut` | Press a new shortcut in Settings' Keyboard page (the field shows it) | 94-96 → 21-29 | 102 → 36 | fixed in #815 |
-| `lyrics.scrollKey` | ↑ in the open lyrics (the list has moved) | 47 | 50 | new in #1365 |
+| `lyrics.scrollKey` | ↑ in the open lyrics, the first press since they opened (the list has moved) | 43-44 | 46-49 | new in #1365 |
 | `lyrics.holdLine` | Holding the lyrics, drag one line further (the next line is held) | 42-44 | 45-47 | |
 | `lyrics.holdRelease` | Let go of the held lyrics (the hold ends, the timing is saved) | 41-43 | 42-45 | |
 | `popOut.toggle.click` | Click Play/Pause in the pop-out (in front, as after a first click on it) | 35-43 → 40-51 → 37-47 | 36-47 → 43-58 → 40-52 | #977; listed with #1289 (#1271), the pop-out's own share cut in #1289 |

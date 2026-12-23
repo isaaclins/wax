@@ -10,6 +10,8 @@ enum ImmersiveLyricsLayout {
     /// The share of the visible height Page Up and Page Down scroll: the lines at the edges fade
     /// out, so less than a full page keeps some of them in view.
     static let keyScrollPageShare: CGFloat = 0.8
+    /// The share of the way a key scrolls at once; the rest glides.
+    static let keyScrollFirstShare: CGFloat = 0.1
 
     static let resumePillBottomInset: CGFloat = SpotiglassDesign.spacingM
     static let resumePillCornerRadius: CGFloat = 999

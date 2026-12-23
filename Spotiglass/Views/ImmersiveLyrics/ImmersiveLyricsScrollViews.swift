@@ -236,7 +236,33 @@ final class LyricsKeyScroll {
     var geometry = Geometry()
     /// Where the last key takes the list, until it is there: a held key goes on from there, not
     /// from wherever the list has got to.
-    var glideTarget: CGFloat?
+    private(set) var glideTarget: CGFloat?
+    /// The last key, until its glide starts, right after the frame that took it.
+    private(set) var waitingKey: LyricsScrollKey?
+
+    /// The list goes somewhere else: whatever the last key started is over.
+    func stop() {
+        glideTarget = nil
+        waitingKey = nil
+    }
+
+    /// The list came to rest. Before a glide has started, that is the end of the one before it.
+    func rest() {
+        if waitingKey == nil { glideTarget = nil }
+    }
+
+    /// `key` takes the list to `target`; `true` when its glide still has to be started.
+    func aim(at target: CGFloat, with key: LyricsScrollKey) -> Bool {
+        defer { waitingKey = key }
+        glideTarget = target
+        return waitingKey == nil
+    }
+
+    /// The key whose glide starts now, if the list hasn't gone somewhere else meanwhile.
+    func takeWaitingKey() -> LyricsScrollKey? {
+        defer { waitingKey = nil }
+        return waitingKey
+    }
 
     /// How far down the list `key` scrolls it; ↑ and ↓ move it by one `line`.
     func offset(after key: LyricsScrollKey, line: CGFloat) -> CGFloat {
@@ -375,7 +401,7 @@ private struct LyricsScrolling<ID: Hashable>: ViewModifier {
                 } action: { _, geometry in
                     keyScroll.geometry = geometry
                     // Without a glide the list is there at once, and no scroll phase says so.
-                    if reduceMotion { keyScroll.glideTarget = nil }
+                    if reduceMotion { keyScroll.stop() }
                 }
                 .onReceive(keyboardFocus?.scrollKeys ?? LyricsKeyboardFocusProbe.noScrollKeys) { scroll(by: $0) }
                 .onReceive(controller.returnRequests) { returnToCurrentLine() }
@@ -385,10 +411,10 @@ private struct LyricsScrolling<ID: Hashable>: ViewModifier {
                     switch newPhase {
                     case .tracking, .interacting, .decelerating:
                         isSettlingOpen = false
-                        keyScroll.glideTarget = nil
+                        keyScroll.stop()
                         controller.noteUserScrollActivity()
                     case .idle:
-                        keyScroll.glideTarget = nil
+                        keyScroll.rest()
                     default:
                         break
                     }
@@ -441,18 +467,42 @@ private struct LyricsScrolling<ID: Hashable>: ViewModifier {
         trace("key \(key)")
         isSettlingOpen = false
         controller.noteUserScrollActivity()
-        let offset = keyScroll.offset(after: key, line: linePitch)
-        var transaction = Transaction(animation: reduceMotion ? nil : LyricsMotion.keyScrollSpring)
-        transaction.disablesAnimations = reduceMotion
-        withTransaction(transaction) {
+        let target = keyScroll.offset(after: key, line: linePitch)
+        let startsGlide = keyScroll.aim(at: target, with: key)
+        guard !reduceMotion else {
+            _ = keyScroll.takeWaitingKey()
+            go(to: key, animation: nil)
+            return
+        }
+        // SwiftUI moves the list one display refresh after a glide is asked for, so the first bit
+        // goes without one, in the key's own frame: it shows within 50 ms (#656).
+        let shown = keyScroll.geometry.offset
+        withTransaction(Self.withoutMotion) {
+            position.scrollTo(y: shown + (target - shown) * ImmersiveLyricsLayout.keyScrollFirstShare)
+        }
+        guard startsGlide else { return }
+        MainRunLoop.afterThisFrame {
+            guard let key = keyScroll.takeWaitingKey() else { return }
+            go(to: key, animation: LyricsMotion.keyScrollSpring)
+        }
+    }
+
+    private func go(to key: LyricsScrollKey, animation: Animation?) {
+        guard let target = keyScroll.glideTarget else { return }
+        withTransaction(animation.map { Transaction(animation: $0) } ?? Self.withoutMotion) {
             // The ends by edge: the list only guesses the height of lines it hasn't drawn yet.
             switch key {
             case .top: position.scrollTo(edge: .top)
             case .bottom: position.scrollTo(edge: .bottom)
-            default: position.scrollTo(y: offset)
+            default: position.scrollTo(y: target)
             }
         }
-        keyScroll.glideTarget = offset
+    }
+
+    private static var withoutMotion: Transaction {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        return transaction
     }
 
     private func returnToCurrentLine() {
@@ -461,7 +511,7 @@ private struct LyricsScrolling<ID: Hashable>: ViewModifier {
     }
 
     private func centerOn(_ id: ID, animated: Bool) {
-        keyScroll.glideTarget = nil
+        keyScroll.stop()
         if animated {
             withAnimation(isHolding ? LyricsMotion.holdSpring : LyricsMotion.centerSpring) {
                 position.scrollTo(id: id, anchor: .center)
@@ -476,11 +526,9 @@ private struct LyricsScrolling<ID: Hashable>: ViewModifier {
     /// snap sometimes didn't move the list, most likely because SwiftUI skipped that unchanged
     /// request, so a close lets go of the position first (`forgetPosition()`, #1160).
     private func snapTo(_ id: ID) {
-        keyScroll.glideTarget = nil
+        keyScroll.stop()
         trace("snap to \(id) from \(position.viewID.map { "\($0)" } ?? "none")")
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
+        withTransaction(Self.withoutMotion) {
             position.scrollTo(id: id, anchor: .center)
         }
     }
@@ -489,9 +537,7 @@ private struct LyricsScrolling<ID: Hashable>: ViewModifier {
     /// again, the snap to the current line is then always a new position, as on the first open,
     /// even when the list was scrolled some way that didn't update the position (#1160).
     private func forgetPosition() {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
+        withTransaction(Self.withoutMotion) {
             position = ScrollPosition()
         }
     }

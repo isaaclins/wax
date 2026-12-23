@@ -3212,9 +3212,17 @@ final class InteractionLatencyProbe {
                     return list.contentView.bounds.minY > 0 && Self.lyricsHaveKeyboard(responder)
                 })
         else { return false }
-        // try?: only cancelled when the app quits. The lyrics have settled on their line by then.
-        try? await Task.sleep(for: .milliseconds(700))
-        return true
+        // A press while the list still glides to the song's next line first has to turn it around.
+        var top: CGFloat?
+        var stillSince = CACurrentMediaTime()
+        return await waitUntil(
+            timeout: 10,
+            { probe in
+                let now = probe.lyricsList()?.contentView.bounds.minY
+                if now != top { stillSince = CACurrentMediaTime() }
+                top = now
+                return CACurrentMediaTime() - stillSince > 0.6
+            })
     }
 
     private static func lyricsHaveKeyboard(_ responder: NSView) -> Bool {

@@ -60,6 +60,20 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         }
     }
 
+    /// The first bit of the way shows in the frame that takes the key, not a display refresh later
+    /// as a glide does.
+    func testAKeyMovesTheListInItsOwnFrame() async throws {
+        let lyrics = try await openLyrics()
+        defer { lyrics.close() }
+        func oneFrame() { AppKitTestSupport.settle(passes: 1) }
+        let start = lyrics.top
+        try lyrics.press(.up)
+        oneFrame()
+        XCTAssertLessThan(lyrics.top, start)
+        XCTAssertGreaterThan(lyrics.top, start - Self.line, "the rest of the way glides")
+        await assertScrolls(lyrics, "↑") { abs($0 - (start - Self.line)) < 1 }
+    }
+
     /// AppKit can offer a key to the views as a key equivalent before it is a key press.
     func testAKeyOfferedAsAKeyEquivalentScrollsToo() async throws {
         let lyrics = try await openLyrics()
