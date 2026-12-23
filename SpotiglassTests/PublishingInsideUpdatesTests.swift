@@ -546,7 +546,8 @@ final class PublishingInsideUpdatesTests: XCTestCase {
     ) async throws {
         defer { ViewTestHost.tearDownAll() }
         let browser = try await browserWithPins(
-            MockBrowsingAPI(playlistResults: [.success([Self.pinnedPlaylist])], trackResults: [:]))
+            // Listed on every read, or the refresh after the window opens finds it deleted.
+            MockBrowsingAPI(playlistResults: [], trackResults: [:], playlistsHandler: { [Self.pinnedPlaylist] }))
         browser.savedAlbums = [Self.savedAlbum]
         await browser.selectSidebar(.home)
         await AppKitTestSupport.settle()

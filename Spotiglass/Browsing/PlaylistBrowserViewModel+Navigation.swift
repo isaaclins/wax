@@ -47,7 +47,12 @@ extension PlaylistBrowserViewModel {
                 currentPageRow = row
             }
         case .album(let id, let title, let subtitle, let artworkURL):
-            navigation.sidebar.select(rowOfOpenPage: entry.row)
+            var row = entry.row
+            // A playlist deleted elsewhere: its row is gone, and the next refresh would open Home over the album.
+            if case .playlist(let id) = row, playlistsByID[id] == nil, knownPlaylistSummariesByID[id] == nil {
+                row = .home
+            }
+            navigation.sidebar.select(rowOfOpenPage: row)
             await selectAlbum(
                 id: id,
                 displayTitle: title,
