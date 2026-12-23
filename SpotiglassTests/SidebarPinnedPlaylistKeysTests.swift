@@ -99,6 +99,19 @@ final class SidebarPinnedPlaylistKeysTests: XCTestCase {
         try await press(.up, opens: .likedSongs, at: playlistRow - 1)
     }
 
+    func testBackFromAnAlbumOpenedFromThePinStaysOnThePin() async throws {
+        try await press(.up, opens: .playlist("p2"), at: secondPinRow)
+        try await press(.up, opens: .playlist("p1"), at: playlistPinRow)
+        await browser.selectAlbum(id: "open", displayTitle: "Open", displaySubtitle: "Artist", artworkURL: nil)
+        await AppKitTestSupport.settle(passes: 10)
+        await browser.navigateBack()
+        try await expect(.playlist("p1"), at: playlistPinRow)
+        try await press(.down, opens: .playlist("p2"), at: secondPinRow)
+        // Back to a page left for another one selects the playlist's own row.
+        await browser.navigateBack()
+        try await expect(.playlist("p1"), at: playlistRow)
+    }
+
     func testUnpinningTheOpenPlaylistKeepsItsPageAndSelectsItsOwnRow() async throws {
         try await press(.up, opens: .playlist("p2"), at: secondPinRow)
         try await press(.up, opens: .playlist("p1"), at: playlistPinRow)

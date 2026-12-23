@@ -629,6 +629,11 @@ final class BrowserSidebarState: ObservableObject {
         return pinnedPage.page
     }
 
+    /// The selected pin's row, when `page` was opened from it.
+    func pinRow(of page: SidebarSelection) -> SidebarSelection? {
+        self.page == page && selection != page ? selection : nil
+    }
+
     /// Selects `page`'s own row, or `pinRow` when a pin opens the page.
     func select(_ page: SidebarSelection?, openedFrom pinRow: SidebarSelection? = nil) {
         if let page, let pinRow {

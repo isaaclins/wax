@@ -46,6 +46,8 @@ extension PlaylistBrowserViewModel {
             return
         }
 
+        // Back from an album opened over a pin's page: the pin's row is still selected and stays.
+        let pinRow = pinRow ?? (origin == .backStackReplay ? navigation.sidebar.pinRow(of: selection) : nil)
         registerNavigationTransition(to: .sidebar(selection))
         applyBreadcrumbForSidebar(selection, origin: origin)
         ignoreNextNilSidebarSelectionForDetail = false
