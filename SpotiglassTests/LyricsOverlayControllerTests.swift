@@ -470,6 +470,37 @@ final class LyricsOverlayControllerTests: XCTestCase {
         }
     }
 
+    /// #1393: with ⌥⌘L right behind ⌘F, Search takes the caret only after the lyrics opened again, and
+    /// loses it once they cover it. The keyboard was then nowhere, also after they closed.
+    func testTheLyricsTakeTheKeyboardFromAPageThatTookItAsTheyOpenedAgain() throws {
+        let page = CoveredPage(keymapURL: makeCommandPaletteTestsTempSettingsURL())
+        defer { page.tearDown() }
+        let search = NSTextField(string: "daft punk")
+        search.frame = NSRect(x: 0, y: 40, width: 100, height: 32)
+        page.window.contentView?.addSubview(search)
+        page.openLyrics()
+
+        page.controller.dismissForAnotherPage()
+        // A field that goes off lets go of the keyboard, as Search does under the lyrics.
+        let cover = page.controller.coverPresentation.$isPresented.sink { covered in
+            if covered { page.window.makeFirstResponder(nil) }
+        }
+        defer { cover.cancel() }
+        page.reopenLyrics {
+            XCTAssertTrue(page.window.makeFirstResponder(search))
+            search.currentEditor()?.selectedRange = NSRange(location: 4, length: 0)
+        }
+        XCTAssertTrue(page.container.hasKeyboardFocus, "the keyboard was nowhere under the open lyrics")
+
+        page.controller.isPresented = false
+        page.waitUntilFading()
+        page.endFade()
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { search.currentEditor() != nil }),
+            "Search never got the keyboard back")
+        XCTAssertEqual(search.currentEditor()?.selectedRange, NSRange(location: 4, length: 0))
+    }
+
     /// #1393: a click elsewhere after they opened again is yours, also on what had the keyboard before
     /// they opened the first time.
     func testAClickElsewhereAfterTheLyricsOpenAgainKeepsTheKeyboard() {

@@ -118,6 +118,8 @@ protocol LyricsFadingStage: AnyObject {
     func setActive(_ active: Bool)
     /// Open, the lyrics take the keyboard, unless you moved it since they opened.
     func takeKeyboard()
+    /// The page under the lyrics has gone off. If the keyboard was in it, the lyrics take it now.
+    func takeKeyboardFromCoveredPage()
     /// Closed, the lyrics give the keyboard back to what had it before they opened.
     func giveKeyboardBack()
     /// Whether `event`, sent while the lyrics fade, needs what is there after the fade: the page, or
@@ -141,6 +143,8 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
     private weak var previousWindow: NSWindow?
     /// What had the keyboard before the lyrics opened; nil when it was in them already.
     private var previousFocus: CommandPaletteFocusReturn?
+    /// What had the keyboard when the lyrics left it there: the sidebar, or the page itself.
+    private var focusLeftElsewhere: CommandPaletteFocusReturn?
     private var focusRequestScheduled = false
     /// Set once the keyboard is in the lyrics, so a later move elsewhere reads as the user's.
     private var didHoldKeyboardFocus = false
@@ -200,8 +204,22 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
     }
 
     func takeKeyboard() {
-        guard overlayIsActive, let window, !isInResponderChain(window.firstResponder), !keyboardFocusMovedAway
-        else { return }
+        guard overlayIsActive, let window, !isInResponderChain(window.firstResponder) else { return }
+        guard !keyboardFocusMovedAway else {
+            focusLeftElsewhere = CommandPaletteFocusReturn(window: window)
+            return
+        }
+        if window.makeFirstResponder(self) { didHoldKeyboardFocus = true }
+    }
+
+    /// With ⌥⌘L right behind ⌘F, Search puts the caret in its field only after the press that opened the
+    /// lyrics again, which looks like a click elsewhere. Going off, the page drops the keyboard and the
+    /// window itself has it; the sidebar and the queue stay on and keep it (#1393).
+    func takeKeyboardFromCoveredPage() {
+        guard let focus = focusLeftElsewhere else { return }
+        focusLeftElsewhere = nil
+        guard overlayIsActive, let window, window.firstResponder === window else { return }
+        previousFocus = focus
         if window.makeFirstResponder(self) { didHoldKeyboardFocus = true }
     }
 
@@ -423,6 +441,7 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
         let holdsEarlierOne = capturedPreviousResponder
         capturedPreviousResponder = true
         previousWindow = window
+        focusLeftElsewhere = nil
         didHoldKeyboardFocus = hasKeyboardFocus
         guard !didHoldKeyboardFocus else { return }
         // The window itself has the keyboard when the view that had it is gone.
@@ -467,6 +486,7 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
         let focus = previousFocus
         previousWindow = nil
         previousFocus = nil
+        focusLeftElsewhere = nil
         capturedPreviousResponder = false
         didHoldKeyboardFocus = false
 
@@ -736,6 +756,10 @@ final class LyricsOverlayController: ObservableObject {
                 follow(coverPresentation, onlyFor: generation)
                 follow(voiceOverPresentation, onlyFor: generation)
                 follow(menuPresentation, onlyFor: generation)
+                AfterThisFrame.run { [weak self] in
+                    guard let self, generation == fadeGeneration, isPresented else { return }
+                    stage?.takeKeyboardFromCoveredPage()
+                }
             }
         }
     }
