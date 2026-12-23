@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.288] - 2026-12-23
+
+### Fixed
+
+- With an orange, green or graphite accent, the title on a selected filter pill (such as Search's All) was hard to read, at about 2:1 contrast. In a background window, most accents turned the title black on dark grey, which was also hard to read. Selected pill titles reach readable contrast with every macOS accent color, in light and dark mode, in both active and background windows. ([#1243](https://github.com/isaaclins/wax/issues/1243), [#1333](https://github.com/isaaclins/wax/pull/1333))
+
 ## [0.8.287] - 2026-12-23
 
 ### Improved
