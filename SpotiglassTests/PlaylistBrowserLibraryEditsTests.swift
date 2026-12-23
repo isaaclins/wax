@@ -2164,7 +2164,7 @@ final class SavedAlbumsSidebarTests: XCTestCase {
 
         XCTAssertEqual(
             PlaylistBrowserSidebarSelectionHandling.selectionChangeAction(
-                oldValue: .home, newValue: selection, pinnedItems: pins),
+                oldValue: .home, newValue: selection, pinnedItems: pins, sidebar: .on(selection)),
             .activatePinned(pins[0]))
         XCTAssertEqual(
             PlaylistBrowserSidebarSelectionHandling.clickAction(

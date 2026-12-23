@@ -53,18 +53,15 @@ extension PlaylistBrowserViewModel {
     /// detail content. Album metadata (title / artist line / artwork) is
     /// supplied by the caller (typically a pinned item snapshot) so the
     /// header is populated even when offline.
-    /// - Parameter opensSelectedRow: the page of the pinned album just selected in the sidebar. It
-    ///   opens a moment after its row, so a row the list picked since is the later choice.
     func selectAlbum(
         id: String,
         displayTitle: String,
         displaySubtitle: String,
         artworkURL: URL?,
-        origin: BrowserNavigationOrigin = .reset,
-        opensSelectedRow: Bool = false
+        origin: BrowserNavigationOrigin = .reset
     ) async {
-        if !opensSelectedRow { navigation.sidebar.dropListPick() }
         clearTrackSelection()
+        navigation.sidebar.dropListPick()
         registerNavigationTransition(
             to: .album(id: id, title: displayTitle, subtitle: displaySubtitle, artworkURL: artworkURL))
         applyBreadcrumbForAlbum(

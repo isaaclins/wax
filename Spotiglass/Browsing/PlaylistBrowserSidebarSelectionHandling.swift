@@ -9,12 +9,16 @@ enum PlaylistBrowserSidebarSelectionHandling {
         case selectSidebar(SidebarSelection?)
     }
 
+    /// What a newly selected row opens. That happens a moment after the row is selected, so a row
+    /// picked in `sidebar`'s list since is the later choice, and this one opens nothing (#1341).
     static func selectionChangeAction(
         oldValue: SidebarSelection?,
         newValue: SidebarSelection?,
-        pinnedItems: [PinnedItem]
+        pinnedItems: [PinnedItem],
+        sidebar: BrowserSidebarState
     ) -> SelectionChangeAction {
         guard oldValue != newValue else { return .none }
+        if let newValue, !sidebar.isStillSelected(newValue) { return .none }
         if case .pinnedItem(let id) = newValue,
             let item = pinnedItems.first(where: { $0.id == id })
         {
@@ -29,7 +33,7 @@ enum PlaylistBrowserSidebarSelectionHandling {
     /// A click on a sidebar row that is already highlighted. The list reports no change then, so
     /// a page opened from that row (an album from Home, an artist from a playlist) stayed on
     /// screen. Like Spotify's Home, the click goes back to the row's own page (#1056). A click
-    /// that changes the highlight goes through ``selectionChangeAction(oldValue:newValue:pinnedItems:)``
+    /// that changes the highlight goes through ``selectionChangeAction(oldValue:newValue:pinnedItems:sidebar:)``
     /// instead, and a row whose page is already showing does nothing.
     static func clickAction(
         clicked: SidebarSelection,

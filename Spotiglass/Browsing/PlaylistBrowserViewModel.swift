@@ -610,14 +610,24 @@ final class BrowserSidebarState: ObservableObject {
             let isOnItsWay = listPick != nil
             listPick = (newValue, selection)
             guard !isOnItsWay else { return }
-            DispatchQueue.main.async { [self] in
-                guard let pick = listPick else { return }
-                listPick = nil
-                // A page opened from elsewhere meanwhile is the later choice.
-                if pick.replaced == selection { selection = pick.row }
-            }
+            DispatchQueue.main.async { [self] in applyListPick() }
         }
     }
+
+    private func applyListPick() {
+        guard let pick = listPick else { return }
+        listPick = nil
+        // A page opened from elsewhere meanwhile is the later choice.
+        if pick.replaced == selection { selection = pick.row }
+    }
+
+    /// Whether `row`'s page should still open: it opens a moment after its row is selected, and a
+    /// row the list picked since is the later choice. Not for use inside SwiftUI's update.
+    func isStillSelected(_ row: SidebarSelection) -> Bool {
+        applyListPick()
+        return selection == row
+    }
+
     /// For an album or artist opened meanwhile, the later choice too: ``selection`` can stay
     /// as it is then, since an album keeps the sidebar on the row it was opened from.
     func dropListPick() {

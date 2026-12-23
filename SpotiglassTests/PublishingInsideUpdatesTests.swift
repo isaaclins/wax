@@ -270,23 +270,24 @@ final class PublishingInsideUpdatesTests: XCTestCase {
     }
 
     /// A row's page opens a moment after the row is selected; a second key press can come first.
-    func testThePageOfTheRowBeforeDoesNotCancelTheListsNextPick() async {
-        let browser = PlaylistBrowserViewModel(
-            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
-            cache: MockBrowsingCache())
-        browser.sidebarSelection = .search
-        browser.navigation.sidebar.listSelection = .likedSongs
-        await browser.selectSidebar(.search)
-        await AppKitTestSupport.settle()
-        XCTAssertEqual(browser.sidebarSelection, .likedSongs)
+    /// Whatever the row before opens, a pinned artist or album too, the next pick wins.
+    func testTheRowBeforeOpensNothingOnceTheListPickedTheNext() {
+        let artist = PinnedItem.artist(
+            MusicArtist(id: "artist", name: "Artist", imageURL: nil, uri: "spotify:artist:artist"))
+        for row in [SidebarSelection.search, .playlist("playlist"), .pinnedItem(artist.id)] {
+            let sidebar = BrowserSidebarState.on(row)
+            func opens() -> PlaylistBrowserSidebarSelectionHandling.SelectionChangeAction {
+                PlaylistBrowserSidebarSelectionHandling.selectionChangeAction(
+                    oldValue: .likedSongs, newValue: row, pinnedItems: [artist], sidebar: sidebar)
+            }
+            XCTAssertNotEqual(opens(), .none, "with no newer pick its page opens")
 
-        // A pinned album's row, whose page is the album's.
-        browser.sidebarSelection = .pinnedItem("pin")
-        browser.navigation.sidebar.listSelection = .home
-        await browser.selectAlbum(
-            id: "album", displayTitle: "Album", displaySubtitle: "Artist", artworkURL: nil, opensSelectedRow: true)
-        await AppKitTestSupport.settle()
-        XCTAssertEqual(browser.sidebarSelection, .home)
+            sidebar.listSelection = .home
+            XCTAssertEqual(opens(), .none)
+            XCTAssertEqual(sidebar.selection, .home)
+            runWhatIsQueued()
+            XCTAssertEqual(sidebar.selection, .home)
+        }
     }
 
     func testGoingBackToTheRowTheListJustLeftChangesNothing() {
