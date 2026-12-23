@@ -3762,7 +3762,9 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
             callbacks: .init(
                 setSidebarSelection: { viewModel.sidebarSelection = $0 },
                 goBackToPageRow: { viewModel.navigation.sidebar.goBackToPageRow() },
-                selectSidebarPlaylist: { await viewModel.selectPlaylist(summary: $0) },
+                selectSidebarPlaylist: {
+                    await viewModel.selectPlaylist(summary: $0, openedFrom: .pinnedItem(pin.id))
+                },
                 selectArtist: { _, _, _ in },
                 selectAlbum: { _, _, _, _, _ in },
                 playURI: { _ in },

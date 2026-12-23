@@ -122,7 +122,7 @@ enum PlaylistBrowserSidebarSelectionHandling {
         case .pinnedItem(pin.id): return false
         // An artist's page selects no row while it loads.
         case nil: return pin.kind != .artist
-        // A playlist's pin selects the playlist's own row.
+        // The page's own row under Playlists.
         case .some(let row): return !page.matches(.sidebar(row))
         }
     }

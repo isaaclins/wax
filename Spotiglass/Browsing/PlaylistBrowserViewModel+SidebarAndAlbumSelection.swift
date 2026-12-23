@@ -1,7 +1,11 @@
 import Foundation
 
 extension PlaylistBrowserViewModel {
-    func selectSidebar(_ selection: SidebarSelection?, origin: BrowserNavigationOrigin = .reset) async {
+    /// `pinRow` is the pin that opens the page, whose row then stays selected (#1391).
+    func selectSidebar(
+        _ selection: SidebarSelection?, origin: BrowserNavigationOrigin = .reset,
+        openedFrom pinRow: SidebarSelection? = nil
+    ) async {
         adjacentPlaylistSelectionTask?.cancel()
         adjacentPlaylistSelectionTask = nil
         pendingAdjacentPlaylistOffset = 0
@@ -37,6 +41,8 @@ extension PlaylistBrowserViewModel {
         if origin == .reset, selection == sidebarSelection, detailLoadTask != nil,
             currentNavigationTarget == .sidebar(selection)
         {
+            // The page can be loading for its pin, and its own row picked meanwhile.
+            navigation.sidebar.select(selection, openedFrom: pinRow)
             return
         }
 
@@ -45,7 +51,7 @@ extension PlaylistBrowserViewModel {
         ignoreNextNilSidebarSelectionForDetail = false
         detailSession += 1
         let session = detailSession
-        sidebarSelection = selection
+        navigation.sidebar.select(selection, openedFrom: pinRow)
         await scheduleDetailLoad(for: selection, refreshCachedData: true, session: session)
     }
 
@@ -97,9 +103,12 @@ extension PlaylistBrowserViewModel {
         }
     }
 
-    func selectPlaylist(summary: MusicPlaylistSummary, origin: BrowserNavigationOrigin = .reset) async {
+    func selectPlaylist(
+        summary: MusicPlaylistSummary, origin: BrowserNavigationOrigin = .reset,
+        openedFrom pinRow: SidebarSelection? = nil
+    ) async {
         knownPlaylistSummariesByID[summary.id] = summary
-        await selectSidebar(.playlist(summary.id), origin: origin)
+        await selectSidebar(.playlist(summary.id), origin: origin, openedFrom: pinRow)
     }
 
     func selectPlaylist(id: String?, origin: BrowserNavigationOrigin = .reset) async {

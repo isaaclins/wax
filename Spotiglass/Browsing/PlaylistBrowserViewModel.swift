@@ -579,9 +579,10 @@ final class BrowserNavigationState: ObservableObject {
     /// The sidebar's part. The sidebar observes only this: an album that opens moves the title and
     /// Back but not the sidebar's row, and the whole list ran for it (#1325).
     let sidebar = BrowserSidebarState()
+    /// The sidebar's page: what a pinned playlist's row opened, not the pin (``BrowserSidebarState/page``).
     var sidebarSelection: SidebarSelection? {
-        get { sidebar.selection }
-        set { sidebar.selection = newValue }
+        get { sidebar.page }
+        set { sidebar.select(newValue) }
     }
     // Writing the value already there announces nothing: Back and the trail are set again on most
     // page changes.
@@ -612,6 +613,46 @@ final class BrowserSidebarState: ObservableObject {
     /// Whether ``selection`` went back to its page's row, which must not open that page again:
     /// an album can be open over it (#1367).
     private(set) var isBackOnPageRow = false
+
+    /// The playlist a pin opened, and the pin's row, which stays selected: the arrow
+    /// keys go on from there, not from the page's own row under Playlists (#1391).
+    @PublishedWhenChanged private var pinnedPage: PinnedPage?
+
+    private struct PinnedPage: Equatable {
+        let row: SidebarSelection
+        let page: SidebarSelection
+    }
+
+    /// ``selection``, or the page it opened when it is a pinned playlist's row.
+    var page: SidebarSelection? {
+        guard let pinnedPage, pinnedPage.row == selection, pinnedPage.row == pageRow else { return selection }
+        return pinnedPage.page
+    }
+
+    /// Selects `page`'s own row, or `pinRow` when a pin opens the page.
+    func select(_ page: SidebarSelection?, openedFrom pinRow: SidebarSelection? = nil) {
+        if let page, let pinRow {
+            pinnedPage = PinnedPage(row: pinRow, page: page)
+            selection = pinRow
+        } else {
+            pinnedPage = nil
+            selection = page
+        }
+    }
+
+    /// For a pin that was removed while its page is on screen: the page stays, and its own row is
+    /// selected.
+    func leavePinnedPageRow(unless isPinned: (String) -> Bool) {
+        guard let pinnedPage, pinnedPage.row == pageRow, case .pinnedItem(let id) = pinnedPage.row, !isPinned(id)
+        else { return }
+        self.pinnedPage = nil
+        if selection == pinnedPage.row {
+            selection = pinnedPage.page
+            isBackOnPageRow = true
+        } else {
+            pageRow = pinnedPage.page
+        }
+    }
 
     /// For a picked row that opened no page: the page on screen stays, and its row is selected again.
     func goBackToPageRow() {
