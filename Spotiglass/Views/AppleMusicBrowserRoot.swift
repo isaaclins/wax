@@ -70,10 +70,11 @@ struct AppleMusicBrowserRoot: View {
             }
         }
         .task {
-            await session.refresh()
             // The user just chose Apple Music: the system prompt is the whole sign-in.
-            if isAdding, session.state == .needsPermission {
+            if isAdding {
                 await session.requestAccess()
+            } else {
+                await session.refresh()
             }
         }
         .task {

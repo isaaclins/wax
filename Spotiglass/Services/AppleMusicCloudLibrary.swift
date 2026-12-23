@@ -114,8 +114,11 @@ protocol AppleMusicCloudLibrary: Sendable {
     /// Every playlist the user can edit, with its cloud library ID.
     func editablePlaylists() async throws -> [AppleMusicCloudPlaylist]
     /// A playlist's songs, read `maxPages` pages of ``AppleMusicCloudRequests/playlistTracksPageSize``
-    /// at most.
-    func playlistTracks(cloudPlaylistID: String, maxPages: Int) async throws -> [Song]
+    /// at most. When more pages follow the first, `afterFirstPage` gets its songs before they are
+    /// read.
+    func playlistTracks(
+        cloudPlaylistID: String, maxPages: Int, afterFirstPage: ([Song]) async throws -> Void
+    ) async throws -> [Song]
     /// Every playlist in the user's iCloud Music Library with its description (#1178).
     func playlistTexts() async throws -> [AppleMusicCloudPlaylistText]
     /// One of them by its cloud library ID (`p.…`); `nil` when the library has none with it.
@@ -129,6 +132,10 @@ protocol AppleMusicCloudLibrary: Sendable {
 }
 
 extension AppleMusicCloudLibrary {
+    func playlistTracks(cloudPlaylistID: String, maxPages: Int) async throws -> [Song] {
+        try await playlistTracks(cloudPlaylistID: cloudPlaylistID, maxPages: maxPages) { _ in }
+    }
+
     /// All of a playlist's songs.
     func playlistTracks(cloudPlaylistID: String) async throws -> [Song] {
         try await playlistTracks(
@@ -245,25 +252,44 @@ struct MusicDataRequestCloudLibrary: AppleMusicCloudLibrary {
             + playlists.filter { $0.attributes?.description != nil }.map(\.id)
     }
 
+    /// How many ratings requests run at once. One takes about half a second, and the first page of
+    /// Liked Songs waits for four of them while Favourite Songs has to be found (#1291).
+    static let ratingReadsAtOnce = 4
+
     func lovedSongIDs(libraryIDs: [String], catalogIDs: [String]) async throws -> Set<String> {
-        var loved = Set<String>()
+        var requests: [URLRequest] = []
         for (ids, isLibrary) in [(libraryIDs, true), (catalogIDs, false)] {
             for start in stride(from: 0, to: ids.count, by: AppleMusicCloudRequests.maxRatingIDs) {
-                try Task.checkCancellation()
                 let batch = Array(ids[start..<min(start + AppleMusicCloudRequests.maxRatingIDs, ids.count)])
-                let data: Data
-                do {
-                    data = try await send(AppleMusicCloudRequests.ratings(songIDs: batch, isLibraryID: isLibrary))
-                } catch AppleMusicLibraryEditError.notFound {
-                    SpotiglassLog.debug(.api, "Apple Music ratings read: 404, read as none of them rated")
-                    continue
-                }
-                let ratings = try JSONDecoder().decode(RatingList.self, from: data)
-                loved.formUnion(
-                    ratings.data.filter { $0.attributes?.value == AppleMusicRating.love.rawValue }.map(\.id))
+                requests.append(AppleMusicCloudRequests.ratings(songIDs: batch, isLibraryID: isLibrary))
             }
         }
-        return loved
+        return try await withThrowingTaskGroup(of: [String].self) { group in
+            var waiting = requests.makeIterator()
+            for _ in 0..<Self.ratingReadsAtOnce {
+                guard let request = waiting.next() else { break }
+                group.addTask { try await lovedIDs(request) }
+            }
+            var loved = Set<String>()
+            while let ids = try await group.next() {
+                loved.formUnion(ids)
+                if let request = waiting.next() { group.addTask { try await lovedIDs(request) } }
+            }
+            return loved
+        }
+    }
+
+    private func lovedIDs(_ request: URLRequest) async throws -> [String] {
+        try Task.checkCancellation()
+        let data: Data
+        do {
+            data = try await send(request)
+        } catch AppleMusicLibraryEditError.notFound {
+            SpotiglassLog.debug(.api, "Apple Music ratings read: 404, read as none of them rated")
+            return []
+        }
+        return try JSONDecoder().decode(RatingList.self, from: data).data
+            .filter { $0.attributes?.value == AppleMusicRating.love.rawValue }.map(\.id)
     }
 
     func playlistText(cloudPlaylistID: String) async throws -> AppleMusicCloudPlaylistText? {
@@ -285,11 +311,14 @@ struct MusicDataRequestCloudLibrary: AppleMusicCloudLibrary {
         return AppleMusicCloudPlaylistText(id: resource.id, name: name, description: text)
     }
 
-    func playlistTracks(cloudPlaylistID: String, maxPages: Int) async throws -> [Song] {
+    func playlistTracks(
+        cloudPlaylistID: String, maxPages: Int, afterFirstPage: ([Song]) async throws -> Void
+    ) async throws -> [Song] {
+        let maxPages = min(maxPages, Self.maxPlaylistTrackPages)
         var songs: [Song] = []
         var next: String? = AppleMusicCloudRequests.playlistTracksPath(cloudPlaylistID)
         var pages = 0
-        while let path = next, pages < min(maxPages, Self.maxPlaylistTrackPages) {
+        while let path = next, pages < maxPages {
             try Task.checkCancellation()
             let data: Data
             do {
@@ -305,6 +334,9 @@ struct MusicDataRequestCloudLibrary: AppleMusicCloudLibrary {
             songs += page.data
             next = page.next
             pages += 1
+            if pages == 1, next != nil, maxPages > 1 {
+                try await afterFirstPage(songs)
+            }
         }
         return songs
     }

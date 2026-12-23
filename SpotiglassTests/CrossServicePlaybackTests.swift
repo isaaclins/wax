@@ -1143,8 +1143,16 @@ final class CrossServicePlaybackTests: XCTestCase {
             hasPlaybackDevice: true
         )
         .pinnedItemsStore(pins)
-        let searchRows = try searchView.inspect().findAll(TrackListRow.self)
-        XCTAssertEqual(try searchRows.map { try $0.actualView().isCurrent }, [true], "search")
+        // On screen: a search row is built only near the visible part of the results (#1337).
+        ViewBodyTally.counts = [:]
+        defer { ViewBodyTally.counts = nil }
+        ViewTestHost.host(searchView, size: CGSize(width: 900, height: 600))
+        let searchMarks = {
+            (ViewBodyTally.counts ?? [:]).keys.filter { $0.hasPrefix("TrackListRowMark:") }
+                .compactMap { $0.split(separator: ":").last.map(String.init) }
+        }
+        await AppKitTestSupport.settle(until: { !searchMarks().isEmpty })
+        XCTAssertEqual(searchMarks(), ["playing"], "search")
 
         browser.homeTopTracks = .loaded(TrackRowViewModel.numberedTopTracks([found]))
         let homeView = HomeView(

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Every interaction in Wax shows its first visible result within 50 ms (#656). These types hold
 /// what the latency probe measures and decide whether a run passes; the probe itself
@@ -244,9 +244,9 @@ enum InteractionLatency {
         }
     }
 
-    /// How long the launch took on a run (#1236): from the process starting to the first frame that
-    /// showed the main window, and to the first frame with the library's playlists in it, one display
-    /// refresh included as for every time. Reported, not held to a budget.
+    /// How long the launch took on a run (#1236): from the process starting to the first frame with
+    /// the main window ordered in, and to the first frame with the library's playlists in it, one
+    /// display refresh included as for every time. Reported, not held to a budget.
     struct Launch: Codable, Equatable {
         var firstWindowMilliseconds: Double?
         var libraryMilliseconds: Double?
@@ -254,9 +254,10 @@ enum InteractionLatency {
         var isComplete: Bool { firstWindowMilliseconds != nil && libraryMilliseconds != nil }
 
         /// A frame was committed `milliseconds` after the process started. The library counts only
-        /// in a frame that shows the window too: a library loaded behind no window isn't on screen.
-        mutating func frameCommitted(afterMilliseconds milliseconds: Double, windowOnScreen: Bool, libraryShown: Bool) {
-            guard windowOnScreen else { return }
+        /// in a frame that has the window too: a library loaded without a window isn't on screen.
+        mutating func frameCommitted(afterMilliseconds milliseconds: Double, windowOrderedIn: Bool, libraryShown: Bool)
+        {
+            guard windowOrderedIn else { return }
             if firstWindowMilliseconds == nil { firstWindowMilliseconds = milliseconds }
             if libraryMilliseconds == nil, libraryShown { libraryMilliseconds = milliseconds }
         }
@@ -280,15 +281,22 @@ enum InteractionLatency {
         private(set) var launch = Launch()
         private(set) var isWatching = true
 
-        mutating func frameCommitted(afterMilliseconds milliseconds: Double, windowOnScreen: Bool, libraryShown: Bool) {
+        mutating func frameCommitted(afterMilliseconds milliseconds: Double, windowOrderedIn: Bool, libraryShown: Bool)
+        {
             guard isWatching else { return }
             launch.frameCommitted(
-                afterMilliseconds: milliseconds, windowOnScreen: windowOnScreen, libraryShown: libraryShown)
+                afterMilliseconds: milliseconds, windowOrderedIn: windowOrderedIn, libraryShown: libraryShown)
             if launch.isComplete { isWatching = false }
         }
 
-        /// The first key is about to go out: whatever is missing by now stays missing, so a window
-        /// that was covered at launch adds no work to the tries.
+        /// Whether a frame has the main window, covered by another app or not. What macOS says about
+        /// it being visible doesn't count: behind another app that comes only once the window is
+        /// brought forward, so the launch's times said how long that took (#1276).
+        @MainActor
+        static func isOrderedIn(_ window: NSWindow?) -> Bool { window?.isVisible ?? false }
+
+        /// The first key is about to go out: whatever is missing by now stays missing, so a launch
+        /// without a window adds no work to the tries.
         mutating func probeStartsPressing() { isWatching = false }
     }
 
@@ -303,7 +311,7 @@ enum InteractionLatency {
 
         /// `elapsed` gives the milliseconds since the process started, one refresh included;
         /// `shown` what the frame just committed shows.
-        init(elapsed: @escaping () -> Double, shown: @escaping () -> (windowOnScreen: Bool, libraryShown: Bool)) {
+        init(elapsed: @escaping () -> Double, shown: @escaping () -> (windowOrderedIn: Bool, libraryShown: Bool)) {
             // Core Animation commits at order 2000000 before the run loop sleeps; this runs after it.
             let observer = CFRunLoopObserverCreateWithHandler(
                 kCFAllocatorDefault,
@@ -315,7 +323,7 @@ enum InteractionLatency {
                     guard let self else { return }
                     let frame = shown()
                     self.watch.frameCommitted(
-                        afterMilliseconds: elapsed(), windowOnScreen: frame.windowOnScreen,
+                        afterMilliseconds: elapsed(), windowOrderedIn: frame.windowOrderedIn,
                         libraryShown: frame.libraryShown)
                     if !self.watch.isWatching { self.stop() }
                 }

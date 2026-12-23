@@ -2,6 +2,78 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.297] - 2026-12-23
+
+### Fixed
+
+- Clicking Play/Pause in the pop-out window sometimes lagged past half a second's worth of response when the Mac was busy, so the button felt late. The pop-out's Play/Pause button now reacts right away, even when the Mac is busy. ([#1289](https://github.com/isaaclins/wax/issues/1289), [#1364](https://github.com/isaaclins/wax/pull/1364))
+- Pinning with ⌥⌘P right after a click could feel slow on a busy Mac, and a pin could be lost if you signed out right after pinning. The pin shows on the song at once, and it is saved before the rest of the update runs, so signing out straight after pinning keeps it. ([#1289](https://github.com/isaaclins/wax/issues/1289), [#1364](https://github.com/isaaclins/wax/pull/1364))
+- Opening lyrics with ⌥⌘L could feel late on a busy Mac, and the lyrics sometimes stalled before they appeared. Lyrics open with ⌥⌘L without the delay, and the lyrics fade in as their own layer. ([#1289](https://github.com/isaaclins/wax/issues/1289), [#1364](https://github.com/isaaclins/wax/pull/1364))
+- Choosing View › Edit Look… could take a noticeable moment to open on a busy Mac. Edit Look… opens at once, even when the Mac is busy. ([#1289](https://github.com/isaaclins/wax/issues/1289), [#1364](https://github.com/isaaclins/wax/pull/1364))
+
+### Improved
+
+- When lyrics opened, the whole page faded out at the same time, and every line slid from wherever the song was the last time they were open. The lyrics fade in over the page, and they open already on the current line. ([#1289](https://github.com/isaaclins/wax/issues/1289), [#1364](https://github.com/isaaclins/wax/pull/1364))
+- Typing a letter in the command palette could lag a little on a busy Mac. Each letter typed in the palette takes about half as much work, so it keeps up better. ([#1289](https://github.com/isaaclins/wax/issues/1289), [#1364](https://github.com/isaaclins/wax/pull/1364))
+
+## [0.8.296] - 2026-12-23
+
+### Fixed
+
+- In Apple Music mode, Liked Songs showed nothing until every page of Favourite Songs had loaded. With a few thousand favourites, that wait showed up each time Liked Songs was opened fresh. The first 100 songs appear as soon as they are read, and the rest fill in after. ([#1291](https://github.com/isaaclins/wax/issues/1291), [#1343](https://github.com/isaaclins/wax/pull/1343))
+
+## [0.8.295] - 2026-12-23
+
+### Fixed
+
+- In search results with more songs than fit in the window, ⇥ went through the songs on screen and then left the results, so the songs further down could not be reached with the keyboard. The arrow keys did reach them. ⇥ and ⇧⇥ go through every song in the results in order and scroll each one into view. ([#1337](https://github.com/isaaclins/wax/issues/1337), [#1357](https://github.com/isaaclins/wax/pull/1357))
+
+## [0.8.294] - 2026-12-23
+
+### Fixed
+
+- Pressing an equalizer band's arrow key twice in quick succession moved the band only one step instead of two. Each arrow key press on an equalizer band now moves it one step, even when presses come quickly. ([#1341](https://github.com/isaaclins/wax/issues/1341), [#1356](https://github.com/isaaclins/wax/pull/1356))
+
+### Behind the scenes
+
+- On launch, sidebar clicks and equalizer arrow keys, SwiftUI logged 'Publishing changes from within view updates is not allowed' warnings, which hid real warnings in the log. The launch, sidebar and equalizer updates now run after SwiftUI's update pass, so those warnings no longer appear, and the interactions are no slower. ([#1341](https://github.com/isaaclins/wax/issues/1341), [#1356](https://github.com/isaaclins/wax/pull/1356))
+- In the latency report, a launch whose window was behind another app reported the time until the window was brought forward, not the real launch time, so a launch behind a system prompt showed 30 s or 310 s. The report now times a hidden launch from when the window was ordered in, so the numbers match the real launch. ([#1276](https://github.com/isaaclins/wax/issues/1276), [#1355](https://github.com/isaaclins/wax/pull/1355))
+
+## [0.8.293] - 2026-12-23
+
+### Fixed
+
+- When a permission check was still running, an older check's late answer could overturn a newer one, and Allow Access could swallow the macOS prompt. Allow Access uses the permission it just read, and late answers from older checks are dropped. ([#1349](https://github.com/isaaclins/wax/issues/1349), [#1354](https://github.com/isaaclins/wax/pull/1354))
+
+### Improved
+
+- Wax read the Apple Music permission on the main thread at launch, when coming back to the front, on the sign-in screen, and when the player connected. A slow macOS privacy service could have stalled the whole window. The permission is read in the background, so the window stays responsive while macOS is busy. ([#1349](https://github.com/isaaclins/wax/issues/1349), [#1354](https://github.com/isaaclins/wax/pull/1354))
+
+### Behind the scenes
+
+- A test hung for two minutes waiting on macOS's Music library service, because test songs carried a database ID that made MusicKit ask for Apple Music permission. Test songs no longer carry that ID, and the test fixture refuses it, so the test no longer depends on that service. ([#1349](https://github.com/isaaclins/wax/issues/1349), [#1354](https://github.com/isaaclins/wax/pull/1354))
+- A test waited a fixed three passes for a SwiftUI view to store its value, so on a busy Mac it sometimes read nil and failed. The test waits until the value arrives, and the wait helper now fails when its condition never holds instead of giving up silently. ([#1348](https://github.com/isaaclins/wax/issues/1348), [#1352](https://github.com/isaaclins/wax/pull/1352))
+- The background-window pill test ran the same check twice, because two of its four appearances looked identical to the normal ones with Increase Contrast off. The test checks only the light and dark appearances it can actually see, and says why. ([#1344](https://github.com/isaaclins/wax/issues/1344), [#1350](https://github.com/isaaclins/wax/pull/1350))
+- Each unit test that made its own settings suite left a settings file in the user's Preferences folder, so tens of thousands piled up on a developer's Mac. Test settings go to a temporary folder and are deleted after each test, all through one shared helper, and a test fails if a suite bypasses it. ([#635](https://github.com/isaaclins/wax/issues/635), [#1347](https://github.com/isaaclins/wax/pull/1347))
+
+## [0.8.292] - 2026-12-23
+
+### Fixed
+
+- After you unlike a song on your phone, Liked Songs in Apple Music mode could switch to a shorter playlist of only loved songs, such as an all-loved Top 25 Most Played, and stay on it. Liked Songs keeps showing your full Favourite Songs, even right after a song is unliked somewhere else. ([#1293](https://github.com/isaaclins/wax/issues/1293), [#1346](https://github.com/isaaclins/wax/pull/1346))
+- With a few thousand favourites, the first time Liked Songs loaded in Apple Music mode could take a very long wait. Liked Songs now finds your Favourite Songs with a handful of quick checks instead of a long series of them. ([#1293](https://github.com/isaaclins/wax/issues/1293), [#1346](https://github.com/isaaclins/wax/pull/1346))
+
+## [0.8.291] - 2026-12-23
+
+### Fixed
+
+- In the sidebar with a custom look, a row you had just added, such as a new playlist, showed the system's blue highlight while you pressed it, until you let go of the mouse. A new row takes the look's own highlight as soon as you press it. ([#1332](https://github.com/isaaclins/wax/issues/1332), [#1340](https://github.com/isaaclins/wax/pull/1340))
+- In the sidebar with a custom look, the highlight could lag behind the row you picked and stay on the previous one. The highlight moves to the row you pick in the same moment the selection changes. ([#1332](https://github.com/isaaclins/wax/issues/1332), [#1340](https://github.com/isaaclins/wax/pull/1340))
+
+### Behind the scenes
+
+- Showing a sidebar with a custom look logged a SwiftUI "Publishing changes from within view updates" warning, which buried real warnings in the log and had no test to catch it. Showing that sidebar now publishes nothing during SwiftUI's update, and tests check it. ([#1332](https://github.com/isaaclins/wax/issues/1332), [#1340](https://github.com/isaaclins/wax/pull/1340))
+
 ## [0.8.290] - 2026-12-23
 
 ### Fixed

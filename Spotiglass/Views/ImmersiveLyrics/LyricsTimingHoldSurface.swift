@@ -42,8 +42,11 @@ private struct LyricsTimingHoldModifier: ViewModifier {
 
     @State private var hold = LyricsTimingHold()
     @State private var input: LyricsTimingHoldInput?
-    /// Closed lyrics stay built under the page (#674): a right click there belongs to the page.
-    @Environment(\.lyricsAreShowing) private var isShowing
+    /// Closed lyrics stay built under the page (#674): a right click there belongs to the page, from the
+    /// moment they start to close.
+    @Environment(\.lyricsAreShowing) private var lyricsAreShowing
+    @Environment(\.lyricsTakeInput) private var takeInput
+    private var isShowing: Bool { lyricsAreShowing && takeInput }
 
     func body(content: Content) -> some View {
         content

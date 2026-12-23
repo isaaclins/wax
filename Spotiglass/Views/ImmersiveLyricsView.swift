@@ -23,8 +23,9 @@ struct ImmersiveLyricsView: View {
     @State private var hasPlacedInitialFocus = false
     @Environment(\.lyricsKeyboardFocus) private var keyboardFocus
     /// Closed, the lyrics stay built (#674): they load no lyrics or queue and leave the keyboard
-    /// alone.
-    @Environment(\.lyricsAreShowing) private var isShowing
+    /// alone. Noted by ``LyricsShowingObserver``: read here, opening ran the whole view again, with
+    /// every line of the lyrics (#1289).
+    @State private var showing = LyricsShowing()
 
     /// Soft fade at scroll top/bottom; off when legibility or calm motion is preferred.
     private var usesLyricsScrollEdgeFade: Bool {
@@ -75,41 +76,45 @@ struct ImmersiveLyricsView: View {
             if !Self.showsLyricsList(phase) { hasPlacedInitialFocus = false }
             placeInitialFocusIfReady()
         }
-        .onChange(of: isShowing) { _, showing in
-            guard showing else {
-                // Closed, they stay built (#674), so `onDisappear` doesn't run: stop waiting for
-                // the connection here, or a song that failed offline would load in the background.
-                lyricsModel.stopWaitingForConnection()
-                return
-            }
-            // Each open puts the keyboard in the lyrics, as when each open built them anew.
-            hasPlacedInitialFocus = false
-            placeInitialFocusIfReady()
-        }
-        .task(id: lyricsTaskID) {
-            guard isShowing else { return }
-            guard let track = currentTrack else {
-                // Starting music on the on-screen service makes it the one you hear before its
-                // song arrives (#486): the lyrics wait for that song instead of closing. A play
-                // that fails or times out ends the wait, and the lyrics close.
-                if isAwaitingSong {
-                    lyricsModel.waitForTrack()
-                } else {
-                    onDismiss()
-                }
-                return
-            }
-            guard !followsOtherService else {
-                await lyricsModel.load(track: track)
-                return
-            }
-            async let lyricsLoad: Void = lyricsModel.load(track: track)
-            async let queuePrefetch: Void = queueViewModel.prefetchQueueForLyricsOverlay()
-            await lyricsLoad
-            await queuePrefetch
+        .background {
+            LyricsShowingObserver(taskID: lyricsTaskID, showing: showing, changed: showingChanged, load: load)
         }
         .onDisappear { lyricsModel.stopWaitingForConnection() }
         .onExitCommand(perform: onDismiss)
+    }
+
+    private func showingChanged() {
+        guard showing.isOn else {
+            // Closed, they stay built (#674), so `onDisappear` doesn't run: stop waiting for
+            // the connection here, or a song that failed offline would load in the background.
+            lyricsModel.stopWaitingForConnection()
+            return
+        }
+        // Each open puts the keyboard in the lyrics, as when each open built them anew.
+        hasPlacedInitialFocus = false
+        placeInitialFocusIfReady()
+    }
+
+    private func load() async {
+        guard let track = currentTrack else {
+            // Starting music on the on-screen service makes it the one you hear before its
+            // song arrives (#486): the lyrics wait for that song instead of closing. A play
+            // that fails or times out ends the wait, and the lyrics close.
+            if isAwaitingSong {
+                lyricsModel.waitForTrack()
+            } else {
+                onDismiss()
+            }
+            return
+        }
+        guard !followsOtherService else {
+            await lyricsModel.load(track: track)
+            return
+        }
+        async let lyricsLoad: Void = lyricsModel.load(track: track)
+        async let queuePrefetch: Void = queueViewModel.prefetchQueueForLyricsOverlay()
+        await lyricsLoad
+        await queuePrefetch
     }
 
     /// The lyrics list exists only once lyrics are ready (not while loading or for an
@@ -117,7 +122,7 @@ struct ImmersiveLyricsView: View {
     /// lyrics are still being laid out is dropped, so it is repeated for a moment until the
     /// list has the keyboard, unless the user has moved it somewhere else meanwhile.
     private func placeInitialFocusIfReady() {
-        guard isShowing, !hasPlacedInitialFocus, Self.showsLyricsList(lyricsModel.phase) else { return }
+        guard showing.isOn, !hasPlacedInitialFocus, Self.showsLyricsList(lyricsModel.phase) else { return }
         hasPlacedInitialFocus = true
         let probe = keyboardFocus
         Task { @MainActor in
@@ -163,27 +168,12 @@ struct ImmersiveLyricsView: View {
 
     /// Not a song URI: the lyrics task runs again when the wait for a song starts or ends.
     private static let awaitingSongTaskID = "awaiting-song"
-    /// Not a song URI either: closed, the task does nothing, and opening runs it again.
-    private static let closedTaskID = "closed"
 
     private var lyricsTaskID: String? {
-        guard isShowing else { return Self.closedTaskID }
-        return isAwaitingSong ? Self.awaitingSongTaskID : currentTrack?.uri
+        isAwaitingSong ? Self.awaitingSongTaskID : currentTrack?.uri
     }
 
-    /// Follows each new position from the player; the session publishes only track and state
-    /// changes (#409).
     private var lyricsMainLayout: some View {
-        LyricsPositionReader(
-            playbackViewModel: playbackViewModel,
-            songID: currentTrack?.uri,
-            timingStore: timingStore
-        ) { positionMs in
-            immersiveMainLayout(positionMs: positionMs)
-        }
-    }
-
-    private func immersiveMainLayout(positionMs: Int) -> some View {
         ImmersiveLyricsMainLayout(
             playbackViewModel: playbackViewModel,
             queueViewModel: queueViewModel,
@@ -192,11 +182,48 @@ struct ImmersiveLyricsView: View {
             navigateToAlbum: navigateToAlbum,
             currentTrack: currentTrack,
             followsOtherService: followsOtherService,
-            positionMs: positionMs,
             reduceMotion: reduceMotion,
             usesLyricsScrollEdgeFade: usesLyricsScrollEdgeFade,
             lyricsTextSize: lyricsTextSize,
             timingStore: timingStore
         )
+    }
+}
+
+/// Whether the opened lyrics take the keyboard. Not observed.
+@MainActor
+final class LyricsShowing {
+    var isOn = false
+}
+
+/// Tells the lyrics when they open and close, and loads what they show while they are open, without
+/// running their view again for it (#1289). Draws nothing.
+struct LyricsShowingObserver: View {
+    /// Changes when there is something else to load.
+    let taskID: String?
+    let showing: LyricsShowing
+    let changed: () -> Void
+    let load: () async -> Void
+    @Environment(\.lyricsAreShowing) private var lyricsAreShowing
+    @Environment(\.lyricsFollowHold) private var hold
+    /// Off as soon as the lyrics close, so opened again while they still fade out they take the keyboard
+    /// again.
+    @Environment(\.lyricsTakeInput) private var takeInput
+    private var takesKeyboard: Bool { lyricsAreShowing && takeInput && hold == .nothing }
+    private var loads: Bool { lyricsAreShowing && takeInput && hold <= .keyboard }
+
+    var body: some View {
+        Color.clear
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+            .onChange(of: takesKeyboard, initial: true) { _, takesKeyboard in
+                showing.isOn = takesKeyboard
+                changed()
+            }
+            // Opening runs it again, and closed it does nothing.
+            .task(id: loads ? [taskID] : nil) {
+                guard loads else { return }
+                await load()
+            }
     }
 }

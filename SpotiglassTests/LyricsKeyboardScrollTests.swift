@@ -36,7 +36,18 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         try await assertTheKeysScroll(lyrics)
     }
 
+    /// Fading out, the lyrics have given the keyboard back and still follow the song (#1289).
     func testTheKeysScrollLyricsOpenedAgainWhileTheyFadeOut() async throws {
+        let lyrics = try await openLyrics()
+        defer { lyrics.close() }
+        lyrics.show(false)
+        let gaveBack = await AppKitTestSupport.settle(until: { !lyrics.container.hasKeyboardFocus })
+        XCTAssertTrue(gaveBack, "the closing lyrics kept the keyboard")
+        lyrics.show(true)
+        try await assertTheKeysScroll(lyrics)
+    }
+
+    func testTheKeysScrollLyricsOpenedAgainOnceTheyFadedOut() async throws {
         let lyrics = try await openLyrics()
         defer { lyrics.close() }
         LyricsScrollTrace.events = []
@@ -251,7 +262,7 @@ final class LyricsKeyboardScrollTests: XCTestCase {
 private final class HostedLyrics {
     let window: NSWindow
     let container: LyricsOverlayFocusContainerView<AnyView>
-    private let content: (Bool) -> AnyView
+    private let controller = LyricsOverlayController()
 
     init() async throws {
         let keymapURL = FileManager.default.temporaryDirectory
@@ -275,10 +286,10 @@ private final class HostedLyrics {
         let model = ImmersiveLyricsViewModel { _ in .synced(lines) }
         await model.load(track: track)
         let probe = LyricsKeyboardFocusProbe()
-        content = { showing in
-            AnyView(
+        container = LyricsOverlayFocusContainerView(
+            content: AnyView(
                 LyricsOverlayContent(
-                    isShowing: showing,
+                    presentation: controller.presentation,
                     onScreenPlayer: playback,
                     queueViewModel: queue,
                     lyricsModel: model,
@@ -287,11 +298,10 @@ private final class HostedLyrics {
                     onDismiss: {}
                 )
                 .environmentObject(settings)
-                .environment(\.lyricsKeyboardFocus, probe))
-        }
-        container = LyricsOverlayFocusContainerView(
-            content: content(false), isActive: false,
+                .environment(\.lyricsKeyboardFocus, probe)),
+            isActive: false,
             keymapStore: CommandPaletteKeymapStore(fileURL: keymapURL), keyboardFocus: probe)
+        controller.stage = container
         let size = NSRect(x: 0, y: 0, width: 960, height: 640)
         window = KeyOffscreenTestWindow(
             contentRect: size, styleMask: [.titled], backing: .buffered, defer: false)
@@ -304,10 +314,8 @@ private final class HostedLyrics {
         await AppKitTestSupport.settle()
     }
 
-    func show(_ showing: Bool) {
-        container.updateContent(content(showing))
-        container.setActive(showing)
-    }
+    /// Opens or closes them as ⌥⌘L does.
+    func show(_ showing: Bool) { controller.isPresented = showing }
 
     func close() {
         container.deactivate()

@@ -800,7 +800,11 @@ private struct LyricsPopOutTransportRules {
         LyricsPopOutTransport.run(commandID, on: playbackViewModel)
     }
 
+    /// What Play/Pause was pressed to while the player hasn't heard of it yet (#1289).
+    var pressedToPlay: Bool?
+
     var isPlaying: Bool {
+        if let pressedToPlay { return pressedToPlay }
         if case .playing = playbackViewModel.connectionState { return true }
         return false
     }
@@ -811,7 +815,8 @@ private struct LyricsPopOutTransportRules {
 
     var service: MusicService { playbackViewModel.service }
 
-    func button(_ commandID: String, font: Font) -> some View {
+    /// `run` replaces what a press does, for Play/Pause, which turns before the player does.
+    func button(_ commandID: String, font: Font, run: (() -> Void)? = nil) -> some View {
         let label: String
         let hint: String
         let icon: String
@@ -844,7 +849,7 @@ private struct LyricsPopOutTransportRules {
             accessibilityHint: hint,
             tooltip: help,
             isEnabled: enabled,
-            action: { run(commandID) },
+            action: run ?? { self.run(commandID) },
             content: {
                 Image(systemName: icon)
                     .font(font)
@@ -855,6 +860,57 @@ private struct LyricsPopOutTransportRules {
     }
 }
 
+/// The pop-out's Play/Pause. The click's own frame turns only this button; the player hears of it
+/// right after that frame, a few ms later. It told the player first, and then the main window's
+/// player bar, song rows and lyrics were all drawn in the frame that turned the button, 20-25 ms of
+/// work for the other window (#1289).
+struct LyricsPopOutPlayPauseButton: View {
+    @ObservedObject var playbackViewModel: PlaybackSessionViewModel
+    let font: Font
+
+    /// Set from the click until the player has it.
+    @State private var pressedToPlay: Bool?
+    @State private var press = PendingPress()
+
+    @MainActor
+    private final class PendingPress {
+        var send: (() -> Void)?
+
+        func sendNow() {
+            let send = send
+            self.send = nil
+            send?()
+        }
+    }
+
+    var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("LyricsPopOutPlayPauseButton")
+        #endif
+        LyricsPopOutTransportRules(playbackViewModel: playbackViewModel, pressedToPlay: pressedToPlay)
+            .button(CommandPaletteCommandID.togglePlayback, font: font, run: toggle)
+    }
+
+    private func toggle() {
+        // A second click before the first one's frame: that one goes out first, in its order.
+        press.sendNow()
+        let rules = LyricsPopOutTransportRules(playbackViewModel: playbackViewModel)
+        // With no song to play or pause the press shows nothing, so nothing turns ahead of it.
+        guard rules.canRun(CommandPaletteCommandID.togglePlayback),
+            playbackViewModel.connectionState.currentTrack != nil
+        else {
+            rules.run(CommandPaletteCommandID.togglePlayback)
+            return
+        }
+        pressedToPlay = !rules.isPlaying
+        press.send = {
+            rules.run(CommandPaletteCommandID.togglePlayback)
+            pressedToPlay = nil
+        }
+        MainRunLoop.afterThisFrame { [press] in press.sendNow() }
+    }
+}
+
 /// The slim size's Play/Pause and Next.
 private struct LyricsPopOutSlimControls: View {
     @ObservedObject var playbackViewModel: PlaybackSessionViewModel
@@ -862,7 +918,7 @@ private struct LyricsPopOutSlimControls: View {
     var body: some View {
         let rules = LyricsPopOutTransportRules(playbackViewModel: playbackViewModel)
         HStack(spacing: SpotiglassDesign.spacingHalf) {
-            rules.button(CommandPaletteCommandID.togglePlayback, font: .title3)
+            LyricsPopOutPlayPauseButton(playbackViewModel: playbackViewModel, font: .title3)
             rules.button(CommandPaletteCommandID.nextTrack, font: .title3)
         }
         .foregroundStyle(.white)
@@ -895,7 +951,7 @@ private struct LyricsPopOutControlsSection<Heart: View>: View {
                 Spacer(minLength: 0)
                 rules.button(CommandPaletteCommandID.previousTrack, font: .title2)
                 Spacer(minLength: 0)
-                rules.button(CommandPaletteCommandID.togglePlayback, font: .title)
+                LyricsPopOutPlayPauseButton(playbackViewModel: playbackViewModel, font: .title)
                 Spacer(minLength: 0)
                 rules.button(CommandPaletteCommandID.nextTrack, font: .title2)
                 Spacer(minLength: 0)

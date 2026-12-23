@@ -11,7 +11,8 @@ extension PlaylistBrowserView {
             switch PlaylistBrowserSidebarSelectionHandling.selectionChangeAction(
                 oldValue: oldValue,
                 newValue: newValue,
-                pinnedItems: pinnedStore.items + SavedAlbumsSidebarSectionContent.pins(viewModel.savedAlbums)
+                pinnedItems: pinnedStore.items + SavedAlbumsSidebarSectionContent.pins(viewModel.savedAlbums),
+                sidebar: viewModel.navigation.sidebar
             ) {
             case .none:
                 break

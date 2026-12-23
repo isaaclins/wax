@@ -25,6 +25,7 @@ final class PinRenderScopeTests: XCTestCase {
     override func tearDown() {
         ViewBodyTally.counts = nil
         ViewTestHost.tearDownAll()
+        hostedBrowser = nil
         LibraryRowOrderStore.save([], userID: userID)
         super.tearDown()
     }
@@ -36,6 +37,8 @@ final class PinRenderScopeTests: XCTestCase {
         PlaylistBrowsingTestFixtures.playlist(id: "p3", name: "Gym"),
     ]
 
+    private var hostedBrowser: PlaylistBrowserViewModel?
+
     /// The real browser window with playlist p1 open and p2 already pinned.
     private func hostBrowser() async throws -> (CommandPaletteManager, PinnedItemsStore) {
         let api = MockBrowsingAPI(
@@ -46,6 +49,7 @@ final class PinRenderScopeTests: XCTestCase {
         // As the browser's own `.task` loads it, so the hosted view doesn't load it again.
         await browserVM.loadIfNeeded()
         await browserVM.selectPlaylist(id: "p1")
+        hostedBrowser = browserVM
         let playbackHost = SpotiglassPlaybackHost(
             provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander())
         )
@@ -133,6 +137,46 @@ final class PinRenderScopeTests: XCTestCase {
             let runs = counts["TrackListRow:\(id)"] ?? 0
             XCTAssertEqual(runs, 0, "track row \(id) rendered \(runs) times for a playlist pin")
         }
+    }
+
+    /// #1289: ⌥⌘P marks the selected song's row in its own frame. The sidebar's list, which sets up
+    /// every row on screen again for a new one, and the menu bar's Pin turning into Unpin, for which
+    /// the palette's manager renders the window again, held that mark back. Now the sidebar follows
+    /// once Core Animation has committed that frame (its observer runs at order 2,000,000), and the
+    /// menu bar a frame after the sidebar.
+    func testTheSidebarAndTheMenuFollowAPinAfterItsOwnFrame() async throws {
+        let (palette, store) = try await hostBrowser()
+        let browser = try XCTUnwrap(hostedBrowser)
+        browser.selectedDetailTrackIDs = [try XCTUnwrap(browser.selectableDetailTracks?.first).id]
+        let offered = await AppKitTestSupport.settle(until: { palette.trackSelectionPinState == .pin })
+        XCTAssertTrue(offered, "the menu never offered Pin for the selected song")
+        var commits = 0
+        let commitPoint = CFRunLoopObserverCreateWithHandler(
+            kCFAllocatorDefault, CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue, true,
+            2_000_000
+        ) { _, _ in commits += 1 }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), commitPoint, .commonModes)
+        defer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitPoint, .commonModes) }
+        var pinnedAt: Int?
+        var turnedAt: Int?
+        var listedAt: Int?
+        let sidebar = store.sidebarFollow.objectWillChange.sink { if listedAt == nil { listedAt = commits } }
+        let pins = store.didChange.sink { if pinnedAt == nil { pinnedAt = commits } }
+        let menu = palette.$trackSelectionPinState.dropFirst().sink { state in
+            if state == .unpin, turnedAt == nil { turnedAt = commits }
+        }
+        defer {
+            pins.cancel()
+            sidebar.cancel()
+            menu.cancel()
+        }
+
+        palette.execute(commandID: CommandPaletteCommandID.pinTrackSelection)
+        let turned = await AppKitTestSupport.settle(until: { turnedAt != nil })
+        XCTAssertTrue(turned, "the menu never turned to Unpin")
+        let listed = try XCTUnwrap(listedAt, "the sidebar never heard of the pin")
+        XCTAssertGreaterThan(listed, try XCTUnwrap(pinnedAt), "the sidebar's list changed in the pin's own frame")
+        XCTAssertGreaterThan(try XCTUnwrap(turnedAt), listed, "the menu bar was updated in the sidebar's frame")
     }
 
     /// The sidebar shows a new pin where storing the row order puts it (after the pins, above

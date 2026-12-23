@@ -1107,9 +1107,18 @@ final class InteractionLatencyProbe {
                             ]
                         ).first
                     else { return nil }
-                    let wasPlaying = probe.isPlaying
+                    // The button's own label, which SwiftUI sets as it draws the button, not the
+                    // player's state: the button turns a frame ahead of the player (#1289).
+                    let shown = SpotiglassL10n.string(probe.isPlaying ? "playback.pause" : "playback.play")
+                    let turned = SpotiglassL10n.string(probe.isPlaying ? "playback.play" : "playback.pause")
+                    guard
+                        let button = views(
+                            in: popOut.contentView,
+                            where: { ($0 as? NSButton)?.accessibilityLabel() == shown }
+                        ).first
+                    else { return nil }
                     probe.click(at: popOut.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY)), in: popOut)
-                    return { probe.isPlaying != wasPlaying }
+                    return { button.accessibilityLabel() == turned }
                 },
                 done: { await $0.closePopOut() }
             ),
@@ -1868,7 +1877,7 @@ final class InteractionLatencyProbe {
     }
 
     /// Times the launch (#1236): from the process starting to the first frame committed with the main
-    /// window on screen, and to the first with the library's playlists loaded, one refresh added as for
+    /// window ordered in, and to the first with the library's playlists loaded, one refresh added as for
     /// every interaction. The probe starts when the window's root view appears, before its first frame.
     private func watchLaunch() {
         guard let startedAt = InteractionLatency.Launch.processStartDate() else { return }
@@ -1885,7 +1894,7 @@ final class InteractionLatencyProbe {
                 } else {
                     libraryShown = false
                 }
-                return (window.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false, libraryShown)
+                return (InteractionLatency.LaunchWatch.isOrderedIn(window), libraryShown)
             }
         )
     }

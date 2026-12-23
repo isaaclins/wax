@@ -202,7 +202,8 @@ final class PlaylistBrowserNavigationTests: XCTestCase {
         // The list's own selection change is none: Home was highlighted before and after.
         XCTAssertEqual(
             PlaylistBrowserSidebarSelectionHandling.selectionChangeAction(
-                oldValue: viewModel.sidebarSelection, newValue: .home, pinnedItems: []),
+                oldValue: viewModel.sidebarSelection, newValue: .home, pinnedItems: [],
+                sidebar: viewModel.navigation.sidebar),
             .none)
         let click = PlaylistBrowserSidebarSelectionHandling.clickAction(
             clicked: .home,

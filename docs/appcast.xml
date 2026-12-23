@@ -3,12 +3,41 @@
     <channel>
         <title>Wax</title>
         <item>
-            <title>0.8.290</title>
-            <pubDate>Wed, 23 Dec 2026 06:38:25 +0100</pubDate>
-            <sparkle:version>301</sparkle:version>
-            <sparkle:shortVersionString>0.8.290</sparkle:shortVersionString>
+            <title>0.8.297</title>
+            <pubDate>Wed, 23 Dec 2026 13:58:46 +0100</pubDate>
+            <sparkle:version>308</sparkle:version>
+            <sparkle:shortVersionString>0.8.297</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="plain-text"><![CDATA[0.8.290
+            <description sparkle:format="plain-text"><![CDATA[0.8.297
+• Play/Pause in the pop-out window responds immediately, even when the Mac is busy.
+• Pinning with ⌥⌘P shows up at once, and the pin is kept even if you sign out right after.
+• Lyrics open with ⌥⌘L without the delay on a busy Mac.
+• Edit Look… opens at once, even when the Mac is busy.
+• Lyrics fade in over the page and open on the line that is playing now.
+• Typing in the command palette keeps up better, even when the Mac is busy.
+
+0.8.296
+• Liked Songs in Apple Music shows its first 100 songs right away, and the rest follow.
+
+0.8.295
+• Tab and Shift-Tab now go through every song in search results, scrolling each one into view.
+
+0.8.294
+• Quick arrow-key presses on an equalizer band now move it as far as you pressed.
+
+0.8.293
+• Allow Access for Apple Music shows the macOS prompt even while a permission check is still running.
+• Wax no longer waits on the main thread for the Apple Music permission check, so the window stays responsive while macOS is busy.
+
+0.8.292
+• Liked Songs in Apple Music mode shows your full favourites again, even after you unlike a song on another device.
+• Liked Songs in Apple Music mode loads quickly, even with thousands of favourites.
+
+0.8.291
+• New sidebar rows take the look's highlight as soon as you press them, not the system blue.
+• The sidebar highlight now moves to the row you pick straight away.
+
+0.8.290
 • Pressing ⌘L on Home opens the playing song's album page noticeably faster.
 
 0.8.289
@@ -670,32 +699,9 @@
 0.8.86
 • You can remove the equalizer driver now, and your Mac's sound no longer gets stuck on a device that plays nothing.
 
-0.8.84
-• Hiding or showing the sidebar with ⌘S now responds almost instantly.
-
-0.8.83
-• Clicking a song in an album keeps the rest of the album queued, even when Apple Music won't start that first song.
-
-0.8.82
-• Saved songs now show their proper album cover instead of the library artwork.
-• Covers no longer show as a black and white diagonal tile.
-• Covers load faster.
-
-0.8.80
-• The command palette opens, closes and shows what you type without the lag.
-
-0.8.78
-• Autoplay no longer jumps from song to song through a long playlist on its own.
-
-0.8.77
-• The Spotify player bar now recovers on its own when it gets stuck on "connecting", loses its device list, or keeps showing an old song.
-
-0.8.75
-• Lyrics no longer stay hidden for 15 minutes after a short Wi-Fi drop.
-
 Notes for older versions: https://github.com/isaaclins/wax/releases
 ]]></description>
-            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.290/Wax-0.8.290.zip" length="23522941" type="application/octet-stream" sparkle:edSignature="OHdNnSl4s/h+reoajeVWqsn+JKjijPjMkvUp4FQid37DbSFMpAJ7RaS7KCBQ8wfURibJoJwlRJoVkCUaEIVSBQ=="/>
+            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.297/Wax-0.8.297.zip" length="23732344" type="application/octet-stream" sparkle:edSignature="WwzRgXAhss/4XF3ZzYSHnd5gTQGoiSFQMiqKmHcjf6/N+GdUqtZCuKR5Giom5GzwmePW5XmuwIavPot8AUXNCA=="/>
         </item>
     </channel>
 </rss>

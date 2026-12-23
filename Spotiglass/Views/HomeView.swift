@@ -249,7 +249,6 @@ struct HomeView: View {
             // The table draws the selection, takes the keyboard focus, and handles the
             // double-click and the menu.
             drawsRowHighlights: false,
-            isKeyboardFocusable: false,
             handlesClicks: false
         )
     }

@@ -6,7 +6,16 @@ import SwiftUI
 /// The palette's query row: the scope icon and the field, at the top of the panel.
 struct CommandPaletteSearchCardView: View {
     @ObservedObject var viewModel: CommandPaletteViewModel
+    @ObservedObject private var field: CommandPaletteFieldText
     var focusedField: FocusState<CommandPaletteSearchFocusField?>.Binding
+
+    init(
+        viewModel: CommandPaletteViewModel, focusedField: FocusState<CommandPaletteSearchFocusField?>.Binding
+    ) {
+        self.viewModel = viewModel
+        field = viewModel.field
+        self.focusedField = focusedField
+    }
 
     var body: some View {
         HStack(spacing: SpotiglassDesign.spacingS) {
@@ -35,7 +44,7 @@ struct CommandPaletteSearchCardView: View {
             .waxFont(.title3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .focused(focusedField, equals: .query)
-            .onChange(of: viewModel.query) { _, _ in
+            .onChange(of: field.text) { _, _ in
                 viewModel.queryDidChangeFromTextField()
             }
             .onSubmit {

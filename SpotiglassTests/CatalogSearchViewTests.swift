@@ -148,8 +148,12 @@ final class CatalogSearchViewTests: XCTestCase {
     private final class ResultRows: ObservableObject {
         /// The row that holds the keyboard, by its position in the results; 0 is none.
         @Published var focused = 0
-        /// Where each row on screen sits in the results' scroll view, by its position.
+        /// The row that has it now.
+        var hasKeyboard: Int?
+        /// Where each row's place sits in the results' scroll view, by its position.
         var frames: [Int: CGRect] = [:]
+        /// The rows that are built, by their position.
+        var built: Set<Int> = []
         /// Every height the results were scrolled to.
         var offsets: [CGFloat] = []
     }
@@ -172,17 +176,25 @@ final class CatalogSearchViewTests: XCTestCase {
         var body: some View {
             let order = Self.tracks.map(\.id)
             LookRingRoomScrollView {
-                LazyVStack(spacing: SpotiglassDesign.Layout.sectionTitleSpacing) {
+                VStack(spacing: SpotiglassDesign.Layout.sectionTitleSpacing) {
                     HomeSectionHeader(title: "Tracks")
                     ForEach(Self.tracks) { track in
-                        KeyboardResultRow(track: track, model: model)
-                            .focused($focused, equals: track.listPosition)
-                            .trackStackSelectable(track.id, in: order, selection: $selection)
+                        TrackStackRow(trackID: track.id, activate: { false }) {
+                            KeyboardResultRow(track: track, model: model)
+                        }
+                        .onGeometryChange(for: CGRect.self) {
+                            $0.frame(in: .named("results"))
+                        } action: { frame in
+                            model.frames[track.listPosition] = frame
+                        }
+                        .focused($focused, equals: track.listPosition)
+                        .trackStackSelectable(track.id, in: order, selection: $selection)
                     }
                 }
                 .trackStackKeyboard(order: order, selection: $selection) { _ in }
             }
             .onChange(of: model.focused) { focused = model.focused }
+            .onChange(of: focused) { model.hasKeyboard = focused }
             .onScrollGeometryChange(for: CGFloat.self) {
                 $0.contentOffset.y
             } action: { _, offset in
@@ -202,12 +214,8 @@ final class CatalogSearchViewTests: XCTestCase {
                 trackNumber: track.listPosition, track: track, playURI: { _ in }, togglePlayPause: {},
                 isCurrent: false, isPlaying: false, openArtist: { _ in }
             )
-            .onGeometryChange(for: CGRect.self) {
-                $0.frame(in: .named("results"))
-            } action: { frame in
-                model.frames[track.listPosition] = frame
-            }
-            .onDisappear { model.frames[track.listPosition] = nil }
+            .onAppear { model.built.insert(track.listPosition) }
+            .onDisappear { model.built.remove(track.listPosition) }
         }
     }
 
@@ -245,11 +253,80 @@ final class CatalogSearchViewTests: XCTestCase {
         XCTAssertEqual(model.offsets, [], "a row already in view made the results scroll")
 
         // Shift-Tab again, to row 1, now cut by the top edge.
-        XCTAssertNotNil(model.frames[1], "row 1 isn't built")
         XCTAssertFalse(isWhollyInView(1))
         model.focused = 1
         let scrolledBack = await AppKitTestSupport.settle(until: { isWhollyInView(1) }, timeout: 10)
         XCTAssertTrue(scrolledBack, "row 1 stayed at \(String(describing: model.frames[1]))")
+    }
+
+    func testEveryResultRowTakesTheKeyboardAlsoTheOnesOutOfView() async throws {
+        // Rows out of view didn't exist, so Tab left the results at the last row in view, and a row
+        // that had only just been built lost the keyboard again (#1337).
+        let model = ResultRows()
+        let view = KeyboardResults(model: model)
+            .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
+        let controller = ViewTestHost.host(
+            view, size: CGSize(width: 600, height: KeyboardResults.height), takesClicks: true)
+        try XCTUnwrap(controller.view.window).orderFront(nil)
+        let laidOut = await AppKitTestSupport.settle(until: { model.built.contains(1) && model.frames.count == 8 })
+        XCTAssertTrue(laidOut, "the rows never came on screen")
+        XCTAssertFalse(model.built.contains(8), "row 8 is built far below the results")
+
+        // Down to the last row, as Tab goes, and back up to the first, as Shift-Tab does.
+        for row in Array(1...8) + (1...7).reversed() {
+            model.focused = row
+            let arrived = await AppKitTestSupport.settle(
+                until: {
+                    guard model.hasKeyboard == row, model.built.contains(row), let frame = model.frames[row]
+                    else { return false }
+                    // The last row's ring stands past the end of the results.
+                    return frame.minY >= -0.5 && frame.maxY <= KeyboardResults.height + 0.5
+                }, timeout: 10)
+            XCTAssertTrue(arrived, "row \(row): \(String(describing: model.frames[row])), built \(model.built)")
+            // It keeps it once the scroll is over.
+            await AppKitTestSupport.settle()
+            XCTAssertEqual(model.hasKeyboard, row)
+        }
+        XCTAssertFalse(model.built.contains(8), "row 8 stays built once it's far out of view")
+    }
+
+    func testLongResultsOpenWithTheFirstPlacesAndAddTheRestWithoutMoving() async throws {
+        // 300 places at once made Search open in over 70 ms instead of 15 (#1337).
+        final class Places {
+            var ids: Set<String> = []
+            var heights: Set<CGFloat> = []
+        }
+        let step = TrackStackRows<EmptyView>.step
+        let tracks = (1...(3 * step + 5)).map { index in
+            TrackRowViewModel(
+                topTrack: PlaylistBrowsingTestFixtures.fallbackTrack(
+                    id: "r\(index)", name: "Row \(index)", artistId: "a1"),
+                listPosition: index)
+        }
+        let places = Places()
+        let firstFrame = AsyncSignal()
+        let view = ScrollView {
+            VStack(spacing: SpotiglassDesign.Layout.sectionTitleSpacing) {
+                TrackStackRows(tracks: tracks, nextFrame: { await firstFrame.wait() }) { track in
+                    let _ = places.ids.insert(track.id)
+                    Color.clear.frame(height: TrackListRow.listRowHeight)
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.height
+            } action: { height in
+                places.heights.insert(height)
+            }
+        }
+        ViewTestHost.host(view, size: CGSize(width: 600, height: 400))
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(places.ids.count, step, "the page opened with more than the first places")
+
+        firstFrame.signal()
+        let allPlaced = await AppKitTestSupport.settle(until: { places.ids.count == tracks.count })
+        XCTAssertTrue(allPlaced, "only \(places.ids.count) of \(tracks.count) songs got a place")
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(places.heights.count, 1, "the results changed height: \(places.heights)")
     }
 
     func testOnlyAMouseClickKeepsAFocusedResultRowWhereItIs() throws {

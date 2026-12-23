@@ -113,7 +113,7 @@ final class CommandPaletteManagerKeyEventTests: XCTestCase {
         let line = SyncedLyricLine(id: 0, startTimeMs: 0, words: "Line")
         let input = LyricsTimingHoldInput(
             hold: LyricsTimingHold(),
-            store: LyricsTimingStore(defaults: UserDefaults(suiteName: "CommandPaletteManagerKeyEventTests-hold")!),
+            store: LyricsTimingStore(defaults: makeEphemeralDefaults()),
             haptics: SilentLyricsHaptics()
         ) {
             LyricsTimingHoldInput.Context(

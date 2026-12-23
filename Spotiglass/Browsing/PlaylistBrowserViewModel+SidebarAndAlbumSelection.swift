@@ -61,6 +61,7 @@ extension PlaylistBrowserViewModel {
         origin: BrowserNavigationOrigin = .reset
     ) async {
         clearTrackSelection()
+        navigation.sidebar.dropListPick()
         registerNavigationTransition(
             to: .album(id: id, title: displayTitle, subtitle: displaySubtitle, artworkURL: artworkURL))
         applyBreadcrumbForAlbum(

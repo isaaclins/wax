@@ -982,6 +982,30 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         XCTAssertTrue(source.cloud.reads.contains("playlistTracks(\(MockCloudLibrary.favouritesID))"))
     }
 
+    /// 450 favourites are five pages (#1291): the first 100 show in the browser while the rest is
+    /// still being read, then all of them.
+    @MainActor
+    func testALongLikedSongsShowsItsFirstPageWhileTheRestIsRead() async throws {
+        let source = MockAppleMusicSource()
+        source.librarySongCount = 450
+        let gate = TrackCountGate()
+        source.cloud.beforeRestOfPlaylist = { await gate.wait() }
+        let viewModel = PlaylistBrowserViewModel(
+            api: AppleMusicBrowsingProvider(source: source), cache: DisabledBrowsingCache())
+
+        let opening = Task { await viewModel.selectSidebar(.likedSongs) }
+        await waitUntil("the first page on screen", changes: viewModel.page.$detailState) {
+            PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count >= 100
+        }
+        XCTAssertEqual(
+            PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.id),
+            (0..<100).map { "\($0)-i.\($0)" })
+        gate.open()
+        await opening.value
+
+        XCTAssertEqual(PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count, 450)
+    }
+
     func testLikedSongsHonourAPageCap() async throws {
         let source = MockAppleMusicSource()
         source.librarySongCount = 450
@@ -2710,6 +2734,90 @@ final class AppleMusicSelectionAndSessionTests: XCTestCase {
         await waitUntil("the sign-out is picked up", changes: session.$state) { session.state == .signedOut }
     }
 
+    /// macOS's privacy service answers the permission, and was once stuck for two minutes (#1349).
+    /// Read on the main thread, that would freeze the window.
+    @MainActor
+    func testThePermissionIsReadOffTheMainThread() async {
+        let onMain = OSAllocatedUnfairLock<Bool?>(initialState: nil)
+        let system = SystemAppleMusicAuthorization(readStatus: {
+            onMain.withLock { $0 = Thread.isMainThread }
+            return .authorized
+        })
+        let status = await system.currentStatus()
+        XCTAssertEqual(status, .authorized)
+        XCTAssertEqual(onMain.withLock { $0 }, false)
+    }
+
+    /// A permission read that is stuck leaves the window alone, and its old answer doesn't
+    /// overturn what a newer refresh found (#1349).
+    @MainActor
+    func testAStuckPermissionReadDoesNotOverturnANewerRefresh() async {
+        let authorization = MockAppleMusicAuthorization(status: .denied, canPlay: true)
+        authorization.holdsNextStatusRead = true
+        let session = AppleMusicSession(authorization: authorization, clock: ManualPlaybackClock())
+        let stuck = Task { await session.refresh() }
+        var held = authorization.heldStatusReads.stream.makeAsyncIterator()
+        await held.next()
+        XCTAssertEqual(session.state, .checking)
+
+        authorization.status = .authorized
+        await session.refresh()
+        XCTAssertEqual(session.state, .authorized)
+
+        authorization.answerStatusRead()
+        await stuck.value
+        XCTAssertEqual(session.state, .authorized)
+    }
+
+    /// Allow Access reads the permission too: its old answer doesn't overturn a newer refresh (#1349).
+    @MainActor
+    func testAnOldAllowAccessReadDoesNotOverturnANewerRefresh() async {
+        let authorization = MockAppleMusicAuthorization(status: .denied, canPlay: true)
+        authorization.holdsNextStatusRead = true
+        let session = AppleMusicSession(authorization: authorization, clock: ManualPlaybackClock())
+        let asking = Task { await session.requestAccess() }
+        var held = authorization.heldStatusReads.stream.makeAsyncIterator()
+        await held.next()
+
+        authorization.status = .authorized
+        await session.refresh()
+        authorization.answerStatusRead()
+        await asking.value
+        XCTAssertEqual(session.state, .authorized)
+        XCTAssertEqual(authorization.requestCount, 0)
+    }
+
+    /// Wax coming to the front while Allow Access still reads the permission doesn't swallow the
+    /// system prompt (#1349).
+    @MainActor
+    func testARefreshDuringAllowAccessDoesNotSwallowThePrompt() async {
+        let authorization = MockAppleMusicAuthorization(
+            status: .notDetermined, afterRequest: .authorized, canPlay: true)
+        authorization.holdsNextStatusRead = true
+        let session = AppleMusicSession(authorization: authorization, clock: ManualPlaybackClock())
+        let asking = Task { await session.requestAccess() }
+        var held = authorization.heldStatusReads.stream.makeAsyncIterator()
+        await held.next()
+
+        await session.refreshOnReturn()
+        XCTAssertEqual(session.state, .needsPermission)
+        authorization.answerStatusRead()
+        await asking.value
+        XCTAssertEqual(authorization.requestCount, 1)
+        XCTAssertEqual(session.state, .authorized)
+    }
+
+    /// The fixture guard that keeps tests from asking the privacy service (#1349).
+    func testAFixtureWithADatabaseIDInItsPlayParametersIsRefused() {
+        let json = """
+            {"id":"-11","type":"songs","attributes":{"name":"Song","artistName":"Artist",
+            "playParams":{"id":"-11","kind":"song","isLibrary":true,"musicKit_databaseID":"785BA2D7E82AE547"}}}
+            """
+        XCTAssertThrowsError(try AppleMusicFixtures.decode(Song.self, json)) {
+            XCTAssertTrue($0 is AppleMusicFixtures.AsksForThePermission)
+        }
+    }
+
     /// A subscription that plays is proof enough of a signed-in account: no token round trip.
     @MainActor
     func testASubscriberIsNotAskedForATokenEveryTime() async {
@@ -4314,7 +4422,22 @@ private final class MockAppleMusicAuthorization: AppleMusicAuthorizing, @uncheck
         self.canPlay = canPlay
     }
 
-    func currentStatus() -> MusicAuthorization.Status { status }
+    /// Holds the next permission read until `answerStatusRead()`, like a stuck privacy service.
+    var holdsNextStatusRead = false
+    private let statusAnswers = AsyncStream<Void>.makeStream()
+    let heldStatusReads = AsyncStream<Void>.makeStream()
+
+    func currentStatus() async -> MusicAuthorization.Status {
+        let status = status
+        if holdsNextStatusRead {
+            holdsNextStatusRead = false
+            heldStatusReads.continuation.yield()
+            for await _ in statusAnswers.stream { break }
+        }
+        return status
+    }
+
+    func answerStatusRead() { statusAnswers.continuation.yield() }
 
     func requestAuthorization() async -> MusicAuthorization.Status {
         requestCount += 1
@@ -5577,8 +5700,15 @@ final class AppleMusicArtworkSizeTests: XCTestCase {
 
 /// MusicKit items decoded from Apple Music API resource JSON.
 enum AppleMusicFixtures {
+    struct AsksForThePermission: Error {}
+
+    /// Refuses `musicKit_databaseID` in the play parameters. MusicKit compares that ID with the
+    /// signed-in user's while decoding, and first asks macOS's privacy service (tccd) for the
+    /// Media & Apple Music permission. When that service is stuck behind another one, the test
+    /// hangs until its time limit (#1349). The same ID in `musicKit_identifierSet` asks nothing.
     static func decode<Item: Decodable>(_ type: Item.Type, _ json: String) throws -> Item {
-        try JSONDecoder().decode(Item.self, from: Data(json.utf8))
+        guard !json.contains("musicKit_databaseID") else { throw AsksForThePermission() }
+        return try JSONDecoder().decode(Item.self, from: Data(json.utf8))
     }
 
     private static func json(_ object: [String: Any]) throws -> String {

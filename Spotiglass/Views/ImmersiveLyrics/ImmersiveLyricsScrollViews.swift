@@ -161,6 +161,29 @@ extension EnvironmentValues {
     }
 }
 
+/// What opened lyrics still hold back (#1289). Catching up all at once, every line's look around the
+/// current line, the scroll to it, the keyboard and the lyrics' loading, took three or more passes that
+/// shared a display refresh, 17-20 ms, and the lyrics' fade skipped a step. So each starts a refresh
+/// after the one before (``LyricsFollowSongOnceShown``), what shows first.
+enum LyricsFollowHold: Int, Comparable {
+    case nothing
+    /// The keyboard isn't in the lyrics yet.
+    case keyboard
+    /// They haven't looked whether there is something to load yet either.
+    case loading
+    /// The lines follow the song's position, but the list doesn't scroll to it yet either.
+    case scrollAndLoading
+
+    static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
+extension EnvironmentValues {
+    @Entry var lyricsFollowHold = LyricsFollowHold.nothing
+    /// `false` from the moment the lyrics start to close. They follow the song until they have faded
+    /// out (``lyricsAreShowing``), but the pointer and the keyboard are the page's again at once (#1289).
+    @Entry var lyricsTakeInput = true
+}
+
 private struct LyricsListFocusModifier: ViewModifier {
     let focus: FocusState<Bool>.Binding?
 
@@ -378,7 +401,10 @@ private struct LyricsScrolling<ID: Hashable>: ViewModifier {
     @State private var keyScroll = LyricsKeyScroll()
     @Environment(\.lyricsListFocus) private var listFocus
     @Environment(\.lyricsKeyboardFocus) private var keyboardFocus
-    @Environment(\.lyricsAreShowing) private var isShowing
+    @Environment(\.lyricsAreShowing) private var lyricsAreShowing
+    @Environment(\.lyricsFollowHold) private var hold
+    /// Whether the list scrolls with the song: open, and past the refreshes the lines catch up in.
+    private var isShowing: Bool { lyricsAreShowing && hold <= .loading }
 
     func body(content: Content) -> some View {
         ZStack(alignment: .bottom) {
@@ -427,6 +453,8 @@ private struct LyricsScrolling<ID: Hashable>: ViewModifier {
                 }
                 .onChange(of: activeID) { _, new in
                     trace("line \(new)")
+                    // Not scrolling yet: the snap that starts it goes to the line of then.
+                    guard isShowing else { return }
                     isSettlingOpen = false
                     guard controller.isAutoCentering || isHolding else { return }
                     centerOn(new, animated: !reduceMotion)
@@ -550,7 +578,7 @@ private struct LyricsScrolling<ID: Hashable>: ViewModifier {
     }
 
     private func resnapWhileOpening() {
-        guard isSettlingOpen, controller.isAutoCentering else { return }
+        guard isShowing, isSettlingOpen, controller.isAutoCentering else { return }
         snapTo(activeID)
     }
 }
@@ -593,12 +621,16 @@ private struct LyricsReturnToCurrentLine: View {
 
 // MARK: - Timed lyrics
 
-struct ImmersiveLyricsTimedLyricsScrollView: View {
+/// Compared by what it shows (#1289): a new position comes 60 times a second and changes the lines only
+/// when the next one starts, or the hold's label. Every line ran again for each, about 6 ms a refresh.
+struct ImmersiveLyricsTimedLyricsScrollView: View, Equatable {
     let renderModel: LyricsScrollRenderModel
     let maxHeight: CGFloat
     let reduceMotion: Bool
     let usesLyricsScrollEdgeFade: Bool
     let lyricsTextSize: LyricsTextMetrics
+    /// The song `onSeek` seeks in: another one with the same lines has its own timing.
+    let songID: String?
     /// Called with `startTimeMs` of the tapped line. When non-nil, lines
     /// become tappable buttons that seek playback there.
     var onSeek: ((Int) -> Void)? = nil
@@ -613,6 +645,7 @@ struct ImmersiveLyricsTimedLyricsScrollView: View {
         reduceMotion: Bool,
         usesLyricsScrollEdgeFade: Bool,
         lyricsTextSize: LyricsTextMetrics,
+        songID: String? = nil,
         onSeek: ((Int) -> Void)? = nil
     ) {
         self.renderModel = renderModel
@@ -620,10 +653,21 @@ struct ImmersiveLyricsTimedLyricsScrollView: View {
         self.reduceMotion = reduceMotion
         self.usesLyricsScrollEdgeFade = usesLyricsScrollEdgeFade
         self.lyricsTextSize = lyricsTextSize
+        self.songID = songID
         self.onSeek = onSeek
     }
 
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.renderModel == rhs.renderModel && lhs.maxHeight == rhs.maxHeight && lhs.reduceMotion == rhs.reduceMotion
+            && lhs.usesLyricsScrollEdgeFade == rhs.usesLyricsScrollEdgeFade
+            && lhs.lyricsTextSize == rhs.lyricsTextSize && lhs.songID == rhs.songID
+            && (lhs.onSeek == nil) == (rhs.onSeek == nil)
+    }
+
     var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("ImmersiveLyricsTimedLyricsScrollView:\(songID ?? "-")")
+        #endif
         ImmersiveLyricsScrollCore(
             activeID: renderModel.activeID,
             reduceMotion: reduceMotion,
@@ -742,7 +786,8 @@ struct LyricsTimingHighlight: ViewModifier {
 
 // MARK: - Plain (unsynced) lyrics
 
-struct ImmersiveLyricsPlainLyricsScrollView: View {
+/// Compared by what it shows, like the timed lyrics (#1289).
+struct ImmersiveLyricsPlainLyricsScrollView: View, Equatable {
     let renderModel: LyricsScrollRenderModel
     let maxHeight: CGFloat
     let reduceMotion: Bool
@@ -761,6 +806,12 @@ struct ImmersiveLyricsPlainLyricsScrollView: View {
         self.reduceMotion = reduceMotion
         self.usesLyricsScrollEdgeFade = usesLyricsScrollEdgeFade
         self.lyricsTextSize = lyricsTextSize
+    }
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.renderModel == rhs.renderModel && lhs.maxHeight == rhs.maxHeight && lhs.reduceMotion == rhs.reduceMotion
+            && lhs.usesLyricsScrollEdgeFade == rhs.usesLyricsScrollEdgeFade
+            && lhs.lyricsTextSize == rhs.lyricsTextSize
     }
 
     var body: some View {

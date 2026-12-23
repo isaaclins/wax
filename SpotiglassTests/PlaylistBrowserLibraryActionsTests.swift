@@ -192,10 +192,8 @@ final class PlaylistBrowserLibraryActionsTests: XCTestCase {
         XCTAssertEqual(synced, ["pinned:a", "pinned:b", LibrarySidebarOrder.homeToken])
     }
 
-    func testLibraryRowOrderStoreRoundTrip() throws {
-        let suiteName = "LibraryRowOrderStoreTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+    func testLibraryRowOrderStoreRoundTrip() {
+        let defaults = makeEphemeralDefaults()
 
         XCTAssertNil(LibraryRowOrderStore.load(userID: "user-a", defaults: defaults))
 
@@ -205,10 +203,8 @@ final class PlaylistBrowserLibraryActionsTests: XCTestCase {
         XCTAssertNil(LibraryRowOrderStore.load(userID: "user-b", defaults: defaults))
     }
 
-    func testLibraryRowOrderStoreOverwritesPreviousOrder() throws {
-        let suiteName = "LibraryRowOrderStoreTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+    func testLibraryRowOrderStoreOverwritesPreviousOrder() {
+        let defaults = makeEphemeralDefaults()
 
         LibraryRowOrderStore.save(["pinned:a", LibrarySidebarOrder.homeToken], userID: "user-a", defaults: defaults)
         LibraryRowOrderStore.save([LibrarySidebarOrder.homeToken, "pinned:a"], userID: "user-a", defaults: defaults)
