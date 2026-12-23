@@ -250,7 +250,7 @@ struct CatalogSearchView: View {
                 return
             }
             let togglePlayPause: () -> Void = { playbackViewModel.requestTogglePlayPause() }
-            ForEach(tracks) { track in
+            TrackStackRows(tracks: tracks) { track in
                 TrackStackRow(
                     trackID: track.id,
                     activate: {

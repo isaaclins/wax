@@ -290,6 +290,45 @@ final class CatalogSearchViewTests: XCTestCase {
         XCTAssertFalse(model.built.contains(8), "row 8 stays built once it's far out of view")
     }
 
+    func testLongResultsOpenWithTheFirstPlacesAndAddTheRestWithoutMoving() async throws {
+        // 300 places at once made Search open in over 70 ms instead of 15 (#1337).
+        final class Places {
+            var ids: Set<String> = []
+            var heights: Set<CGFloat> = []
+        }
+        let step = TrackStackRows<EmptyView>.step
+        let tracks = (1...(3 * step + 5)).map { index in
+            TrackRowViewModel(
+                topTrack: PlaylistBrowsingTestFixtures.fallbackTrack(
+                    id: "r\(index)", name: "Row \(index)", artistId: "a1"),
+                listPosition: index)
+        }
+        let places = Places()
+        let firstFrame = AsyncSignal()
+        let view = ScrollView {
+            VStack(spacing: SpotiglassDesign.Layout.sectionTitleSpacing) {
+                TrackStackRows(tracks: tracks, nextFrame: { await firstFrame.wait() }) { track in
+                    let _ = places.ids.insert(track.id)
+                    Color.clear.frame(height: TrackListRow.listRowHeight)
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.height
+            } action: { height in
+                places.heights.insert(height)
+            }
+        }
+        ViewTestHost.host(view, size: CGSize(width: 600, height: 400))
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(places.ids.count, step, "the page opened with more than the first places")
+
+        firstFrame.signal()
+        let allPlaced = await AppKitTestSupport.settle(until: { places.ids.count == tracks.count })
+        XCTAssertTrue(allPlaced, "only \(places.ids.count) of \(tracks.count) songs got a place")
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(places.heights.count, 1, "the results changed height: \(places.heights)")
+    }
+
     func testOnlyAMouseClickKeepsAFocusedResultRowWhereItIs() throws {
         // A press gives the row the keyboard for a moment. Scrolling it into view then would move
         // it away from under the second click of a double-click (#1320). On a busy Mac the release

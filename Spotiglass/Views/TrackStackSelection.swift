@@ -174,6 +174,38 @@ struct TrackStackRow<Row: View>: View {
     }
 }
 
+/// The places of a stack's track rows (``TrackStackRow``), for a stack with `sectionTitleSpacing`
+/// between its rows. The first ones are there at once and the rest follow in the next frames: a
+/// place is light, but 300 of them at once made Search open in over 70 ms instead of 15 (#1337).
+struct TrackStackRows<Row: View>: View {
+    let tracks: [TrackRowViewModel]
+    /// Lets the places so far come on screen before the next ones are added. SwiftUI starts a task
+    /// before it draws, so without a wait they would all be in the first frame again.
+    // try?: it throws only when cancelled, which the task checks for itself.
+    var nextFrame: @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(16)) }
+    @ViewBuilder let row: (TrackRowViewModel) -> Row
+    @State private var placedCount = Self.step
+
+    /// As many songs as a search first finds, and more than fit in a window.
+    static var step: Int { 30 }
+
+    var body: some View {
+        ForEach(tracks.prefix(placedCount)) { row($0) }
+        let left = tracks.count - placedCount
+        if left > 0 {
+            // As high as the places still to come, so nothing below them moves when they do.
+            let spacing = SpotiglassDesign.Layout.sectionTitleSpacing
+            Color.clear
+                .frame(height: CGFloat(left) * (TrackListRow.listRowHeight + spacing) - spacing)
+                .accessibilityHidden(true)
+                .task(id: placedCount) {
+                    await nextFrame()
+                    if !Task.isCancelled { placedCount += Self.step }
+                }
+        }
+    }
+}
+
 /// Scrolls a stacked track row wholly into view when Tab or Shift-Tab brings it the keyboard, as
 /// the arrow keys do for the row they reach: SwiftUI moves the focus but leaves a row half out of
 /// view where it is (#1320). Goes inside the focusable row, so it reads the focus from the
