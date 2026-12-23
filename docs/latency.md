@@ -308,7 +308,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `look.open` | View › Edit Look… opens or closes the look panel | 29-30 → 29-31 → 23-24 | 39-40 → 41-49 → 24-25 | new in #1205; fixed in #1289 (33 at load 25) |
 | `look.color` | A color moved on Edit Look's field with the panel open: the whole app takes it, frame by frame while dragging (a drag changes no setting until it ends) | 51 → 45 (load 26, panel closed); 45 (load 8-11, panel open); 48-54, the same with a look of my own saved (six runs, after merging main) | 53 → 45; 47; 50-70 | new in #1205, listed for #1244 |
 | `look.grain` | Edit Look's grain slider moved with the panel open: the grain changes on the whole app | 52 → 44 (load 26, panel closed); 44 (load 8-11, panel open); 48-56, the same with a look of my own saved (six runs, after merging main) | 55 → 45; 46; 50-66 | new in #1205, listed for #1244 |
-| `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 → 39-47 → 28-35 | 40 → 38 → 44-53 → 32-39 | fixed in #674 (was 114 / 123)‡, #870; fixed in #1289 |
+| `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 → 39-47 → 28-35 | 40 → 38 → 44-53 → 32-43 | fixed in #674 (was 114 / 123)‡, #870, #1289; over 40 once in three runs with eight cores busy, #1363 |
 | `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 per refresh | #752‖, #933, #987; listed with #1363 |
 | `page.search` | ⌘F opens Search | 86 → 25-27 | 89 → 28-30 | fixed in #701 and #799° |
 | `page.back` | ⌘[ goes back a page | 41-62 → 35-38 → 24-28 | 45-63 → 38-48 → 30-42 | #730, #799°, the rest #675 (was never) |
