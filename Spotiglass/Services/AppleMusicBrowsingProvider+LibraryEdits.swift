@@ -186,7 +186,8 @@ extension AppleMusicBrowsingProvider {
 
     /// Liked Songs as read from Favourite Songs, with likes and unlikes from moments ago laid over
     /// it. Each song is remembered with its IDs, so an unlike from its row names it to Apple Music.
-    func applyingPendingEdits(toFavourites songs: [Song]) -> [MusicTrack] {
+    /// `isComplete` is false for the first page of a longer list.
+    func applyingPendingEdits(toFavourites songs: [Song], isComplete: Bool = true) -> [MusicTrack] {
         let identified = songs.map { song in
             let identity = AppleMusicSongIdentity(encoding: song)
             editor.songReferences.remember(
@@ -198,7 +199,7 @@ extension AppleMusicBrowsingProvider {
                 ))
             return Self.identified(song)
         }
-        return editor.pending.applied(toFavourites: identified)
+        return editor.pending.applied(toFavourites: identified, isComplete: isComplete)
     }
 
     /// `isComplete` is false when the read stopped at its limit; `startedAt` is when it began,
