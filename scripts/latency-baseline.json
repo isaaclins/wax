@@ -54,10 +54,6 @@
       "issue": 675,
       "measuredMs": 42
     },
-    "page.currentSong": {
-      "issue": 1325,
-      "measuredMs": 80
-    },
     "page.sidebarClick": {
       "issue": 675,
       "measuredMs": 54

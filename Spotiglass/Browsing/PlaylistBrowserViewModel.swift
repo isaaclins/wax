@@ -23,8 +23,19 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// The signed-in account's user ID on the current service. It hides the owner label on the
     /// account's own playlists and decides which playlists it may edit.
     @Published internal(set) var currentUserID: String?
-    @Published internal(set) var detailState: BrowsingLoadState<BrowsingDetailContent> = .empty(
-        LocalizedText(SpotiglassL10n.string("browser.empty.pickSomething")))
+    /// What the page shows. Kept in ``page`` rather than published here: the window, the sidebar
+    /// and the toolbar ran again with each new page, before it could show (#1325).
+    internal(set) var detailState: BrowsingLoadState<BrowsingDetailContent> {
+        get { page.detailState }
+        set {
+            // An empty playlist waiting to be renamed hands that to its sidebar row once its page
+            // is up (``pendingSidebarPlaylistNameEditID``).
+            if playlistNameEditRequestID != nil { objectWillChange.send() }
+            page.detailState = newValue
+        }
+    }
+    /// The page's state, observed only by the views that show it.
+    let page = BrowserPageState()
     /// Track IDs selected in the currently visible playlist table. Bound to the
     /// `List` selection, so the table owns click, shift and command behavior and
     /// this stays the value the context-menu actions read. Empty means "no
@@ -555,11 +566,83 @@ struct DisabledBrowsingCache: MusicBrowsingCache {
 @MainActor
 final class BrowserNavigationState: ObservableObject {
     let objectWillChange = ObservableObjectPublisher()
-    // Writing the value already there announces nothing: the sidebar's list writes its selection
-    // back, and Back and the trail are set again on most page changes.
-    @PublishedWhenChanged var sidebarSelection: SidebarSelection?
+    /// The sidebar's part. The sidebar observes only this: an album that opens moves the title and
+    /// Back but not the sidebar's row, and the whole list ran for it (#1325).
+    let sidebar = BrowserSidebarState()
+    var sidebarSelection: SidebarSelection? {
+        get { sidebar.selection }
+        set { sidebar.selection = newValue }
+    }
+    // Writing the value already there announces nothing: Back and the trail are set again on most
+    // page changes.
     @PublishedWhenChanged var canNavigateBack = false
     @PublishedWhenChanged var breadcrumbPath: [BrowserBreadcrumb] = []
+    private var sidebarChanges: AnyCancellable?
+
+    init() {
+        sidebarChanges = sidebar.objectWillChange.sink { [objectWillChange] in objectWillChange.send() }
+    }
+}
+
+/// The sidebar's selected row (``BrowserNavigationState/sidebar``).
+@MainActor
+final class BrowserSidebarState: ObservableObject {
+    let objectWillChange = ObservableObjectPublisher()
+    // Writing the value already there announces nothing: the sidebar's list writes its selection back.
+    @PublishedWhenChanged var selection: SidebarSelection?
+}
+
+/// What the page shows (``PlaylistBrowserViewModel/detailState``), observed on its own like
+/// ``BrowserNavigationState``: a new page runs the page's column and the few views that follow it,
+/// not every view of the browser (#1325).
+@MainActor
+final class BrowserPageState: ObservableObject {
+    @Published var detailState: BrowsingLoadState<BrowsingDetailContent> = .empty(
+        LocalizedText(SpotiglassL10n.string("browser.empty.pickSomething")))
+    {
+        didSet { draw() }
+    }
+    /// What the page's column has built.
+    let drawn = BrowserDrawnPage()
+    /// The page left for a load is still built, hidden under the loading sign.
+    private var isLeaving = false
+
+    /// The column builds each state at once, but for one: the page left for a load comes down in
+    /// the frame after the one that shows the loading sign. Taking Home down took half of that
+    /// frame (#1325). Until then ``PageLoadingCover`` hides it.
+    private func draw() {
+        guard case .loading = detailState, drawn.page.state.currentValue != nil else {
+            // The new page came before the old one was down: it is still a page of its own.
+            drawn.show(detailState, asNewPage: isLeaving)
+            isLeaving = false
+            return
+        }
+        guard !isLeaving else { return }
+        isLeaving = true
+        MainRunLoop.afterThisFrame { [weak self] in
+            guard let self, isLeaving else { return }
+            isLeaving = false
+            drawn.show(detailState, asNewPage: true)
+        }
+    }
+}
+
+/// The state the page's column has built (``BrowserPageState/drawn``), observed only by it.
+@MainActor
+final class BrowserDrawnPage: ObservableObject {
+    struct Page {
+        var state: BrowsingLoadState<BrowsingDetailContent> = .empty(
+            LocalizedText(SpotiglassL10n.string("browser.empty.pickSomething")))
+        /// Goes up for each page opened through a load, so a page never takes over the scroll
+        /// position or an edit under way from the one before.
+        var visit = 0
+    }
+
+    @Published private(set) var page = Page()
+
+    fileprivate func show(_ state: BrowsingLoadState<BrowsingDetailContent>, asNewPage: Bool) {
+        page = Page(state: state, visit: asNewPage ? page.visit + 1 : page.visit)
+    }
 }
 
 /// The rows selected in the detail table (``PlaylistBrowserViewModel/selectedDetailTrackIDs``),

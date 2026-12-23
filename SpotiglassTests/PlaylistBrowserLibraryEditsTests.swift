@@ -696,7 +696,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
 
         let row = try albumRow(viewModel, "Song 102")
         let saving = Task { await viewModel.favoriteRows([row]) }
-        await waitUntil("the row's check", changes: viewModel.$detailState) {
+        await waitUntil("the row's check", changes: viewModel.page.$detailState) {
             self.markedSongs(viewModel) == ["Song 102"]
         }
         XCTAssertEqual(api.calls, [], "the save is still waiting for its answer")
