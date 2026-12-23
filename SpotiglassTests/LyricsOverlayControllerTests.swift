@@ -356,6 +356,40 @@ final class LyricsOverlayControllerTests: XCTestCase {
         XCTAssertTrue(page.window.firstResponder === page.responder)
     }
 
+    /// #1363: the keyboard moving into the opening lyrics is the same window-wide update, so it waits for
+    /// their fade too. A key before that is the lyrics', not one for the page they cover.
+    func testTheOpeningLyricsTakeTheKeyboardAfterTheirFadeOrWithTheFirstKey() throws {
+        let page = CoveredPage(keymapURL: makeCommandPaletteTestsTempSettingsURL())
+        defer { page.tearDown() }
+        let opened = Date()
+        page.openLyrics()
+        XCTAssertGreaterThanOrEqual(
+            try XCTUnwrap(page.lyricsTookTheKeyboardAt).timeIntervalSince(opened), LyricsOverlayController.fadeSeconds,
+            "the keyboard moved while the lyrics faded in")
+        page.controller.isPresented = false
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { page.window.firstResponder === page.responder }))
+
+        page.controller.isPresented = true
+        XCTAssertTrue(page.window.firstResponder === page.responder)
+        page.send(keyDown(keyCode: 125, windowNumber: page.window.windowNumber))
+        XCTAssertFalse(page.window.firstResponder === page.responder, "the keyboard stayed on the covered page")
+        XCTAssertEqual(page.responder.keys, 0, "↓ right after ⌥⌘L moved the page under the lyrics")
+    }
+
+    /// The keyboard moved to the sidebar while the lyrics fade in stays there.
+    func testAClickElsewhereWhileTheLyricsFadeInKeepsTheKeyboard() {
+        let page = CoveredPage(keymapURL: makeCommandPaletteTestsTempSettingsURL())
+        defer { page.tearDown() }
+        let sidebar = LyricsTestFirstResponderView(frame: NSRect(x: 0, y: 40, width: 100, height: 32))
+        page.window.contentView?.addSubview(sidebar)
+
+        page.controller.isPresented = true
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { page.controller.presentation.isPresented }))
+        XCTAssertTrue(page.window.makeFirstResponder(sidebar))
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { page.controller.menuPresentation.isPresented }))
+        XCTAssertTrue(page.window.firstResponder === sidebar, "the lyrics took the keyboard from the sidebar")
+    }
+
     /// #1363: what the opening lyrics hold back is let go step by step. Each step went through every
     /// line of the lyrics again, 6-7 ms, and the one that scrolls the list ran them all in the scroll's
     /// own frame. Now only what waits for the step runs.
@@ -524,6 +558,7 @@ final class LyricsOverlayControllerTests: XCTestCase {
 
         XCTAssertTrue(AppKitTestSupport.makeFirstResponder(previousResponder, in: window))
         focusContainer.setActive(true)
+        focusContainer.takeKeyboard()
         AppKitTestSupport.settle()
         XCTAssertTrue(
             window.firstResponder === focusContainer,
@@ -613,6 +648,7 @@ final class LyricsOverlayControllerTests: XCTestCase {
 
         XCTAssertTrue(AppKitTestSupport.makeFirstResponder(previousResponder, in: window))
         focusContainer.setActive(true)
+        focusContainer.takeKeyboard()
         AppKitTestSupport.settle()
         XCTAssertTrue(focusContainer.hasKeyboardFocus)
         XCTAssertFalse(focusContainer.keyboardFocusMovedAway)
@@ -677,6 +713,7 @@ final class LyricsOverlayControllerTests: XCTestCase {
 
         XCTAssertTrue(AppKitTestSupport.makeFirstResponder(previousResponder, in: window))
         focusContainer.setActive(true)
+        focusContainer.takeKeyboard()
         // The focus request retries on its own timer (up to 1.35 s in): wait until it is done
         // and its last focus change has reached the view, however late a busy machine runs it,
         // not for a fixed time (#510). The request ends right after it sets focus, one SwiftUI
@@ -735,6 +772,7 @@ final class LyricsOverlayControllerTests: XCTestCase {
         }
 
         focusContainer.setActive(true)
+        focusContainer.takeKeyboard()
         AppKitTestSupport.settle()
         XCTAssertTrue(window.firstResponder === focusContainer)
         focusContainer.keyDown(with: keyDown(keyCode: 48, characters: "\t", windowNumber: window.windowNumber))
@@ -806,6 +844,7 @@ final class LyricsOverlayControllerTests: XCTestCase {
         AppKitTestSupport.settle()
         XCTAssertFalse(focusContainer.lyricsAreInWindow)
         focusContainer.setActive(true)
+        focusContainer.takeKeyboard()
         XCTAssertTrue(focusContainer.lyricsAreInWindow)
         AppKitTestSupport.settle()
         XCTAssertEqual(song.shown, "Song 5")
@@ -859,6 +898,7 @@ final class LyricsOverlayControllerTests: XCTestCase {
         // ⌥⌘L before they came back, in the order the representable applies it.
         focusContainer.updateContent(LyricsFollowSongProbe(isShowing: true, seen: seen))
         focusContainer.setActive(true)
+        focusContainer.takeKeyboard()
         focusContainer.layoutSubtreeIfNeeded()
         XCTAssertEqual(
             seen.last, LyricsFollowSongSeen.State(isShowing: true, follows: false),
@@ -1147,7 +1187,14 @@ private struct ClosedLyricsProbe: View {
 
 @MainActor
 private final class LyricsTestFirstResponderView: NSView {
+    private(set) var keys = 0
+
     override var acceptsFirstResponder: Bool { true }
+    override func keyDown(with event: NSEvent) {
+        keys += 1
+        // On to the window, which offers a ⌘ key to the views as a shortcut.
+        super.keyDown(with: event)
+    }
 }
 
 final class FocusProbeBox {
@@ -1286,6 +1333,7 @@ private final class CoveredPage {
     /// What has the keyboard on the page.
     let responder = LyricsTestFirstResponderView(frame: NSRect(x: 0, y: 0, width: 100, height: 32))
     private(set) var presses = 0
+    private(set) var lyricsTookTheKeyboardAt: Date?
     private let container: LyricsOverlayFocusContainerView<Text>
 
     init(keymapURL: URL) {
@@ -1319,7 +1367,10 @@ private final class CoveredPage {
         controller.isPresented = true
         XCTAssertTrue(
             AppKitTestSupport.pumpRunLoop(until: {
-                self.controller.coverPresentation.isPresented && self.controller.menuPresentation.isPresented
+                if self.lyricsTookTheKeyboardAt == nil, self.container.hasKeyboardFocus {
+                    self.lyricsTookTheKeyboardAt = Date()
+                }
+                return self.controller.coverPresentation.isPresented && self.controller.menuPresentation.isPresented
                     && self.container.hasKeyboardFocus
             }), "the lyrics never opened")
         AppKitTestSupport.settle()
