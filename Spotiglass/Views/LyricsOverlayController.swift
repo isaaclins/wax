@@ -171,6 +171,10 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
         overlayIsActive ? super.hitTest(point) : nil
     }
 
+    /// Nor has VoiceOver anything to read in them any more. Both are this container's to say: set on the
+    /// lyrics themselves, each went through every line of theirs in the fade's second frame (#1289).
+    override func isAccessibilityHidden() -> Bool { !overlayIsActive }
+
     func updateContent(_ content: Content) {
         hostingView.rootView = content
     }
@@ -183,7 +187,11 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
             capturePreviousResponderIfNeeded()
             requestFocusIfNeeded()
         } else {
-            restorePreviousFocus()
+            // A frame of its own, like the keyboard moving in: it updates every view's focus (#1289).
+            AfterThisFrame.run { [weak self] in
+                guard let self, !self.overlayIsActive else { return }
+                self.restorePreviousFocus()
+            }
         }
     }
 
@@ -844,8 +852,6 @@ struct LyricsOverlayContent: View {
             onDismiss: onDismiss
         )
         .modifier(LyricsFollowSongOnceShown(isShowing: isShowing))
-        .allowsHitTesting(isShowing)
-        .accessibilityHidden(!isShowing)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

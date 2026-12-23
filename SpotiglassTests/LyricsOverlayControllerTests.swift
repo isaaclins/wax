@@ -421,9 +421,9 @@ final class LyricsOverlayControllerTests: XCTestCase {
         XCTAssertTrue(focusContainer.performKeyEquivalent(with: plainX))
 
         focusContainer.setActive(false)
-        AppKitTestSupport.settle()
+        // In a frame of its own (#1289).
         XCTAssertTrue(
-            window.firstResponder === previousResponder,
+            AppKitTestSupport.pumpRunLoop(until: { window.firstResponder === previousResponder }),
             "expected restored focus, got \(String(describing: window.firstResponder))"
         )
     }
