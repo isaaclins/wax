@@ -447,14 +447,17 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
         // Albums removed before Music on this Mac had their songs are finished once it has them
         // (#1269); the read doesn't wait for it.
         editor.finishAlbumRemovalsAlongside()
-        let read = try await editor.favouriteSongs { songs in
-            guard let firstPage, songs.count < cap else { return }
-            await lookUpRatings(songs)
-            let shown = applyingPendingEdits(toFavourites: songs, isComplete: false)
-            await firstPage(
-                MusicSavedTracksResult(
-                    tracks: AppleMusicItemMapping.playlistItems(shown), totalAvailable: shown.count))
+        let showFirstPage: (([Song]) async -> Void)? = firstPage.map { firstPage in
+            { songs in
+                guard songs.count < cap else { return }
+                await lookUpRatings(songs)
+                let shown = applyingPendingEdits(toFavourites: songs, isComplete: false)
+                await firstPage(
+                    MusicSavedTracksResult(
+                        tracks: AppleMusicItemMapping.playlistItems(shown), totalAvailable: shown.count))
+            }
         }
+        let read = try await editor.favouriteSongs(firstPage: showFirstPage)
         let songs = Array(read.prefix(cap))
         await lookUpRatings(songs)
         let tracks = applyingPendingEdits(toFavourites: songs)

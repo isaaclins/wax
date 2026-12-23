@@ -478,8 +478,8 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
     }
 
     /// A long read-only playlist is not handed over as Liked Songs while it may be another one: a
-    /// remembered one whose songs aren't loved, one with an
-    /// unloved song on its first page, or one of two whose first pages are all loved.
+    /// remembered one whose songs aren't loved, one with an unloved song on its first page, or one
+    /// of two whose first pages are all loved.
     func testAFirstPageThatMayNotBeFavouriteSongsIsntHandedOver() async throws {
         let songs = try (0..<150).map { try AppleMusicFixtures.song(id: "i.s\($0)", title: "Song \($0)") }
         let ids = songs.map(\.id.rawValue)
@@ -501,6 +501,25 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         cloud.lovedIDs = Set(ids)
         let found = try await editor.favouriteSongs { _ in XCTFail("handed over one of two long playlists") }
         XCTAssertEqual(found.count, 150)
+    }
+
+    /// Favourite Songs still lists a song unliked elsewhere, and a Replay's first 100 songs are all
+    /// loved: the Replay's page isn't shown first, only to be replaced.
+    func testAnotherPlaylistsLovedPageIsntHandedOverWhileFavouriteSongsIsBehind() async throws {
+        let favourites = try (0..<150).map {
+            try AppleMusicFixtures.song(id: "i.fav\($0)", title: "Favourite \($0)")
+        }
+        cloud.readOnlyIDs = ["p.replay", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.replay"] =
+            Array(favourites.suffix(100)) + [try AppleMusicFixtures.song(id: "i.other", title: "Other")]
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = favourites
+
+        for (unliked, count) in [(30, 150), (3, 0)] {
+            pending.recordFavourites([])
+            cloud.lovedIDs = Set(favourites.map(\.id.rawValue)).subtracting(["i.fav\(unliked)"])
+            let songs = try await editor.favouriteSongs { _ in XCTFail("handed over the Replay (\(unliked))") }
+            XCTAssertEqual(songs.count, count, "unliked: \(unliked)")
+        }
     }
 
     /// The remembered Favourite Songs still shows its first page early while Apple Music catches up
@@ -839,8 +858,8 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         XCTAssertEqual(songs.count, 3000)
         XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
         XCTAssertEqual(
-            cloud.reads.filter { $0.hasPrefix("lovedSongIDs") }.count, 5,
-            "the small one's songs, the long one's first songs, first page and spread, and the comparison")
+            cloud.reads.filter { $0.hasPrefix("lovedSongIDs") }.count, 4,
+            "the small one's songs, the long one's first songs and spread, and the comparison")
     }
 
     /// Two songs liked here moments ago are in a smart playlist already and not yet in Favourite
