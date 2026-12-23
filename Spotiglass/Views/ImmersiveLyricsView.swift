@@ -173,19 +173,7 @@ struct ImmersiveLyricsView: View {
         isAwaitingSong ? Self.awaitingSongTaskID : currentTrack?.uri
     }
 
-    /// Follows each new position from the player; the session publishes only track and state
-    /// changes (#409).
     private var lyricsMainLayout: some View {
-        LyricsPositionReader(
-            playbackViewModel: playbackViewModel,
-            songID: currentTrack?.uri,
-            timingStore: timingStore
-        ) { positionMs in
-            immersiveMainLayout(positionMs: positionMs)
-        }
-    }
-
-    private func immersiveMainLayout(positionMs: Int) -> some View {
         ImmersiveLyricsMainLayout(
             playbackViewModel: playbackViewModel,
             queueViewModel: queueViewModel,
@@ -194,7 +182,6 @@ struct ImmersiveLyricsView: View {
             navigateToAlbum: navigateToAlbum,
             currentTrack: currentTrack,
             followsOtherService: followsOtherService,
-            positionMs: positionMs,
             reduceMotion: reduceMotion,
             usesLyricsScrollEdgeFade: usesLyricsScrollEdgeFade,
             lyricsTextSize: lyricsTextSize,

@@ -120,6 +120,51 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
         XCTAssertTrue(renderModel.lines.allSatisfy { $0.seekPositionMs == nil })
     }
 
+    /// #1289: a new position comes with every display refresh while a song plays, and every line of the
+    /// lyrics ran again for it. They run when the next line starts, and for another song with the same
+    /// lines, whose clicks seek with its own timing.
+    func testTheLinesRunAgainOnlyWhenTheCurrentLineOrTheSongChanges() async throws {
+        let settings = try ViewTestHost.makeSettingsStore()
+        let lines = LrcLineParser.parseSyncedLines("[00:00.00]First\n[00:10.00]Second\n[00:20.00]Third")
+        let song = "song-\(UUID().uuidString)"
+        defer {
+            ViewBodyTally.counts = nil
+            ViewTestHost.tearDownAll()
+        }
+        func lyrics(at positionMs: Int, of songID: String) -> some View {
+            ImmersiveLyricsReadyContentView(
+                lyrics: .synced(lines), maxHeight: 400, positionMs: positionMs, trackDurationMs: 30_000,
+                songID: songID, reduceMotion: true, usesLyricsScrollEdgeFade: false, lyricsTextSize: .medium,
+                onSeek: { _ in }
+            )
+            .environmentObject(settings)
+        }
+        let host = NSHostingView(rootView: lyrics(at: 1_000, of: song))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 400), styleMask: [.borderless], backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        await AppKitTestSupport.settle(passes: 5)
+        func runs(movingTo positions: [Int], of songID: String) async -> Int {
+            ViewBodyTally.counts = [:]
+            for position in positions {
+                host.rootView = lyrics(at: position, of: songID)
+                host.layoutSubtreeIfNeeded()
+            }
+            await AppKitTestSupport.settle(passes: 2)
+            return ViewBodyTally.counts?["ImmersiveLyricsTimedLyricsScrollView:\(songID)"] ?? 0
+        }
+
+        let samePosition = await runs(movingTo: [1_017, 1_033, 1_050, 9_900], of: song)
+        XCTAssertEqual(samePosition, 0, "the lines ran again while the same line was sung")
+        let nextLine = await runs(movingTo: [10_010], of: song)
+        XCTAssertGreaterThan(nextLine, 0, "the next line never became the current one")
+        let nextSong = await runs(movingTo: [10_010], of: "other-\(song)")
+        XCTAssertGreaterThan(nextSong, 0, "a click would have used the last song's timing")
+    }
+
     func testMainLayoutWideShowsTrackTitle() async throws {
         let settings = try ViewTestHost.makeSettingsStore()
         let api = MockPlaybackAPI()
@@ -144,7 +189,6 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
             navigateToArtist: { _ in },
             navigateToAlbum: { _, _, _ in },
             currentTrack: track,
-            positionMs: 12_000,
             reduceMotion: true,
             usesLyricsScrollEdgeFade: false,
             lyricsTextSize: .medium
