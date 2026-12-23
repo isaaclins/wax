@@ -553,11 +553,14 @@ final class LyricsOverlayController: ObservableObject {
     /// The player bar's Lyrics buttons follow in a frame of their own while the lyrics fade (#674,
     /// #752).
     let chromePresentation = LyricsPresentationState()
-    /// Whether the page under the lyrics is off for the keyboard and VoiceOver. Switching that
+    /// Whether the page under the lyrics is off for the keyboard and the pointer. Switching that
     /// reaches every view of the page, about 15 ms: closing, it comes back in a frame of its own
     /// while the page fades in, so it is usable as it shows; opening, it goes once the fade has
     /// played (the lyrics cover the page meanwhile).
     let coverPresentation = LyricsPresentationState()
+    /// The same for VoiceOver, once the fade has played either way: together with the keyboard it was a
+    /// pass of about 15 ms over the page in the closing fade (#1289).
+    let voiceOverPresentation = LyricsPresentationState()
     /// The toolbar's items (Close Lyrics and Pop Out for Refresh, Back and Disconnect, #438) and
     /// the window's name swap once the fade has played: the window's toolbar laying out its items
     /// again takes about 20 ms, which made the fade skip a step (#752). The name is in the
@@ -639,6 +642,7 @@ final class LyricsOverlayController: ObservableObject {
                     // its own fade is playing and its own wait brings them up to date.
                     self.follow(self.toolbarPresentation, onlyFor: generation)
                     self.follow(self.coverPresentation, onlyFor: generation)
+                    self.follow(self.voiceOverPresentation, onlyFor: generation)
                     self.follow(self.menuPresentation, onlyFor: generation)
                 }
             }

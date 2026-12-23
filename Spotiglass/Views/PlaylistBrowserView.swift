@@ -245,7 +245,10 @@ struct PlaylistBrowserView: View {
                 // The page is covered while the lyrics are open: VoiceOver, Tab and the
                 // page's own shortcuts must not reach rows you can't see.
                 .modifier(
-                    HiddenUnderLyrics(coverPresentation: lyricsOverlay.coverPresentation)
+                    HiddenUnderLyrics(
+                        coverPresentation: lyricsOverlay.coverPresentation,
+                        voiceOverPresentation: lyricsOverlay.voiceOverPresentation
+                    )
                 )
                 // Lyrics take the place of the page in this column only, so the sidebar,
                 // the queue and the player bar below stay as on every other screen (#438).
