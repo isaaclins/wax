@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.302] - 2026-12-23
+
+### Fixed
+
+- While the lyrics faded in or out, one frame could take a full screen refresh of work on the main thread, so the fade could stutter. The page under the lyrics coming back was the largest share of that work. Every frame of the lyrics fade now stays well inside one screen refresh, so the fade runs smoothly. ([#1363](https://github.com/isaaclins/wax/issues/1363), [#1380](https://github.com/isaaclins/wax/pull/1380))
+
+### Improved
+
+- While the lyrics closed, the page under them had to come back before a key or click could reach it, which could make the first input slow to respond. A key, click or scroll on the page brings it back at once and is passed on to it, and other pages such as Search open right away during the fade. ([#1363](https://github.com/isaaclins/wax/issues/1363), [#1380](https://github.com/isaaclins/wax/pull/1380))
+
 ## [0.8.301] - 2026-12-23
 
 ### Fixed
