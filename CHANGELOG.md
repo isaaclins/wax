@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.290] - 2026-12-23
+
+### Fixed
+
+- Pressing ⌘L on Home to jump to the album of the song that is playing took 54 to 82 milliseconds before anything changed on screen, which is slower than the 50 millisecond target for every action. The album page now starts showing in about 24 to 30 milliseconds. ([#1325](https://github.com/isaaclins/wax/issues/1325), [#1336](https://github.com/isaaclins/wax/pull/1336))
+
 ## [0.8.289] - 2026-12-23
 
 ### Fixed
