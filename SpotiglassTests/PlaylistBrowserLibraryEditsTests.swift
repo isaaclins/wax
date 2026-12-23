@@ -2194,6 +2194,19 @@ final class SavedAlbumsSidebarTests: XCTestCase {
         XCTAssertNil(viewModel.savedAlbumsError, "albums are listed, so no line says otherwise (#1296)")
     }
 
+    /// A library without albums is an answer too: a later failed read brings up no section (#1296).
+    func testAFailedReadAfterAnEmptyListShowsNoLine() async {
+        let api = LibraryEditsMockAPI(edits: .all)
+        let viewModel = await makeViewModel(api)
+        XCTAssertNil(viewModel.savedAlbumsError)
+
+        api.savedAlbumsError = URLError(.notConnectedToInternet)
+        viewModel.refreshSavedAlbums()
+        await viewModel.savedAlbumsTask?.value
+
+        XCTAssertNil(viewModel.savedAlbumsError)
+    }
+
     func testAFailedAddPutsNothingInTheSidebar() async {
         let api = LibraryEditsMockAPI(edits: .all)
         let viewModel = await makeViewModel(api)

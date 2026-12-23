@@ -69,6 +69,8 @@ final class PlaylistBrowserViewModel: ObservableObject {
     @Published internal(set) var savedAlbums: [MusicAlbum] = []
     /// The service's last list of saved albums.
     var listedSavedAlbums: [MusicAlbum] = []
+    /// Whether the service has answered with that list, which may be empty.
+    var hasReadSavedAlbums = false
     /// Albums added or removed from here that the service's list may not show yet, by album ID.
     var savedAlbumEdits: [String: SavedAlbumEdit] = [:]
     var savedAlbumsTask: Task<Void, Never>?
@@ -511,6 +513,7 @@ final class PlaylistBrowserViewModel: ObservableObject {
         savedAlbumsTask = nil
         savedAlbums = []
         listedSavedAlbums = []
+        hasReadSavedAlbums = false
         savedAlbumsError = nil
         isRetryingSavedAlbums = false
         savedAlbumEdits = [:]

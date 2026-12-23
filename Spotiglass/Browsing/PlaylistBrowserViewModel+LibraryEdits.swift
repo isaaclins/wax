@@ -1059,6 +1059,7 @@ extension PlaylistBrowserViewModel {
                 guard !Task.isCancelled, let self else { return }
                 self.savedAlbumsReadEnded(error: nil)
                 self.listedSavedAlbums = albums
+                self.hasReadSavedAlbums = true
                 self.showSavedAlbums()
             } catch {
                 // A newer read took over, or the account left: that one decides.
@@ -1071,7 +1072,7 @@ extension PlaylistBrowserViewModel {
                     error, while: "loading the saved albums", in: .browsing,
                     context: [.public("listedAlbums", self.listedSavedAlbums.count)],
                     showing: Self.savedAlbumsErrorMessage(for: error))
-                self.savedAlbumsReadEnded(error: self.listedSavedAlbums.isEmpty ? shown : nil)
+                self.savedAlbumsReadEnded(error: self.hasReadSavedAlbums ? nil : shown)
             }
         }
     }
