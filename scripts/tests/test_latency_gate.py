@@ -247,7 +247,7 @@ class FadeFrameTests(unittest.TestCase):
         self.assertEqual(self.judge("mac", self.frames(self.PER_REFRESH), self.unlisted())[0],
                          ["lyrics.toggle.frames (over its 16.7 ms)"])
         self.assertEqual(self.judge("mac", self.frames(self.PER_REFRESH))[0],
-                         ["lyrics.toggle.frames (listed at 17 ms, over 25 for #1363)"])
+                         ["lyrics.toggle.frames (listed at 20 ms, over 25 for #1363)"])
 
     def test_the_fade_since_987_passes(self):
         # A run on 2026-12-08 at a load average of 22, checked 10.9 ms. The slowest try is the

@@ -40,7 +40,7 @@
     "lyrics.toggle.frames": {
       "failsAboveMs": 25,
       "issue": 1363,
-      "measuredMs": 17
+      "measuredMs": 20
     },
     "page.artistFromSong": {
       "issue": 798,

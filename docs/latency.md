@@ -301,14 +301,14 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `playback.like` | Click the heart in the player bar | 23-26 → 22-23 | 25-30 → 23-24 | new in #976; the heart turns at once, the service is asked after; one heart with the pop-out's since #1003 |
 | `playback.like.key` | ⌥⇧B likes the playing song: it clicks the same heart | 21 | 23 | new in #1064 |
 | `palette.open` | ⌘K opens the command palette | 79 → 26 | 88 → 36 | #671 |
-| `palette.type` | Typing a letter in the palette | 71* → 41 → 37-46 → 37-42 | never → 44 → 42-49 → 40-45 | #671; less work in #1289, listed with #1359 |
+| `palette.type` | Typing a letter in the palette | 71* → 41 → 37-46 → 35-42 | never → 44 → 42-49 → 38-45 | #671; less work in #1289, listed with #1359 |
 | `palette.close` | Esc closes the palette | 72 → 37 → 29-43 | 78 → 46 → 37-45 | #671, #949 (12 runs, load 4-200) |
 | `sidebar.toggle` | ⌘S hides or shows the sidebar | 81 → 43 → 40-51 | 83 → 43 → 51-54 | #672, now #873 (at full window size) |
 | `queue.toggle` | ⌥⌘Q opens or closes the queue | 72 → 52† | 77 → 61† | #673 |
 | `look.open` | View › Edit Look… opens or closes the look panel | 29-30 → 29-31 → 23-24 | 39-40 → 41-49 → 24-25 | new in #1205; fixed in #1289 (33 at load 25) |
 | `look.color` | A color moved on Edit Look's field with the panel open: the whole app takes it, frame by frame while dragging (a drag changes no setting until it ends) | 51 → 45 (load 26, panel closed); 45 (load 8-11, panel open); 48-54, the same with a look of my own saved (six runs, after merging main) | 53 → 45; 47; 50-70 | new in #1205, listed for #1244 |
 | `look.grain` | Edit Look's grain slider moved with the panel open: the grain changes on the whole app | 52 → 44 (load 26, panel closed); 44 (load 8-11, panel open); 48-56, the same with a look of my own saved (six runs, after merging main) | 55 → 45; 46; 50-66 | new in #1205, listed for #1244 |
-| `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 → 39-47 → 29-33 | 40 → 38 → 44-53 → 34-38 | fixed in #674 (was 114 / 123)‡, #870; fixed in #1289 |
+| `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 → 39-47 → 28-35 | 40 → 38 → 44-53 → 32-39 | fixed in #674 (was 114 / 123)‡, #870; fixed in #1289 |
 | `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 per refresh | #752‖, #933, #987; listed with #1363 |
 | `page.search` | ⌘F opens Search | 86 → 25-27 | 89 → 28-30 | fixed in #701 and #799° |
 | `page.back` | ⌘[ goes back a page | 41-62 → 35-38 → 24-28 | 45-63 → 38-48 → 30-42 | #730, #799°, the rest #675 (was never) |
@@ -555,8 +555,9 @@ Since #1289 Core Animation plays the fade as one layer, so a long frame no longe
 `lyrics.toggle.frames` still holds the main thread to one refresh, for everything else that moves
 meanwhile. What used to share the first frame, which this line leaves out, now lands in the ones
 after it, and with the work spread that thin macOS keeps the main thread on an efficiency core, so the
-median went up (8-9 to 15-16 ms) while the checked time stayed about where it was: 15.8-17.4 ms in seven
-runs at a load of 4-9 (before it: 13.5, 15.9 and 18.8 ms). The longest is the page coming back for the
+median went up (8-9 to 14-17 ms). Checked it is 16.4-20.0 ms, at most 3 of them for giving the page the
+pointer, the wheel and the keyboard back as the lyrics start to close (before it: 13.5, 15.9 and
+18.8 ms). With eight cores kept busy `lyrics.toggle` was 34.1, 38.8 and once 42.5 ms checked. The longest is the page coming back for the
 keyboard as the lyrics close, so it is listed under `known` with #1363.
 ¶ At the full window size the closed lyrics followed every skip: their cover, the song's details
 and Next in Queue were updated in the skip's own frame. That share is measured, not traced: with
