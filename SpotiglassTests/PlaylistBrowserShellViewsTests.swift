@@ -844,6 +844,10 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
 
         try await assertCommandFSearchesAnew(in: window, browser: hosted.browser, palette: hosted.palette)
         XCTAssertFalse(hosted.lyricsOverlay.isPresented, "Search stayed under the lyrics")
+        // They are done with the keyboard only once their fade has played (#1363). Opened again before
+        // that, they'd take the sidebar having it for a move of yours and leave it there.
+        let lyricsAreDone = await AppKitTestSupport.settle(until: { hosted.lyricsOverlay.inputMonitor == nil })
+        XCTAssertTrue(lyricsAreDone, "the closed lyrics never finished with the keyboard")
 
         // The keyboard somewhere else in the window, as after a click on a result.
         hosted.browser.catalogSearch.query = "ni"
