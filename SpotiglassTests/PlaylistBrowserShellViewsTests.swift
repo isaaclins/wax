@@ -146,7 +146,7 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         func sidebar(signInPaused: Bool) -> some View {
             PlaylistBrowserSidebar(
                 viewModel: browserVM,
-                navigation: browserVM.navigation,
+                sidebar: browserVM.navigation.sidebar,
                 playbackViewModel: playbackVM,
                 libraryRowOrder: [LibrarySidebarOrder.homeToken],
                 signInPaused: signInPaused,
