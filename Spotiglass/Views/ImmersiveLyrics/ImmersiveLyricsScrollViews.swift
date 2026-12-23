@@ -172,8 +172,18 @@ enum LyricsFollowHold: Int, Comparable {
     static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 }
 
+/// What the opened lyrics still hold back now. An object, so only the views that wait for something
+/// follow it: as an environment value, each step went through every line of the lyrics again, 6-7 ms
+/// for the ones that change nothing you see (#1363).
+@MainActor
+@Observable
+final class LyricsCatchingUp {
+    var hold = LyricsFollowHold.scrollAndLoading
+}
+
 extension EnvironmentValues {
-    @Entry var lyricsFollowHold = LyricsFollowHold.nothing
+    /// `nil` where the lyrics are there from the start (the pop-out): they hold back nothing.
+    @Entry var lyricsCatchingUp: LyricsCatchingUp?
     /// `false` from the moment the lyrics start to close. They follow the song until they have faded
     /// out (``lyricsAreShowing``), but the pointer and the keyboard are the page's again at once (#1289).
     @Entry var lyricsTakeInput = true
@@ -279,9 +289,9 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
     @State private var isSettlingOpen = true
     @Environment(\.lyricsListFocus) private var listFocus
     @Environment(\.lyricsAreShowing) private var lyricsAreShowing
-    @Environment(\.lyricsFollowHold) private var hold
+    @Environment(\.lyricsCatchingUp) private var catchingUp
     /// Whether the list scrolls with the song: open, and past the refreshes the lines catch up in.
-    private var isShowing: Bool { lyricsAreShowing && hold <= .loading }
+    private var isShowing: Bool { lyricsAreShowing && (catchingUp?.hold ?? .nothing) <= .loading }
 
     var body: some View {
         ZStack(alignment: .bottom) {
