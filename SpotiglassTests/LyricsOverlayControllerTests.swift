@@ -284,7 +284,7 @@ final class LyricsOverlayControllerTests: XCTestCase {
     /// ⌥⌘L's frame only shows the built lyrics. Catching up with the song (the current line, the
     /// style of every line around it, the scroll to it) starts in the frame after it: in the same
     /// frame it took 20-30 ms at the full window size and pushed ⌥⌘L to 50-58 ms (#870). Closing
-    /// stops them in its own frame, and a close before the next frame keeps them stopped.
+    /// stops them once they have faded out, and a close before the next frame keeps them stopped.
     func testTheLyricsFollowTheSongFromTheFrameAfterTheyOpen() {
         let seen = LyricsFollowSongSeen()
         let host = NSHostingView(rootView: LyricsFollowSongProbe(isShowing: false, seen: seen))
@@ -314,8 +314,25 @@ final class LyricsOverlayControllerTests: XCTestCase {
         host.rootView = LyricsFollowSongProbe(isShowing: false, seen: seen)
         host.layoutSubtreeIfNeeded()
         XCTAssertEqual(
-            seen.last, LyricsFollowSongSeen.State(isShowing: false, follows: false),
+            seen.last, LyricsFollowSongSeen.State(isShowing: false, follows: true),
+            "stopping them landed in the closing lyrics' fade (#1289)")
+        // Opened again before they have faded out, they never stopped.
+        host.rootView = LyricsFollowSongProbe(isShowing: true, seen: seen)
+        host.layoutSubtreeIfNeeded()
+        AppKitTestSupport.settle()
+        XCTAssertEqual(seen.last, LyricsFollowSongSeen.State(isShowing: true, follows: true))
+        let closed = Date()
+        host.rootView = LyricsFollowSongProbe(isShowing: false, seen: seen)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: {
+                host.layoutSubtreeIfNeeded()
+                return seen.last == LyricsFollowSongSeen.State(isShowing: false, follows: false)
+            }),
             "closed lyrics kept following the song")
+        XCTAssertGreaterThanOrEqual(
+            Date().timeIntervalSince(closed), LyricsOverlayController.fadeSeconds,
+            "they stopped while they still showed")
 
         // Opened and closed again before the frame after the open ends.
         host.rootView = LyricsFollowSongProbe(isShowing: true, seen: seen)

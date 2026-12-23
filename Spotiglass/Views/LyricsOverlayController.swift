@@ -851,8 +851,8 @@ struct LyricsOverlayContent: View {
 }
 
 /// Sets ``EnvironmentValues/lyricsAreShowing``, whether the built lyrics follow the song.
-/// Closing stops them at once. Opening starts them right after the frame that shows them: in
-/// ⌥⌘L's own frame, catching up with the song (the current line, every line's style around it,
+/// Closing stops them once they have faded out. Opening starts them right after the frame that
+/// shows them: in ⌥⌘L's own frame, catching up with the song (the current line, every line's style around it,
 /// the scroll to it) took 20-30 ms at the full window size and pushed that frame past 50 ms
 /// (#870). The lyrics fade in from nothing, so the frame they spend on their last position
 /// can't be seen.
@@ -866,7 +866,7 @@ struct LyricsFollowSongOnceShown: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.lyricsAreShowing, followsSong && isShowing)
+            .environment(\.lyricsAreShowing, followsSong)
             .environment(\.lyricsFollowHold, hold)
             // Appearing open (built by ⌥⌘L, or put back in the window by it after a skip, #704)
             // is an open too: the lyrics follow the song from the frame after it.
@@ -877,12 +877,27 @@ struct LyricsFollowSongOnceShown: ViewModifier {
     private func follow(_ showing: Bool) {
         change += 1
         guard showing else {
-            followsSong = false
-            hold = .scrollAndLoading
+            stopOnceFadedOut(change)
             return
         }
-        followsSong = false
-        catchUp([.scrollAndLoading, .loading, .keyboard, .nothing], for: change)
+        // Opened again while they still faded out, they go on from where they were.
+        catchUp([.scrollAndLoading, .loading, .keyboard, .nothing].filter { !followsSong || $0 < hold }, for: change)
+    }
+
+    /// Fading out, the lyrics go on with the song: stopping them all at once took 12-17 ms in the fade's
+    /// second frame (#1289).
+    private func stopOnceFadedOut(_ close: Int) {
+        guard followsSong else { return }
+        let timer = Timer(timeInterval: LyricsOverlayController.fadeSeconds, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                AfterThisFrame.run {
+                    guard change == close else { return }
+                    followsSong = false
+                    hold = .scrollAndLoading
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     /// First of what waits, while the lyrics are still nearly clear: one hold less each display refresh.

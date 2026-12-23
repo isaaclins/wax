@@ -190,7 +190,7 @@ struct ImmersiveLyricsView: View {
     }
 }
 
-/// Whether the lyrics are open. Not observed.
+/// Whether the opened lyrics take the keyboard. Not observed.
 @MainActor
 final class LyricsShowing {
     var isOn = false
