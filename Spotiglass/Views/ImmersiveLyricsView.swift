@@ -206,7 +206,8 @@ private struct LyricsShowingObserver: View {
     let load: () async -> Void
     @Environment(\.lyricsAreShowing) private var lyricsAreShowing
     @Environment(\.lyricsFollowHold) private var hold
-    private var isShowing: Bool { lyricsAreShowing && hold == .nothing }
+    private var takesKeyboard: Bool { lyricsAreShowing && hold == .nothing }
+    private var loads: Bool { lyricsAreShowing && hold <= .keyboard }
 
     /// What the task runs for: opening runs it again, and closed it does nothing.
     private struct Load: Equatable {
@@ -218,12 +219,12 @@ private struct LyricsShowingObserver: View {
         Color.clear
             .accessibilityHidden(true)
             .allowsHitTesting(false)
-            .onChange(of: isShowing, initial: true) { _, isShowing in
-                showing.isOn = isShowing
+            .onChange(of: takesKeyboard, initial: true) { _, takesKeyboard in
+                showing.isOn = takesKeyboard
                 changed()
             }
-            .task(id: Load(isShowing: isShowing, taskID: isShowing ? taskID : nil)) {
-                guard isShowing else { return }
+            .task(id: Load(isShowing: loads, taskID: loads ? taskID : nil)) {
+                guard loads else { return }
                 await load()
             }
     }

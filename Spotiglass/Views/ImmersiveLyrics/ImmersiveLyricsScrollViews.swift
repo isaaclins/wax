@@ -162,7 +162,9 @@ extension EnvironmentValues {
 /// after the one before (``LyricsFollowSongOnceShown``), what shows first.
 enum LyricsFollowHold: Int, Comparable {
     case nothing
-    /// The keyboard isn't in the lyrics yet, and they haven't looked whether there is something to load.
+    /// The keyboard isn't in the lyrics yet.
+    case keyboard
+    /// They haven't looked whether there is something to load yet either.
     case loading
     /// The lines follow the song's position, but the list doesn't scroll to it yet either.
     case scrollAndLoading
