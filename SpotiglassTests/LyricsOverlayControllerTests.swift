@@ -356,8 +356,9 @@ final class LyricsOverlayControllerTests: XCTestCase {
         XCTAssertTrue(page.window.firstResponder === page.responder)
     }
 
-    /// #1363: what the opening lyrics hold back is let go step by step. As an environment value each step
-    /// went through every line; now only a view that reads the hold itself runs again for it.
+    /// #1363: what the opening lyrics hold back is let go step by step. Each step went through every
+    /// line of the lyrics again, 6-7 ms, and the one that scrolls the list ran them all in the scroll's
+    /// own frame. Now only what waits for the step runs.
     func testLettingGoOfAHoldRunsOnlyWhatWaitsForIt() {
         let seen = LyricsHoldSeen()
         let host = NSHostingView(rootView: LyricsHoldProbe(seen: seen))
@@ -374,7 +375,8 @@ final class LyricsOverlayControllerTests: XCTestCase {
                 return seen.holds.last == .nothing
             }), "the opened lyrics never let go of everything: \(seen.holds)")
         XCTAssertEqual(seen.holds, [.scrollAndLoading, .loading, .keyboard, .nothing])
-        XCTAssertEqual(seen.lineRuns, 1, "a step ran the lines again")
+        XCTAssertEqual(
+            seen.lineRuns.filter { $0 > 1 }, [], "a step ran the lines again: \(seen.lineRuns)")
     }
 
     /// Closing and opening again before the fade has played starts the wait over: the toolbar and
@@ -1340,30 +1342,25 @@ private final class CoveredPage {
 @MainActor
 private final class LyricsHoldSeen {
     var holds: [LyricsFollowHold] = []
-    var lineRuns = 0
+    /// For each run of the lines, how many holds had been seen by then.
+    private(set) var lineRuns: [Int] = []
+
+    func noteLines() { lineRuns.append(holds.count) }
 }
 
-/// Opened lyrics with a line, which waits for nothing, and a view that waits for the hold.
+/// Opened lyrics with the real list, and a view that follows the hold.
 private struct LyricsHoldProbe: View {
     let seen: LyricsHoldSeen
 
     var body: some View {
         VStack {
-            Line(seen: seen)
+            ImmersiveLyricsScrollCore(activeID: 0, reduceMotion: true, usesLyricsScrollEdgeFade: false) { _ in
+                let _ = seen.noteLines()
+                Text(verbatim: "Line").id(0)
+            }
             Waiting(seen: seen)
         }
         .modifier(LyricsFollowSongOnceShown(isShowing: true))
-    }
-
-    private struct Line: View {
-        let seen: LyricsHoldSeen
-        /// Handed down like every environment value: a step that changed it would run this again.
-        @Environment(\.lyricsCatchingUp) private var catchingUp
-
-        var body: some View {
-            seen.lineRuns += 1
-            return Text(verbatim: catchingUp == nil ? "" : "Line")
-        }
     }
 
     private struct Waiting: View {
