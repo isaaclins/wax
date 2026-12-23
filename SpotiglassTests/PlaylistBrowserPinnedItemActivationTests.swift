@@ -7,7 +7,7 @@ final class PlaylistBrowserPinnedItemActivationTests: XCTestCase {
     func testRoutesForPinnedKinds() {
         let playlist = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p", name: "P"))
         XCTAssertEqual(
-            PlaylistBrowserPinnedItemActivation.route(for: playlist, previousSelection: nil),
+            PlaylistBrowserPinnedItemActivation.route(for: playlist),
             .selectPlaylist(playlist.playlistSummary!)
         )
 
@@ -16,7 +16,7 @@ final class PlaylistBrowserPinnedItemActivationTests: XCTestCase {
                 id: "a", name: "A", imageURL: nil, followersTotal: nil, genres: [], uri: "spotify:artist:a")
         )
         if case .selectArtist(let id, let name)? = PlaylistBrowserPinnedItemActivation.route(
-            for: artist, previousSelection: nil)
+            for: artist)
         {
             XCTAssertEqual(id, "a")
             XCTAssertEqual(name, "A")
@@ -27,13 +27,7 @@ final class PlaylistBrowserPinnedItemActivationTests: XCTestCase {
         let stale = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "s", name: "S"))
         var copy = stale
         copy.isStale = true
-        if case .staleRevert(let selection)? = PlaylistBrowserPinnedItemActivation.route(
-            for: copy, previousSelection: .home)
-        {
-            XCTAssertEqual(selection, .home)
-        } else {
-            XCTFail("expected stale revert")
-        }
+        XCTAssertEqual(PlaylistBrowserPinnedItemActivation.route(for: copy), .stale)
     }
 
     func testPinnedPlaylistRouteCarriesStoredSummaryMetadata() {
@@ -50,8 +44,7 @@ final class PlaylistBrowserPinnedItemActivationTests: XCTestCase {
 
         guard
             case .selectPlaylist(let routedSummary)? = PlaylistBrowserPinnedItemActivation.route(
-                for: item,
-                previousSelection: nil
+                for: item
             )
         else {
             return XCTFail("expected playlist route with summary")
@@ -91,8 +84,7 @@ final class PlaylistBrowserPinnedItemActivationTests: XCTestCase {
             )
         )
         if case .selectAlbum(let id, let title, let subtitle, let artwork)? = PlaylistBrowserPinnedItemActivation.route(
-            for: album,
-            previousSelection: nil
+            for: album
         ) {
             XCTAssertEqual(id, "alb")
             XCTAssertEqual(title, "Album")
@@ -105,20 +97,12 @@ final class PlaylistBrowserPinnedItemActivationTests: XCTestCase {
         let track = PinnedItem.track(
             PlaylistBrowsingTestFixtures.fallbackTrack(id: "t1", name: "Track", artistId: "a1")
         )
-        if case .playTrack(let uri, let revert)? = PlaylistBrowserPinnedItemActivation.route(
-            for: track,
-            previousSelection: .home
-        ) {
-            XCTAssertEqual(uri, track.spotifyURI)
-            XCTAssertEqual(revert, .home)
-        } else {
-            XCTFail("expected track route")
-        }
+        XCTAssertEqual(
+            PlaylistBrowserPinnedItemActivation.route(for: track), track.spotifyURI.map { .playTrack(uri: $0) })
 
         XCTAssertEqual(
             PlaylistBrowserPinnedItemActivation.route(
-                for: PinnedItem.likedSongs(ownerDisplay: "You", artworkURL: nil),
-                previousSelection: nil
+                for: PinnedItem.likedSongs(ownerDisplay: "You", artworkURL: nil)
             ),
             .likedSongs
         )

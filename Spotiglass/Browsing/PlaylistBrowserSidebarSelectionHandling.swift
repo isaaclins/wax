@@ -11,6 +11,8 @@ enum PlaylistBrowserSidebarSelectionHandling {
 
     /// What a newly selected row opens. That happens a moment after the row is selected, so a row
     /// picked in `sidebar`'s list since is the later choice, and this one opens nothing (#1341).
+    /// Nor does the row selected again after a pinned song: its page is on screen, or an album
+    /// opened over it (#1367).
     static func selectionChangeAction(
         oldValue: SidebarSelection?,
         newValue: SidebarSelection?,
@@ -19,6 +21,7 @@ enum PlaylistBrowserSidebarSelectionHandling {
     ) -> SelectionChangeAction {
         guard oldValue != newValue else { return .none }
         if let newValue, !sidebar.isStillSelected(newValue) { return .none }
+        guard !sidebar.isBackOnPageRow else { return .none }
         if case .pinnedItem(let id) = newValue,
             let item = pinnedItems.first(where: { $0.id == id })
         {
@@ -91,6 +94,8 @@ enum PlaylistBrowserSidebarSelectionHandling {
 
     struct ActivationCallbacks {
         var setSidebarSelection: (SidebarSelection?) -> Void
+        /// Selects the row of the page on screen again, for a pin that opens no page.
+        var goBackToPageRow: () -> Void
         var selectSidebarPlaylist: (MusicPlaylistSummary) async -> Void
         var selectArtist: (String, BrowserNavigationOrigin, String?) async -> Void
         var selectAlbum: (String, String, String, URL?, BrowserNavigationOrigin) async -> Void
@@ -131,21 +136,14 @@ enum PlaylistBrowserSidebarSelectionHandling {
         guard
             let route = PlaylistBrowserPinnedItemActivation.route(
                 for: item,
-                previousSelection: previousSelection ?? lastNonPinnedSelection,
                 isAwayFromThisMac: item.kind == .playlist
                     && item.spotifyID.map(callbacks.playlistIsAwayFromThisMac) == true
             )
         else { return }
 
         switch route {
-        case .staleRevert(let selection):
-            let revert: SidebarSelection?
-            if case .pinnedItem = selection {
-                revert = lastNonPinnedSelection
-            } else {
-                revert = selection ?? lastNonPinnedSelection
-            }
-            callbacks.setSidebarSelection(revert)
+        case .stale:
+            callbacks.goBackToPageRow()
         case .selectPlaylist(let summary):
             await callbacks.selectSidebarPlaylist(summary)
             guard !callbacks.hasMovedOn() else { return }
@@ -175,10 +173,10 @@ enum PlaylistBrowserSidebarSelectionHandling {
             }
         case .likedSongs:
             callbacks.setSidebarSelection(.likedSongs)
-        case .playTrack(let uri, let revertSelection):
+        case .playTrack(let uri):
             await callbacks.playURI(uri)
             guard !callbacks.hasMovedOn() else { return }
-            callbacks.setSidebarSelection(revertSelection)
+            callbacks.goBackToPageRow()
         }
     }
 

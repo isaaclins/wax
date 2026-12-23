@@ -3,23 +3,22 @@ import Foundation
 /// Pinned-sidebar activation routing extracted from ``PlaylistBrowserView`` for unit testing.
 enum PlaylistBrowserPinnedItemActivation {
     enum Route: Equatable {
-        case staleRevert(selection: SidebarSelection?)
+        case stale
         case selectPlaylist(MusicPlaylistSummary)
         case selectArtist(id: String, displayName: String?)
         case selectAlbum(id: String, title: String, subtitle: String, artworkURL: URL?)
         case likedSongs
-        case playTrack(uri: String, revertSelection: SidebarSelection?)
+        case playTrack(uri: String)
     }
 
     static func route(
         for item: PinnedItem,
-        previousSelection: SidebarSelection?,
         isAwayFromThisMac: Bool = false
     ) -> Route? {
         // A playlist Music took off this Mac with the library opens nothing but an error page,
         // like a pin whose item is gone (#1016).
         if item.isStale || isAwayFromThisMac {
-            return .staleRevert(selection: previousSelection)
+            return .stale
         }
         switch item.kind {
         case .playlist:
@@ -43,7 +42,7 @@ enum PlaylistBrowserPinnedItemActivation {
             return .likedSongs
         case .track:
             guard let uri = item.spotifyURI else { return nil }
-            return .playTrack(uri: uri, revertSelection: previousSelection)
+            return .playTrack(uri: uri)
         }
     }
 

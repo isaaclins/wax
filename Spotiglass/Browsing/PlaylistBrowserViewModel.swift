@@ -589,7 +589,26 @@ final class BrowserNavigationState: ObservableObject {
 final class BrowserSidebarState: ObservableObject {
     let objectWillChange = ObservableObjectPublisher()
     // Writing the value already there announces nothing: the sidebar's list writes its selection back.
-    @PublishedWhenChanged var selection: SidebarSelection?
+    @PublishedWhenChanged var selection: SidebarSelection? {
+        didSet {
+            pageRow = selection
+            isBackOnPageRow = false
+        }
+    }
+
+    /// The row the page on screen was opened from. A row the list picks is selected before its page
+    /// opens, and a pinned song opens none.
+    private var pageRow: SidebarSelection?
+    /// Whether ``selection`` went back to its page's row, which must not open that page again:
+    /// an album can be open over it (#1367).
+    private(set) var isBackOnPageRow = false
+
+    /// For a picked row that opened no page: the page on screen stays, and its row is selected again.
+    func goBackToPageRow() {
+        guard selection != pageRow else { return }
+        selection = pageRow
+        isBackOnPageRow = true
+    }
 
     /// ``selection`` for the sidebar's list. The list writes a clicked row, or one reached
     /// with the arrow keys, inside SwiftUI's update, where nothing observed may change (#1341).
@@ -618,7 +637,10 @@ final class BrowserSidebarState: ObservableObject {
         guard let pick = listPick else { return }
         listPick = nil
         // A page opened from elsewhere meanwhile is the later choice.
-        if pick.replaced == selection { selection = pick.row }
+        guard pick.replaced == selection else { return }
+        let pageRow = pageRow
+        selection = pick.row
+        self.pageRow = pageRow
     }
 
     /// Whether `row`'s page should still open: it opens a moment after its row is selected, and a

@@ -60,11 +60,14 @@ extension PlaylistBrowserView {
             lastNonPinnedSelection: lastNonPinnedSelection,
             callbacks: .init(
                 setSidebarSelection: { browserVM.sidebarSelection = $0 },
+                goBackToPageRow: { browserVM.navigation.sidebar.goBackToPageRow() },
                 selectSidebarPlaylist: { summary in await browserVM.selectPlaylist(summary: summary) },
                 selectArtist: { id, origin, name in
                     await browserVM.selectArtist(id: id, origin: origin, displayName: name)
                 },
                 selectAlbum: { id, title, subtitle, artwork, origin in
+                    // Already selected; from here on the page on screen is this row's.
+                    browserVM.sidebarSelection = .pinnedItem(item.id)
                     await browserVM.selectAlbum(
                         id: id,
                         displayTitle: title,
