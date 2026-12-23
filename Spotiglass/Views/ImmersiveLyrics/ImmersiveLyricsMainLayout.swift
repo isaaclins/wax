@@ -8,7 +8,6 @@ struct ImmersiveLyricsMainLayout: View {
     let navigateToAlbum: (AlbumTapTarget, String, URL?) -> Void
     let currentTrack: PlaybackNowPlaying?
     var followsOtherService = false
-    let positionMs: Int
     let reduceMotion: Bool
     let usesLyricsScrollEdgeFade: Bool
     let lyricsTextSize: LyricsTextMetrics
@@ -29,6 +28,28 @@ struct ImmersiveLyricsMainLayout: View {
                 offsetMs: timingStore.offsetMs(for: currentTrack?.uri)
             )
             Task { await playbackViewModel.seek(to: target) }
+        }
+    }
+
+    /// Only this column follows each new position from the player: the session publishes only track and
+    /// state changes (#409). Around the whole layout, the cover, the song's details and Next in Queue
+    /// ran again with it, 60 times a second (#1289).
+    private func lyricsColumn(maxHeight: CGFloat) -> some View {
+        LyricsPositionReader(
+            playbackViewModel: playbackViewModel,
+            songID: currentTrack?.uri,
+            timingStore: timingStore
+        ) { positionMs in
+            ImmersiveLyricsLyricsPhaseColumn(
+                lyricsModel: lyricsModel,
+                currentTrack: currentTrack,
+                positionMs: positionMs,
+                reduceMotion: reduceMotion,
+                usesLyricsScrollEdgeFade: usesLyricsScrollEdgeFade,
+                lyricsTextSize: lyricsTextSize,
+                maxHeight: maxHeight,
+                onSeek: seekHandler
+            )
         }
     }
 
@@ -66,17 +87,8 @@ struct ImmersiveLyricsMainLayout: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxHeight: usableHeight, alignment: .top)
                         .mask { ImmersiveLyricsLayout.bottomEdgeFade }
-                        ImmersiveLyricsLyricsPhaseColumn(
-                            lyricsModel: lyricsModel,
-                            currentTrack: currentTrack,
-                            positionMs: positionMs,
-                            reduceMotion: reduceMotion,
-                            usesLyricsScrollEdgeFade: usesLyricsScrollEdgeFade,
-                            lyricsTextSize: lyricsTextSize,
-                            maxHeight: usableHeight,
-                            onSeek: seekHandler
-                        )
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        lyricsColumn(maxHeight: usableHeight)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } else {
                     // Narrow: the lyrics now share the window with the sidebar and the player
@@ -92,17 +104,10 @@ struct ImmersiveLyricsMainLayout: View {
                             isCompact: true
                         )
                         .onGeometryChange(for: CGFloat.self, of: \.size.height) { compactHeaderHeight = $0 }
-                        ImmersiveLyricsLyricsPhaseColumn(
-                            lyricsModel: lyricsModel,
-                            currentTrack: currentTrack,
-                            positionMs: positionMs,
-                            reduceMotion: reduceMotion,
-                            usesLyricsScrollEdgeFade: usesLyricsScrollEdgeFade,
-                            lyricsTextSize: lyricsTextSize,
+                        lyricsColumn(
                             maxHeight: max(
                                 SpotiglassDesign.Layout.lyricsColumnMinHeight,
-                                usableHeight - compactHeaderHeight - SpotiglassDesign.spacingM),
-                            onSeek: seekHandler
+                                usableHeight - compactHeaderHeight - SpotiglassDesign.spacingM)
                         )
                         .frame(maxHeight: .infinity, alignment: .top)
                     }

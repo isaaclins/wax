@@ -38,6 +38,22 @@ final class PinnedItemsStoreTests: XCTestCase {
         artworkURL: nil, spotifyURI: "spotify:playlist:new", isStale: false
     )
 
+    /// #1289: the app writes the pins file right after the frame that shows the pin. A sign-out before
+    /// that empties the list, and the pin must still be in the file.
+    func testAPinSavedAfterItsFrameSurvivesASignOutBeforeIt() throws {
+        let cache = InMemoryPinnedItemsCache()
+        var saves: [@MainActor () -> Void] = []
+        let store = PinnedItemsStore(cache: cache, scheduleSave: { saves.append($0) })
+        store.bind(userID: "u")
+        store.pin(.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p1", name: "Focus")))
+        XCTAssertEqual(store.items.count, 1)
+        XCTAssertEqual(try cache.loadPinnedItems(userID: "u").count, 0, "the file was written in the pin's own frame")
+
+        store.clearForSignOut()
+        for save in saves { save() }
+        XCTAssertEqual(try cache.loadPinnedItems(userID: "u").count, 1, "signing out right after lost the pin")
+    }
+
     /// One pin of a kind from a newer build: the list used to show no pins, and the next pin
     /// wrote just that one pin over the file (25 pins became 1). Now the good rows load and
     /// the file as it was is kept before anything is saved over it.

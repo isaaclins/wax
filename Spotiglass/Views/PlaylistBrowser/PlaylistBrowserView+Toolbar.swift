@@ -297,19 +297,19 @@ struct BrowserPageReactions: View {
 }
 
 /// The page under the open lyrics: still built, so closing the lyrics shows it again at once,
-/// where it was, instead of building it and every row on screen again (#674); hidden, and out of
-/// reach of VoiceOver, Tab and the page's own shortcuts, since you can't see its rows (#438).
-/// It fades with the lyrics; switching it off for the keyboard and VoiceOver reaches every view
-/// of the page, so that follows in a frame of its own (``LyricsOverlayController/coverPresentation``).
+/// where it was, instead of building it and every row on screen again (#674); out of reach of
+/// VoiceOver, Tab and the page's own shortcuts, since you can't see its rows (#438). The lyrics cover
+/// all of it, so it isn't faded too: bringing it back took 12-17 ms of the closing fade (#1289).
+/// Switching it off for the keyboard, and for VoiceOver, reaches every view of the page, so each follows
+/// in a frame of its own (``LyricsOverlayController/coverPresentation``).
 struct HiddenUnderLyrics: ViewModifier {
-    @ObservedObject var presentation: LyricsPresentationState
     @ObservedObject var coverPresentation: LyricsPresentationState
+    @ObservedObject var voiceOverPresentation: LyricsPresentationState
 
     func body(content: Content) -> some View {
         let covered = coverPresentation.isPresented
         content
             .disabled(covered)
-            .accessibilityHidden(covered)
-            .opacity(presentation.isPresented ? 0 : 1)
+            .accessibilityHidden(voiceOverPresentation.isPresented)
     }
 }
