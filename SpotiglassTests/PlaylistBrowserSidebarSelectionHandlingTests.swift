@@ -195,7 +195,8 @@ final class PlaylistBrowserSidebarSelectionHandlingTests: XCTestCase {
                 setSidebarSelection: { XCTFail("\(pin.kind) selected \(String(describing: $0))") },
                 markStale: { _, stale in XCTFail("\(pin.kind) marked stale: \(stale)") },
                 detailState: .error(
-                    DisplayError.reported(ErrorMessage(title: "Not Found", message: "x", canRetry: false))))
+                    DisplayError.reported(
+                        PlaylistBrowserViewModel.displayError(for: SpotifyAPIError.notFound(message: nil)))))
             callbacks.hasMovedOn = { true }
             await PlaylistBrowserSidebarSelectionHandling.activatePinnedItem(
                 pin, previousSelection: .home, lastNonPinnedSelection: .home, callbacks: callbacks)
