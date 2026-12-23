@@ -1236,20 +1236,26 @@ final class AppleMusicPendingLibraryEdits: @unchecked Sendable {
 
     // MARK: - Laying edits over reads
 
-    /// Liked Songs: the songs of Favourite Songs (with every ID each is known by), as a complete
-    /// read. Songs liked moments ago go on top, songs unliked moments ago are left out; a like
-    /// the read lists, or an unlike it no longer lists, has reached it and ends.
-    func applied(toFavourites songs: [(track: MusicTrack, keys: Set<String>)]) -> [MusicTrack] {
+    /// Liked Songs: the songs of Favourite Songs (with every ID each is known by). Songs liked
+    /// moments ago go on top, songs unliked moments ago are left out; a like the read lists, or an
+    /// unlike it no longer lists, has reached it and ends. `isComplete` is false for the first
+    /// page of a longer list, which ends no edit: the whole read follows.
+    func applied(
+        toFavourites songs: [(track: MusicTrack, keys: Set<String>)], isComplete: Bool = true
+    ) -> [MusicTrack] {
         locked {
             expire()
             let shownKeys = songs.reduce(into: Set<String>()) { $0.formUnion($1.keys) }
-            favouriteKeys = shownKeys
-            lovedSongs.removeAll { !$0.keys.isDisjoint(with: shownKeys) }
-            unlovedSongs = unlovedSongs.filter { !$0.key.isDisjoint(with: shownKeys) }
+            let stillToShow = lovedSongs.filter { $0.keys.isDisjoint(with: shownKeys) }
+            if isComplete {
+                favouriteKeys = shownKeys
+                lovedSongs = stillToShow
+                unlovedSongs = unlovedSongs.filter { !$0.key.isDisjoint(with: shownKeys) }
+            }
             let kept = songs.filter { song in
                 !unlovedSongs.keys.contains { !$0.isDisjoint(with: song.keys) }
             }
-            return lovedSongs.compactMap(\.track) + kept.map(\.track)
+            return stillToShow.compactMap(\.track) + kept.map(\.track)
         }
     }
 

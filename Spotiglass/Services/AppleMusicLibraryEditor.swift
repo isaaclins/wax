@@ -257,10 +257,13 @@ struct AppleMusicLibraryEditor: Sendable {
     /// playlist whose songs are all loved, checked on its first ``favouritesSample`` songs; the
     /// one found is remembered for the account. With no such playlist nobody liked anything yet,
     /// and Liked Songs is empty.
-    func favouriteSongs() async throws -> [Song] {
-        let lists = try await playlistSongs(pending.knownFavouritesCloudIDs)
-        guard let kept = try await stillFavourites(lists) else {
-            let found = try await searchFavourites(alreadyRead: lists)
+    ///
+    /// `firstPage` gets the first page of a longer Favourite Songs before the rest is read, once
+    /// its songs tell that it is Favourite Songs (#1291).
+    func favouriteSongs(firstPage: (([Song]) async -> Void)? = nil) async throws -> [Song] {
+        let (lists, unlovedHead) = try await knownFavourites(firstPage: firstPage)
+        guard let kept = try await stillFavourites(lists, unlovedHead: unlovedHead) else {
+            let found = try await searchFavourites(alreadyRead: lists, firstPage: firstPage)
             if found.isEmpty {
                 // Every loved song is in Favourite Songs, so while the remembered playlist holds
                 // some, it is only far behind: shown, not an empty Liked Songs.
@@ -277,10 +280,36 @@ struct AppleMusicLibraryEditor: Sendable {
             $0.formUnion(AppleMusicSongIdentity(encoding: $1).keys(itemID: $1.id.rawValue))
         }
         guard overdue.contains(where: { $0.isDisjoint(with: listed) }) else { return kept[0].songs }
-        let found = try await searchFavourites(alreadyRead: lists)
+        // No first page: the playlist found may still lose to the one kept.
+        let found = try await searchFavourites(alreadyRead: lists, firstPage: nil)
         let winner = found.first.map { likedCount($0.songs) > likedCount(kept[0].songs) } ?? false ? found : kept
         pending.recordFavourites(winner)
         return winner[0].songs
+    }
+
+    /// The remembered playlists, read whole. A single one hands over its first page when that
+    /// passes the check ``stillFavourites(_:unlovedHead:)`` makes; what the check read comes back
+    /// too, so it isn't asked again. Several can only be told apart whole, and so can one that a
+    /// like from here is overdue in.
+    private func knownFavourites(
+        firstPage: (([Song]) async -> Void)?
+    ) async throws -> (lists: [AppleMusicFavouritesList], unlovedHead: Set<String>?) {
+        let known = pending.knownFavouritesCloudIDs
+        guard let firstPage, known.count == 1, pending.overdueLikes().isEmpty else {
+            return (try await playlistSongs(known), nil)
+        }
+        var unlovedHead: Set<String>?
+        let songs = try await cloud.playlistTracks(
+            cloudPlaylistID: known[0], maxPages: MusicDataRequestCloudLibrary.maxPlaylistTrackPages
+        ) { start in
+            let head = start.prefix(Self.favouritesSample)
+            let unloved = try await unlovedIDs(head)
+            unlovedHead = unloved
+            guard head.contains(where: { !unloved.contains($0.id.rawValue) }) else { return }
+            guard unloved.isEmpty || pending.favouritesAreCatchingUp(unloved: unloved) else { return }
+            await firstPage(start)
+        }
+        return ([AppleMusicFavouritesList(cloudID: known[0], songs: songs)], unlovedHead)
     }
 
     /// Whole playlists, read at the same time, in the order asked.
@@ -299,8 +328,11 @@ struct AppleMusicLibraryEditor: Sendable {
     }
 
     /// The remembered playlist, or the remembered ones that can't be told apart, best first, when
-    /// they still pass; `nil` when Favourite Songs has to be looked for.
-    private func stillFavourites(_ known: [AppleMusicFavouritesList]) async throws -> [AppleMusicFavouritesList]? {
+    /// they still pass; `nil` when Favourite Songs has to be looked for. `unlovedHead`: which of
+    /// the first ``favouritesSample`` songs aren't loved, when that was read already.
+    private func stillFavourites(
+        _ known: [AppleMusicFavouritesList], unlovedHead: Set<String>?
+    ) async throws -> [AppleMusicFavouritesList]? {
         // One that is empty now (everything unliked, or gone) says nothing about the others.
         let lists = known.filter { !$0.songs.isEmpty }
         guard let first = lists.first else { return nil }
@@ -309,7 +341,9 @@ struct AppleMusicLibraryEditor: Sendable {
         var seen = ids.dropFirst().reduce(ids[0]) { $0.intersection($1) }
         let apart = lists.flatMap(\.songs).filter { seen.insert($0.id.rawValue).inserted }
         let head = first.songs.prefix(Self.favouritesSample)
-        var unloved = try await unlovedIDs(head).union(unlovedIDs(Self.spread(apart[...])))
+        var unloved: Set<String>
+        if let unlovedHead { unloved = unlovedHead } else { unloved = try await unlovedIDs(head) }
+        unloved.formUnion(try await unlovedIDs(Self.spread(apart[...])))
         var holdsLovedSongs = head.contains { !unloved.contains($0.id.rawValue) }
         if !holdsLovedSongs {
             // Many unliked at once, or it isn't Favourite Songs: the songs after them tell.
@@ -335,13 +369,18 @@ struct AppleMusicLibraryEditor: Sendable {
     }
 
     /// Looks through the read-only playlists for Favourite Songs. More than one comes back when
-    /// they can't be told apart; none when nothing is liked.
-    private func searchFavourites(alreadyRead: [AppleMusicFavouritesList]) async throws -> [AppleMusicFavouritesList] {
-        var candidates: [AppleMusicFavouritesList] = []
+    /// they can't be told apart; none when nothing is liked. `firstPage` gets the first page of a
+    /// long one before any is read whole, when no other can be Favourite Songs.
+    private func searchFavourites(
+        alreadyRead: [AppleMusicFavouritesList], firstPage: (([Song]) async -> Void)?
+    ) async throws -> [AppleMusicFavouritesList] {
+        let pageSize = AppleMusicCloudRequests.playlistTracksPageSize
+        var starts: [(list: AppleMusicFavouritesList, isWhole: Bool)] = []
+        var isOneBehind = false
         for cloudID in try await cloud.readOnlyPlaylistIDs() {
             let read = alreadyRead.first { $0.cloudID == cloudID }?.songs
             // Its first page tells: a long smart playlist that isn't it isn't read whole.
-            var songs: [Song]
+            let songs: [Song]
             if let read {
                 songs = read
             } else {
@@ -349,10 +388,21 @@ struct AppleMusicLibraryEditor: Sendable {
             }
             // An empty one can't be told apart; Liked Songs is empty either way until a like.
             guard !songs.isEmpty else { continue }
-            guard try await unlovedIDs(songs.prefix(Self.favouritesSample)).isEmpty else { continue }
-            if read == nil, songs.count >= AppleMusicCloudRequests.playlistTracksPageSize {
-                songs = try await cloud.playlistTracks(cloudPlaylistID: cloudID)
+            let unloved = try await unlovedIDs(songs.prefix(Self.favouritesSample))
+            guard unloved.isEmpty else {
+                if songs.count >= pageSize, unloved.count * 2 < Self.favouritesSample { isOneBehind = true }
+                continue
             }
+            starts.append(
+                (AppleMusicFavouritesList(cloudID: cloudID, songs: songs), read != nil || songs.count < pageSize))
+        }
+        if let firstPage, !isOneBehind, let page = try await onlyLovedPage(starts.map(\.list.songs)) {
+            await firstPage(page)
+        }
+        var candidates: [AppleMusicFavouritesList] = []
+        for (list, isWhole) in starts {
+            let cloudID = list.cloudID
+            let songs = isWhole ? list.songs : try await cloud.playlistTracks(cloudPlaylistID: cloudID)
             // Loved at the start isn't enough: a smart playlist of recent songs can begin with
             // loved ones. The rest is checked too: every song of a playlist of up to one page,
             // songs spread over a longer one, its last among them.
@@ -371,6 +421,22 @@ struct AppleMusicLibraryEditor: Sendable {
             return Self.longest(Array(ranked[index...]))
         }
         return []
+    }
+
+    /// The first page of the only playlist with a full one of loved songs: no other holds as many,
+    /// so it is Favourite Songs. `nil` when another may be it: one whose page is mostly loved can
+    /// be Favourite Songs behind an unlike made elsewhere, which only reading them whole tells.
+    private func onlyLovedPage(_ playlists: [[Song]]) async throws -> [Song]? {
+        var lovedPage: [Song]?
+        for songs in playlists where songs.count >= AppleMusicCloudRequests.playlistTracksPageSize {
+            let page = songs.prefix(AppleMusicCloudRequests.playlistTracksPageSize)
+            let rest = page.dropFirst(Self.favouritesSample)
+            let unloved = try await unlovedIDs(rest)
+            guard unloved.count * 2 < rest.count else { continue }
+            guard unloved.isEmpty, lovedPage == nil else { return nil }
+            lovedPage = Array(page)
+        }
+        return lovedPage
     }
 
     /// The playlists that hold the most songs, in the order given.

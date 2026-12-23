@@ -434,6 +434,180 @@ final class AppleMusicLibraryEditorTests: XCTestCase {
         XCTAssertEqual(shown.map(\.id), ["i.NJv8KLQHldKbYYR"], "the unliked song is left out until it drops")
     }
 
+    /// 250 favourites, three pages (#1291): the first 100 are handed over before the rest is read,
+    /// both when Favourite Songs has to be found and when it is remembered.
+    func testALongFavouriteSongsHandsOverItsFirstPageBeforeTheRestIsRead() async throws {
+        cloud.readOnlyIDs = ["p.top25", "p.xYUMXrPzza"]
+        let favourites = try (0..<250).map {
+            try AppleMusicFixtures.song(id: "i.fav\($0)", title: "Favourite \($0)")
+        }
+        cloud.songsByPlaylist["p.top25"] = Array(favourites.prefix(25))
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = favourites
+        cloud.lovedIDs = Set(favourites.map(\.id.rawValue))
+
+        for remembered in [[], ["p.xYUMXrPzza"]] {
+            XCTAssertEqual(pending.knownFavouritesCloudIDs, remembered)
+            var events: [String] = []
+            cloud.beforeRestOfPlaylist = { events.append("rest") }
+            let songs = try await editor.favouriteSongs { first in
+                XCTAssertEqual(first.map(\.id), favourites.prefix(100).map(\.id))
+                events.append("first page")
+            }
+            XCTAssertEqual(events, ["first page", "rest"], "remembered: \(remembered)")
+            XCTAssertEqual(songs.map(\.id), favourites.map(\.id))
+        }
+    }
+
+    /// A long playlist that only starts with loved songs, such as a yearly Replay, doesn't keep
+    /// the first page of Favourite Songs waiting: an unloved song on its own first page rules it out.
+    func testALongPlaylistThatOnlyStartsWithLovedSongsDoesntHoldTheFirstPageBack() async throws {
+        let favourites = try (0..<150).map {
+            try AppleMusicFixtures.song(id: "i.fav\($0)", title: "Favourite \($0)")
+        }
+        let others = try (0..<80).map { try AppleMusicFixtures.song(id: "i.s\($0)", title: "Song \($0)") }
+        cloud.readOnlyIDs = ["p.replay", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.replay"] = Array(favourites.prefix(20)) + others
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = favourites
+        cloud.lovedIDs = Set(favourites.map(\.id.rawValue))
+
+        var handedOver: [[Song]] = []
+        let songs = try await editor.favouriteSongs { handedOver.append($0) }
+
+        XCTAssertEqual(handedOver.map { $0.map(\.id) }, [favourites.prefix(100).map(\.id)])
+        XCTAssertEqual(songs.map(\.id), favourites.map(\.id))
+    }
+
+    /// A long read-only playlist is not handed over as Liked Songs while it may be another one: a
+    /// remembered one whose songs aren't loved, one with an unloved song on its first page, or one
+    /// of two whose first pages are all loved.
+    func testAFirstPageThatMayNotBeFavouriteSongsIsntHandedOver() async throws {
+        let songs = try (0..<150).map { try AppleMusicFixtures.song(id: "i.s\($0)", title: "Song \($0)") }
+        let ids = songs.map(\.id.rawValue)
+
+        pending.recordFavourites([AppleMusicFavouritesList(cloudID: "p.old", songs: [])])
+        cloud.songsByPlaylist["p.old"] = songs
+        let gone = try await editor.favouriteSongs { _ in XCTFail("handed over songs that aren't loved") }
+        XCTAssertEqual(gone, [])
+
+        cloud.readOnlyIDs = ["p.mix"]
+        cloud.songsByPlaylist["p.mix"] = songs
+        cloud.lovedIDs = Set(ids).subtracting(["i.s50"])
+        _ = try await editor.favouriteSongs { _ in XCTFail("handed over a page with an unloved song") }
+
+        pending.recordFavourites([])
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.smart"] = Array(songs.suffix(120))
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = songs
+        cloud.lovedIDs = Set(ids)
+        let found = try await editor.favouriteSongs { _ in XCTFail("handed over one of two long playlists") }
+        XCTAssertEqual(found.count, 150)
+    }
+
+    /// Favourite Songs still lists a song unliked elsewhere, and a Replay's first 100 songs are all
+    /// loved: the Replay's page isn't shown first, only to be replaced.
+    func testAnotherPlaylistsLovedPageIsntHandedOverWhileFavouriteSongsIsBehind() async throws {
+        let favourites = try (0..<150).map {
+            try AppleMusicFixtures.song(id: "i.fav\($0)", title: "Favourite \($0)")
+        }
+        cloud.readOnlyIDs = ["p.replay", "p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.replay"] =
+            Array(favourites.suffix(100)) + [try AppleMusicFixtures.song(id: "i.other", title: "Other")]
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = favourites
+
+        for (unliked, count) in [(30, 150), (3, 0)] {
+            pending.recordFavourites([])
+            cloud.lovedIDs = Set(favourites.map(\.id.rawValue)).subtracting(["i.fav\(unliked)"])
+            let songs = try await editor.favouriteSongs { _ in XCTFail("handed over the Replay (\(unliked))") }
+            XCTAssertEqual(songs.count, count, "unliked: \(unliked)")
+        }
+    }
+
+    /// The remembered Favourite Songs still shows its first page early while Apple Music catches up
+    /// with an unlike made elsewhere (#1293), and its first songs' ratings are read only once.
+    func testARememberedFavouriteSongsThatIsCatchingUpHandsOverItsFirstPage() async throws {
+        let songs = try (0..<150).map { try AppleMusicFixtures.song(id: "i.s\($0)", title: "Song \($0)") }
+        cloud.readOnlyIDs = ["p.xYUMXrPzza"]
+        cloud.songsByPlaylist["p.xYUMXrPzza"] = songs
+        cloud.lovedIDs = Set(songs.map(\.id.rawValue)).subtracting(["i.s3"])
+        pending.recordFavourites([AppleMusicFavouritesList(cloudID: "p.xYUMXrPzza", songs: [])])
+
+        var handedOver: [Int] = []
+        let read = try await editor.favouriteSongs { handedOver.append($0.count) }
+
+        XCTAssertEqual(handedOver, [100])
+        XCTAssertEqual(read.count, 150)
+        XCTAssertEqual(pending.knownFavouritesCloudIDs, ["p.xYUMXrPzza"])
+        XCTAssertEqual(cloud.reads.count { $0.hasPrefix("lovedSongIDs(library:i.") }, 1)
+    }
+
+    /// Two remembered playlists that can't be told apart, and one a like from here is overdue in,
+    /// may give way to another list once read whole: no first page is handed over.
+    func testRememberedPlaylistsThatMayGiveWayHandOverNoFirstPage() async throws {
+        let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_800_000_000))
+        makeEditor(now: { clock.withLock { $0 } })
+        let songs = try (0..<150).map { try AppleMusicFixtures.song(id: "i.s\($0)", title: "Song \($0)") }
+        cloud.lovedIDs = Set(songs.map(\.id.rawValue))
+        cloud.readOnlyIDs = ["p.smart", "p.xYUMXrPzza"]
+        for id in cloud.readOnlyIDs { cloud.songsByPlaylist[id] = songs }
+        pending.recordFavourites(
+            cloud.readOnlyIDs.map { AppleMusicFavouritesList(cloudID: $0, songs: songs) })
+        let tied = try await editor.favouriteSongs { _ in XCTFail("handed over one of two tied playlists") }
+        XCTAssertEqual(tied.count, 150)
+
+        cloud.readOnlyIDs = ["p.smart"]
+        pending.recordFavourites([AppleMusicFavouritesList(cloudID: "p.smart", songs: songs)])
+        pending.recordLovedSong(Self.track(id: "new", name: "new"), keys: ["new"])
+        clock.withLock { $0 += AppleMusicPendingLibraryEdits.favouritesCatchUp }
+        let overdue = try await editor.favouriteSongs { _ in XCTFail("handed over a page before the comparison") }
+        XCTAssertEqual(overdue.count, 150)
+    }
+
+    /// The first page alone ends no pending edit: a song liked or unliked moments ago can be on a
+    /// later page.
+    func testTheFirstPageOfFavouriteSongsEndsNoPendingEdit() {
+        let row: (String) -> (track: MusicTrack, keys: Set<String>) = { (Self.track(id: $0, name: $0), [$0]) }
+        pending.recordLovedSong(Self.track(id: "new", name: "new"), keys: ["new"])
+        pending.recordUnlovedSong(["later"])
+
+        XCTAssertEqual(
+            pending.applied(toFavourites: [row("new"), row("a")], isComplete: false).map(\.id), ["new", "a"])
+        XCTAssertNil(pending.isLoved(["b"]), "what the page lacks isn't known to be unliked")
+        XCTAssertEqual(pending.applied(toFavourites: [row("a")], isComplete: false).map(\.id), ["new", "a"])
+        XCTAssertEqual(
+            pending.applied(toFavourites: [row("new"), row("a"), row("later")]).map(\.id), ["new", "a"],
+            "the unlike still holds in the whole read")
+    }
+
+    /// The live reads: page two is requested only after page one was handed over.
+    func testAPlaylistsFirstPageIsHandedOverBetweenItsRequests() async throws {
+        let page = { (id: String, next: String?) -> Data in
+            var object: [String: Any] = [
+                "data": [
+                    [
+                        "id": id, "type": "library-songs",
+                        "attributes": ["name": id, "artistName": "Artist", "genreNames": [String]()],
+                    ]
+                ]
+            ]
+            object["next"] = next
+            return try JSONSerialization.data(withJSONObject: object)
+        }
+        let events = OSAllocatedUnfairLock(initialState: [String]())
+        let library = MusicDataRequestCloudLibrary { request in
+            let query = request.url?.query ?? ""
+            events.withLock { $0.append(query) }
+            return try query.contains("offset=100")
+                ? page("i.2", nil) : page("i.1", "/v1/me/library/playlists/p.f/tracks?offset=100")
+        }
+
+        let songs = try await library.playlistTracks(cloudPlaylistID: "p.f", maxPages: 5) { first in
+            events.withLock { $0.append("handed over \(first.map(\.id.rawValue))") }
+        }
+
+        XCTAssertEqual(events.withLock { $0 }, ["limit=100", #"handed over ["i.1"]"#, "offset=100"])
+        XCTAssertEqual(songs.map(\.id.rawValue), ["i.1", "i.2"])
+    }
+
     /// Looking for Favourite Songs reads one page of each other read-only playlist: a long smart
     /// playlist that isn't it isn't read whole.
     func testLookingForFavouriteSongsReadsOnePageOfEachOtherPlaylist() async throws {
@@ -2068,14 +2242,34 @@ final class AppleMusicCloudRequestsTests: XCTestCase {
         let loved = try await library.lovedSongIDs(libraryIDs: ids, catalogIDs: ["699902614"])
 
         XCTAssertEqual(loved, ["i.0", "i.25"], "a dislike isn't a like")
-        XCTAssertEqual(paths.values.count, 3)
-        XCTAssertTrue(
-            paths.values[0].hasSuffix("ids=" + ids.prefix(AppleMusicCloudRequests.maxRatingIDs).joined(separator: ",")))
-        XCTAssertTrue(paths.values[1].hasSuffix("library-songs?ids=i.25"))
-        XCTAssertTrue(paths.values[2].hasSuffix("/v1/me/ratings/songs?ids=699902614"))
+        let base = "https://api.music.apple.com/v1/me/ratings/"
+        let firstBatch = ids.prefix(AppleMusicCloudRequests.maxRatingIDs).joined(separator: ",")
+        XCTAssertEqual(
+            paths.values.sorted(),
+            [base + "library-songs?ids=" + firstBatch, base + "library-songs?ids=i.25", base + "songs?ids=699902614"])
         let none = try await library.lovedSongIDs(libraryIDs: [], catalogIDs: [])
         XCTAssertEqual(none, [])
         XCTAssertEqual(paths.values.count, 3, "nothing asked about no songs")
+    }
+
+    /// The first page of Liked Songs waits for four ratings requests while Favourite Songs has to
+    /// be found (#1291): they run together, and a longer list has no more than that running.
+    func testRatingsAreReadFourRequestsAtATime() async throws {
+        let atOnce = MusicDataRequestCloudLibrary.ratingReadsAtOnce
+        let meeting = RequestMeeting(size: atOnce)
+        let library = MusicDataRequestCloudLibrary { _ in
+            // Answers only once four requests are out together: one after another would never end.
+            await meeting.arrive()
+            await meeting.leave()
+            return Data(#"{"data":[]}"#.utf8)
+        }
+        let ids = (0..<(AppleMusicCloudRequests.maxRatingIDs * atOnce * 2)).map { "i.\($0)" }
+
+        _ = try await library.lovedSongIDs(libraryIDs: ids, catalogIDs: [])
+
+        let (arrived, mostAtOnce) = await (meeting.arrived, meeting.mostAtOnce)
+        XCTAssertEqual(arrived, atOnce * 2)
+        XCTAssertEqual(mostAtOnce, atOnce)
     }
 
     /// The real library's playlists, trimmed: Favourite Songs (no description) comes before Apple's
@@ -2379,7 +2573,11 @@ final class MockCloudLibrary: AppleMusicCloudLibrary, @unchecked Sendable {
     var playlistSongs: [Song] = []
     /// Songs by playlist; a playlist not in it has `playlistSongs`.
     var songsByPlaylist: [String: [Song]] = [:]
-    func playlistTracks(cloudPlaylistID: String, maxPages: Int) async throws -> [Song] {
+    /// Runs when a playlist's first page is read and handed over, before the rest is.
+    var beforeRestOfPlaylist: (() async -> Void)?
+    func playlistTracks(
+        cloudPlaylistID: String, maxPages: Int, afterFirstPage: ([Song]) async throws -> Void
+    ) async throws -> [Song] {
         let isWhole = maxPages >= MusicDataRequestCloudLibrary.maxPlaylistTrackPages
         record(
             isWhole ? "playlistTracks(\(cloudPlaylistID))" : "playlistTracks(\(cloudPlaylistID), pages:\(maxPages))")
@@ -2390,7 +2588,13 @@ final class MockCloudLibrary: AppleMusicCloudLibrary, @unchecked Sendable {
         } else {
             songs = songsByPlaylist[cloudPlaylistID] ?? playlistSongs
         }
-        return Array(songs.prefix(maxPages * AppleMusicCloudRequests.playlistTracksPageSize))
+        let pageSize = AppleMusicCloudRequests.playlistTracksPageSize
+        if maxPages > 1, songs.count > pageSize {
+            let start = Array(songs.prefix(pageSize))
+            try await afterFirstPage(start)
+            await beforeRestOfPlaylist?()
+        }
+        return Array(songs.prefix(maxPages * pageSize))
     }
 }
 
@@ -5396,4 +5600,33 @@ final class AppleMusicCrossingPlaylistEditsTests: XCTestCase {
         try await expectShown(["A", "E", "F"], "the library has caught up")
     }
 
+}
+
+/// Holds the first `size` requests until all of them are out, and counts how many run at once.
+private actor RequestMeeting {
+    private let size: Int
+    private var held: [CheckedContinuation<Void, Never>] = []
+    private var running = 0
+    private(set) var arrived = 0
+    private(set) var mostAtOnce = 0
+
+    init(size: Int) {
+        self.size = size
+    }
+
+    func arrive() async {
+        arrived += 1
+        running += 1
+        mostAtOnce = max(mostAtOnce, running)
+        if arrived < size {
+            await withCheckedContinuation { held.append($0) }
+        } else {
+            for request in held { request.resume() }
+            held = []
+        }
+    }
+
+    func leave() {
+        running -= 1
+    }
 }

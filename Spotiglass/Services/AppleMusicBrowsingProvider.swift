@@ -425,14 +425,40 @@ struct AppleMusicBrowsingProvider: MusicBrowsingProvider {
             applyingPendingEdits(toPlaylistTracks: tracks, playlistID: playlistID, isComplete: isComplete))
     }
 
-    /// Liked Songs are Favourite Songs (#1268), read from Apple Music in one go: there is no
-    /// earlier page to hand over, so the protocol's first-page variant reads the same.
+    /// Liked Songs are Favourite Songs (#1268), read from the Apple Music API.
     func currentUserSavedTracks(limit: Int, maxPages: Int?) async throws -> MusicSavedTracksResult {
+        try await savedTracks(limit: limit, maxPages: maxPages, firstPage: nil)
+    }
+
+    func currentUserSavedTracks(
+        limit: Int,
+        maxPages: Int?,
+        firstPage: @escaping @Sendable (MusicSavedTracksResult) async -> Void
+    ) async throws -> MusicSavedTracksResult {
+        try await savedTracks(limit: limit, maxPages: maxPages, firstPage: firstPage)
+    }
+
+    private func savedTracks(
+        limit: Int,
+        maxPages: Int?,
+        firstPage: (@Sendable (MusicSavedTracksResult) async -> Void)?
+    ) async throws -> MusicSavedTracksResult {
         let cap = maxPages.map { min(Self.maxLibrarySongs, max(1, $0) * max(1, limit)) } ?? Self.maxLibrarySongs
         // Albums removed before Music on this Mac had their songs are finished once it has them
         // (#1269); the read doesn't wait for it.
         editor.finishAlbumRemovalsAlongside()
-        let songs = Array(try await editor.favouriteSongs().prefix(cap))
+        let showFirstPage: (([Song]) async -> Void)? = firstPage.map { firstPage in
+            { songs in
+                guard songs.count < cap else { return }
+                await lookUpRatings(songs)
+                let shown = applyingPendingEdits(toFavourites: songs, isComplete: false)
+                await firstPage(
+                    MusicSavedTracksResult(
+                        tracks: AppleMusicItemMapping.playlistItems(shown), totalAvailable: shown.count))
+            }
+        }
+        let read = try await editor.favouriteSongs(firstPage: showFirstPage)
+        let songs = Array(read.prefix(cap))
         await lookUpRatings(songs)
         let tracks = applyingPendingEdits(toFavourites: songs)
         return MusicSavedTracksResult(

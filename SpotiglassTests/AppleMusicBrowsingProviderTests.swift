@@ -982,6 +982,30 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         XCTAssertTrue(source.cloud.reads.contains("playlistTracks(\(MockCloudLibrary.favouritesID))"))
     }
 
+    /// 450 favourites are five pages (#1291): the first 100 show in the browser while the rest is
+    /// still being read, then all of them.
+    @MainActor
+    func testALongLikedSongsShowsItsFirstPageWhileTheRestIsRead() async throws {
+        let source = MockAppleMusicSource()
+        source.librarySongCount = 450
+        let gate = TrackCountGate()
+        source.cloud.beforeRestOfPlaylist = { await gate.wait() }
+        let viewModel = PlaylistBrowserViewModel(
+            api: AppleMusicBrowsingProvider(source: source), cache: DisabledBrowsingCache())
+
+        let opening = Task { await viewModel.selectSidebar(.likedSongs) }
+        await waitUntil("the first page on screen", changes: viewModel.page.$detailState) {
+            PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count >= 100
+        }
+        XCTAssertEqual(
+            PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.id),
+            (0..<100).map { "\($0)-i.\($0)" })
+        gate.open()
+        await opening.value
+
+        XCTAssertEqual(PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).count, 450)
+    }
+
     func testLikedSongsHonourAPageCap() async throws {
         let source = MockAppleMusicSource()
         source.librarySongCount = 450
