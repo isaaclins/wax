@@ -139,7 +139,8 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
     private var isShown: Bool
     private var capturedPreviousResponder = false
     private weak var previousWindow: NSWindow?
-    private var previousResponder: NSResponder?
+    /// What had the keyboard before the lyrics opened; nil when it was in them already.
+    private var previousFocus: CommandPaletteFocusReturn?
     private var focusRequestScheduled = false
     /// Set once the keyboard is in the lyrics, so a later move elsewhere reads as the user's.
     private var didHoldKeyboardFocus = false
@@ -236,6 +237,7 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
         }
         if shown != isShown {
             isShown = shown
+            if shown { capturePreviousResponder() }
             let from = layer?.presentation()?.opacity ?? Float(alphaValue)
             alphaValue = shown ? 1 : 0
             let fade = CABasicAnimation(keyPath: #keyPath(CALayer.opacity))
@@ -398,7 +400,7 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
         // Opening, they take it once they have faded in. A click in the sidebar before that counts too;
         // the window itself has it when the view that had it is gone.
         guard capturedPreviousResponder, let current = window?.firstResponder else { return didHoldKeyboardFocus }
-        return didHoldKeyboardFocus || (current !== previousResponder && current !== window)
+        return didHoldKeyboardFocus || (previousFocus?.isInPlace != true && current !== window)
     }
 
     private func matchesGlobalCommandBinding(_ event: NSEvent) -> Bool {
@@ -410,11 +412,22 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
     }
 
     private func capturePreviousResponderIfNeeded() {
-        guard !capturedPreviousResponder, let window else { return }
+        if !capturedPreviousResponder { capturePreviousResponder() }
+    }
+
+    /// Opened again before their closing fade gave the keyboard back, the lyrics still hold what had it
+    /// before they opened the first time. If it has moved since, to the page that closed them or the
+    /// sidebar, that is where they take it from now, and not a move made while they are open (#1393).
+    private func capturePreviousResponder() {
+        guard let window else { return }
+        let holdsEarlierOne = capturedPreviousResponder
         capturedPreviousResponder = true
         previousWindow = window
-        guard let responder = window.firstResponder, !isInResponderChain(responder) else { return }
-        previousResponder = responder
+        didHoldKeyboardFocus = hasKeyboardFocus
+        guard !didHoldKeyboardFocus else { return }
+        // The window itself has the keyboard when the view that had it is gone.
+        if holdsEarlierOne, window.firstResponder === window { return }
+        previousFocus = CommandPaletteFocusReturn(window: window)
     }
 
     private func requestFocusIfNeeded() {
@@ -451,9 +464,9 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
 
     private func restorePreviousFocus() {
         let window = previousWindow
-        let responder = previousResponder
+        let focus = previousFocus
         previousWindow = nil
-        previousResponder = nil
+        previousFocus = nil
         capturedPreviousResponder = false
         didHoldKeyboardFocus = false
 
@@ -464,8 +477,8 @@ final class LyricsOverlayFocusContainerView<Content: View>: NSView, FocusedKeyEv
         if let current = window.firstResponder, current !== window, !isInResponderChain(current) {
             return
         }
-        if let responder, responder !== self, isResponderInWindow(responder, window) {
-            _ = window.makeFirstResponder(responder)
+        if let focus, let responder = focus.responder, isResponderInWindow(responder, window) {
+            focus.restore()
         } else {
             _ = window.makeFirstResponder(nil)
         }
@@ -649,13 +662,12 @@ final class LyricsOverlayController: ObservableObject {
 
     private func present(_ presented: Bool) {
         fadingTo = nil
-        guard presented != presentation.isPresented else {
-            // Toggled twice within one frame: no fade of its own, so nothing else ends the wait.
-            if afterFade == nil { stopWaitingForInput() }
-            return
+        // Toggled twice within one frame, the views have nothing to hear. The keyboard and the page may
+        // have moved in between all the same: ⌘F closes the lyrics and puts Search on at once (#1393).
+        if presented != presentation.isPresented {
+            withAnimation(.easeOut(duration: Self.fadeSeconds)) { presentation.isPresented = presented }
+            stage?.setActive(presented)
         }
-        withAnimation(.easeOut(duration: Self.fadeSeconds)) { presentation.isPresented = presented }
-        stage?.setActive(presented)
         scheduleFollowUps()
     }
 
