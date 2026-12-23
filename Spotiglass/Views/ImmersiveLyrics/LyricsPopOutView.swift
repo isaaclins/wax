@@ -156,6 +156,8 @@ struct LyricsPopOutView: View {
     let player: PlaybackSessionViewModel?
     let keymapStore: CommandPaletteKeymapStore
     var makeLyricsModel: @MainActor () -> ImmersiveLyricsViewModel = { ImmersiveLyricsViewModel() }
+    /// Carries the scroll keys from the window's key monitor to the lyrics list (#1370).
+    @State private var keyboardFocus = LyricsKeyboardFocusProbe()
 
     var body: some View {
         if let player {
@@ -163,9 +165,12 @@ struct LyricsPopOutView: View {
             // player above it, and the pop-out under it follows the player's parts it shows itself.
             LyricsPopOutPlayerView(playbackViewModel: player, lyricsModel: makeLyricsModel())
                 .equatable()
+                .environment(\.lyricsKeyboardFocus, keyboardFocus)
                 .background {
-                    LyricsPopOutKeyMonitor(keymapStore: keymapStore, player: player)
-                        .frame(width: 0, height: 0)
+                    LyricsPopOutKeyMonitor(
+                        keymapStore: keymapStore, player: player, scrollKeys: keyboardFocus.scrollKeys
+                    )
+                    .frame(width: 0, height: 0)
                 }
         } else {
             LyricsPopOutChrome(track: nil) {

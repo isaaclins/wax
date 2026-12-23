@@ -1007,21 +1007,22 @@ enum LyricsPopOutTransport {
 
     /// The pop-out command a key press in the pop-out stands for, if any.
     static func commandID(for event: NSEvent, keymapStore: CommandPaletteKeymapStore) -> String? {
-        guard event.type == .keyDown, !event.isARepeat, LyricsPopOutWindow.isPopOut(event.window) else { return nil }
-        return keymapStore.commandBindings(for: event, context: .signedIn)
+        keymapStore.commandBindings(for: event, context: .signedIn)
             .map(\.command)
             .first(where: LyricsPopOutWindow.keyCommandIDs.contains)
     }
 }
 
-/// Answers the pop-out's own transport keys. Main windows' key handling leaves the pop-out alone,
+/// Answers the pop-out's own transport keys and hands its lyrics the keys that scroll them (#1370):
+/// its lyrics list never takes the keyboard. Main windows' key handling leaves the pop-out alone,
 /// so these keys keep working when every main window is closed.
 struct LyricsPopOutKeyMonitor: NSViewRepresentable {
     let keymapStore: CommandPaletteKeymapStore
     let player: PlaybackSessionViewModel
+    let scrollKeys: PassthroughSubject<LyricsScrollKey, Never>
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(keymapStore: keymapStore, player: player)
+        Coordinator(keymapStore: keymapStore, player: player, scrollKeys: scrollKeys)
     }
 
     func makeNSView(context: Context) -> NSView {
@@ -1032,6 +1033,7 @@ struct LyricsPopOutKeyMonitor: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) {
         context.coordinator.keymapStore = keymapStore
         context.coordinator.player = player
+        context.coordinator.scrollKeys = scrollKeys
     }
 
     static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
@@ -1042,11 +1044,17 @@ struct LyricsPopOutKeyMonitor: NSViewRepresentable {
     final class Coordinator {
         var keymapStore: CommandPaletteKeymapStore
         var player: PlaybackSessionViewModel
+        var scrollKeys: PassthroughSubject<LyricsScrollKey, Never>
         private var monitor: Any?
 
-        init(keymapStore: CommandPaletteKeymapStore, player: PlaybackSessionViewModel) {
+        init(
+            keymapStore: CommandPaletteKeymapStore,
+            player: PlaybackSessionViewModel,
+            scrollKeys: PassthroughSubject<LyricsScrollKey, Never>
+        ) {
             self.keymapStore = keymapStore
             self.player = player
+            self.scrollKeys = scrollKeys
         }
 
         func start() {
@@ -1066,10 +1074,16 @@ struct LyricsPopOutKeyMonitor: NSViewRepresentable {
 
         /// True when the key was the pop-out's and it acted on it.
         func handle(_ event: NSEvent) -> Bool {
-            guard let commandID = LyricsPopOutTransport.commandID(for: event, keymapStore: keymapStore),
-                LyricsPopOutTransport.canRun(commandID, on: player)
-            else { return false }
-            LyricsPopOutTransport.run(commandID, on: player)
+            guard event.type == .keyDown, LyricsPopOutWindow.isPopOut(event.window) else { return false }
+            // First, so an arrow or page key you gave to Play/Pause, Next or Previous stays that.
+            if let commandID = LyricsPopOutTransport.commandID(for: event, keymapStore: keymapStore) {
+                guard !event.isARepeat, LyricsPopOutTransport.canRun(commandID, on: player) else { return false }
+                LyricsPopOutTransport.run(commandID, on: player)
+                return true
+            }
+            // The smaller sizes show no lyrics list.
+            guard LyricsPopOutSizeStore.shared.size == .lyrics, let key = LyricsScrollKey(event) else { return false }
+            scrollKeys.send(key)
             return true
         }
     }

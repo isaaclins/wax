@@ -86,7 +86,7 @@ final class LyricsKeyboardFocusProbe {
     weak var container: (any LyricsKeyboardFocusOwner)?
     /// The scroll keys pressed while the keyboard is in the lyrics; the lyrics list follows them.
     let scrollKeys = PassthroughSubject<LyricsScrollKey, Never>()
-    /// For lyrics without a probe (the pop-out): never sends.
+    /// For lyrics without a probe: never sends.
     static let noScrollKeys = PassthroughSubject<LyricsScrollKey, Never>()
 
     var userMovedFocusAway: Bool {
