@@ -13,4 +13,8 @@ final class TestLeftoversObserver: NSObject, XCTestObservation {
     func testCaseWillStart(_ testCase: XCTestCase) {
         MainActor.assumeIsolated { AfterThisFrame.discardPendingWorkForTesting() }
     }
+
+    func testBundleDidFinish(_ testBundle: Bundle) {
+        EphemeralDefaultsSuite.removeAllOfThisRun()
+    }
 }

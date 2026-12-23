@@ -8,16 +8,13 @@ import XCTest
 @MainActor
 final class LyricsTimingHoldTests: XCTestCase {
     private var defaults: UserDefaults!
-    private var suiteName: String!
 
     override func setUp() {
         super.setUp()
-        suiteName = "LyricsTimingHoldTests-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)
+        defaults = makeEphemeralDefaults()
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
         ViewTestHost.tearDownAll()
         super.tearDown()
     }

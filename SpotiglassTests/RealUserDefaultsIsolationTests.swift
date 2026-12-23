@@ -282,6 +282,46 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
         )
     }
 
+    /// Replays #635: every test's settings file stayed in `~/Library/Preferences`, about 200,000 of
+    /// them, because clearing a suite's keys doesn't delete its file.
+    func testThrowawayDefaultsLeaveNoFileBehind() throws {
+        let suite = EphemeralDefaultsSuite()
+        suite.defaults.set("value", forKey: "key")
+        // Writes the file now instead of whenever macOS gets to it.
+        suite.defaults.synchronize()
+
+        let preferences = try XCTUnwrap(FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first)
+            .appendingPathComponent("Preferences", isDirectory: true)
+        // Where macOS keeps a suite: at its own path, or in Preferences when it only has a name.
+        let file = URL(fileURLWithPath: suite.name, relativeTo: preferences).appendingPathExtension("plist")
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: file.path),
+            "The settings must have been saved to \(file.path) for this to prove anything.")
+        XCTAssertFalse(file.path.hasPrefix(preferences.path), "A test's settings must stay out of Preferences.")
+
+        suite.remove()
+        suite.defaults.synchronize()
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "The file must go, not only its keys.")
+    }
+
+    /// Only the shared helper may make a suite: one made by hand leaves its file behind (#635).
+    func testNoTestSourceMakesItsOwnDefaultsSuite() throws {
+        var offenders: [String] = []
+        for file in try testSourceFiles() where file.name != "EphemeralUserDefaults.swift" {
+            for (index, line) in file.contents.components(separatedBy: .newlines).enumerated()
+            // Split so this line doesn't find itself.
+            where line.contains("suite" + "Name:") {
+                offenders.append("\(file.name):\(index + 1)")
+            }
+        }
+        XCTAssertTrue(
+            offenders.isEmpty,
+            "These tests leave a settings file behind. Use makeEphemeralDefaults() instead: "
+                + offenders.joined(separator: ", ")
+        )
+    }
+
     /// Every `AuthViewModel` built in a test must inject its settings, because the
     /// initializer defaults to `SpotifyAuthSettings()` on `.standard`.
     func testEveryAuthViewModelConstructionInjectsSettings() throws {
