@@ -860,12 +860,14 @@ struct LyricsFollowSongOnceShown: ViewModifier {
     let isShowing: Bool
 
     @State private var followsSong = false
+    @State private var hold = LyricsFollowHold.positionAndScroll
     /// Counts opens and closes, so a close before the frame after an open ends wins.
     @State private var change = 0
 
     func body(content: Content) -> some View {
         content
             .environment(\.lyricsAreShowing, followsSong && isShowing)
+            .environment(\.lyricsFollowHold, hold)
             // Appearing open (built by ⌥⌘L, or put back in the window by it after a skip, #704)
             // is an open too: the lyrics follow the song from the frame after it.
             .onAppear { follow(isShowing) }
@@ -876,17 +878,34 @@ struct LyricsFollowSongOnceShown: ViewModifier {
         change += 1
         guard showing else {
             followsSong = false
+            hold = .positionAndScroll
             return
         }
         let open = change
-        // First of what waits, while the lyrics are still nearly clear, and at once: every line gliding
-        // from the song's last position to this one ran springs through the whole fade, and two
-        // passes of 8-14 ms at its start (#1289).
+        // First of what waits, while the lyrics are still nearly clear, one step a display refresh.
+        step(for: open) {
+            followsSong = true
+        } then: {
+            step(for: open) {
+                hold = .scroll
+            } then: {
+                step(for: open) {
+                    hold = .nothing
+                } then: {
+                }
+            }
+        }
+    }
+
+    /// At once, not gliding: every line on its way from the song's last position to this one ran
+    /// springs through the whole fade (#1289).
+    private func step(for open: Int, _ change: @escaping () -> Void, then next: @escaping () -> Void) {
         AfterThisFrame.run(ahead: true) {
-            guard change == open else { return }
+            guard self.change == open else { return }
             var transaction = Transaction()
             transaction.disablesAnimations = true
-            withTransaction(transaction) { followsSong = true }
+            withTransaction(transaction, change)
+            next()
         }
     }
 }
