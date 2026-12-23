@@ -12,9 +12,7 @@ struct LyricsPositionReader<Content: View>: View {
     @ViewBuilder let content: (_ positionMs: Int) -> Content
     /// Closed lyrics stay built (#674) but stop following the song: a frame each 1/60 s for
     /// nobody to see.
-    @Environment(\.lyricsAreShowing) private var lyricsAreShowing
-    @Environment(\.lyricsFollowHold) private var hold
-    private var isShowing: Bool { lyricsAreShowing && hold != .positionAndScroll }
+    @Environment(\.lyricsAreShowing) private var isShowing
     /// Counts the saved timing changing while the lyrics show. Only this view follows the store,
     /// not the window around it: letting go of a hold rebuilt the whole pop-out, its header and
     /// controls too, and the main window's closed lyrics with it (#867). Closed lyrics read the

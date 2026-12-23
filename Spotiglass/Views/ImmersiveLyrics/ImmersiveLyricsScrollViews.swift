@@ -156,15 +156,18 @@ extension EnvironmentValues {
     }
 }
 
-/// What opened lyrics still hold back (#1289). Catching up with the song all at once, the keyboard and
-/// the lyrics' loading, every line's look around the current line and the scroll to it, took two or
-/// three passes that shared a display refresh, 17-20 ms, and the lyrics' fade skipped a step. So each
-/// starts a refresh after the one before (``LyricsFollowSongOnceShown``).
-enum LyricsFollowHold: Int {
+/// What opened lyrics still hold back (#1289). Catching up all at once, every line's look around the
+/// current line, the scroll to it, the keyboard and the lyrics' loading, took three or more passes that
+/// shared a display refresh, 17-20 ms, and the lyrics' fade skipped a step. So each starts a refresh
+/// after the one before (``LyricsFollowSongOnceShown``), what shows first.
+enum LyricsFollowHold: Int, Comparable {
     case nothing
-    /// The lines follow the song's position, the list doesn't scroll to it yet.
-    case scroll
-    case positionAndScroll
+    /// The keyboard isn't in the lyrics yet, and they haven't looked whether there is something to load.
+    case loading
+    /// The lines follow the song's position, but the list doesn't scroll to it yet either.
+    case scrollAndLoading
+
+    static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 }
 
 extension EnvironmentValues {
@@ -273,7 +276,7 @@ struct ImmersiveLyricsScrollCore<ID: Hashable, Content: View>: View {
     @Environment(\.lyricsAreShowing) private var lyricsAreShowing
     @Environment(\.lyricsFollowHold) private var hold
     /// Whether the list scrolls with the song: open, and past the refreshes the lines catch up in.
-    private var isShowing: Bool { lyricsAreShowing && hold == .nothing }
+    private var isShowing: Bool { lyricsAreShowing && hold <= .loading }
 
     var body: some View {
         ZStack(alignment: .bottom) {

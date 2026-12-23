@@ -204,7 +204,9 @@ private struct LyricsShowingObserver: View {
     let showing: LyricsShowing
     let changed: () -> Void
     let load: () async -> Void
-    @Environment(\.lyricsAreShowing) private var isShowing
+    @Environment(\.lyricsAreShowing) private var lyricsAreShowing
+    @Environment(\.lyricsFollowHold) private var hold
+    private var isShowing: Bool { lyricsAreShowing && hold == .nothing }
 
     /// What the task runs for: opening runs it again, and closed it does nothing.
     private struct Load: Equatable {

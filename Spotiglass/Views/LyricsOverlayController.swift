@@ -860,7 +860,7 @@ struct LyricsFollowSongOnceShown: ViewModifier {
     let isShowing: Bool
 
     @State private var followsSong = false
-    @State private var hold = LyricsFollowHold.positionAndScroll
+    @State private var hold = LyricsFollowHold.scrollAndLoading
     /// Counts opens and closes, so a close before the frame after an open ends wins.
     @State private var change = 0
 
@@ -878,7 +878,7 @@ struct LyricsFollowSongOnceShown: ViewModifier {
         change += 1
         guard showing else {
             followsSong = false
-            hold = .positionAndScroll
+            hold = .scrollAndLoading
             return
         }
         let open = change
@@ -887,7 +887,7 @@ struct LyricsFollowSongOnceShown: ViewModifier {
             followsSong = true
         } then: {
             step(for: open) {
-                hold = .scroll
+                hold = .loading
             } then: {
                 step(for: open) {
                     hold = .nothing
