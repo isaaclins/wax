@@ -345,7 +345,6 @@ struct ArtistDetailContent: View {
             isPlaying: mark.isPlaying,
             openArtist: openArtist,
             drawsRowHighlights: false,
-            isKeyboardFocusable: false,
             handlesClicks: false
         )
     }
@@ -366,7 +365,6 @@ struct ArtistDetailContent: View {
             isPlaying: mark.isPlaying,
             openArtist: openArtist,
             drawsRowHighlights: false,
-            isKeyboardFocusable: false,
             trackOpsMenuItems: {
                 // Read when the menu opens: the row isn't built again when the selection changes.
                 trackMenu(

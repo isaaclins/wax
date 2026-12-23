@@ -234,62 +234,37 @@ struct CatalogSearchView: View {
 
     private func trackSection(_ tracks: [TrackRowViewModel]) -> some View {
         let order = tracks.map(\.id)
-        return LazyVStack(alignment: .leading, spacing: SpotiglassDesign.Layout.sectionTitleSpacing) {
+        // Not lazy: each row's place is always there for Tab, and only the rows in it are lazy (#1337).
+        return VStack(alignment: .leading, spacing: SpotiglassDesign.Layout.sectionTitleSpacing) {
             HomeSectionHeader(title: CatalogSearchCategory.tracks.pillLabel)
             let playableURIs = tracks.compactMap(\.playableURI)
             let marks = TrackRowPlaybackSource(session: playbackViewModel).marks(in: tracks)
-            ForEach(tracks) { track in
-                marks.row(for: track) { mark in
-                    TrackListRow(
-                        trackNumber: track.listPosition,
-                        track: track,
-                        playURI: { uri in
-                            Task {
-                                await playbackViewModel.playFromPlaylist(
-                                    clickedURI: uri,
-                                    playableURIs: playableURIs,
-                                    playlistID: nil
-                                )
-                            }
-                        },
-                        togglePlayPause: {
-                            playbackViewModel.requestTogglePlayPause()
-                        },
-                        isCurrent: mark.isCurrent,
-                        isPlaying: mark.isPlaying,
-                        openArtist: { artist in
-                            Task {
-                                await viewModel.selectArtist(id: artist.id, origin: .extend, displayName: artist.name)
-                            }
-                        },
-                        isSelected: trackSelection.contains(track.id),
-                        trackOpsMenuItems: {
-                            AnyView(
-                                TrackOpsMenuItems(
-                                    targets: trackSelection.menuTargets(for: track, in: tracks),
-                                    browserViewModel: viewModel,
-                                    sourcePlaylistID: nil,
-                                    onRequestCreatePlaylist: onRequestCreatePlaylist,
-                                    onRequestLibraryContinuation: onRequestLibraryContinuation,
-                                    addToQueue: { uri in
-                                        await queueViewModel.addToQueue(uri: uri)
-                                    },
-                                    hasPlaybackDevice: hasPlaybackDevice,
-                                    copyableURI: track.playableURI,
-                                    selectLeftOut: { [changes = trackSelection.listenerChanges] rows in
-                                        // Only while Search is still the page shown.
-                                        viewModel.sidebarSelection == .search
-                                            && trackSelection.narrow(to: rows.map(\.id), since: changes)
-                                    }
-                                ))
-                        }
+            let playURI = { (uri: String) in
+                Task {
+                    await playbackViewModel.playFromPlaylist(
+                        clickedURI: uri,
+                        playableURIs: playableURIs,
+                        playlistID: nil
                     )
-                    .trackStackSelectable(track.id, in: order, selection: $trackSelection)
-                    .modifier(
-                        PreparesTrackMenu(
-                            uri: track.playableURI, track: { track }, rowsOnScreen: trackRowsOnScreen,
-                            prepareMenus: { viewModel.prepareTrackMenus(for: $0) }))
                 }
+                return
+            }
+            let togglePlayPause: () -> Void = { playbackViewModel.requestTogglePlayPause() }
+            TrackStackRows(tracks: tracks) { track in
+                TrackStackRow(
+                    trackID: track.id,
+                    activate: {
+                        let invocation = TrackListRow.playbackInvocation(of: track, mark: marks.mark(of: track))
+                        TrackListRow.perform(
+                            invocation, playURI: playURI, togglePlayPause: togglePlayPause)
+                        return invocation.isAvailable
+                    }
+                ) {
+                    marks.row(for: track) { mark in
+                        trackRow(track, mark: mark, in: tracks, playURI: playURI, togglePlayPause: togglePlayPause)
+                    }
+                }
+                .trackStackSelectable(track.id, in: order, selection: $trackSelection)
             }
         }
         .trackStackKeyboard(order: order, selection: $trackSelection) { id in
@@ -303,6 +278,50 @@ struct CatalogSearchView: View {
         // Each song's album beside it (#1065).
         .environment(\.trackRowShowsAlbum, true)
         .onChange(of: order) { trackSelection.keep(only: order) }
+    }
+
+    private func trackRow(
+        _ track: TrackRowViewModel, mark: TrackRowPlaybackMark, in tracks: [TrackRowViewModel],
+        playURI: @escaping (String) -> Void, togglePlayPause: @escaping () -> Void
+    ) -> some View {
+        TrackListRow(
+            trackNumber: track.listPosition,
+            track: track,
+            playURI: playURI,
+            togglePlayPause: togglePlayPause,
+            isCurrent: mark.isCurrent,
+            isPlaying: mark.isPlaying,
+            openArtist: { artist in
+                Task {
+                    await viewModel.selectArtist(id: artist.id, origin: .extend, displayName: artist.name)
+                }
+            },
+            isSelected: trackSelection.contains(track.id),
+            trackOpsMenuItems: {
+                AnyView(
+                    TrackOpsMenuItems(
+                        targets: trackSelection.menuTargets(for: track, in: tracks),
+                        browserViewModel: viewModel,
+                        sourcePlaylistID: nil,
+                        onRequestCreatePlaylist: onRequestCreatePlaylist,
+                        onRequestLibraryContinuation: onRequestLibraryContinuation,
+                        addToQueue: { uri in
+                            await queueViewModel.addToQueue(uri: uri)
+                        },
+                        hasPlaybackDevice: hasPlaybackDevice,
+                        copyableURI: track.playableURI,
+                        selectLeftOut: { [changes = trackSelection.listenerChanges] rows in
+                            // Only while Search is still the page shown.
+                            viewModel.sidebarSelection == .search
+                                && trackSelection.narrow(to: rows.map(\.id), since: changes)
+                        }
+                    ))
+            }
+        )
+        .modifier(
+            PreparesTrackMenu(
+                uri: track.playableURI, track: { track }, rowsOnScreen: trackRowsOnScreen,
+                prepareMenus: { viewModel.prepareTrackMenus(for: $0) }))
     }
 
     private func artistSection(_ artists: [MusicArtist]) -> some View {

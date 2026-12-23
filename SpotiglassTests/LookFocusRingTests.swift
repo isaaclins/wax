@@ -270,10 +270,12 @@ final class LookFocusRingTests: XCTestCase {
             listPosition: 1)
 
         var body: some View {
-            TrackListRow(
-                trackNumber: 1, track: Self.track, playURI: { _ in }, togglePlayPause: {},
-                isCurrent: false, isPlaying: false, openArtist: { _ in }
-            )
+            TrackStackRow(trackID: Self.track.id, activate: { false }) {
+                TrackListRow(
+                    trackNumber: 1, track: Self.track, playURI: { _ in }, togglePlayPause: {},
+                    isCurrent: false, isPlaying: false, openArtist: { _ in }
+                )
+            }
             .pinnedItemsStore(store)
             .focused($hasKeyboard)
             .onChange(of: model.focused, initial: true) { _, focused in hasKeyboard = focused == 1 }
@@ -484,10 +486,12 @@ final class LookFocusRingTests: XCTestCase {
         @FocusState private var hasKeyboard: Bool
 
         var body: some View {
-            TrackListRow(
-                trackNumber: track.listPosition, track: track, playURI: { _ in }, togglePlayPause: {},
-                isCurrent: false, isPlaying: false, openArtist: { _ in }
-            )
+            TrackStackRow(trackID: track.id, activate: { false }) {
+                TrackListRow(
+                    trackNumber: track.listPosition, track: track, playURI: { _ in }, togglePlayPause: {},
+                    isCurrent: false, isPlaying: false, openArtist: { _ in }
+                )
+            }
             .focused($hasKeyboard)
             .onChange(of: model.focused, initial: true) { _, focused in
                 hasKeyboard = focused == track.listPosition

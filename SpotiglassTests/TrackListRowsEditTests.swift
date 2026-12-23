@@ -65,7 +65,7 @@ final class TrackListRowsEditTests: XCTestCase {
                     TrackListRow(
                         trackNumber: row.listPosition, track: row, playURI: { _ in }, togglePlayPause: {},
                         isCurrent: false, isPlaying: false, openArtist: { _ in },
-                        drawsRowHighlights: false, isKeyboardFocusable: false, handlesClicks: false
+                        drawsRowHighlights: false, handlesClicks: false
                     )
                 },
                 moveRows: { page.move($0, to: $1) },
