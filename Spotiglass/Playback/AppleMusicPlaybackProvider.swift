@@ -153,7 +153,8 @@ private struct AppleMusicDroppedSongs {
 @MainActor
 protocol AppleMusicPlayerControlling: AnyObject {
     /// Whether this app may use Apple Music (the system's Media & Apple Music permission).
-    func isAuthorized() -> Bool
+    /// Async: the answer can take a while, and must not hold the main thread (#1349).
+    func isAuthorized() async -> Bool
     /// Replaces the queue and starts playing it. A request's songs are looked up first, which
     /// can take a while; when `isCurrent()` is false once they are, a newer play has started,
     /// and this throws `CancellationError` and leaves the queue alone.
@@ -283,6 +284,9 @@ final class AppleMusicPlaybackProvider: MusicPlaybackProvider {
 
     /// The lifecycle the player connected in, which its change events belong to.
     private var connectedGeneration: PlaybackHostGeneration?
+    /// Bumped by every connect and disconnect, so a connect they overtook while it waited for the
+    /// permission doesn't report ready.
+    private var connectAttempt: UInt64 = 0
 
     /// The player changed by itself (a media key, Control Center, the end of a song): the
     /// session reads it now instead of at its next poll, up to 20 s later (#645).
@@ -296,7 +300,11 @@ final class AppleMusicPlaybackProvider: MusicPlaybackProvider {
     func loadPlayer(generation: PlaybackHostGeneration) {}
 
     func connectPlayer(generation: PlaybackHostGeneration) async throws {
-        guard player.isAuthorized() else {
+        connectAttempt &+= 1
+        let attempt = connectAttempt
+        let isAuthorized = await player.isAuthorized()
+        guard attempt == connectAttempt, !Task.isCancelled else { throw CancellationError() }
+        guard isAuthorized else {
             throw MusicPlaybackError(
                 service: .appleMusic, reason: .missingPermission, detail: "Apple Music access is off")
         }
@@ -316,6 +324,7 @@ final class AppleMusicPlaybackProvider: MusicPlaybackProvider {
         PlaybackTrace.shared.request(
             "end the Apple Music session (sign-out, service switch or player reset)", file: #fileID, line: #line
         )
+        connectAttempt &+= 1
         playGeneration &+= 1
         session &+= 1
         runningPlayGeneration = nil

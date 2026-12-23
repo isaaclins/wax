@@ -3774,10 +3774,11 @@ final class AppleMusicPlaylistOnlySongTests: XCTestCase {
         )
     }
 
-    /// The row exactly as MusicKit listed it in 18P1 (its `libraryAddedDate` was nil).
+    /// The row as MusicKit listed it in 18P1 (its `libraryAddedDate` was nil), without its play
+    /// parameters' database ID (``AppleMusicFixtures/decode(_:_:)``).
     private func row() throws -> Song {
         let attributes =
-            #""artistName":"Rihanna","albumName":"Good Girl Gone Bad: Reloaded","name":"Don't Stop The Music","durationInMillis":267080,"playParams":{"musicKit_persistentID":"-1192152853020385209","id":"-1192152853020385209","kind":"song","musicKit_databaseID":"785BA2D7E82AE547","isLibrary":true}"#
+            #""artistName":"Rihanna","albumName":"Good Girl Gone Bad: Reloaded","name":"Don't Stop The Music","durationInMillis":267080,"playParams":{"musicKit_persistentID":"-1192152853020385209","id":"-1192152853020385209","kind":"song","isLibrary":true}"#
         let json =
             #"{"id":"-1192152853020385209","type":"songs","attributes":{\#(attributes)},"meta":{"musicKit_identifierSet":{"isLibrary":true,"dataSources":["localLibrary","legacyModel"],"deviceLocalID":{"databaseID":"785BA2D7E82AE547","value":"-1192152853020385209"},"type":"Song","id":"-1192152853020385209"}}}"#
         return try AppleMusicFixtures.decode(Song.self, json)

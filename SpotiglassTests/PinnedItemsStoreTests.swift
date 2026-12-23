@@ -692,16 +692,17 @@ final class PinnedItemsAppleMusicIdentityTests: XCTestCase {
     private let account = AppleMusicBrowsingProvider.libraryUserID
 
     /// A saved album as `MusicLibraryRequest<Album>` lists it on macOS (shape captured from a real
-    /// library): keyed by the Music app's persistent ID, with no catalog ID and no rating.
+    /// library): keyed by the Music app's persistent ID, with no catalog ID and no rating. Its play
+    /// parameters' database ID is left out (``AppleMusicFixtures/decode(_:_:)``).
     private func libraryAlbum(
         persistentID: String, title: String, trackCount: Int = 12, releaseDate: String = "2017-01-13"
     ) throws -> Album {
         let json = """
             {"id":"\(persistentID)","type":"albums","attributes":{"name":"\(title)","artistName":"Bonobo",\
             "trackCount":\(trackCount),"releaseDate":"\(releaseDate)","playParams":{"musicKit_persistentID":"\(persistentID)",\
-            "musicKit_databaseID":"785BA2D7E82AE547","kind":"album","id":"\(persistentID)","isLibrary":true}}}
+            "kind":"album","id":"\(persistentID)","isLibrary":true}}}
             """
-        return try JSONDecoder().decode(Album.self, from: Data(json.utf8))
+        return try AppleMusicFixtures.decode(Album.self, json)
     }
 
     /// The same album in the catalog, as Home and catalog artist pages get it.
@@ -713,7 +714,7 @@ final class PinnedItemsAppleMusicIdentityTests: XCTestCase {
             {"id":"\(id)","type":"albums","attributes":{"name":"\(title)","artistName":"Bonobo","trackCount":\(trackCount)\
             \(rating),"releaseDate":"\(releaseDate)","playParams":{"id":"\(id)","kind":"album"}}}
             """
-        return try JSONDecoder().decode(Album.self, from: Data(json.utf8))
+        return try AppleMusicFixtures.decode(Album.self, json)
     }
 
     /// What Home's Recently played pins: a catalog album known only by its ID, title and artist.
@@ -1171,7 +1172,7 @@ final class PinnedItemsAppleMusicIdentityTests: XCTestCase {
         // Shape captured from a real library: a saved song carries its catalog ID.
         let json =
             #"{"id":"i.xrXvb5YUMXrPzzb","type":"library-songs","attributes":{"name":"Kerala","artistName":"Bonobo","playParams":{"kind":"song","musicKit_persistentID":"260349940219299207","id":"i.xrXvb5YUMXrPzzb","catalogId":"1677797558","musicKit_libraryID":"i.xrXvb5YUMXrPzzb","isLibrary":true}}}"#
-        let saved = AppleMusicItemMapping.track(try JSONDecoder().decode(Song.self, from: Data(json.utf8)))
+        let saved = AppleMusicItemMapping.track(try AppleMusicFixtures.decode(Song.self, json))
         let store = PinnedItemsStore(cache: RecordingPinnedCache(), aliases: aliases())
         store.bind(userID: account)
         XCTAssertTrue(store.pin(songPin("1677797558")))
