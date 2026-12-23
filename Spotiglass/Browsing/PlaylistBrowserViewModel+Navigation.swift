@@ -36,6 +36,8 @@ extension PlaylistBrowserViewModel {
             syncCanNavigateBack()
         }
         currentNavigationTarget = target
+        // Not the row of the page just left, which an artist's page would keep.
+        currentPageRow = entry.row
         switch target {
         case .sidebar(let selection):
             await selectSidebar(selection, origin: .backStackReplay)
@@ -44,7 +46,6 @@ extension PlaylistBrowserViewModel {
             // Once the page is there, as when its pin opened it, unless something else was picked.
             if let row = entry.row, currentNavigationTarget == target, navigation.sidebar.listSelection == nil {
                 navigation.sidebar.select(rowOfOpenPage: row)
-                currentPageRow = row
             }
         case .album(let id, let title, let subtitle, let artworkURL):
             var row = entry.row

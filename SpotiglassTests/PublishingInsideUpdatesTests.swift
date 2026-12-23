@@ -622,6 +622,24 @@ final class PublishingInsideUpdatesTests: XCTestCase {
         try await checkBack(to: row, open: { await self.click(row, in: $0) }, leaveFor: .search)
     }
 
+    /// Going Back to an artist a link opened, then leaving and going Back once more, doesn't select
+    /// the row of the album that was left first.
+    func testBackTwiceToAnArtistWithoutARowSelectsNoRow() async throws {
+        defer { ViewTestHost.tearDownAll() }
+        let browser = try await browserWithPins(
+            MockBrowsingAPI(playlistResults: [], trackResults: [:], playlistsHandler: { [Self.pinnedPlaylist] }))
+        browser.savedAlbums = [Self.savedAlbum]
+        await browser.selectArtist(id: "open", origin: .reset, displayName: "Open")
+        await AppKitTestSupport.settle(passes: 10)
+        for next in [Self.savedAlbumRow, .search] {
+            await click(next, in: browser)
+            await browser.navigateBack()
+            await AppKitTestSupport.settle(passes: 10)
+            XCTAssertEqual(browser.currentNavigationTarget, .artist("open"))
+            XCTAssertNil(browser.sidebarSelection, "after \(next)")
+        }
+    }
+
     /// Clicks a pinned song and, while it starts, a pin whose item turns out to be gone. The song
     /// must not play again, and the sidebar goes back to the row of the page before (#1371).
     private func checkAPinFoundGoneAfterAPinnedSong(
