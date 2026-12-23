@@ -86,6 +86,15 @@ final class SidebarClickKeyboardTests: XCTestCase {
         XCTAssertTrue(window.firstResponder === table, "the click left the keyboard elsewhere")
     }
 
+    /// Search's page puts the keyboard in its field as it opens: the click that opens it doesn't
+    /// take it from there afterwards.
+    func testAClickThatOpensSearchLeavesTheKeyboardToItsField() async throws {
+        try typeInTheField()
+        try await click(row: 1)
+        try await expect(.search)
+        XCTAssertTrue(window.firstResponder is NSText, "the click took the keyboard out of the field")
+    }
+
     /// Search's page has the keyboard in its field: clicking its row again leaves it there.
     func testAClickOnSearchWhileItIsOpenLeavesTheKeyboardInItsField() async throws {
         browser.sidebarSelection = .search
