@@ -38,7 +38,7 @@
       "measuredMs": 66
     },
     "lyrics.toggle.frames": {
-      "failsAboveMs": 25,
+      "failsAboveMs": 22,
       "issue": 1363,
       "measuredMs": 20
     },
