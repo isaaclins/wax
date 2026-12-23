@@ -107,18 +107,18 @@ enum PlaylistBrowserSidebarSelectionHandling {
     /// Whether the user chose another row or page while `pin` was opening. Its page can load for
     /// a while, and the end of that load must not bring the pin back (#1360).
     static func hasMovedOn(from pin: PinnedItem, in browser: PlaylistBrowserViewModel) -> Bool {
-        let page = pinnedPage(of: pin)
         // The list's row, which a pick on its way to the selection has already.
-        switch browser.navigation.sidebar.listSelection {
-        case .pinnedItem(pin.id):
-            return false
-        case nil:
-            // An artist's page selects no row while it loads.
-            guard case .artist? = page else { return true }
-            return page?.matches(browser.currentNavigationTarget) != true
-        case .some(let row):
-            // A playlist's pin selects the playlist's own row.
-            return page?.matches(.sidebar(row)) != true
+        let row = browser.navigation.sidebar.listSelection
+        // A pinned song opens no page.
+        guard let page = pinnedPage(of: pin) else { return row != .pinnedItem(pin.id) }
+        // An album opened meanwhile leaves the sidebar on the pin's row.
+        guard page.matches(browser.currentNavigationTarget) else { return true }
+        switch row {
+        case .pinnedItem(pin.id): return false
+        // An artist's page selects no row while it loads.
+        case nil: return pin.kind != .artist
+        // A playlist's pin selects the playlist's own row.
+        case .some(let row): return !page.matches(.sidebar(row))
         }
     }
 
