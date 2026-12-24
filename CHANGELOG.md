@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.308] - 2026-12-24
+
+### Fixed
+
+- When Search was already open, ⌘F did nothing. The cursor stayed out of the search field, so typing went nowhere. This also happened when the lyrics were open over Search. ⌘F puts the cursor back in the search field with its text selected, including when it closes the lyrics over Search. ([#1384](https://github.com/isaaclins/wax/issues/1384), [#1388](https://github.com/isaaclins/wax/pull/1388))
+
 ## [0.8.307] - 2026-12-24
 
 ### Fixed
