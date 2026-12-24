@@ -844,9 +844,9 @@ final class LyricsOverlayController: ObservableObject {
         if isPresented { isPresented = false }
     }
 
-    /// Closes the lyrics because the page under them changed (⌘F, ⌘L, a sidebar row). The new page is on
-    /// from its first frame, not after the fade: Search puts the caret in its field as it appears, and a
-    /// page that is off can't take it (#1363).
+    /// Closes the lyrics because the page under them changed (⌘F, ⌘L, a sidebar row), or because it takes
+    /// the keyboard (⌘F on the open Search page, #1384). The page is on from its next frame, not after
+    /// the fade: Search puts the caret in its field, and a page that is off can't take it (#1363).
     func dismissForAnotherPage() {
         dismiss()
         if coverPresentation.isPresented { coverPresentation.isPresented = false }

@@ -746,6 +746,8 @@ final class CommandPaletteManager: ObservableObject {
             }
             Task { await openAlbum?(albumID, title, subtitle, artworkURL) }
         case CommandPaletteCommandID.openSearch:
+            // ⌘F with the palette open: the page's field can't have the keyboard under it.
+            viewModel.hide()
             openSearch?()
         case CommandPaletteCommandID.filterByArtist:
             if case .string(let name)? = args?["name"] {

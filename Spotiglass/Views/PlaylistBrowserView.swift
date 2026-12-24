@@ -514,6 +514,9 @@ struct PlaylistBrowserView: View {
                 guard let playlists = state.currentValue else { return }
                 pinnedStore.fillMissingPlaylistArtwork(from: playlists)
             }
+            .onReceive(viewModel.catalogSearch.fieldFocusRequests) { [lyricsOverlay] in
+                lyricsOverlay.dismissForAnotherPage()
+            }
             // A shared playlist pinned from Search is pinned under its catalog ID, which only a
             // search result carries (#477).
             .onReceive(viewModel.catalogSearch.$state) { state in
