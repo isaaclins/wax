@@ -322,7 +322,7 @@ extension PlaylistBrowserViewModel {
             backNavigationEntries.flatMap { entry -> [String] in
                 var ids: [String] = []
                 if case .sidebar(.playlist(let id)) = entry.target { ids.append(id) }
-                if case .playlist(let id) = entry.row { ids.append(id) }
+                if let id = entry.row?.playlistID { ids.append(id) }
                 return ids
             }
             + breadcrumbPath.compactMap { crumb -> String? in

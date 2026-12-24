@@ -10,6 +10,16 @@ enum SidebarSelection: Hashable {
     /// routes the click through ``PinnedItemsStore`` to dispatch the right
     /// detail loader (or playback for pinned tracks).
     case pinnedItem(String)
+
+    /// The playlist this row opens: its own row under Playlists, or its pin.
+    var playlistID: String? {
+        switch self {
+        case .playlist(let id): return id
+        case .pinnedItem(let pinID) where PinnedItem.kind(ofPinID: pinID) == .playlist:
+            return PinnedItem.itemID(ofPinID: pinID)
+        case .home, .search, .likedSongs, .pinnedItem: return nil
+        }
+    }
 }
 
 enum BrowserNavigationTarget: Equatable {

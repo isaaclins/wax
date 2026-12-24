@@ -374,8 +374,9 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// leave, so back would otherwise say "Artist" when a load never finished (#443).
     var backNavigationArtistNames: [String: String] = [:]
     var currentNavigationTarget: BrowserNavigationTarget?
-    /// The sidebar row of the open album or artist, for Back to select again. The sidebar can't
-    /// tell once the next page's row is selected, which is before that page opens (#1377).
+    /// The sidebar row of the open album or artist, or the pin that opened the playlist, for Back
+    /// to select again. The sidebar can't tell once the next page's row is selected, which is
+    /// before that page opens (#1377).
     var currentPageRow: SidebarSelection?
     var isPerformingBackNavigation = false
     let maxBackNavigationDepth = 40
@@ -634,11 +635,6 @@ final class BrowserSidebarState: ObservableObject {
         return pinnedPage.page
     }
 
-    /// The selected pin's row, when `page` was opened from it.
-    func pinRow(of page: SidebarSelection) -> SidebarSelection? {
-        self.page == page && selection != page ? selection : nil
-    }
-
     /// Selects `page`'s own row, or `pinRow` when a pin opens the page.
     func select(_ page: SidebarSelection?, openedFrom pinRow: SidebarSelection? = nil) {
         if let page, let pinRow {
@@ -672,7 +668,11 @@ final class BrowserSidebarState: ObservableObject {
 
     /// Selects the row a page belongs to without opening the row's own page over it.
     func select(rowOfOpenPage row: SidebarSelection?) {
-        selection = row
+        if case .pinnedItem = row, let playlistID = row?.playlistID {
+            select(.playlist(playlistID), openedFrom: row)
+        } else {
+            select(row)
+        }
         isBackOnPageRow = true
     }
 

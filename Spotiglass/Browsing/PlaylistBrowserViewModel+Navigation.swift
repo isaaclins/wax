@@ -40,7 +40,7 @@ extension PlaylistBrowserViewModel {
         currentPageRow = entry.row
         switch target {
         case .sidebar(let selection):
-            await selectSidebar(selection, origin: .backStackReplay)
+            await selectSidebar(selection, origin: .backStackReplay, openedFrom: entry.row)
         case .artist(let id):
             await selectArtist(id: id, forceRefresh: false, origin: .backStackReplay, displayName: nil)
             // Once the page is there, as when its pin opened it, unless something else was picked.
@@ -50,7 +50,7 @@ extension PlaylistBrowserViewModel {
         case .album(let id, let title, let subtitle, let artworkURL):
             var row = entry.row
             // A playlist deleted elsewhere: its row is gone, and the next refresh would open Home over the album.
-            if case .playlist(let id) = row, playlistsByID[id] == nil, knownPlaylistSummariesByID[id] == nil {
+            if let id = row?.playlistID, playlistsByID[id] == nil, knownPlaylistSummariesByID[id] == nil {
                 row = .home
             }
             navigation.sidebar.select(rowOfOpenPage: row)
@@ -169,11 +169,27 @@ extension PlaylistBrowserViewModel {
     /// to Home's row, like the sidebar when its selected playlist is gone.
     func forgetDeletedPlaylist(id: String) {
         backNavigationEntries.removeAll { $0.target == .sidebar(.playlist(id)) }
-        for index in backNavigationEntries.indices where backNavigationEntries[index].row == .playlist(id) {
+        for index in backNavigationEntries.indices where backNavigationEntries[index].row?.playlistID == id {
             backNavigationEntries[index].row = .home
         }
         breadcrumbPath.removeAll { $0.kind == .playlist(id: id) }
         syncCanNavigateBack()
+    }
+
+    /// For pins that were removed: the page on screen, and the places Back can go to, belong to the
+    /// playlists' own rows again. Runs before the sidebar takes the pins' rows away.
+    func leaveRowsOfRemovedPins(isPinned: (String) -> Bool) {
+        func rowNow(_ row: SidebarSelection?) -> SidebarSelection? {
+            guard case .pinnedItem(let pinID) = row, let playlistID = row?.playlistID, !isPinned(pinID) else {
+                return row
+            }
+            return .playlist(playlistID)
+        }
+        navigation.sidebar.leavePinnedPageRow(unless: isPinned)
+        currentPageRow = rowNow(currentPageRow)
+        for index in backNavigationEntries.indices {
+            backNavigationEntries[index].row = rowNow(backNavigationEntries[index].row)
+        }
     }
 
     func applyBreadcrumbForSidebar(_ selection: SidebarSelection, origin: BrowserNavigationOrigin) {
