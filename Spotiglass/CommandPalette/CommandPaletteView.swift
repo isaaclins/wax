@@ -262,7 +262,7 @@ struct CommandPalettePanelView: View {
 }
 
 /// What had focus in the window the palette opens over, handed back when it closes (#501). It is
-/// read as the palette opens, before its own field takes focus.
+/// read as the palette opens, before its own field takes focus. The lyrics use it too (#1393).
 ///
 /// While a text field is being edited the window's first responder is its shared field editor,
 /// and the palette's own field takes that editor over, so handing the editor back focused
@@ -271,7 +271,7 @@ struct CommandPalettePanelView: View {
 /// selects all its text, so the next key would have replaced the query instead of going on.
 struct CommandPaletteFocusReturn {
     private weak var window: NSWindow?
-    private weak var responder: NSResponder?
+    private(set) weak var responder: NSResponder?
     /// The field's text and caret or selection as the palette opened; nil for anything else.
     private let text: String?
     private let selection: NSRange?
@@ -279,15 +279,27 @@ struct CommandPaletteFocusReturn {
     init?(window: NSWindow?) {
         guard let window, let current = window.firstResponder else { return nil }
         self.window = window
-        if let editor = current as? NSTextView, editor.isFieldEditor, let field = editor.delegate as? NSTextField {
-            responder = field
+        responder = Self.holder(of: current)
+        if let editor = current as? NSTextView, responder !== current {
             text = editor.string
             selection = editor.selectedRange()
         } else {
-            responder = current
             text = nil
             selection = nil
         }
+    }
+
+    /// Whether focus is still, or again, where it was.
+    var isInPlace: Bool {
+        guard let responder, let current = window?.firstResponder else { return false }
+        return Self.holder(of: current) === responder
+    }
+
+    /// The field a field editor serves; anything else is its own.
+    private static func holder(of responder: NSResponder) -> NSResponder {
+        guard let editor = responder as? NSTextView, editor.isFieldEditor, let field = editor.delegate as? NSTextField
+        else { return responder }
+        return field
     }
 
     /// Gives focus back. The caret goes back only onto the same text: when the field got another

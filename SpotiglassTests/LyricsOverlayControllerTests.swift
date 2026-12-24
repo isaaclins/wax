@@ -417,6 +417,8 @@ final class LyricsOverlayControllerTests: XCTestCase {
         // Every wait for a key ends with its fade, also when nothing changed in the end.
         page.controller.isPresented = false
         page.controller.isPresented = true
+        page.waitUntilFading()
+        page.endFade()
         XCTAssertTrue(
             AppKitTestSupport.pumpRunLoop(until: { page.controller.inputMonitor == nil }),
             "closing and opening within one frame kept watching the keys")
@@ -435,6 +437,90 @@ final class LyricsOverlayControllerTests: XCTestCase {
         page.endFade()
         XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { page.controller.menuPresentation.isPresented }))
         XCTAssertTrue(page.window.firstResponder === sidebar, "the lyrics took the keyboard from the sidebar")
+    }
+
+    /// #1393: closed by ⌘F and opened again before they had faded out, the lyrics left the keyboard in
+    /// the Search field behind them. They take it from there, and give it back there, with the caret.
+    func testLyricsOpenedAgainDuringTheirFadeTakeTheKeyboardFromWhereItWent() throws {
+        // Before the views heard of the close, and after.
+        for waitsForTheClose in [false, true] {
+            let page = CoveredPage(keymapURL: makeCommandPaletteTestsTempSettingsURL())
+            defer { page.tearDown() }
+            let search = NSTextField(string: "daft punk")
+            search.frame = NSRect(x: 0, y: 40, width: 100, height: 32)
+            page.window.contentView?.addSubview(search)
+            page.openLyrics()
+
+            page.controller.dismissForAnotherPage()
+            if waitsForTheClose { page.waitUntilFading() }
+            XCTAssertTrue(page.window.makeFirstResponder(search))
+            try XCTUnwrap(search.currentEditor()).selectedRange = NSRange(location: 4, length: 0)
+            page.reopenLyrics()
+            XCTAssertTrue(
+                page.container.hasKeyboardFocus, "the keyboard stayed in Search (waited: \(waitsForTheClose))")
+            XCTAssertTrue(page.controller.coverPresentation.isPresented, "Search stayed on under the lyrics")
+
+            page.controller.isPresented = false
+            page.waitUntilFading()
+            page.endFade()
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: { search.currentEditor() != nil }),
+                "Search never got the keyboard back (waited: \(waitsForTheClose))")
+            XCTAssertEqual(search.currentEditor()?.selectedRange, NSRange(location: 4, length: 0))
+        }
+    }
+
+    /// #1393: with ⌥⌘L right behind ⌘F, Search takes the caret only after the lyrics opened again, and
+    /// loses it once they cover it. The keyboard was then nowhere, also after they closed.
+    func testTheLyricsTakeTheKeyboardFromAPageThatTookItAsTheyOpenedAgain() throws {
+        let page = CoveredPage(keymapURL: makeCommandPaletteTestsTempSettingsURL())
+        defer { page.tearDown() }
+        let search = NSTextField(string: "daft punk")
+        search.frame = NSRect(x: 0, y: 40, width: 100, height: 32)
+        page.window.contentView?.addSubview(search)
+        page.openLyrics()
+
+        page.controller.dismissForAnotherPage()
+        // A field that goes off lets go of the keyboard, as Search does under the lyrics.
+        let cover = page.controller.coverPresentation.$isPresented.sink { covered in
+            if covered { page.window.makeFirstResponder(nil) }
+        }
+        defer { cover.cancel() }
+        page.reopenLyrics {
+            XCTAssertTrue(page.window.makeFirstResponder(search))
+            search.currentEditor()?.selectedRange = NSRange(location: 4, length: 0)
+        }
+        XCTAssertTrue(page.container.hasKeyboardFocus, "the keyboard was nowhere under the open lyrics")
+
+        page.controller.isPresented = false
+        page.waitUntilFading()
+        page.endFade()
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { search.currentEditor() != nil }),
+            "Search never got the keyboard back")
+        XCTAssertEqual(search.currentEditor()?.selectedRange, NSRange(location: 4, length: 0))
+    }
+
+    /// #1393: a click elsewhere after they opened again is yours, also on what had the keyboard before
+    /// they opened the first time.
+    func testAClickElsewhereAfterTheLyricsOpenAgainKeepsTheKeyboard() {
+        for movesBeforeReopening in [false, true] {
+            let page = CoveredPage(keymapURL: makeCommandPaletteTestsTempSettingsURL())
+            defer { page.tearDown() }
+            let sidebar = LyricsTestFirstResponderView(frame: NSRect(x: 0, y: 40, width: 100, height: 32))
+            page.window.contentView?.addSubview(sidebar)
+            page.openLyrics()
+
+            page.controller.isPresented = false
+            page.waitUntilFading()
+            if movesBeforeReopening { XCTAssertTrue(page.window.makeFirstResponder(sidebar)) }
+            page.reopenLyrics {
+                XCTAssertTrue(page.window.makeFirstResponder(page.responder))
+            }
+            XCTAssertTrue(
+                page.window.firstResponder === page.responder,
+                "the lyrics took the keyboard back (moved before: \(movesBeforeReopening))")
+        }
     }
 
     /// #1363: what the opening lyrics hold back is let go step by step. Each step went through every
@@ -1440,6 +1526,20 @@ private final class CoveredPage {
                 self.controller.coverPresentation.isPresented && self.controller.menuPresentation.isPresented
                     && self.container.hasKeyboardFocus
             }), "the lyrics never opened")
+        AppKitTestSupport.settle()
+    }
+
+    /// Opens the lyrics again while they still fade out; `click` comes right after the press.
+    func reopenLyrics(then click: () -> Void = {}) {
+        afterFade = nil
+        controller.isPresented = true
+        click()
+        waitUntilFading()
+        endFade()
+        var done = false
+        // Behind everything the end of the fade left for the frames after it.
+        AfterThisFrame.run { done = true }
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { done }), "the lyrics never opened again")
         AppKitTestSupport.settle()
     }
 
