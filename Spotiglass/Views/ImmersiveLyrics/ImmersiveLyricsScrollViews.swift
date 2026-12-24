@@ -272,7 +272,7 @@ final class LyricsKeyScroll {
         var contentHeight: CGFloat = 0
     }
 
-    var geometry = Geometry()
+    private(set) var geometry = Geometry()
     /// Where the last key takes the list, until it is there: a held key goes on from there, not
     /// from wherever the list has got to.
     private(set) var glideTarget: CGFloat?
@@ -290,6 +290,26 @@ final class LyricsKeyScroll {
         waitingKey = nil
     }
 
+    /// The list is at `geometry` now. Returns whether that ends the last key's glide: on a busy Mac the
+    /// list can come to rest before it says where, so ``rest()`` sends it on to where it already is.
+    /// No glide comes of that, or ends, and the next key would wait for one instead of moving the
+    /// list in its own frame.
+    func moved(to geometry: Geometry) -> Bool {
+        self.geometry = geometry
+        guard !isAnimating, waitingKey == nil, let wanted = wantedOffset, abs(wanted - geometry.offset) <= 1 else {
+            return false
+        }
+        glideTarget = nil
+        return true
+    }
+
+    /// Where the last key's glide has to end, with the lines as tall as they are now.
+    private var wantedOffset: CGFloat? {
+        guard let target = glideTarget else { return nil }
+        let end = max(0, geometry.contentHeight - geometry.visibleHeight)
+        return goesToTheEnd ? end : min(target, end)
+    }
+
     /// How often a glide that ended short may still be started again.
     private var restarts = 0
     private var goesToTheEnd = false
@@ -298,9 +318,7 @@ final class LyricsKeyScroll {
     /// Returns where the list still has to go: SwiftUI drops a glide when lines it draws on the way
     /// turn out taller or lower than it guessed, which left Home and End short in the pop-out (#1370).
     func rest() -> CGFloat? {
-        guard waitingKey == nil, let target = glideTarget else { return nil }
-        let end = max(0, geometry.contentHeight - geometry.visibleHeight)
-        let wanted = goesToTheEnd ? end : min(target, end)
+        guard waitingKey == nil, let wanted = wantedOffset else { return nil }
         guard abs(wanted - geometry.offset) > 1, restarts > 0 else {
             glideTarget = nil
             return nil
@@ -465,7 +483,7 @@ private struct LyricsAutoScroll<ID: Hashable>: ViewModifier {
                         visibleHeight: $0.containerSize.height,
                         contentHeight: $0.contentSize.height)
                 } action: { _, geometry in
-                    keyScroll.geometry = geometry
+                    if keyScroll.moved(to: geometry) { trace("at rest") }
                     // Without a glide the list is there at once, and no scroll phase says so.
                     if reduceMotion { keyScroll.stop() }
                 }
@@ -480,7 +498,10 @@ private struct LyricsAutoScroll<ID: Hashable>: ViewModifier {
                         keyScroll.stop()
                         controller.noteUserScrollActivity()
                     case .idle:
-                        guard let target = keyScroll.rest() else { break }
+                        guard let target = keyScroll.rest() else {
+                            trace("at rest")
+                            break
+                        }
                         trace("glides on to \(Int(target))")
                         withAnimation(LyricsMotion.keyScrollSpring) { position.scrollTo(y: target) }
                     default:
