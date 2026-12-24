@@ -33,7 +33,7 @@ extension PlaylistBrowserView {
         Task { @MainActor in
             switch PlaylistBrowserSidebarSelectionHandling.clickAction(
                 clicked: clicked,
-                currentSelection: viewModel.sidebarSelection,
+                currentSelection: viewModel.navigation.sidebar.selection,
                 currentTarget: viewModel.currentNavigationTarget,
                 pinnedItems: pinnedStore.items + SavedAlbumsSidebarSectionContent.pins(viewModel.savedAlbums)
             ) {
@@ -73,7 +73,9 @@ extension PlaylistBrowserView {
                     if row == .pinnedItem(item.id) { browserVM.currentPageRow = row }
                 },
                 goBackToPageRow: { browserVM.navigation.sidebar.goBackToPageRow() },
-                selectSidebarPlaylist: { summary in await browserVM.selectPlaylist(summary: summary) },
+                selectSidebarPlaylist: { summary in
+                    await browserVM.selectPlaylist(summary: summary, openedFrom: .pinnedItem(item.id))
+                },
                 selectArtist: { id, origin, name in
                     await browserVM.selectArtist(id: id, origin: origin, displayName: name)
                 },
