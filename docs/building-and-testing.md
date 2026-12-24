@@ -57,6 +57,8 @@ Because `SpotiglassTests` uses **`TEST_HOST`** (tests run inside `Wax.app`), the
 
 If you add UI tests or another host that does not set that variable, expect Keychain behavior to match a normal app launch.
 
+GitHub's Macs have Reduce Motion on, and a Mac you develop on usually doesn't. A test that hosts a view and checks how it moves sets the mode itself, with `.environment(\._accessibilityReduceMotion, false)` or the view's own `reduceMotion` parameter, so it checks the same thing on both.
+
 ## Code coverage
 
 Run the full test suite with coverage and print a per-target summary:
