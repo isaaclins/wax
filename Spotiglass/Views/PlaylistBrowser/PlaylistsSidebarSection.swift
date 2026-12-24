@@ -356,7 +356,7 @@ struct SavedAlbumsSidebarSectionContent: View {
 }
 
 /// Why the Albums section lists nothing from the service (#1296), with the way out under it:
-/// Retry, or Reconnect, which opens Settings, when the sign-in lacks the permission.
+/// Retry, or Reconnect, which opens Settings, when the sign-in expired or lacks the permission.
 struct SavedAlbumsFailureLine: View {
     let error: DisplayError
     let isRetrying: Bool

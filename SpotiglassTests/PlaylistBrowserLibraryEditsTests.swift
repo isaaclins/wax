@@ -1959,6 +1959,46 @@ final class SavedAlbumsSidebarTests: XCTestCase {
         XCTAssertEqual(viewModel.savedAlbums.map(\.id), ["l1"])
     }
 
+    /// An expired sign-in, through the real Spotify client: the line said "Disconnect and connect
+    /// Spotify again." above a button named Reconnect (#1383). Both name the same step now, in
+    /// every language.
+    func testAnExpiredSignInAsksForTheStepItsButtonNames() async throws {
+        let client = SpotifyAPIClient(
+            tokenProvider: FailingRefreshTokenProvider(),
+            httpClient: QueueHTTPClient([.json("{}", statusCode: 401)]))
+        var refusal: Error?
+        do { _ = try await client.currentUserSavedAlbums() } catch { refusal = error }
+        guard case .unauthorized? = refusal as? SpotifyAPIError else {
+            return XCTFail("Expected an expired sign-in, got \(String(describing: refusal))")
+        }
+        let api = LibraryEditsMockAPI(edits: .all)
+        api.savedAlbumsError = refusal
+        let viewModel = await makeViewModel(api)
+        let error = try XCTUnwrap(viewModel.savedAlbumsError)
+
+        let store = try ViewTestHost.makeSettingsStore()
+        SpotiglassL10n.settingsStore = store
+        defer {
+            SpotiglassL10n.settingsStore = nil
+            ViewTestHost.tearDownAll()
+        }
+        let expected: [(AppLanguage, text: String, button: String)] = [
+            (.english, "Reconnect Spotify in Settings ▸ Account to see your saved albums.", "Reconnect"),
+            (
+                .german, "Verbinde Spotify unter Einstellungen ▸ Konto erneut, um deine gespeicherten Alben zu sehen.",
+                "Erneut verbinden"
+            ),
+            (.spanish, "Vuelve a conectar Spotify en Ajustes ▸ Cuenta para ver tus álbumes guardados.", "Reconectar"),
+        ]
+        for (language, text, button) in expected {
+            try store.mutate { $0.appearance.language = language }
+            let line = SavedAlbumsFailureLine(error: error, isRetrying: false, retry: {})
+            ViewTestHost.host(line)
+            XCTAssertNoThrow(try line.inspect().find(text: text), "\(language)")
+            XCTAssertNoThrow(try line.inspect().find(button: button), "\(language)")
+        }
+    }
+
     func testAnAlbumAddedOnItsPageShowsOnTopAtOnceAndStaysUntilTheLibraryListsIt() async throws {
         let api = LibraryEditsMockAPI(edits: .all)
         api.savedAlbumsList = [album("l1", "Trans-Europe Express")]
