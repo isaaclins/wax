@@ -415,6 +415,7 @@
 		F12050000000000000000006 /* AppLookTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12050000000000000000007 /* AppLookTests.swift */; };
 		F12200000000000000000001 /* LookFocusRingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12200000000000000000002 /* LookFocusRingTests.swift */; };
 		F12160000000000000000003 /* SidebarLookSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12160000000000000000004 /* SidebarLookSelectionTests.swift */; };
+		F13850000000000000000001 /* SidebarClickKeyboardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F13850000000000000000002 /* SidebarClickKeyboardTests.swift */; };
 		F13410000000000000000003 /* PublishingInsideUpdatesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F13410000000000000000004 /* PublishingInsideUpdatesTests.swift */; };
 		F10620000000000000000004 /* GoToCurrentSongTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10620000000000000000003 /* GoToCurrentSongTests.swift */; };
 		F10640000000000000000002 /* LikeCurrentSongCommandTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10640000000000000000001 /* LikeCurrentSongCommandTests.swift */; };
@@ -1071,6 +1072,7 @@
 		F12050000000000000000007 /* AppLookTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLookTests.swift; sourceTree = "<group>"; };
 		F12200000000000000000002 /* LookFocusRingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LookFocusRingTests.swift; sourceTree = "<group>"; };
 		F12160000000000000000004 /* SidebarLookSelectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarLookSelectionTests.swift; sourceTree = "<group>"; };
+		F13850000000000000000002 /* SidebarClickKeyboardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarClickKeyboardTests.swift; sourceTree = "<group>"; };
 		F13410000000000000000004 /* PublishingInsideUpdatesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PublishingInsideUpdatesTests.swift; sourceTree = "<group>"; };
 		F10620000000000000000003 /* GoToCurrentSongTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoToCurrentSongTests.swift; sourceTree = "<group>"; };
 		F10640000000000000000001 /* LikeCurrentSongCommandTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LikeCurrentSongCommandTests.swift; sourceTree = "<group>"; };
@@ -1493,6 +1495,7 @@
 				F12050000000000000000007 /* AppLookTests.swift */,
 				F12200000000000000000002 /* LookFocusRingTests.swift */,
 				F12160000000000000000004 /* SidebarLookSelectionTests.swift */,
+				F13850000000000000000002 /* SidebarClickKeyboardTests.swift */,
 				F13410000000000000000004 /* PublishingInsideUpdatesTests.swift */,
 				F10620000000000000000003 /* GoToCurrentSongTests.swift */,
 				F10640000000000000000001 /* LikeCurrentSongCommandTests.swift */,
@@ -2484,6 +2487,7 @@
 				F12050000000000000000006 /* AppLookTests.swift in Sources */,
 				F12200000000000000000001 /* LookFocusRingTests.swift in Sources */,
 				F12160000000000000000003 /* SidebarLookSelectionTests.swift in Sources */,
+				F13850000000000000000001 /* SidebarClickKeyboardTests.swift in Sources */,
 				F13410000000000000000003 /* PublishingInsideUpdatesTests.swift in Sources */,
 				F10620000000000000000004 /* GoToCurrentSongTests.swift in Sources */,
 				F10640000000000000000002 /* LikeCurrentSongCommandTests.swift in Sources */,

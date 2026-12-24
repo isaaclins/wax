@@ -142,7 +142,13 @@ struct PlaylistBrowserSidebar: View {
                         .padding(SpotiglassDesign.spacingM)
                 }
             }
-            .background(SidebarRepeatClickWatcher { onSidebarRowClick(sidebar.selection) })
+            .background(
+                SidebarClickWatcher(
+                    // Search's page puts the keyboard in its field, and a click on its row leaves it there.
+                    // The list's selection: `selection` follows a moment after the click.
+                    leavesKeyboard: { sidebar.listSelection == .search },
+                    onRepeatClick: { onSidebarRowClick(sidebar.selection) })
+            )
             .background(
                 SidebarLookSelection(look: look, selection: sidebar.selection, highlight: lookHighlight)
             )
@@ -233,16 +239,23 @@ struct PlaylistBrowserSidebar: View {
     }
 }
 
-/// Watches the sidebar list's mouse-downs for a click on the row that is highlighted already. The
-/// list reports no selection change for it, so a page opened from that row (an album from Home)
-/// stayed on screen (#1056). The click is left to the list as it is: a gesture on the rows took
-/// the click away from the list, and a posted click then selected nothing.
-private struct SidebarRepeatClickWatcher: NSViewRepresentable {
+/// Watches the sidebar list's mouse-downs, and leaves each click to the list as it is: a gesture on
+/// the rows took the click away from the list, and a posted click then selected nothing.
+///
+/// - A click on a row gives the list the keyboard, so ↑ and ↓ go on from there. The list selects the
+///   row without taking it (#1385), like the song list (``TrackListTableFocus``).
+/// - A click on the row that is highlighted already is told to `onRepeatClick`. The list reports no
+///   selection change for it, so a page opened from that row (an album from Home) stayed on
+///   screen (#1056).
+private struct SidebarClickWatcher: NSViewRepresentable {
+    /// Whether the row a click has just selected leaves the keyboard where it is.
+    let leavesKeyboard: () -> Bool
     let onRepeatClick: () -> Void
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
         context.coordinator.anchor = view
+        context.coordinator.leavesKeyboard = leavesKeyboard
         context.coordinator.onRepeatClick = onRepeatClick
         context.coordinator.start()
         return view
@@ -250,6 +263,7 @@ private struct SidebarRepeatClickWatcher: NSViewRepresentable {
 
     func updateNSView(_ nsView: NSView, context: Context) {
         context.coordinator.anchor = nsView
+        context.coordinator.leavesKeyboard = leavesKeyboard
         context.coordinator.onRepeatClick = onRepeatClick
     }
 
@@ -262,14 +276,20 @@ private struct SidebarRepeatClickWatcher: NSViewRepresentable {
     @MainActor
     final class Coordinator {
         weak var anchor: NSView?
+        var leavesKeyboard: () -> Bool = { false }
         var onRepeatClick: () -> Void = {}
         private weak var table: NSTableView?
         private var monitor: Any?
+        /// Waits for the list to select the row just pressed.
+        private var selectionWatch: NSObjectProtocol?
 
         func start() {
             guard monitor == nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
-                self?.handle(event)
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { [weak self] event in
+                // A row that was dragged is never selected by its press. Whatever selects it later
+                // starts with another click or key, and isn't that press.
+                self?.stopWaitingForSelection()
+                if event.type == .leftMouseDown { self?.handle(event) }
                 return event
             }
         }
@@ -277,6 +297,7 @@ private struct SidebarRepeatClickWatcher: NSViewRepresentable {
         func stop() {
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
+            stopWaitingForSelection()
         }
 
         private func handle(_ event: NSEvent) {
@@ -288,7 +309,10 @@ private struct SidebarRepeatClickWatcher: NSViewRepresentable {
                 !(hit is NSText), (hit as? NSTextField)?.isEditable != true
             else { return }
             let row = table.row(at: table.convert(event.locationInWindow, from: nil))
-            guard row >= 0, table.selectedRowIndexes.contains(row) else { return }
+            guard row >= 0 else { return }
+            let isRepeatClick = table.selectedRowIndexes.contains(row)
+            giveKeyboard(to: table, onceSelected: row)
+            guard isRepeatClick else { return }
             // Once the list is done with the click (the default mode comes back only after its
             // mouse tracking ends): the page changes after the button is up, and a click that
             // moved the highlight is already told apart from this one.
@@ -298,6 +322,43 @@ private struct SidebarRepeatClickWatcher: NSViewRepresentable {
                     self.onRepeatClick()
                 }
             }
+        }
+
+        /// Gives the list the keyboard once it has selected the pressed row: when it says so, since
+        /// it selects a row that can be dragged only as the button comes up. A section's header is
+        /// a row too, but none that gets selected.
+        private func giveKeyboard(to table: NSTableView, onceSelected row: Int) {
+            guard table.window?.firstResponder !== table else { return }
+            guard !table.selectedRowIndexes.contains(row) else { return giveKeyboard(to: table) }
+            selectionWatch = NotificationCenter.default.addObserver(
+                // A sidebar list's table is an outline view, which posts this under a name of its own.
+                forName: table is NSOutlineView
+                    ? NSOutlineView.selectionDidChangeNotification : NSTableView.selectionDidChangeNotification,
+                object: table, queue: nil
+            ) { [weak self, weak table] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.stopWaitingForSelection()
+                    if let table, table.selectedRowIndexes.contains(row) { self.giveKeyboard(to: table) }
+                }
+            }
+        }
+
+        /// Once the list is done with the click, as in ``handle(_:)``.
+        private func giveKeyboard(to table: NSTableView) {
+            RunLoop.main.perform(inModes: [.default]) { [weak self, weak table] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.leavesKeyboard(),
+                        let table, let window = table.window, window.firstResponder !== table
+                    else { return }
+                    window.makeFirstResponder(table)
+                }
+            }
+        }
+
+        private func stopWaitingForSelection() {
+            if let selectionWatch { NotificationCenter.default.removeObserver(selectionWatch) }
+            selectionWatch = nil
         }
 
         private func currentTable() -> NSTableView? {
