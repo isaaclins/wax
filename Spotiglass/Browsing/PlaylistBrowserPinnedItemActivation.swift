@@ -46,6 +46,14 @@ enum PlaylistBrowserPinnedItemActivation {
         }
     }
 
+    /// Whether the pin's row opens a page. A song only plays, and a pin that is gone opens nothing.
+    static func opensPage(_ item: PinnedItem, isAwayFromThisMac: Bool) -> Bool {
+        switch route(for: item, isAwayFromThisMac: isAwayFromThisMac) {
+        case .playTrack, .stale, nil: return false
+        case .selectPlaylist, .selectArtist, .selectAlbum, .likedSongs: return true
+        }
+    }
+
     static func sidebarSelectionAfterActivation(
         item: PinnedItem,
         detailState: BrowsingLoadState<BrowsingDetailContent>

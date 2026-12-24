@@ -202,6 +202,7 @@ struct PlaylistBrowserView: View {
                     handleSidebarSelectionChange(oldValue: oldValue, newValue: newValue)
                 },
                 onSidebarRowClick: { handleSidebarRowClick($0) },
+                onRestingRowReturn: { handleRestingRowReturn($0) },
                 moveLibraryRows: { source, destination in
                     moveLibraryRows(fromOffsets: source, toOffset: destination)
                 },
@@ -525,6 +526,7 @@ struct PlaylistBrowserView: View {
             }
             .background {
                 PinnedItemsChangeObserver(onItemsChange: {
+                    leaveRestingRowIfUnpinned()
                     // Auth teardown detaches this scene before clearing account-bound
                     // pins. Do not let that published clear touch the menu state
                     // after the palette has been reset.

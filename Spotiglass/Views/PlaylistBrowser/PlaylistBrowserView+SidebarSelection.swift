@@ -29,6 +29,8 @@ extension PlaylistBrowserView {
 
     /// A click on the sidebar row that is highlighted already (#1056).
     func handleSidebarRowClick(_ clicked: SidebarSelection?) {
+        // A pinned song the arrow keys stopped on hasn't played yet: selecting it plays it (#1389).
+        if viewModel.navigation.sidebar.selectRestingRow() { return }
         guard let clicked else { return }
         Task { @MainActor in
             switch PlaylistBrowserSidebarSelectionHandling.clickAction(
@@ -45,6 +47,21 @@ extension PlaylistBrowserView {
                 await viewModel.selectSidebar(selection)
             }
         }
+    }
+
+    /// Return on a pin the arrow keys stopped on (#1389). The list stays on its row.
+    func handleRestingRowReturn(_ row: SidebarSelection) {
+        guard case .pinnedItem(let id) = row, let item = pinnedStore.items.first(where: { $0.id == id })
+        else { return }
+        Task { @MainActor in await activatePinnedItem(item) }
+    }
+
+    /// The song the arrow keys stopped on was unpinned: its row is gone, and the list goes back to
+    /// the page's own.
+    func leaveRestingRowIfUnpinned() {
+        let sidebar = viewModel.navigation.sidebar
+        guard case .pinnedItem(let id) = sidebar.restingRow, !pinnedStore.isPinned(id: id) else { return }
+        sidebar.leaveRestingRow()
     }
 
     @MainActor
