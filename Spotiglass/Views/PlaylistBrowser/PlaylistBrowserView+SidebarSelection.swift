@@ -85,6 +85,7 @@ extension PlaylistBrowserView {
             lastNonPinnedSelection: lastNonPinnedSelection,
             callbacks: .init(
                 setSidebarSelection: { row in
+                    guard browserVM.isInSidebar(row, isPinned: store.isPinned(id:)) else { return }
                     browserVM.sidebarSelection = row
                     // The pin's own page is open; any other row still has to open its page.
                     if row == .pinnedItem(item.id) { browserVM.currentPageRow = row }

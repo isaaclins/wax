@@ -20,6 +20,17 @@ enum SidebarSelection: Hashable {
         case .home, .search, .likedSongs, .pinnedItem: return nil
         }
     }
+
+    /// The row its page belongs to once this pin is removed: a playlist's own row, or none for an
+    /// album or artist. A song's pin opens no page, so nothing changes for the page on screen.
+    var rowWithoutPin: SidebarSelection? {
+        guard case .pinnedItem(let pinID) = self else { return self }
+        switch PinnedItem.kind(ofPinID: pinID) {
+        case .playlist: return playlistID.map(SidebarSelection.playlist)
+        case .album, .artist: return nil
+        case .track, .likedSongs, nil: return self
+        }
+    }
 }
 
 enum BrowserNavigationTarget: Equatable {

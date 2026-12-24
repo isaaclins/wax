@@ -427,7 +427,8 @@ extension PlaylistBrowserViewModel {
     /// route, keep it available even when the library has no usable response.
     private func selectHomeIfNoDetailIsShown() async {
         guard detailState.currentValue == nil,
-            sidebarSelection == nil || sidebarSelection == .home
+            sidebarSelection == nil || sidebarSelection == .home,
+            !showsPageWithoutRow
         else {
             return
         }
@@ -545,6 +546,8 @@ extension PlaylistBrowserViewModel {
         playlistState = state
         loadMissingPlaylistTrackCounts(shownCounts: shownCounts)
 
+        // Selecting Home would open it over the artist or album.
+        if preserveSelection, showsPageWithoutRow { return }
         if preserveSelection, let selection = sidebarSelection {
             switch selection {
             case .playlist(let id) where playlistsByID[id] != nil || knownPlaylistSummariesByID[id] != nil:

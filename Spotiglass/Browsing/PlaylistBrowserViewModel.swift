@@ -648,16 +648,16 @@ final class BrowserSidebarState: ObservableObject {
     }
 
     /// For a pin that was removed while its page is on screen: the page stays, and its own row is
-    /// selected.
+    /// selected, or none for an album or artist.
     func leavePinnedPageRow(unless isPinned: (String) -> Bool) {
-        guard let pinnedPage, pinnedPage.row == pageRow, case .pinnedItem(let id) = pinnedPage.row, !isPinned(id)
+        guard let row = pageRow, case .pinnedItem(let id) = row, !isPinned(id), row.rowWithoutPin != row
         else { return }
-        self.pinnedPage = nil
-        if selection == pinnedPage.row {
-            selection = pinnedPage.page
+        pinnedPage = nil
+        if selection == row {
+            selection = row.rowWithoutPin
             isBackOnPageRow = true
         } else {
-            pageRow = pinnedPage.page
+            pageRow = row.rowWithoutPin
         }
     }
 

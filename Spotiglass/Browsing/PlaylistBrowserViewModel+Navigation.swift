@@ -44,7 +44,8 @@ extension PlaylistBrowserViewModel {
         case .artist(let id):
             await selectArtist(id: id, forceRefresh: false, origin: .backStackReplay, displayName: nil)
             // Once the page is there, as when its pin opened it, unless something else was picked.
-            if let row = entry.row, currentNavigationTarget == target, navigation.sidebar.listSelection == nil {
+            // Its pin can be removed while the page loads, which takes it out of `currentPageRow`.
+            if let row = currentPageRow, currentNavigationTarget == target, navigation.sidebar.listSelection == nil {
                 navigation.sidebar.select(rowOfOpenPage: row)
             }
         case .album(let id, let title, let subtitle, let artworkURL):
@@ -176,19 +177,35 @@ extension PlaylistBrowserViewModel {
         syncCanNavigateBack()
     }
 
-    /// For pins that were removed: the page on screen, and the places Back can go to, belong to the
-    /// playlists' own rows again. Runs before the sidebar takes the pins' rows away.
-    func leaveRowsOfRemovedPins(isPinned: (String) -> Bool) {
+    /// For pins that were removed, and albums that left the library: the page on screen, and the
+    /// places Back can go to, leave their rows. A playlist belongs to its own row again, an album
+    /// or artist to none (#1399). Runs before the sidebar takes the rows away; `savedAlbums` is
+    /// the list about to be stored, when that is what changed.
+    func leaveRowsOfRemovedPins(isPinned: (String) -> Bool, savedAlbums: [MusicAlbum]? = nil) {
+        let savedIDs = Set((savedAlbums ?? self.savedAlbums).map { PinnedItem.album($0).id })
+        func hasRow(_ pinID: String) -> Bool { savedIDs.contains(pinID) || isPinned(pinID) }
         func rowNow(_ row: SidebarSelection?) -> SidebarSelection? {
-            guard case .pinnedItem(let pinID) = row, let playlistID = row?.playlistID, !isPinned(pinID) else {
-                return row
-            }
-            return .playlist(playlistID)
+            guard case .pinnedItem(let pinID) = row, !hasRow(pinID) else { return row }
+            return row?.rowWithoutPin
         }
-        navigation.sidebar.leavePinnedPageRow(unless: isPinned)
+        navigation.sidebar.leavePinnedPageRow(unless: hasRow)
         currentPageRow = rowNow(currentPageRow)
         for index in backNavigationEntries.indices {
             backNavigationEntries[index].row = rowNow(backNavigationEntries[index].row)
+        }
+    }
+
+    /// Whether the sidebar still lists `row`: a pin can be removed while its page loads.
+    func isInSidebar(_ row: SidebarSelection?, isPinned: (String) -> Bool) -> Bool {
+        guard case .pinnedItem(let pinID) = row else { return true }
+        return isPinned(pinID) || savedAlbums.contains { PinnedItem.album($0).id == pinID }
+    }
+
+    /// An artist or album is open that no row of the sidebar belongs to.
+    var showsPageWithoutRow: Bool {
+        switch currentNavigationTarget {
+        case .artist, .album: return sidebarSelection == nil
+        case .sidebar, nil: return false
         }
     }
 
