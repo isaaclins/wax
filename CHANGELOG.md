@@ -2,6 +2,13 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.313] - 2026-12-24
+
+### Fixed
+
+- After you unpinned an album or artist and then went Back to its page, the page came back but no row in the sidebar was highlighted, so the arrow keys couldn't continue from a row you could see. Going Back to an unpinned album or artist now selects no row, the same as an artist opened without a pin. ([#1399](https://github.com/isaaclins/wax/issues/1399), [#1400](https://github.com/isaaclins/wax/pull/1400))
+- Refreshing playlists while an album or artist page was open with no sidebar row selected could jump you to Home. The refresh leaves that page open. ([#1399](https://github.com/isaaclins/wax/issues/1399), [#1400](https://github.com/isaaclins/wax/pull/1400))
+
 ## [0.8.312] - 2026-12-24
 
 ### Fixed
