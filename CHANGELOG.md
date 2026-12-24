@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.309] - 2026-12-24
+
+### Fixed
+
+- After clicking a playlist in the sidebar, the arrow keys did nothing. Clicking Night Drive and then Deep Focus left Deep Focus selected when ↓ was pressed, and its row was drawn grey as if the sidebar did not have the keyboard. After a click on a sidebar row, ↑ and ↓ move through the sidebar from the clicked row, and the selected row is drawn blue. ([#1385](https://github.com/isaaclins/wax/issues/1385), [#1390](https://github.com/isaaclins/wax/pull/1390))
+
 ## [0.8.308] - 2026-12-24
 
 ### Fixed
