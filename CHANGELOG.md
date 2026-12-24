@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.307] - 2026-12-24
+
+### Fixed
+
+- When the Spotify sign-in had expired, the Albums section said to disconnect and connect Spotify again, but the Reconnect button under it did something different. The message now asks you to reconnect Spotify in Settings under Account, the same step the button starts. ([#1383](https://github.com/isaaclins/wax/issues/1383), [#1387](https://github.com/isaaclins/wax/pull/1387))
+
 ## [0.8.306] - 2026-12-24
 
 ### Fixed
