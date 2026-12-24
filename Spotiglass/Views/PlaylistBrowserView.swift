@@ -514,6 +514,10 @@ struct PlaylistBrowserView: View {
                 guard let playlists = state.currentValue else { return }
                 pinnedStore.fillMissingPlaylistArtwork(from: playlists)
             }
+            // An album removed from the library takes its row with it, like a removed pin (#1399).
+            .onReceive(viewModel.$savedAlbums.dropFirst()) { albums in
+                viewModel.leaveRowsOfRemovedPins(isPinned: pinnedStore.isPinned(id:), savedAlbums: albums)
+            }
             .onReceive(viewModel.catalogSearch.fieldFocusRequests) { [lyricsOverlay] in
                 lyricsOverlay.dismissForAnotherPage()
             }

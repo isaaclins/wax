@@ -180,6 +180,108 @@ final class SidebarPinnedPlaylistKeysTests: XCTestCase {
         try await expect(.playlist("p2"), at: secondPinRow)
     }
 
+    /// Back to an album or artist opened from a pin that was removed since selects no row, rather
+    /// than one the sidebar doesn't list, and a refresh leaves the page open (#1399).
+    func testBackAfterUnpinningAnAlbumOrArtistSelectsNoRow() async throws {
+        for (pin, target) in Self.albumAndArtist {
+            try await open(pin, target)
+            browser.navigation.sidebar.listSelection = .home
+            try await expect(.home, at: table.numberOfRows - 5)
+            try await remove(pin)
+
+            await browser.navigateBack()
+            try await expectNoRow(on: target)
+            await browser.refreshPlaylists(trigger: .automatic)
+            try await expectNoRow(on: target)
+            await browser.selectSidebar(.home)
+            try await expect(.home, at: homeRow)
+        }
+    }
+
+    /// The same when the pin goes while its page is open, also for an album opened from that page.
+    func testUnpinningTheOpenAlbumOrArtistKeepsThePageAndSelectsNoRow() async throws {
+        for (pin, target) in Self.albumAndArtist {
+            try await open(pin, target)
+            try await remove(pin)
+            try await expectNoRow(on: target)
+
+            await browser.selectAlbum(id: "over", displayTitle: "Over", displaySubtitle: "Artist", artworkURL: nil)
+            let over = browser.currentNavigationTarget
+            await browser.selectSidebar(.home)
+            try await expect(.home, at: homeRow)
+            await browser.navigateBack()
+            try await expectNoRow(on: over)
+            await browser.navigateBack()
+            try await expectNoRow(on: target)
+            await browser.selectSidebar(.home)
+            try await expect(.home, at: homeRow)
+        }
+    }
+
+    /// Unpinned, an album saved in the library keeps a row, under Albums. Removed from the library
+    /// too, it has none.
+    func testBackToAnUnpinnedAlbumSelectsItsRowUnderAlbumsWhileItIsSaved() async throws {
+        let (pin, target) = Self.albumAndArtist[0]
+        browser.savedAlbums = [Self.album]
+        try await open(pin, target)
+        await browser.selectSidebar(.home)
+        store.unpin(id: pin.id)
+        await AppKitTestSupport.settle(passes: 10)
+        await browser.navigateBack()
+        await AppKitTestSupport.settle(passes: 10)
+        XCTAssertEqual(browser.currentNavigationTarget, target)
+        XCTAssertEqual(browser.navigation.sidebar.selection, .pinnedItem(pin.id))
+        XCTAssertEqual(table.selectedRow, table.numberOfRows - 1)
+
+        await browser.selectSidebar(.home)
+        browser.savedAlbums = []
+        let isGone = await AppKitTestSupport.settle(until: { self.table.numberOfRows == 9 }, timeout: 10)
+        XCTAssertTrue(isGone)
+        await browser.navigateBack()
+        try await expectNoRow(on: target)
+    }
+
+    private static let album = MusicAlbum(
+        id: "al", name: "Album", artists: ["Artist"], imageURL: nil, uri: "spotify:album:al")
+    private static let albumAndArtist: [(PinnedItem, BrowserNavigationTarget)] = [
+        (.album(album), .album(id: "al", title: "Album", subtitle: "Artist", artworkURL: nil)),
+        (
+            .artist(MusicArtist(id: "ar", name: "Artist", imageURL: nil, uri: "spotify:artist:ar")),
+            .artist("ar")
+        ),
+    ]
+
+    /// Pins `pin` and opens it from its row.
+    private func open(_ pin: PinnedItem, _ target: BrowserNavigationTarget, line: UInt = #line) async throws {
+        let rows = table.numberOfRows
+        store.pin(pin)
+        await AppKitTestSupport.settle(until: { self.table.numberOfRows > rows }, timeout: 2)
+        browser.navigation.sidebar.listSelection = .pinnedItem(pin.id)
+        await AppKitTestSupport.settle(
+            until: {
+                self.browser.currentNavigationTarget == target
+                    && self.browser.navigation.sidebar.selection == .pinnedItem(pin.id) && self.table.selectedRow >= 0
+            }, timeout: 10)
+        await AppKitTestSupport.settle(passes: 10)
+        XCTAssertEqual(browser.currentNavigationTarget, target, line: line)
+        XCTAssertEqual(browser.navigation.sidebar.selection, .pinnedItem(pin.id), line: line)
+        XCTAssertEqual(browser.currentPageRow, .pinnedItem(pin.id), line: line)
+    }
+
+    private func remove(_ pin: PinnedItem, line: UInt = #line) async throws {
+        store.unpin(id: pin.id)
+        let isGone = await AppKitTestSupport.settle(until: { self.table.numberOfRows == 9 }, timeout: 10)
+        XCTAssertTrue(isGone, line: line)
+        await AppKitTestSupport.settle(passes: 10)
+    }
+
+    private func expectNoRow(on target: BrowserNavigationTarget?, line: UInt = #line) async throws {
+        await AppKitTestSupport.settle(passes: 10)
+        XCTAssertEqual(browser.currentNavigationTarget, target, line: line)
+        XCTAssertNil(browser.navigation.sidebar.selection, line: line)
+        XCTAssertEqual(table.selectedRow, -1, line: line)
+    }
+
     func testUnpinningTheOpenPlaylistKeepsItsPageAndSelectsItsOwnRow() async throws {
         try await press(.up, opens: .playlist("p2"), at: secondPinRow)
         try await press(.up, opens: .playlist("p1"), at: playlistPinRow)
