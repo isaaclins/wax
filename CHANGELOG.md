@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.312] - 2026-12-24
+
+### Fixed
+
+- In the sidebar, pressing ↑ or ↓ onto a pinned song started playing it right away, and the selection jumped back to the open page. The arrow keys could not get past the song to the rows behind it. The arrow keys only select a pinned song, the next press moves on to the next row, and Return plays the selected song. ([#1389](https://github.com/isaaclins/wax/issues/1389), [#1392](https://github.com/isaaclins/wax/pull/1392))
+
 ## [0.8.311] - 2026-12-24
 
 ### Fixed
