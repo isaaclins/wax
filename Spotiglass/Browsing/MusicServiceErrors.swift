@@ -145,7 +145,8 @@ extension ErrorMessage {
             return ErrorMessage(
                 title: SpotiglassL10n.string("error.browsing.notFound.title"),
                 message: SpotiglassL10n.string("appleMusic.error.notFound"),
-                canRetry: false
+                canRetry: false,
+                isItemGone: true
             )
         case .network:
             return ErrorMessage(

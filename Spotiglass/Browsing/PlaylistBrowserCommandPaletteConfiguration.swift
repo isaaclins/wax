@@ -230,6 +230,7 @@ enum PlaylistBrowserCommandPaletteConfiguration {
         manager.openSearch = { [weak viewModel = dependencies.viewModel] in
             guard let viewModel else { return }
             lyricsPresented.wrappedValue = false
+            viewModel.catalogSearch.fieldFocusRequests.send()
             Task { @MainActor in
                 await viewModel.selectSidebar(.search)
             }

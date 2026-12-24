@@ -3,12 +3,32 @@
     <channel>
         <title>Wax</title>
         <item>
-            <title>0.8.304</title>
-            <pubDate>Wed, 23 Dec 2026 22:43:17 +0100</pubDate>
-            <sparkle:version>315</sparkle:version>
-            <sparkle:shortVersionString>0.8.304</sparkle:shortVersionString>
+            <title>0.8.310</title>
+            <pubDate>Thu, 24 Dec 2026 02:28:17 +0100</pubDate>
+            <sparkle:version>321</sparkle:version>
+            <sparkle:shortVersionString>0.8.310</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="plain-text"><![CDATA[0.8.304
+            <description sparkle:format="plain-text"><![CDATA[0.8.310
+• Lyrics reopened during their fade take the keyboard right away, so keys work in them.
+• Closing the lyrics puts you back in Search with your caret and selection where you left them.
+
+0.8.309
+• After you click a sidebar item, ↑ and ↓ move through the sidebar again.
+
+0.8.308
+• ⌘F in Search puts the cursor back in the search field, even when Search is already open.
+
+0.8.307
+• When your Spotify sign-in expires, the Albums section now tells you to reconnect in Settings, matching its Reconnect button.
+
+0.8.306
+• The lyrics pop-out window now scrolls with the arrow, Page Up, Page Down, Home and End keys.
+• Home and End now take you all the way to the top and bottom of the lyrics.
+
+0.8.305
+• Deleted pins now show as unavailable in German and Spanish too.
+
+0.8.304
 • Arrow keys, Page Up, Page Down, Home and End now scroll the open lyrics.
 • The lyrics respond right away when you press a scroll key.
 
@@ -687,28 +707,9 @@
 0.8.103
 • Opening and closing the lyrics with ⌥⌘L now happens almost instantly.
 
-0.8.102
-• Autoplay on Spotify now keeps playing music from the artists in your queue and your playlists when the queue runs out.
-
-0.8.100
-• Settings saved by a newer version of Wax are no longer lost when an older version saves them.
-
-0.8.97
-• Search opens almost instantly now.
-• When a page updates, screen readers announce only what changed.
-
-0.8.96
-• Autoplay now skips a song that keeps failing to add, instead of stopping.
-
-0.8.95
-• On macOS 26, opening or closing the queue no longer makes the player controls and song rows redraw.
-
-0.8.93
-• The log you attach to bug reports no longer includes your searches, songs or device IDs.
-
 Notes for older versions: https://github.com/isaaclins/wax/releases
 ]]></description>
-            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.304/Wax-0.8.304.zip" length="23851959" type="application/octet-stream" sparkle:edSignature="UHlJeMDIAKLBjClhLcv5js/KK3vyXjqF4h7gMQZ7Ft/PbZklelVu1waOmFxLw4aylMdk/FT5K2tUvnpRIFvPDA=="/>
+            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.310/Wax-0.8.310.zip" length="23899407" type="application/octet-stream" sparkle:edSignature="JAz4EaHE9074ZM1wkbR4D1ZB+bqoEd7aMiv5UqzYQFTv1A7YwYusVj3/+O7iFUFDkqNmJ0pk+K+QWecPtY2FBw=="/>
         </item>
     </channel>
 </rss>

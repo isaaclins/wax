@@ -290,15 +290,32 @@ final class LyricsKeyScroll {
         waitingKey = nil
     }
 
+    /// How often a glide that ended short may still be started again.
+    private var restarts = 0
+    private var goesToTheEnd = false
+
     /// The list came to rest. Before a glide has started, that is the end of the one before it.
-    func rest() {
-        if waitingKey == nil { glideTarget = nil }
+    /// Returns where the list still has to go: SwiftUI drops a glide when lines it draws on the way
+    /// turn out taller or lower than it guessed, which left Home and End short in the pop-out (#1370).
+    func rest() -> CGFloat? {
+        guard waitingKey == nil, let target = glideTarget else { return nil }
+        let end = max(0, geometry.contentHeight - geometry.visibleHeight)
+        let wanted = goesToTheEnd ? end : min(target, end)
+        guard abs(wanted - geometry.offset) > 1, restarts > 0 else {
+            glideTarget = nil
+            return nil
+        }
+        restarts -= 1
+        glideTarget = wanted
+        return wanted
     }
 
     /// `key` takes the list to `target`; `true` when its glide still has to be started.
     func aim(at target: CGFloat, with key: LyricsScrollKey) -> Bool {
         defer { waitingKey = key }
         glideTarget = target
+        goesToTheEnd = key == .bottom
+        restarts = 3
         return waitingKey == nil
     }
 
@@ -463,7 +480,9 @@ private struct LyricsAutoScroll<ID: Hashable>: ViewModifier {
                         keyScroll.stop()
                         controller.noteUserScrollActivity()
                     case .idle:
-                        keyScroll.rest()
+                        guard let target = keyScroll.rest() else { break }
+                        trace("glides on to \(Int(target))")
+                        withAnimation(LyricsMotion.keyScrollSpring) { position.scrollTo(y: target) }
                     default:
                         break
                     }

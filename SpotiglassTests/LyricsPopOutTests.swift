@@ -187,7 +187,8 @@ final class LyricsPopOutTests: XCTestCase {
         let popOut = makeWindow()
         LyricsPopOutWindow.adopt(popOut)
         defer { AppKitTestSupport.closeWindowSafely(popOut) }
-        let monitor = LyricsPopOutKeyMonitor.Coordinator(keymapStore: keymap, player: spotify.playbackViewModel)
+        let monitor = LyricsPopOutKeyMonitor.Coordinator(
+            keymapStore: keymap, player: spotify.playbackViewModel, scrollKeys: PassthroughSubject())
 
         XCTAssertFalse(monitor.handle(keyDown(keyCode: 53, characters: "\u{1b}", window: popOut)))
         XCTAssertFalse(monitor.handle(keyDown(keyCode: 40, characters: "k", modifiers: [.command], window: popOut)))

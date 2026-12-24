@@ -2,6 +2,51 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.310] - 2026-12-24
+
+### Fixed
+
+- If you reopened the lyrics while they were still fading out, the keyboard stayed in the sidebar or in Search behind them, so typing and keys didn't reach the lyrics. Reopened lyrics take the keyboard wherever it was a moment before, and give it back there when they close. ([#1393](https://github.com/isaaclins/wax/issues/1393), [#1396](https://github.com/isaaclins/wax/pull/1396))
+
+### Improved
+
+- When the lyrics closed, Search lost the spot where you were typing, so your caret and any selected text were gone. Search gets its caret and selection back when the lyrics close, including when they were opened over Search. ([#1393](https://github.com/isaaclins/wax/issues/1393), [#1396](https://github.com/isaaclins/wax/pull/1396))
+
+### Behind the scenes
+
+- Five of the 14 lyrics keyboard tests failed on main's macOS runs because GitHub's Macs turn on Reduce Motion, so the lyrics jumped instead of gliding and the tests waited for a glide that never came. They passed on developer Macs. The lyrics used in these tests now set Reduce Motion off themselves, so the glide is checked on every Mac and the tests pass there too. ([#1398](https://github.com/isaaclins/wax/pull/1398))
+
+## [0.8.309] - 2026-12-24
+
+### Fixed
+
+- After clicking a playlist in the sidebar, the arrow keys did nothing. Clicking Night Drive and then Deep Focus left Deep Focus selected when ↓ was pressed, and its row was drawn grey as if the sidebar did not have the keyboard. After a click on a sidebar row, ↑ and ↓ move through the sidebar from the clicked row, and the selected row is drawn blue. ([#1385](https://github.com/isaaclins/wax/issues/1385), [#1390](https://github.com/isaaclins/wax/pull/1390))
+
+## [0.8.308] - 2026-12-24
+
+### Fixed
+
+- When Search was already open, ⌘F did nothing. The cursor stayed out of the search field, so typing went nowhere. This also happened when the lyrics were open over Search. ⌘F puts the cursor back in the search field with its text selected, including when it closes the lyrics over Search. ([#1384](https://github.com/isaaclins/wax/issues/1384), [#1388](https://github.com/isaaclins/wax/pull/1388))
+
+## [0.8.307] - 2026-12-24
+
+### Fixed
+
+- When the Spotify sign-in had expired, the Albums section said to disconnect and connect Spotify again, but the Reconnect button under it did something different. The message now asks you to reconnect Spotify in Settings under Account, the same step the button starts. ([#1383](https://github.com/isaaclins/wax/issues/1383), [#1387](https://github.com/isaaclins/wax/pull/1387))
+
+## [0.8.306] - 2026-12-24
+
+### Fixed
+
+- With the lyrics in their own pop-out window, the arrow keys, Page Up, Page Down, Home and End did nothing. In the main window they scroll the lyrics. The pop-out window now scrolls its lyrics with those keys, as the main window does, and shows the Return to current line button after you scroll. ([#1370](https://github.com/isaaclins/wax/issues/1370), [#1379](https://github.com/isaaclins/wax/pull/1379))
+- In the lyrics list, Home could stop partway to the top and End could stop about a line short of the bottom. Home and End now go all the way to the top and bottom of the lyrics. ([#1370](https://github.com/isaaclins/wax/issues/1370), [#1379](https://github.com/isaaclins/wax/pull/1379))
+
+## [0.8.305] - 2026-12-23
+
+### Fixed
+
+- In German and Spanish, a pinned item that had been deleted was never marked as unavailable, and the sidebar didn't go back to the row you came from. The check matched English error words, which get translated. Whether an item is gone is now decided by the kind of error, so deleted pins show the same way in every language. ([#1376](https://github.com/isaaclins/wax/issues/1376), [#1382](https://github.com/isaaclins/wax/pull/1382))
+
 ## [0.8.304] - 2026-12-23
 
 ### Fixed
