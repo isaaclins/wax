@@ -2,6 +2,20 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.310] - 2026-12-24
+
+### Fixed
+
+- If you reopened the lyrics while they were still fading out, the keyboard stayed in the sidebar or in Search behind them, so typing and keys didn't reach the lyrics. Reopened lyrics take the keyboard wherever it was a moment before, and give it back there when they close. ([#1393](https://github.com/isaaclins/wax/issues/1393), [#1396](https://github.com/isaaclins/wax/pull/1396))
+
+### Improved
+
+- When the lyrics closed, Search lost the spot where you were typing, so your caret and any selected text were gone. Search gets its caret and selection back when the lyrics close, including when they were opened over Search. ([#1393](https://github.com/isaaclins/wax/issues/1393), [#1396](https://github.com/isaaclins/wax/pull/1396))
+
+### Behind the scenes
+
+- Five of the 14 lyrics keyboard tests failed on main's macOS runs because GitHub's Macs turn on Reduce Motion, so the lyrics jumped instead of gliding and the tests waited for a glide that never came. They passed on developer Macs. The lyrics used in these tests now set Reduce Motion off themselves, so the glide is checked on every Mac and the tests pass there too. ([#1398](https://github.com/isaaclins/wax/pull/1398))
+
 ## [0.8.309] - 2026-12-24
 
 ### Fixed
