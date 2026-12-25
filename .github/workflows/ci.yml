@@ -104,7 +104,8 @@ jobs:
         # in a group but not in the target, a file registered twice, and two
         # branches handing out the same object ID (#384). The screenshot
         # staging tests need macOS and skip here; the test job runs them.
-        run: python3 -m unittest discover -s scripts/tests -v
+        # Most of their time is waiting, so they run side by side.
+        run: python3 scripts/run-script-tests.py
 
   format:
     name: Format check
