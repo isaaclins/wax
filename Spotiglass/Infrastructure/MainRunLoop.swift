@@ -36,6 +36,14 @@ enum MainRunLoop {
         CFRunLoopWakeUp(main)
     }
 
+    /// Waits until the frame being built now is committed and what ``afterThisFrame(_:)`` held
+    /// for it before this call has run.
+    static func thisFrameCommitted() async {
+        await withCheckedContinuation { committed in
+            afterThisFrame { committed.resume() }
+        }
+    }
+
     /// Runs `work` on the main thread from the run loop itself, not from a block on the main
     /// queue. For anything that runs a modal loop (`NSAlert.runModal`): the main queue doesn't
     /// start a second block while one is still running, so a modal run from a main-queue block or

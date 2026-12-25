@@ -3,12 +3,18 @@
     <channel>
         <title>Wax</title>
         <item>
-            <title>0.8.316</title>
-            <pubDate>Fri, 25 Dec 2026 14:19:26 +0100</pubDate>
-            <sparkle:version>327</sparkle:version>
-            <sparkle:shortVersionString>0.8.316</sparkle:shortVersionString>
+            <title>0.8.318</title>
+            <pubDate>Fri, 25 Dec 2026 17:20:16 +0100</pubDate>
+            <sparkle:version>329</sparkle:version>
+            <sparkle:shortVersionString>0.8.318</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="plain-text"><![CDATA[0.8.316
+            <description sparkle:format="plain-text"><![CDATA[0.8.318
+• Shuffle with ⌥⌘S now shows about 7 ms sooner, and the queue order follows right after.
+
+0.8.317
+• Arrow keys, Page Up, Page Down, Home and End now scroll the lyrics all the way, even on a busy Mac.
+
+0.8.316
 • Edit, Select All now selects a long playlist at once, as fast as ⌘A.
 • Sidebar playlists and Search (⌘F) open noticeably faster.
 
@@ -703,15 +709,9 @@
 • Apple Music playlists you just opened stay cached and don't reload.
 • Artist album lists and playlist song counts no longer reload for no reason after a clock change.
 
-0.8.116
-• Dragging the progress bar no longer makes the song jump back to old positions.
-
-0.8.115
-• Play and pause respond faster, even with a 1000-song playlist open.
-
 Notes for older versions: https://github.com/isaaclins/wax/releases
 ]]></description>
-            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.316/Wax-0.8.316.zip" length="23977444" type="application/octet-stream" sparkle:edSignature="WkdoZqqhRvU5Xhf5stQvcPp7QxNtDD+jp/X7aO5+tXhB4kLOuQrVUYBg1ACoVIXKJHue8wtL72mKf6aOnZOUAA=="/>
+            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.318/Wax-0.8.318.zip" length="23991777" type="application/octet-stream" sparkle:edSignature="XAXGSl8CknBdPBfqvPbLugC44ngxe5AooeQYnx4Pxvxv5SZtfOOtEh258MFz6fUS9MDe0Ffak5mcGnTbqb7uBA=="/>
         </item>
     </channel>
 </rss>
