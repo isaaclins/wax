@@ -515,7 +515,7 @@ for a second (`QueuePanelFollowing`), and Tab and VoiceOver are switched off and
 frames that close and open it. Once it has slid out the list is hidden (`QueueListTable`): left
 showing past the window's edge, its rows made a click on a playlist in the sidebar about 4 ms slower.
 The last times are three Release runs on 2026-12-25 at a load of 7-11, next to 43-48 and 50-57 on main at
-a load of 7-16.
+a load of 10-16. The first opening after launch took 40-54 ms, 72-79 on main.
 ‡ The middle of five runs at a load average of 3-7 (medians 34-39 ms, checked 36-48 ms). Opening
 takes 33-52 ms, the first one too: the lyrics are built a second after the window shows and kept,
 hidden and paused, while they are closed. Closing takes 28-52 ms.
