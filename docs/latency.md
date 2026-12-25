@@ -284,7 +284,12 @@ handling, the 30-song shift-click 46 ms (69), shift-↓ 50 (74), ↓ 51 (77) and
 that the table made the range there, at 163, 97, 106 and 140 ms.
 
 #694 has ⌘A at 7.7 s and a shift-click over 30 songs at 98 ms in the test's 2,000-song playlist.
-Here ⌘A and the shift-click are still over 50 ms. Going from a range back to one song, with ↓ or a
+In the probe's playlist ⌘A is at 42 ms median and 45 checked, the shift-click at 38 and 41
+(2026-12-25, Release build of 0.8.314, Mac mini M4), so neither is listed any more; with the Mac
+overloaded (load over 100) they reached 63 and 57 checked. The menu bar's Pin and Add to Queue items
+now follow a selection after the frame that shows it. Edit > Select All sends the table
+`selectAll:` instead of a key and still built every row, 5.6 s for 2,000 songs; the list now takes
+it over too (`TrackListSelectAllCommand`), 22-24 ms in the long-list test. Going from a range back to one song, with ↓ or a
 click, took 52-71 ms and shift-↓ up to 58 ms: each row the selection left or reached was built
 again, and its track number, a string literal, was looked up as a key in the app's language, which
 makes macOS parse the whole strings file again each time. The localization audit now refuses such

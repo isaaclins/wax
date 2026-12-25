@@ -13,14 +13,6 @@
       "issue": 689,
       "measuredMs": 62
     },
-    "list.selectAll": {
-      "issue": 694,
-      "measuredMs": 93
-    },
-    "list.shiftClick": {
-      "issue": 694,
-      "measuredMs": 64
-    },
     "list.shiftDown": {
       "issue": 837,
       "measuredMs": 46
