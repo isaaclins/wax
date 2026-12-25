@@ -12,6 +12,10 @@
 # periphery behaves like 2.21.2: without --index-store-path it builds into the
 # shared cache folder itself. Both scans must pass, each reading its own index.
 #
+# Then checkout a scans again with a `make build` index in build/DerivedData: it must
+# read that one and compile nothing of its own, and go back to its own build when
+# `make build` fails.
+#
 # Needs only bash and python3, so it runs on Linux too.
 set -euo pipefail
 
@@ -105,7 +109,38 @@ if [[ -e "$work/home/Library/Caches/com.github.peripheryapp" ]]; then
   fail=1
 fi
 
+# The same checkout after a `make build`: a fake `make` that only says it ran.
+cat >"$work/bin/make" <<'FAKE'
+#!/usr/bin/env bash
+echo "$*" >"$PWD/make-args"
+exit "${FAKE_MAKE_EXIT:-0}"
+FAKE
+chmod +x "$work/bin/make"
+mkdir -p "$work/a/build/DerivedData/Index.noindex/DataStore"
+cp "$work/a/build/DerivedData-periphery/Index.noindex/DataStore/built-from" "$work/a/build/DerivedData/Index.noindex/DataStore/"
+rescan() {
+  rm -f "$work/signals/a.started" "$work/a/periphery-args" "$work/a/make-args"
+  (cd "$work/a" && env -i PATH="$work/bin:$PATH" HOME="$work/home" FAKE_SIGNALS="$work/signals" \
+    FAKE_MAKE_EXIT="$1" ./scripts/check-periphery.sh) >"$work/a.log" 2>&1 || fail=1
+}
+rescan 0
+if [[ -e "$work/signals/a.started" ]] \
+  || ! grep -q "^build" "$work/a/make-args" \
+  || ! grep -q -- "--index-store-path build/DerivedData/Index.noindex/DataStore" "$work/a/periphery-args"; then
+  echo "FAIL: the scan after a make build did not reuse its index:" >&2
+  sed 's/^/    /' "$work/a.log" >&2
+  fail=1
+fi
+rescan 1
+if [[ ! -e "$work/signals/a.started" ]] \
+  || ! grep -q -- "--index-store-path build/DerivedData-periphery/Index.noindex/DataStore" "$work/a/periphery-args"; then
+  echo "FAIL: with a failing make build the scan did not make its own build:" >&2
+  sed 's/^/    /' "$work/a.log" >&2
+  fail=1
+fi
+
 if ((fail)); then
   exit 1
 fi
+echo "check-periphery.sh: a scan after make build reuses its index: ok"
 echo "check-periphery.sh: two checkouts scan at once, each its own build: ok"
