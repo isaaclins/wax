@@ -694,7 +694,7 @@ final class InteractionLatencyProbe {
                 title: "⌘, opens Settings",
                 start: { probe in
                     probe.press(.comma, [.command])
-                    // Settings is on screen. It takes key a turn of the run loop later (#676).
+                    // Settings is on screen. It takes key right after that frame (#676).
                     return { NSApp.windows.contains { Self.isSettingsWindow($0) && $0.isVisible } }
                 },
                 finish: { probe in

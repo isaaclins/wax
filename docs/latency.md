@@ -349,7 +349,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `page.sidebarClick` | Click a playlist in the sidebar | 60 → 34-45 | 66 → 46-55 | #675° |
 | `playback.toggle.longList` | Space with the 1000-song playlist open | 40-52 → 30-36 → 31-35 | 44-63 → 31-48 → 32-45 | #678, #726§ |
 | `list.scroll` | Scrolling a 1000-song playlist | 30 | 37 | |
-| `settings.open` | ⌘, opens Settings (Settings on screen) | 99 → 43-53 | 113 → 46-61 | #676 |
+| `settings.open` | ⌘, opens Settings (Settings on screen) | 99 → 43-53 → 25-28 | 113 → 46-61 → 26-32 | fixed in #676 |
 | `menu.pinAfterClick` | ⌥⌘P 0.35 s after a click selected a song (the pin is there) | 42-54 → 31-41 → 36-44 → 21-24 | 43-67 → 34-49 → 40-49 → 23-38 | fixed in #997 (51 once at load 14); fixed in #1289; `--only` warms up first since #1271 |
 | `menu.enqueueAfterClick` | ⌥⌘E 0.35 s after a click selected a song (until the command runs) | 34-42 → 18-21 | 35-46 → 19-21 | fixed in #997 (30 once) |
 | `list.removeSong` | Delete on a selected song in the 1000-song playlist: the song leaves the list before the service answers; its rows are numbered anew in the frame after. Since #1127 the list hides the song's row and moves the rows under it up in the key's frame, and the page takes the song out in the next. Runs where the service can remove songs: in screenshot mode the local stand-in for Spotify (#1119). The before is against that stand-in, so Spotify's own time comes on top of it | 264 → 60-83 → 24-25 | 274 → 65-84 → 27-30 | #1121, #1127 |
@@ -696,9 +696,12 @@ current one, and settles on what Spotify reports. Screenshot
 mode's player never moves for a skip, so it lists more songs around the current one than Spotify's
 two, and a run of skips keeps finding the next one.
 Settings after #676: the window is built once after launch and kept, so ⌘, only shows it, and
-it takes key a turn of the run loop after it is on screen. The first ⌘, after launch went from
+it takes key right after the frame that shows it. The first ⌘, after launch went from
 about 250 ms to 42.
-Its checked time is 46-61 ms on a busy Mac, not yet under 40 in every run, so it stays listed.
+Until 2026-12-25 it took key from a main queue block, which the run loop still runs before it
+commits the frame: a time profile had the key change (11 ms) and the main window's redraw as
+inactive inside ⌘,'s own frame, 38 ms from ordering the window in to the commit. Held with
+`MainRunLoop.afterThisFrame` instead, three runs at load 10-14 took 25-28 ms, 26-32 checked.
 Play/pause was measured again with the probe's fixes (the clock starts at the first input, and a
 try's timer no longer ends a later try): every press showed, and one try in 8 reached 43-52 ms.
 Seek, shuffle, repeat and ⌘[ are from 2026-11-25 with #677, on a Mac mini under load 5. Before it

@@ -24,13 +24,15 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     /// How many times the content has been built.
     private(set) var contentBuildCount = 0
     private let autosaveName: String?
-    private let present: (NSWindow) -> Void
+    private let present: @MainActor (NSWindow) -> Void
 
     /// `autosaveName` and `present` are seams for tests, which keep their windows off screen
     /// and out of the defaults.
     init(
         frameAutosaveName: String? = SettingsWindowController.frameAutosaveName,
-        present: @escaping (NSWindow) -> Void = SettingsWindowController.orderFrontThenMakeKey
+        present: @escaping @MainActor (NSWindow) -> Void = {
+            SettingsWindowController.orderFrontThenMakeKey($0) { NSApp.activate() }
+        }
     ) {
         autosaveName = frameAutosaveName
         self.present = present
@@ -51,8 +53,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         }
         window.collectionBehavior.insert(.moveToActiveSpace)
         present(window)
-        // After `present`'s own turn of the run loop, which makes the window key.
-        DispatchQueue.main.async { window.collectionBehavior.remove(.moveToActiveSpace) }
+        // After `present`'s own work, which makes the window key: that waits for this frame too,
+        // and was set up first.
+        MainRunLoop.afterThisFrame { window.collectionBehavior.remove(.moveToActiveSpace) }
     }
 
     /// Builds the window and lays it out without showing it, so the first ⌘, after launch only
@@ -62,14 +65,18 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         makeWindow(content: content()).contentView?.layoutSubtreeIfNeeded()
     }
 
-    /// On screen first, key right after. Taking key makes the main window redraw as inactive,
-    /// 15-20 ms that would otherwise come before Settings shows; done in the next turn of the
-    /// run loop, it lands after the frame that shows Settings, long before a hand can type.
-    static func orderFrontThenMakeKey(_ window: NSWindow) {
+    /// On screen first, key right after. Taking key makes the main window redraw as inactive, which
+    /// would otherwise come before Settings shows; done once the frame that shows Settings is
+    /// committed, it is still long before a hand can type. `DispatchQueue.main.async` was too
+    /// early for that: the run loop drains the main queue before it commits, so about 25 ms of key
+    /// change and redraw stayed inside the frame (#676).
+    ///
+    /// `activate` is a seam for tests, which must not bring their host forward.
+    static func orderFrontThenMakeKey(_ window: NSWindow, activate: @escaping @MainActor () -> Void) {
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.orderFront(nil)
-        DispatchQueue.main.async {
-            NSApp.activate()
+        MainRunLoop.afterThisFrame {
+            activate()
             window.makeKey()
         }
     }

@@ -105,10 +105,6 @@
       "issue": 796,
       "measuredMs": 119
     },
-    "settings.open": {
-      "issue": 676,
-      "measuredMs": 61
-    },
     "sidebar.toggle": {
       "issue": 873,
       "measuredMs": 54
