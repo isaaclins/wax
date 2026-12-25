@@ -15,7 +15,7 @@
 # scripts/latency_gate.py.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd -P "$(dirname "$0")/.."
 OUT="$PWD/build/latency"
 mkdir -p "$OUT"
 rm -f "$OUT/report.json"

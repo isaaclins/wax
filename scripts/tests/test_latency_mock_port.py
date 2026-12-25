@@ -144,7 +144,7 @@ class LatencyMockPortTests(unittest.TestCase):
 
     def test_this_checkouts_screenshot_app_running_without_its_mock_is_refused_and_left_running(self):
         # The session's app, found the way screenshots.sh finds it: by its path in this checkout.
-        app = self.checkout / 'build' / 'screenshot-mode' / 'Wax.app' / 'Contents' / 'MacOS' / 'Wax'
+        app = self.checkout.resolve() / 'build' / 'screenshot-mode' / 'Wax.app' / 'Contents' / 'MacOS' / 'Wax'
         app.parent.mkdir(parents=True)
         # A script, not a copy of sleep: on Linux sleep is coreutils' multi-call program, which
         # exits at once under any other name.

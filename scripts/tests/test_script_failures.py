@@ -107,7 +107,7 @@ class ScreenshotMode(Scratch):
         write_tool(self.bin, 'make', f'touch "{self.made}"; exit 1')
 
     def run_script(self, *args, **extra):
-        env = self.env(HOME=str(self.home), SPOTIGLASS_MOCK_PORT='43979', TMPDIR=str(self.tmpdir), **extra)
+        env = self.env(**{'HOME': str(self.home), 'SPOTIGLASS_MOCK_PORT': '43979', 'TMPDIR': str(self.tmpdir), **extra})
         env.pop('LOCAL_SIGN_IDENTITY', None)
         return subprocess.run([str(self.checkout / 'scripts/screenshots.sh'), *args],
                               capture_output=True, text=True, env=env)
@@ -130,6 +130,42 @@ class ScreenshotMode(Scratch):
         self.assertEqual(result.returncode, 1)
         self.assertIn('key code', result.stderr)
         self.assertFalse((self.checkout / 'build/screenshot-mode/key').exists())
+
+    def test_a_key_goes_to_this_checkouts_app_only(self):
+        (self.checkout / 'build/screenshot-mode').mkdir(parents=True)   # `start` makes it
+        write_tool(self.bin, 'pgrep', 'echo 12345')
+        write_tool(self.bin, 'swiftc', 'for out; do :; done; printf \'#!/bin/sh\\necho "$*"\\n\' >"$out"; chmod +x "$out"')
+        result = self.run_script('key', '40', 'cmd')
+        self.assertEqual(result.stdout, '40 12345 cmd\n', result.stderr)
+        source = (self.checkout / 'build/screenshot-mode/key.swift').read_text()
+        self.assertIn('postToPid(pid)', source)
+        self.assertNotIn('post(tap:', source)
+
+    def test_a_checkout_entered_through_a_link_finds_its_app(self):
+        # macOS lists a process under its real path. Through a link the script looked for another
+        # one: `start` said the app shows no window, and `stop` left it running.
+        link = self.tmp / 'link'
+        link.symlink_to(self.checkout)
+        real = (self.checkout / 'build/screenshot-mode/Wax.app/Contents/MacOS/Wax').resolve()
+        write_tool(self.bin, 'pgrep', f'[ "$2" = "{real}" ] && echo 12345')
+        write_tool(self.bin, 'swift', 'echo "7 Home"')
+        (self.checkout / 'build/screenshot-mode').mkdir(parents=True)
+        self.checkout = link
+        result = self.run_script('windows')
+        self.assertEqual((result.returncode, result.stdout), (0, '7 Home\n'), result.stderr)
+
+    def test_two_checkouts_share_no_bundle_id_and_no_port(self):
+        ids, ports = set(), set()
+        for name in ('one', 'two'):
+            other = self.tmp / name
+            shutil.copytree(self.checkout, other)
+            self.checkout, self.defaults_log = other, self.tmp / f'{name}.log'
+            self.stub_defaults()
+            self.run_script('stop')
+            ids.update(call for call in self.defaults_calls() if '.screenshots.' in call and not call.endswith('.services'))
+            self.run_script('start', SPOTIGLASS_MOCK_PORT='')   # stops at the build
+            ports.add((other / 'build/screenshot-mode/mock.port').read_text())
+        self.assertEqual((len(ids), len(ports)), (2, 2), (ids, ports))
 
     def test_an_unknown_modifier_is_refused_with_a_message(self):
         result = self.run_script('key', '40', 'command')
