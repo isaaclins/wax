@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.318] - 2026-12-25
+
+### Fixed
+
+- Turning shuffle on or off with ⌥⌘S sometimes took over 40 ms to show. The queue also redrew in that same step, even when the lyrics page was closed. The shuffle button changes right away, and the queue takes its new order one frame later. ([#730](https://github.com/isaaclins/wax/issues/730), [#1407](https://github.com/isaaclins/wax/pull/1407))
+
+### Behind the scenes
+
+- The latency baseline still listed ⌘→ as slow even though it was already fast. The docs also said it ran from the key monitor, when it actually goes through the menu bar. ⌘→ is off the slow list, and the docs describe its real path. ([#730](https://github.com/isaaclins/wax/issues/730), [#1407](https://github.com/isaaclins/wax/pull/1407))
+
 ## [0.8.317] - 2026-12-25
 
 ### Fixed
