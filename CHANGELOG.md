@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.317] - 2026-12-25
+
+### Fixed
+
+- In the lyrics, pressing an arrow key, Page Up, Page Down, Home or End sometimes moved the lyrics a little and then left them stuck there, especially on a busy Mac. The scroll could also glide on to a spot it had already reached. Those keys now finish the scroll every time, and the lyrics no longer make a needless extra glide. ([#1408](https://github.com/isaaclins/wax/pull/1408))
+
 ## [0.8.316] - 2026-12-25
 
 ### Fixed
