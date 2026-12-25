@@ -218,7 +218,7 @@ final class LyricsKeyboardScrollTests: XCTestCase {
     /// ↑ and ↓ move by a line of the lyrics' text size.
     func testTheStepIsOneLineOfTheTextSize() {
         let scroll = LyricsKeyScroll()
-        _ = scroll.moved(to: .init(offset: 1_000, visibleHeight: 500, contentHeight: 5_000))
+        scroll.geometry = .init(offset: 1_000, visibleHeight: 500, contentHeight: 5_000)
         for size in [LyricsTextMetrics.small, .medium, .large, LyricsTextSize.large.metrics(scale: 3)] {
             XCTAssertEqual(scroll.offset(after: .lineUp, line: size.timedLinePitch), 1_000 - size.timedLinePitch)
             XCTAssertEqual(scroll.offset(after: .lineDown, line: size.plainLinePitch), 1_000 + size.plainLinePitch)
@@ -228,45 +228,62 @@ final class LyricsKeyboardScrollTests: XCTestCase {
     /// A glide that ends short goes on, to the end's new place too, but not forever (#1370).
     func testAGlideThatEndsShortGoesOnAtMostThreeTimes() {
         let scroll = LyricsKeyScroll()
-        _ = scroll.moved(to: .init(offset: 1_000, visibleHeight: 500, contentHeight: 5_000))
+        scroll.geometry = .init(offset: 1_000, visibleHeight: 500, contentHeight: 5_000)
 
         XCTAssertTrue(scroll.aim(at: 4_500, with: .bottom))
-        XCTAssertNil(scroll.rest(), "its glide hasn't started: this was the end of the one before")
+        XCTAssertNil(scroll.rest(at: scroll.geometry), "its glide hasn't started: this was the end of the one before")
         XCTAssertEqual(scroll.takeWaitingKey(), .bottom)
-        _ = scroll.moved(to: .init(offset: 3_000, visibleHeight: 500, contentHeight: 5_200))
-        for _ in 0..<3 { XCTAssertEqual(scroll.rest(), 4_700, "End follows the lines' new height") }
-        XCTAssertNil(scroll.rest(), "it goes on at most three times")
+        let short = LyricsKeyScroll.Geometry(offset: 3_000, visibleHeight: 500, contentHeight: 5_200)
+        for _ in 0..<3 { XCTAssertEqual(scroll.rest(at: short), 4_700, "End follows the lines' new height") }
+        XCTAssertNil(scroll.rest(at: short), "it goes on at most three times")
         XCTAssertNil(scroll.glideTarget)
 
         _ = scroll.aim(at: 1_200, with: .lineDown)
         _ = scroll.takeWaitingKey()
-        XCTAssertEqual(scroll.rest(), 1_200, "the next key may go on again")
-        _ = scroll.moved(to: .init(offset: 1_200, visibleHeight: 500, contentHeight: 5_200))
-        XCTAssertNil(scroll.rest(), "it is there")
+        XCTAssertEqual(scroll.rest(at: short), 1_200, "the next key may go on again")
+        let there = LyricsKeyScroll.Geometry(offset: 1_200, visibleHeight: 500, contentHeight: 5_200)
+        XCTAssertNil(scroll.rest(at: there), "it is there")
 
         _ = scroll.aim(at: 1_400, with: .lineDown)
         _ = scroll.takeWaitingKey()
         scroll.stop()
-        XCTAssertNil(scroll.rest(), "the wheel took over")
+        XCTAssertNil(scroll.rest(at: there), "the wheel took over")
     }
 
-    /// The list can come to rest before it says where. Sent on to where it already is, it doesn't
-    /// glide again: the key is over as soon as the list says it is there.
-    func testAGlideOnToWhereTheListAlreadyIsIsOver() {
+    /// The list can come to rest before it says where it moved to. What counts is where it stopped: sent on
+    /// to where it already is, it would drop the glide of the next key.
+    func testAGlideIsOverWhereTheListStopsNotWhereItLastSaidItWas() {
         let scroll = LyricsKeyScroll()
-        XCTAssertFalse(scroll.moved(to: .init(offset: 1_000, visibleHeight: 500, contentHeight: 5_000)))
+        scroll.geometry = .init(offset: 1_000, visibleHeight: 500, contentHeight: 5_000)
         _ = scroll.aim(at: 0, with: .top)
-        XCTAssertFalse(scroll.moved(to: .init(offset: 0, visibleHeight: 500, contentHeight: 5_000)))
-        XCTAssertNotNil(scroll.glideTarget, "its glide hasn't been asked for yet")
         _ = scroll.takeWaitingKey()
-
-        scroll.isAnimating = true
-        XCTAssertFalse(scroll.moved(to: .init(offset: 40, visibleHeight: 500, contentHeight: 5_000)))
-        scroll.isAnimating = false
-        XCTAssertEqual(scroll.rest(), 0)
         XCTAssertTrue(scroll.isGliding)
-        XCTAssertTrue(scroll.moved(to: .init(offset: 0, visibleHeight: 500, contentHeight: 5_000)))
-        XCTAssertFalse(scroll.isGliding, "the next key would wait for a glide that never ends")
+        scroll.geometry.offset = 40
+        XCTAssertNil(scroll.rest(at: .init(offset: 0, visibleHeight: 500, contentHeight: 5_000)))
+        XCTAssertFalse(scroll.isGliding)
+        XCTAssertEqual(scroll.geometry.offset, 0, "the next key goes from where the list is")
+    }
+
+    /// On a slow Mac, SwiftUI now and then drops a glide before the list moves. No scroll phase says so.
+    func testAGlideThatNeverStartsIsAskedForAgain() {
+        let scroll = LyricsKeyScroll()
+        scroll.geometry = .init(offset: 46, visibleHeight: 500, contentHeight: 5_000)
+        _ = scroll.aim(at: 457, with: .pageDown)
+        _ = scroll.takeWaitingKey()
+        scroll.askForGlide()
+        XCTAssertEqual(scroll.glideDone(), 457)
+        XCTAssertNil(scroll.glideDone(), "asked for once per glide")
+
+        scroll.askForGlide()
+        scroll.isAnimating = true
+        XCTAssertNil(scroll.glideDone(), "it started: its scroll phase says how it ends")
+        scroll.askForGlide()
+        XCTAssertNil(scroll.glideDone(), "a key turned it")
+
+        scroll.isAnimating = false
+        scroll.askForGlide()
+        scroll.stop()
+        XCTAssertNil(scroll.glideDone(), "the wheel took over")
     }
 
     /// With Reduce Motion the list jumps, and presses handled before it is laid out again add up.
