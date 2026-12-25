@@ -423,6 +423,15 @@ private struct LyricsPopOutChrome<Body: View, StripLine: View>: View {
 
             if let player {
                 LyricsPopOutControlsSection(playbackViewModel: player, heart: heart)
+                    .disabled(!showsControls)
+                    // The controls ride and fade as a whole (#993): what is in them doesn't animate
+                    // with the size, and grouped they fade as one picture. Faded one by one, the
+                    // times beside the progress bar were drawn again on every frame.
+                    .transaction(value: size) { $0.animation = nil }
+                    .compositingGroup()
+                    // SwiftUI places each control by itself, without the animation taken out above:
+                    // they jumped to their new place at once. As a group they ride the edge.
+                    .geometryGroup()
                     .padding(.horizontal, Self.inset)
                     .padding(.bottom, Self.inset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -431,7 +440,6 @@ private struct LyricsPopOutChrome<Body: View, StripLine: View>: View {
                     .opacity(showsControls ? 1 : 0)
                     .allowsHitTesting(showsControls)
                     .accessibilityHidden(!showsControls)
-                    .disabled(!showsControls)
             }
         }
         // Laid out once at the biggest size (#993): while the glass grows or shrinks, only its
@@ -768,6 +776,9 @@ private struct LyricsPopOutBlur: NSViewRepresentable {
 }
 
 /// The waveform in the corner of the bigger sizes: it moves while music plays.
+/// It holds still while the glass changes size (#993): the effect draws it again on every frame, and with
+/// the resize's own frames that used up SwiftUI's drawing buffers, so each frame then waited for the
+/// display to give one back, a whole refresh.
 private struct LyricsPopOutPlayingGlyph: View {
     @ObservedObject var playbackViewModel: PlaybackSessionViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -777,11 +788,46 @@ private struct LyricsPopOutPlayingGlyph: View {
         return false
     }
 
+    /// Whether the glass changes size. It does as this view appears too: growing from slim adds it.
+    @State private var isResizing = true
+    /// Counts the resizes, so the end of one doesn't move the waveform in the middle of the next.
+    @State private var resizes = 0
+
+    /// Still, it is an image of its own: the effect turned off plays on to its end first. It looks
+    /// as the effect does between two rounds, every bar dim, so holding it doesn't flash.
+    @ViewBuilder
+    private var waveform: some View {
+        let moves = isPlaying && !reduceMotion
+        if isResizing, moves {
+            Image(systemName: "waveform", variableValue: 0)
+                .font(.body.weight(.medium))
+                .transition(.identity)
+        } else {
+            Image(systemName: "waveform")
+                .font(.body.weight(.medium))
+                .symbolEffect(.variableColor.iterative, isActive: moves)
+                .transition(.identity)
+        }
+    }
+
+    private func holdStill() {
+        isResizing = true
+        resizes += 1
+        let resize = resizes
+        Task {
+            // try?: a wait cut short only moves the waveform again sooner.
+            try? await Task.sleep(for: .seconds(LyricsPopOutSize.resizeDuration))
+            if resize == resizes { isResizing = false }
+        }
+    }
+
     var body: some View {
-        Image(systemName: "waveform")
-            .font(.body.weight(.medium))
+        waveform
             .foregroundStyle(.white.opacity(0.8))
-            .symbolEffect(.variableColor.iterative, isActive: isPlaying && !reduceMotion)
+            .onAppear { holdStill() }
+            // Asked of the store, not handed in: shrinking to slim takes this view out, and it
+            // still hears of that while it fades.
+            .onReceive(LyricsPopOutSizeStore.shared.willChange) { _ in holdStill() }
             // In the corner, level with the title rather than the middle of the cover.
             .frame(
                 width: SpotiglassDesign.Layout.iconButtonSize,

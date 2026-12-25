@@ -1219,6 +1219,84 @@ final class LyricsPopOutTests: XCTestCase {
             AppKitTestSupport.pumpRunLoop(until: { playPauseButtons() == 2 }), "the views never showed the slim size")
     }
 
+    /// #993: the waveform and the times beside the progress bar were drawn again on every frame of a
+    /// resize. That used up SwiftUI's drawing buffers, and each frame then waited a whole refresh for one.
+    /// Counts what SwiftUI's drawing layers draw during every step both ways: a few times for the new
+    /// size is fine, once a frame is not.
+    func testAResizeDrawsNothingAgainOnEveryFrame() throws {
+        let (_, keymap) = makeManager()
+        defer { ViewTestHost.tearDownAll() }
+        let (playback, _, _, lyrics) = playingWithLyrics()
+        let window = try hostPopOut(
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics })
+                // With Reduce Motion, as on GitHub's Macs, the waveform never moves.
+                .environment(\._accessibilityReduceMotion, false),
+            size: LyricsPopOutSize.lyrics.glassSize
+        )
+        waitUntilReady(lyrics)
+        let drawing = try DrawingLayerCounter(window: window)
+        defer { drawing.stop() }
+        // Settled, the waveform moves: that the counter sees it shows it counts.
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { drawing.most > 5 }), "the playing waveform was never drawn again")
+
+        for size in [LyricsPopOutSize.medium, .slim, .medium, .lyrics] {
+            // Only what is drawn during the animation counts, however late a busy Mac gets here.
+            let end = CACurrentMediaTime() + LyricsPopOutSize.resizeDuration * 0.9
+            drawing.start(until: end)
+            LyricsPopOutSizeStore.shared.size = size
+            XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { CACurrentMediaTime() > end }))
+            XCTAssertLessThanOrEqual(
+                drawing.most, 5, "to \(size): something was drawn again and again: \(drawing.counts)")
+            // The waveform moves again once the glass has its size.
+            drawing.start(until: .infinity)
+            if size != .slim {
+                XCTAssertTrue(
+                    AppKitTestSupport.pumpRunLoop(until: { drawing.most > 5 }), "\(size): the waveform stayed still")
+            }
+        }
+    }
+
+    /// While the glass grows or shrinks, the controls ride its bottom edge (#993). Taking the animation
+    /// out of what is in them once made them jump to their new place in the first frame, on top of
+    /// the lyrics.
+    func testTheControlsRideTheGlassWhileItChangesSize() throws {
+        let (_, keymap) = makeManager()
+        defer { ViewTestHost.tearDownAll() }
+        let (playback, _, _, lyrics) = playingWithLyrics()
+        let window = try hostPopOut(
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics })
+                .environment(\._accessibilityReduceMotion, false),
+            size: LyricsPopOutSize.lyrics.glassSize
+        )
+        waitUntilReady(lyrics)
+        let next = SpotiglassL10n.string("playback.controls.next")
+        /// Where the Next button is now, not where it is going.
+        func top() -> CGFloat? {
+            func button(in view: NSView) -> NSView? {
+                if view is NSButton, view.accessibilityLabel() == next { return view }
+                return view.subviews.lazy.compactMap { button(in: $0) }.first
+            }
+            return window.contentView.flatMap { button(in: $0) }.map { $0.convert($0.bounds, to: nil).maxY }
+        }
+        let high = LyricsPopOutSize.lyrics.glassSize.height - LyricsPopOutSize.medium.glassSize.height
+        let withLyrics = try XCTUnwrap(top())
+        let sizes = LyricsPopOutSizeStore.shared
+        for size in [LyricsPopOutSize.medium, .lyrics] {
+            let end = size == .medium ? withLyrics + high : withLyrics
+            let start = size == .medium ? withLyrics : withLyrics + high
+            var between = false
+            sizes.size = size
+            let arrived = AppKitTestSupport.pumpRunLoop(until: {
+                guard let now = top() else { return false }
+                if abs(now - start) > 1, abs(now - end) > 1 { between = true }
+                return abs(now - end) < 0.5
+            })
+            XCTAssertTrue(arrived, "to \(size): the controls never got to their place")
+            XCTAssertTrue(between, "to \(size): the controls jumped to their new place")
+        }
+    }
+
     /// At the medium size the header, its spacing and the controls' room add up to more than the
     /// glass; the column once insisted on its height and pushed the row of controls 20 pt down,
     /// half under the glass's bottom edge. Every control sits inside the glass, with room below it.
@@ -2357,5 +2435,66 @@ extension LyricsPopOutSize {
     /// The size whose height is closest to `height`: the size a test window of that height shows.
     static func fitting(height: CGFloat) -> LyricsPopOutSize {
         allCases.min { abs($0.glassSize.height - height) < abs($1.glassSize.height - height) } ?? .lyrics
+    }
+}
+
+/// Counts how often each of SwiftUI's drawing layers in a window draws in quick succession (#993).
+/// A layer that waited longer starts over: the times beside the progress bar, drawn once a second,
+/// never add up to something that moves.
+@MainActor
+private final class DrawingLayerCounter {
+    private typealias Display = @convention(c) (CALayer, Selector) -> Void
+
+    private(set) var counts: [ObjectIdentifier: Int] = [:]
+    var most: Int { counts.values.max() ?? 0 }
+
+    private var lastDrawn: [ObjectIdentifier: Double] = [:]
+    private weak var window: NSWindow?
+    private var end = Double.infinity
+    private let method: Method
+    private let original: IMP
+
+    init(window: NSWindow) throws {
+        let display = #selector(CALayer.display)
+        guard let layer = NSClassFromString("RBLayer"), let method = class_getInstanceMethod(layer, display) else {
+            throw XCTSkip("this macOS draws SwiftUI some other way")
+        }
+        self.window = window
+        self.method = method
+        original = method_getImplementation(method)
+        let draw = unsafeBitCast(original, to: Display.self)
+        let counting: @convention(block) (CALayer) -> Void = { [weak self] layer in
+            draw(layer, display)
+            guard Thread.isMainThread else { return }
+            MainActor.assumeIsolated { self?.count(layer) }
+        }
+        method_setImplementation(method, imp_implementationWithBlock(counting))
+    }
+
+    func stop() {
+        method_setImplementation(method, original)
+    }
+
+    func start(until end: Double) {
+        counts = [:]
+        lastDrawn = [:]
+        self.end = end
+    }
+
+    private func count(_ layer: CALayer) {
+        let now = CACurrentMediaTime()
+        guard now < end else { return }
+        var above: CALayer? = layer
+        while let current = above {
+            if let view = current.delegate as? NSView {
+                if view.window === window {
+                    let id = ObjectIdentifier(layer)
+                    counts[id] = now - lastDrawn[id, default: 0] < 0.5 ? counts[id, default: 0] + 1 : 1
+                    lastDrawn[id] = now
+                }
+                return
+            }
+            above = current.superlayer
+        }
     }
 }

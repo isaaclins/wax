@@ -6,25 +6,46 @@ import SwiftUI
 /// the browser's (#673). Both columns are built once, when the browser builds this view, and kept
 /// as values: a re-run here hands SwiftUI the same page it had, so the page, its rows and the
 /// queue panel's inputs compare equal and only the layout changes.
+///
+/// The queue panel stays built while it is closed, past the window's right edge: building its list
+/// was half of the opening frame (#673). It only slides. Nothing about how it is drawn or clicked may
+/// follow the flag: with its opacity or `allowsHitTesting` switched, SwiftUI took the list out of the
+/// window and put it back in, about 10 ms of each opening and closing.
 struct PlaylistBrowserDetailWithQueueSplit<Main: View, Queue: View>: View {
     @Binding var unifiedRefreshFocus: UnifiedRefreshFocus
     @ObservedObject var queuePanel: StoredFlag
+    private let buildsQueueAhead: Bool
     private let mainColumn: Main
     private let queueColumn: Queue
 
+    /// Set a moment after the window shows, or when the queue first opens, if sooner.
+    @State private var isQueueBuilt = false
+    /// Whether Tab and VoiceOver reach the panel. Switching that runs every control in it again, so it
+    /// happens outside the frames that open and close it, as Edit Look… does (#1289).
+    @State private var isQueueReachable: Bool
+
+    /// - Parameter buildsQueueAhead: Whether the closed queue is built before it first opens.
     init(
         unifiedRefreshFocus: Binding<UnifiedRefreshFocus>,
         queuePanel: StoredFlag,
+        buildsQueueAhead: Bool = false,
         @ViewBuilder mainColumn: () -> Main,
         @ViewBuilder queueColumn: () -> Queue
     ) {
         _unifiedRefreshFocus = unifiedRefreshFocus
         _queuePanel = ObservedObject(wrappedValue: queuePanel)
+        _isQueueReachable = State(initialValue: queuePanel.isOn)
+        self.buildsQueueAhead = buildsQueueAhead
         self.mainColumn = mainColumn()
         self.queueColumn = queueColumn()
     }
 
     private var isQueueVisible: Bool { queuePanel.isOn }
+
+    /// After the lyrics, which are built a second after the window shows (``LyricsOverlayLayer``).
+    private static var buildDelay: Duration { .seconds(2) }
+    /// Longer than the panel takes to slide out.
+    private static var slideOut: Duration { .seconds(0.5) }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -34,28 +55,50 @@ struct PlaylistBrowserDetailWithQueueSplit<Main: View, Queue: View>: View {
                 .onHover { hovering in
                     if hovering { unifiedRefreshFocus = .mainContent }
                 }
-            if isQueueVisible {
+            if isQueueBuilt || isQueueVisible {
                 queueColumn
-                    .transition(
-                        .asymmetric(
-                            insertion: .offset(x: SpotiglassDesign.sidebarWidth).combined(with: .opacity),
-                            removal: .offset(x: SpotiglassDesign.sidebarWidth).combined(with: .opacity)
-                        )
-                    )
+                    .frame(width: SpotiglassDesign.queuePanelMinWidth)
+                    .disabled(!isQueueReachable)
+                    .accessibilityHidden(!isQueueReachable)
                     .onHover { hovering in
                         if hovering { unifiedRefreshFocus = .queuePanel }
                     }
+                    // Closed, it takes no room and stands past the window's edge.
+                    .frame(width: isQueueVisible ? SpotiglassDesign.queuePanelMinWidth : 0, alignment: .leading)
+                    // The opening that builds it, before it was built ahead.
+                    .transition(.offset(x: SpotiglassDesign.queuePanelMinWidth))
+                    .onAppear { isQueueBuilt = true }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(.spring(response: 0.38, dampingFraction: 0.84), value: isQueueVisible)
+        .onReceive(queuePanel.didChange) { open in
+            if open { MainRunLoop.afterThisFrame { if queuePanel.isOn { isQueueReachable = true } } }
+        }
+        // Started again by each opening and closing, so a close waits for its own slide and not for
+        // the rest of an earlier one's, which hid the list halfway out.
+        .task(id: isQueueVisible) {
+            guard !isQueueVisible, isQueueReachable else { return }
+            // try?: it only throws when cancelled, because the queue opened again.
+            try? await Task.sleep(for: Self.slideOut)
+            if !Task.isCancelled { isQueueReachable = false }
+        }
+        .task {
+            guard buildsQueueAhead else { return }
+            // try?: it only throws when cancelled, because the browser left the window.
+            try? await Task.sleep(for: Self.buildDelay)
+            if !Task.isCancelled { isQueueBuilt = true }
+        }
     }
 }
 
 struct QueuePanelColumn: View {
-    @ObservedObject var browserViewModel: PlaylistBrowserViewModel
-    @ObservedObject var queueViewModel: QueueViewModel
-    @ObservedObject var playbackViewModel: PlaybackSessionViewModel
+    /// None observed here: the panel follows the queue and the player itself, and the rows' menu
+    /// follows the browser while it's open. This column stays built while closed (#673).
+    let browserViewModel: PlaylistBrowserViewModel
+    let queueViewModel: QueueViewModel
+    let playbackViewModel: PlaybackSessionViewModel
+    let openFlag: StoredFlag
     let openArtist: (ArtistTapTarget) -> Void
     let onRequestCreatePlaylist: (([TrackRowViewModel]) -> Void)?
     let onRequestLibraryContinuation: ((TrackRowViewModel) -> Void)?
@@ -64,13 +107,15 @@ struct QueuePanelColumn: View {
         browserViewModel: PlaylistBrowserViewModel,
         queueViewModel: QueueViewModel,
         playbackViewModel: PlaybackSessionViewModel,
+        openFlag: StoredFlag,
         openArtist: @escaping (ArtistTapTarget) -> Void,
         onRequestCreatePlaylist: (([TrackRowViewModel]) -> Void)? = nil,
         onRequestLibraryContinuation: ((TrackRowViewModel) -> Void)? = nil
     ) {
-        _browserViewModel = ObservedObject(wrappedValue: browserViewModel)
-        _queueViewModel = ObservedObject(wrappedValue: queueViewModel)
-        _playbackViewModel = ObservedObject(wrappedValue: playbackViewModel)
+        self.browserViewModel = browserViewModel
+        self.queueViewModel = queueViewModel
+        self.playbackViewModel = playbackViewModel
+        self.openFlag = openFlag
         self.openArtist = openArtist
         self.onRequestCreatePlaylist = onRequestCreatePlaylist
         self.onRequestLibraryContinuation = onRequestLibraryContinuation
@@ -80,6 +125,7 @@ struct QueuePanelColumn: View {
         QueuePanelView(
             queueViewModel: queueViewModel,
             playbackViewModel: playbackViewModel,
+            openFlag: openFlag,
             openArtist: openArtist,
             trackOpsMenuItems: { items in
                 AnyView(
@@ -95,11 +141,6 @@ struct QueuePanelColumn: View {
                     ))
             },
             prepareMenus: { browserViewModel.prepareTrackMenus(for: $0, on: .queue) }
-        )
-        .frame(
-            minWidth: SpotiglassDesign.queuePanelMinWidth,
-            idealWidth: SpotiglassDesign.sidebarWidth,
-            maxWidth: SpotiglassDesign.queuePanelMaxWidth
         )
     }
 }
