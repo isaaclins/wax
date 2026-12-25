@@ -115,6 +115,7 @@
 		D40000000000000000000005 /* TrackListRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000015 /* TrackListRow.swift */; };
 		701B0034369539F84952BC3E /* TrackListRowsEditTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F44ED38717A7419503C045C /* TrackListRowsEditTests.swift */; };
 		SRC000000000000000000001B /* TrackListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC000000000000000008001B /* TrackListView.swift */; };
+		F67300000000000000000001 /* QueuePanelFollowing.swift in Sources */ = {isa = PBXBuildFile; fileRef = F67300000000000000000002 /* QueuePanelFollowing.swift */; };
 		F62800000000000000000004 /* TrackStackSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F62800000000000000000003 /* TrackStackSelection.swift */; };
 		D40000000000000000000006 /* ArtistDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000016 /* ArtistDetailView.swift */; };
 		D40000000000000000000008 /* BrowserToolbarPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000018 /* BrowserToolbarPresentation.swift */; };
@@ -708,6 +709,7 @@
 		D40000000000000000000015 /* TrackListRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackListRow.swift; sourceTree = "<group>"; };
 		9F44ED38717A7419503C045C /* TrackListRowsEditTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackListRowsEditTests.swift; sourceTree = "<group>"; };
 		SRC000000000000000008001B /* TrackListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackListView.swift; sourceTree = "<group>"; };
+		F67300000000000000000002 /* QueuePanelFollowing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueuePanelFollowing.swift; sourceTree = "<group>"; };
 		F62800000000000000000003 /* TrackStackSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackStackSelection.swift; sourceTree = "<group>"; };
 		D40000000000000000000016 /* ArtistDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistDetailView.swift; sourceTree = "<group>"; };
 		D40000000000000000000018 /* BrowserToolbarPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserToolbarPresentation.swift; sourceTree = "<group>"; };
@@ -1241,6 +1243,7 @@
 				D40000000000000000000014 /* QueuePanelView.swift */,
 				D40000000000000000000015 /* TrackListRow.swift */,
 				SRC000000000000000008001B /* TrackListView.swift */,
+				F67300000000000000000002 /* QueuePanelFollowing.swift */,
 				F62800000000000000000003 /* TrackStackSelection.swift */,
 				D40000000000000000000016 /* ArtistDetailView.swift */,
 				H80000000000000000000011 /* PlayingWaveformIcon.swift */,
@@ -2271,6 +2274,7 @@
 				D40000000000000000000004 /* QueuePanelView.swift in Sources */,
 				D40000000000000000000005 /* TrackListRow.swift in Sources */,
 				SRC000000000000000000001B /* TrackListView.swift in Sources */,
+				F67300000000000000000001 /* QueuePanelFollowing.swift in Sources */,
 				F62800000000000000000004 /* TrackStackSelection.swift in Sources */,
 				D40000000000000000000006 /* ArtistDetailView.swift in Sources */,
 				E50000000000000000000001 /* MusicPlaybackModels.swift in Sources */,

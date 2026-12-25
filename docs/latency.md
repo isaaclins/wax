@@ -349,7 +349,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `palette.type` | Typing a letter in the palette | 71* → 41 → 37-46 → 35-42 → 39-43 | never → 44 → 42-49 → 38-45 → 43-49 | #671; less work in #1289; off the list in #1359: up to 16.7 ms of it is the wait for the display, which a real key has too (four runs, load 18-279) |
 | `palette.close` | Esc closes the palette | 72 → 37 → 29-43 | 78 → 46 → 37-45 | #671, #949 (12 runs, load 4-200) |
 | `sidebar.toggle` | ⌘S hides or shows the sidebar | 81 → 43 → 40-51 | 83 → 43 → 51-54 | #672, now #873 (at full window size) |
-| `queue.toggle` | ⌥⌘Q opens or closes the queue | 72 → 52† | 77 → 61† | #673 |
+| `queue.toggle` | ⌥⌘Q opens or closes the queue | 72 → 52 → 34-38† | 77 → 61 → 35-50† | fixed in #673 |
 | `look.open` | View › Edit Look… opens or closes the look panel | 29-30 → 29-31 → 23-24 | 39-40 → 41-49 → 24-25 | new in #1205; fixed in #1289 (33 at load 25) |
 | `look.color` | A color moved on Edit Look's field with the panel open: the whole app takes it, frame by frame while dragging (a drag changes no setting until it ends) | 51 → 45 (load 26, panel closed); 45 (load 8-11, panel open); 48-54, the same with a look of my own saved (six runs, after merging main) | 53 → 45; 47; 50-70 | new in #1205, listed for #1244 |
 | `look.grain` | Edit Look's grain slider moved with the panel open: the grain changes on the whole app | 52 → 44 (load 26, panel closed); 44 (load 8-11, panel open); 48-56, the same with a look of my own saved (six runs, after merging main) | 55 → 45; 46; 50-66 | new in #1205, listed for #1244 |
@@ -515,9 +515,19 @@ row of this fix alone, on a Mac with a load average of 22-35, gave medians of 35
 times of 37-48 ms. The table's last times are five runs in a row with both #678 and this fix, on
 2026-12-02 under load 4-38: medians 29-35 ms, checked 30-45 ms.
 
-† After #673's first part (median 52, checked 61 on a busy Mac): closing takes 36-47 ms, opening
-50-61 ms. Opening still builds the queue's list in its first frame; the rest of the window no
-longer redraws.
+† After #673's first part (median 52, checked 61 on a busy Mac): closing took 36-47 ms, opening
+50-61 ms, because it built the queue's list in its first frame. The panel is now built once, two
+seconds after the window shows, and stays built past the window's right edge while it is closed, so
+both only slide it. Only its place follows the flag: switching its opacity or `allowsHitTesting` with
+it had SwiftUI take the list out of the window and put it back, about 10 ms of each press in a Time
+Profiler trace. Closed, it doesn't draw in the frame of a skip but once the queue has been quiet
+for a second (`QueuePanelFollowing`), and Tab and VoiceOver are switched off and on outside the
+frames that close and open it. Once it has slid out the list is hidden (`QueueListTable`): left
+showing past the window's edge, its rows made a click on a playlist in the sidebar about 4 ms slower.
+The last times are nine Release runs on 2026-12-25 at a load of 5-11, next to 44-48 and 50-57 on main at
+a load of 10-16. Six of the nine checked at 35-42 ms, the others at 45.4, 49.5 and 50.1: a try or two in
+them took longer, probably the slow wake-up of #1271 above (not traced here). The first opening after launch took 40-54 ms,
+72-79 on main.
 ‡ The middle of five runs at a load average of 3-7 (medians 34-39 ms, checked 36-48 ms). Opening
 takes 33-52 ms, the first one too: the lyrics are built a second after the window shows and kept,
 hidden and paused, while they are closed. Closing takes 28-52 ms.
