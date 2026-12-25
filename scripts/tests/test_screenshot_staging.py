@@ -81,6 +81,14 @@ class StageApp(unittest.TestCase):
         env.pop('LOCAL_SIGN_IDENTITY', None)
         if local_sign_identity is not None:
             env['LOCAL_SIGN_IDENTITY'] = local_sign_identity
+        # Its own home and a stand-in for lsregister: the placeholder never reaches this Mac's list of apps.
+        # Only for the screenshot id; the real id needs the keychain of the real home.
+        lsregister = self.tmp / 'lsregister'
+        lsregister.write_text(f'#!/bin/sh\necho "$@" >>"{self.tmp}/registered"\n')
+        lsregister.chmod(0o755)
+        env['LSREGISTER'] = str(lsregister)
+        if bundle_id == SCREENSHOT_BUNDLE_ID:
+            env['HOME'] = str(self.tmp / 'home')
         if without_signing_identities:
             # A Mac with no signing identity: `security` lists none.
             bin_dir = self.tmp / 'bin'
@@ -104,6 +112,28 @@ class StageApp(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.staged_bundle_id(), SCREENSHOT_BUNDLE_ID)
         self.assertIn('Signature=adhoc', self.signature())
+
+    def placeholders(self):
+        return sorted((self.tmp / 'home').rglob('Placeholder.app'))
+
+    def test_the_screenshot_id_keeps_one_app_that_outranks_every_copy(self):
+        """Without it every copy is a new app to macOS, which then indexes all apps' actions again."""
+        for _ in range(2):
+            result = self.stage(SCREENSHOT_BUNDLE_ID, without_signing_identities=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        [placeholder] = self.placeholders()
+        with open(placeholder / 'Contents' / 'Info.plist', 'rb') as f:
+            info = plistlib.load(f)
+        self.assertEqual(info['CFBundleIdentifier'], SCREENSHOT_BUNDLE_ID)
+        self.assertEqual(info['CFBundleVersion'], '999999')
+        self.assertTrue(os.access(placeholder / 'Contents' / 'MacOS' / info['CFBundleExecutable'], os.X_OK))
+        self.assertEqual((self.tmp / 'registered').read_text().splitlines(), [str(placeholder)] * 2)
+
+    def test_the_real_bundle_id_gets_no_placeholder(self):
+        """It would outrank the installed Wax."""
+        self.stage(REAL_BUNDLE_ID, without_signing_identities=True)
+        self.assertEqual(self.placeholders(), [])
+        self.assertFalse((self.tmp / 'registered').exists())
 
     def test_a_copy_under_the_real_bundle_id_is_never_signed_ad_hoc(self):
         """The copy that took the permission over: without Developer ID it isn't staged at all."""
