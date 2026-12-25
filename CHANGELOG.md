@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.320] - 2026-12-25
+
+### Fixed
+
+- In a 1,000-song playlist, ⌘A and shift-click could take longer than 50 ms to show the selection on a busy Mac, so the highlight lagged behind the key press or click. The rows on screen show the new selection in the same frame as the key press or click, about 40 ms or less in normal use. ([#1405](https://github.com/isaaclins/wax/issues/1405), [#1413](https://github.com/isaaclins/wax/pull/1413))
+
+### Behind the scenes
+
+- The latency checks for ⌘A and shift-click were on the known-slow list, so going over 50 ms never failed them. Both checks are off that list, fail past 50 ms like every other step, and end when the rows on screen show the selection. ([#1405](https://github.com/isaaclins/wax/issues/1405), [#1413](https://github.com/isaaclins/wax/pull/1413))
+
 ## [0.8.319] - 2026-12-25
 
 ### Fixed
