@@ -121,6 +121,7 @@ extension PlaylistBrowserViewModel {
     ) async throws -> (library: LibraryContinuationLibrary, sourcesFailed: Bool) {
         try checkLibraryContinuationIsCurrent(generation)
         let cache = cache
+        // try?: an index that can't be read is collected again.
         let index = await offMainThread { try? cache.loadLibraryContinuationIndex() }
         try checkLibraryContinuationIsCurrent(generation)
         if let index, index.isValid(now: now(), maxAge: LibraryContinuationPolicy.cacheMaxAge),
@@ -220,6 +221,7 @@ extension PlaylistBrowserViewModel {
         _ generation: Int,
         _ stage: @escaping @Sendable () throws -> StagedCacheWrite
     ) async throws {
+        // try?: as above, what can't be written is collected again.
         let staged = await offMainThread { try? stage() }
         do {
             try checkLibraryContinuationIsCurrent(generation)
@@ -227,6 +229,7 @@ extension PlaylistBrowserViewModel {
             staged?.discard()
             throw error
         }
+        // try?: as above.
         try? staged?.commit()
     }
 
@@ -273,6 +276,7 @@ extension PlaylistBrowserViewModel {
 
         let cache = cache
         let readAt = now()
+        // try?: a list that can't be read is fetched instead.
         let cachedPlaylists = await offMainThread { try? cache.loadPlaylistsBundle(now: readAt)?.playlists }
         try Task.checkCancellation()
         if let cachedPlaylists, !cachedPlaylists.isEmpty {
@@ -568,6 +572,7 @@ private func cachedContinuationTracks(
     playlistID: String,
     snapshotID: String
 ) -> [MusicTrack]? {
+    // try?: a file that can't be read counts as missing, and the playlist is loaded from elsewhere.
     let cached = try? cache.loadTracksIgnoringAge(playlistID: playlistID, snapshotID: snapshotID)
     return cached?.compactMap(\.continuationTrack)
 }
