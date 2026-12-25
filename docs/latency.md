@@ -173,7 +173,7 @@ close that a busy Mac takes them over (#1271), are listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json), with the issue that fixes
 each one and its time when it was listed. They're reported but don't fail the run, unless one gets
 more than twice as slow as that time or stops showing. One listed while still within 50 ms has a
-ceiling of its own instead (`failsAboveMs`, 65 ms for the five from #1271, all off the list since):
+ceiling of its own instead (`failsAboveMs`, 65 ms for ⌘A and the shift-click, #1405):
 twice 49 ms would let a real slowdown through, and a quick run under 40 ms doesn't call it fixed: it
 was within 50 when listed. Anything else over 50 ms fails it. When a fix lands, its entry goes.
 
@@ -284,7 +284,14 @@ handling, the 30-song shift-click 46 ms (69), shift-↓ 50 (74), ↓ 51 (77) and
 that the table made the range there, at 163, 97, 106 and 140 ms.
 
 #694 has ⌘A at 7.7 s and a shift-click over 30 songs at 98 ms in the test's 2,000-song playlist.
-Here ⌘A and the shift-click are still over 50 ms. Going from a range back to one song, with ↓ or a
+In the probe's playlist ⌘A is at 42 ms median and 45 checked, the shift-click at 38 and 41
+(2026-12-25, Release build of 0.8.314, Mac mini M4). With the Mac overloaded (load over 100) they
+reached 63 and 57 checked, and neither is at the 40 ms a listed one needs to come off the list, so
+both stay listed, with #1405 and a ceiling of 65 ms. The menu bar's Pin and Add to Queue items now
+follow a selection after the frame that shows it. Edit > Select All sends the table `selectAll:`
+instead of a key and still built every row, 5.6 s for 2,000 songs; the list now takes it over too
+(`TrackListSelectAllCommand`), 22-24 ms in the long-list test.
+Going from a range back to one song, with ↓ or a
 click, took 52-71 ms and shift-↓ up to 58 ms: each row the selection left or reached was built
 again, and its track number, a string literal, was looked up as a key in the app's language, which
 makes macOS parse the whole strings file again each time. The localization audit now refuses such
@@ -343,13 +350,13 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 → 39-47 → 28-35 | 40 → 38 → 44-53 → 32-43 | fixed in #674 (was 114 / 123)‡, #870, #1289; over 40 once in three runs with eight cores busy |
 | `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 → 14-17 → 8-9 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 → 16-20 → 10-12 per refresh | #752‖, #933, #987; fixed in #1363 |
 | `page.search` | ⌘F opens Search | 86 → 25-27 | 89 → 28-30 | fixed in #701 and #799° |
-| `page.back` | ⌘[ goes back a page | 41-62 → 35-38 → 24-28 | 45-63 → 38-48 → 30-42 | #730, #799°, the rest #675 (was never) |
+| `page.back` | ⌘[ goes back a page | 41-62 → 35-38 → 24-28 → 26-27 | 45-63 → 38-48 → 30-42 → 28-39 | #730, #799°, #675 (was never) |
 | `page.currentSong` | ⌘L goes to the song that's playing: the sample song plays from no list in Wax, so its album page opens. Every try starts on Home's page, not only with Home's row selected: before #1316 tries 2-8 started on the album and timed one frame | 17 → 66 → 24-30 | 17 → 80 → 28-38 | new in #1062, timed for real in #1316, fixed in #1325 (see below) |
 | `album.libraryButton` | Add / In Library on an album page (the button turns before the service answers). The header is a SwiftUI list row, outside the in-app accessibility tree, so the probe runs the button's action, as for `list.sort` | 38 | 39 | new in #1069 |
-| `page.sidebarClick` | Click a playlist in the sidebar | 60 → 34-45 | 66 → 46-55 | #675° |
+| `page.sidebarClick` | Click a playlist in the sidebar | 60 → 34-45 → 31-34 | 66 → 46-55 → 34-45 | #799°, fixed in #675 (see below) |
 | `playback.toggle.longList` | Space with the 1000-song playlist open | 40-52 → 30-36 → 31-35 | 44-63 → 31-48 → 32-45 | #678, #726§ |
 | `list.scroll` | Scrolling a 1000-song playlist | 30 | 37 | |
-| `settings.open` | ⌘, opens Settings (Settings on screen) | 99 → 43-53 | 113 → 46-61 | #676 |
+| `settings.open` | ⌘, opens Settings (Settings on screen) | 99 → 43-53 → 25-28 | 113 → 46-61 → 26-32 | fixed in #676 |
 | `menu.pinAfterClick` | ⌥⌘P 0.35 s after a click selected a song (the pin is there) | 42-54 → 31-41 → 36-44 → 21-24 | 43-67 → 34-49 → 40-49 → 23-38 | fixed in #997 (51 once at load 14); fixed in #1289; `--only` warms up first since #1271 |
 | `menu.enqueueAfterClick` | ⌥⌘E 0.35 s after a click selected a song (until the command runs) | 34-42 → 18-21 | 35-46 → 19-21 | fixed in #997 (30 once) |
 | `list.removeSong` | Delete on a selected song in the 1000-song playlist: the song leaves the list before the service answers; its rows are numbered anew in the frame after. Since #1127 the list hides the song's row and moves the rows under it up in the key's frame, and the page takes the song out in the next. Runs where the service can remove songs: in screenshot mode the local stand-in for Spotify (#1119). The before is against that stand-in, so Spotify's own time comes on top of it | 264 → 60-83 → 24-25 | 274 → 65-84 → 27-30 | #1121, #1127 |
@@ -663,10 +670,24 @@ the palette's own close: Esc alone took 42 / 49 in the same runs. These steps en
 shows the new place, not when the page's songs do. Timed to the songs instead (three runs of each,
 alternating, load 5-11), a sidebar click took 89-103 / 98-114 on main and 71-79 / 76-94 with the change,
 and a pick 74-85 / 89-93 and 73-81 / 81-95: the page doesn't come any later.
-Back stays listed with #675: its checked time was 30-42 across those runs, and a listed step comes off at
+Back stayed listed with #675 then: its checked time was 30-42 across those runs, and a listed step comes off at
 40. On CI's runner the change gave medians of 27-52 for ⌘F, 23-29 for Back and 35-62 for a sidebar click over
 four runs, so their `ci` times are the slowest of those with half again on top: 78, 43 and 93 (were 104, 79
 and 129). A pick's medians there swung from 44 to 161 with the same code, so its 168 stays.
+
+After #675's last part (2026-12-25, Release, four runs, load 8-11): a sidebar click shows at 31-34 / 34-45
+ms (median / checked), and it and Back are off the `known` list. A Time Profiler trace of 32 clicks gave
+19 ms of Wax's own work per click. Three things in it had nothing to do with the click:
+
+- Each row had a right-click menu of its own, and macOS builds the pressed row's whole menu on a plain
+  click too, to find out whether the row wants the click: 4 ms. The list has one menu for all its rows now,
+  built when it opens (`SidebarRowMenu`), as the queue has since #689.
+- The sidebar observed its selected row, so it built every row again for each click. Only the list
+  around the rows follows it now (`SidebarSelectionList`): about 2 ms.
+- The sidebar's and the song list's click watchers each looked up what was hit, through the whole window.
+  They share one lookup per click (`ClickedView`).
+
+What still takes a try over 40 is the wait before Wax gets the click, up to 15 ms now and then (below).
 
 After #1325 (2026-12-23, Release, three runs, load 6-8): ⌘L from Home shows the album's loading page
 at 24-30 / 28-38 ms (median / checked), from 66 / 80, and no try took over 39. Four things were in
@@ -707,9 +728,12 @@ current one, and settles on what Spotify reports. Screenshot
 mode's player never moves for a skip, so it lists more songs around the current one than Spotify's
 two, and a run of skips keeps finding the next one.
 Settings after #676: the window is built once after launch and kept, so ⌘, only shows it, and
-it takes key a turn of the run loop after it is on screen. The first ⌘, after launch went from
+it takes key right after the frame that shows it. The first ⌘, after launch went from
 about 250 ms to 42.
-Its checked time is 46-61 ms on a busy Mac, not yet under 40 in every run, so it stays listed.
+Until 2026-12-25 it took key from a main queue block, which the run loop still runs before it
+commits the frame: a time profile had the key change (11 ms) and the main window's redraw as
+inactive inside ⌘,'s own frame, 38 ms from ordering the window in to the commit. Held with
+`MainRunLoop.afterThisFrame` instead, three runs at load 10-14 took 25-28 ms, 26-32 checked.
 Play/pause was measured again with the probe's fixes (the clock starts at the first input, and a
 try's timer no longer ends a later try): every press showed, and one try in 8 reached 43-52 ms.
 Seek, shuffle, repeat and ⌘[ are from 2026-11-25 with #677, on a Mac mini under load 5. Before it

@@ -496,8 +496,15 @@ struct PlaylistBrowserView: View {
             }
             // The menu bar dims and re-titles its selection items from this, so it
             // has to follow both the selection and the pinned set (#132).
+            // After the frame that shows the selection: with every song of a long playlist selected it
+            // goes through all of them, and turning the items on renders the window again (#694).
+            // It runs before the next key, so ⌥⌘P right after a click finds its item. Signed out
+            // since then, there is no menu state left to touch.
             .onReceive(viewModel.detailTrackSelection.changed) { _ in
-                syncTrackSelectionMenuState()
+                MainRunLoop.afterThisFrame {
+                    guard commandPaletteManager.isSignedIn else { return }
+                    syncTrackSelectionMenuState()
+                }
             }
             // On Home the selection is read against the top tracks, which go away while a refresh
             // loads and when it fails; the menu bar must stop offering them then (#173).

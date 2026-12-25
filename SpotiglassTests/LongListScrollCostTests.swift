@@ -416,6 +416,20 @@ final class LongListScrollCostTests: XCTestCase {
             XCTAssertEqual(browser.selectedDetailTrackIDs.count, Self.trackCount, "⌘A didn't select every song")
         }
 
+        // Edit > Select All chosen with the mouse, which sends the table `selectAll:` instead of a
+        // key. It isn't a posted event, so it's checked on GitHub's runners too.
+        browser.selectedDetailTrackIDs = [Self.songID(middle)]
+        await AppKitTestSupport.settle()
+        host.window.makeFirstResponder(table)
+        let edit = NSMenu(title: "Edit")
+        edit.autoenablesItems = false
+        // Sent to the table by name: the app's own item finds it as the key window's first
+        // responder, and a test's window may not be the key one.
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "").target = table
+        measure("Edit > Select All") { edit.performActionForItem(at: 0) }
+        XCTAssertEqual(
+            browser.selectedDetailTrackIDs.count, Self.trackCount, "Edit > Select All didn't select every song")
+
         let report =
             times.map { String(format: "%@ %.1f ms", $0.0, $0.1 * 1000) }.joined(separator: ", ")
             + (postedClicksSelectRows

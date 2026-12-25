@@ -10,6 +10,8 @@ import XCTest
 @MainActor
 final class SettingsWindowControllerTests: XCTestCase {
     private var controllers: [SettingsWindowController] = []
+    /// What the test's input source does when the run loop serves it (its perform can't capture).
+    private static var onKeyPress: (() -> Void)?
 
     override func tearDown() {
         ViewTestHost.tearDownAll()
@@ -168,6 +170,53 @@ final class SettingsWindowControllerTests: XCTestCase {
         XCTAssertTrue(shown, "the view's Settings action never showed the window")
     }
 
+    /// Taking key costs a key change and a redraw of the main window as inactive. Handed to the main
+    /// queue it ran before the frame that shows Settings was committed, and held that frame back by
+    /// about 25 ms: the run loop drains the main queue first.
+    func testSettingsTakesKeyOnlyOnceTheFrameThatShowsItIsCommitted() {
+        let log = EventLog()
+        // At Core Animation's own place in the run loop's pass (`beforeWaiting`, order 2,000,000).
+        let commits = CFRunLoopObserverCreateWithHandler(
+            kCFAllocatorDefault,
+            CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue,
+            true,
+            2_000_000
+        ) { _, _ in log.events.append("commit") }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), commits, .commonModes)
+        defer { CFRunLoopObserverInvalidate(commits) }
+        let window = OrderLoggingWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: true
+        )
+        window.isReleasedWhenClosed = false
+        window.log = log
+
+        // From an input source, like the one that delivers ⌘,: only there does the run loop drain
+        // the main queue between the event and the commit.
+        Self.onKeyPress = {
+            log.events.append("press")
+            SettingsWindowController.orderFrontThenMakeKey(window) { log.events.append("activate") }
+        }
+        defer { Self.onKeyPress = nil }
+        var context = CFRunLoopSourceContext()
+        context.perform = { _ in MainActor.assumeIsolated { SettingsWindowControllerTests.onKeyPress?() } }
+        let press = CFRunLoopSourceCreate(kCFAllocatorDefault, 0, &context)
+        CFRunLoopAddSource(CFRunLoopGetMain(), press, .commonModes)
+        defer { CFRunLoopSourceInvalidate(press) }
+
+        CFRunLoopSourceSignal(press)
+        // Ends as soon as the window takes key; the time only bounds a run where it never does.
+        let ended = CFRunLoopRunInMode(.defaultMode, 60, false)
+
+        XCTAssertEqual(ended, .stopped, "Settings never took key")
+        XCTAssertEqual(
+            Array(log.events.drop { $0 != "press" }.prefix(5)), ["press", "front", "commit", "activate", "key"],
+            "on screen first, key only after that frame"
+        )
+    }
+
     func testOnlyItsOwnWindowCountsAsSettings() throws {
         let controller = makeController()
         controller.show { Text(verbatim: "Settings") }
@@ -202,6 +251,22 @@ final class SettingsWindowControllerTests: XCTestCase {
         XCTAssertFalse(registry.mainWindowFront.isInFront)
         XCTAssertEqual(frontChanges, 1, "the View menu still hears it")
         XCTAssertEqual(registryChanges, 0, "nothing else that watches the registry does")
+    }
+}
+
+@MainActor
+private final class EventLog {
+    var events: [String] = []
+}
+
+/// Logs being ordered in and made key without doing either: the test host takes no focus (#418).
+private final class OrderLoggingWindow: OffscreenTestWindow {
+    var log: EventLog?
+
+    override func orderFront(_ sender: Any?) { log?.events.append("front") }
+    override func makeKey() {
+        log?.events.append("key")
+        CFRunLoopStop(CFRunLoopGetMain())
     }
 }
 
