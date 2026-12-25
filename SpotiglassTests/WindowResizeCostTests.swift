@@ -703,8 +703,10 @@ final class WindowResizeCostTests: XCTestCase {
 
     /// The queue's list: the one standing furthest right, inside the window or past its edge.
     private static func queueTable(in window: NSWindow) -> NSTableView? {
+        // Found by the width of its scroll view: where scroll bars always show, as on a Mac without a
+        // trackpad, a list with enough songs to scroll is narrower than the panel by the bar.
         AppKitTestSupport.tables(in: window.contentView)
-            .filter { abs($0.convert($0.bounds, to: nil).width - SpotiglassDesign.queuePanelMinWidth) < 1 }
+            .filter { abs(($0.enclosingScrollView ?? $0).frame.width - SpotiglassDesign.queuePanelMinWidth) < 1 }
             .max { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
     }
 
