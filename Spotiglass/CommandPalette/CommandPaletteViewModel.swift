@@ -74,6 +74,9 @@ final class CommandPaletteViewModel: ObservableObject {
     /// Synchronous, in-memory matches (open-playlist tracks + library playlists) rendered
     /// instantly on every keystroke so the list never blanks while the catalog fetch is in flight.
     var localResultsProvider: (String) -> CommandPaletteSearchResults = { _ in CommandPaletteSearchResults() }
+    /// Called as the palette opens, so what ``localResultsProvider`` looks through is ready by the first
+    /// letter.
+    var prepareLocalResults: () -> Void = {}
     /// Called as the palette opens, before its field takes focus: remembers what had focus in the
     /// window it opens over and returns how to hand that back when it closes (#501).
     var rememberFocus: () -> (() -> Void)? = { nil }
@@ -172,6 +175,7 @@ final class CommandPaletteViewModel: ObservableObject {
         suppressLegacyPrefixQueryRefresh = false
         rateLimitCooldownUntil = .distantPast
         rateLimitError = nil
+        prepareLocalResults()
     }
 
     /// What the palette offers before a search starts: recent searches, then quick actions, so
@@ -355,6 +359,9 @@ final class CommandPaletteViewModel: ObservableObject {
         isPresented = false
         searchTask?.cancel()
         searchTask = nil
+        // They hold on to the page's songs, and the next opening starts without them (``show()``).
+        cachedResults = nil
+        cachedResultsQuery = nil
     }
 
     /// Closes the panel and forgets what was typed and found in it, for a sign-out or a window
@@ -809,7 +816,7 @@ final class CommandPaletteViewModel: ObservableObject {
             // flooding the viewport and burying the song you actually searched for.
             var built: [(section: CommandPaletteSection, items: [CommandPaletteItem])] = []
             if !searchResults.inPlaylistMatches.isEmpty {
-                built.append((.thisPlaylist, Array(searchResults.inPlaylistMatches.prefix(Self.allSectionCap))))
+                built.append((.thisPlaylist, searchResults.inPlaylistMatches.items(limit: Self.allSectionCap)))
             }
             if !searchResults.tracks.isEmpty {
                 built.append((.tracks, Array(searchResults.tracks.prefix(Self.allSectionCap))))
@@ -842,7 +849,8 @@ final class CommandPaletteViewModel: ObservableObject {
             }
             return built
         case .thisPlaylist:
-            return searchResults.inPlaylistMatches.isEmpty ? [] : [(.thisPlaylist, searchResults.inPlaylistMatches)]
+            return searchResults.inPlaylistMatches.isEmpty
+                ? [] : [(.thisPlaylist, searchResults.inPlaylistMatches.items())]
         case .myPlaylists:
             return searchResults.myPlaylists.isEmpty ? [] : [(.myPlaylists, searchResults.myPlaylists)]
         case .tracks:
