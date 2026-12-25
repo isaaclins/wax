@@ -136,6 +136,74 @@ final class TrackListRowsEditTests: XCTestCase {
             "no song got selected")
     }
 
+    // MARK: - Selecting
+
+    /// ⌘A took 42-63 ms to show in a 1,000-song playlist: SwiftUI's list walks every row when the
+    /// page's selection changes, in the frame that shows it (#1405). The rows on screen are drawn
+    /// selected in the frame of the key, the page gets the selection after that frame, and no frame
+    /// in between takes it back.
+    func testSelectAllShowsInTheFrameOfTheKeyAndReachesThePageInTheNext() async throws {
+        let page = Page(count: 300)
+        let (table, window) = try show(page)
+        await AppKitTestSupport.settle()
+        select(row: 5, of: table, page: page, window: window)
+        await AppKitTestSupport.settle()
+        let all = Set(page.tracks.map(\.id))
+        let recorder = FrameRecorder { (drawn: Self.songsDrawnSelected(table), page: page.selection.count) }
+        defer { recorder.stop() }
+        ViewBodyTally.counts = [:]
+
+        XCTAssertTrue(selectAll(in: table), "the list left ⌘A to the table")
+
+        XCTAssertEqual(Self.songsDrawnSelected(table), true, "a song on screen wasn't drawn selected at once")
+        XCTAssertEqual(page.selection, ["t4"], "the page's selection changed in the frame of ⌘A")
+        let done = await AppKitTestSupport.settle(until: { page.selection == all })
+        XCTAssertTrue(done, "the page never got the selection")
+        await AppKitTestSupport.settle()
+        XCTAssertFalse(recorder.frames.isEmpty)
+        XCTAssertTrue(
+            recorder.frames.allSatisfy(\.drawn), "a frame showed a song not selected: \(recorder.frames)")
+        XCTAssertEqual(recorder.frames.first?.page, 1, "the first frame waited for the page: \(recorder.frames)")
+        XCTAssertNotNil(
+            ViewBodyTally.counts?["TrackRowSelectionLook:t0:selected"], "the row's own selection look didn't follow")
+    }
+
+    /// The page changing its selection in the frame a new one is shown ahead (a page opened from
+    /// code): the page's stays, and the rows go back to it.
+    func testAPageThatChangesItsSelectionInThatFrameKeepsItsOwn() async throws {
+        let page = Page(count: 300)
+        let (table, window) = try show(page)
+        await AppKitTestSupport.settle()
+        select(row: 5, of: table, page: page, window: window)
+        await AppKitTestSupport.settle()
+
+        XCTAssertTrue(selectAll(in: table), "the list left ⌘A to the table")
+        page.selection = ["t2"]
+        await AppKitTestSupport.settle()
+
+        XCTAssertEqual(page.selection, ["t2"])
+        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: 3))
+        var drawn: [Int] = []
+        table.enumerateAvailableRowViews { view, row in if view.isSelected { drawn.append(row) } }
+        XCTAssertEqual(drawn, [3], "rows stayed drawn selected that aren't")
+    }
+
+    /// ⌘A as the key and Edit > Select All run it.
+    private func selectAll(in table: NSTableView) -> Bool {
+        TrackListSelectAllCommand.lists.allObjects.contains { $0.selectAll(in: table) }
+    }
+
+    /// Whether every song on screen, and not the header, is drawn selected, as one block.
+    private static func songsDrawnSelected(_ table: NSTableView) -> Bool {
+        let shown = table.rows(in: table.visibleRect)
+        return shown.length > 1
+            && (shown.location..<(shown.location + shown.length)).allSatisfy {
+                // Joined to the selected song above it too, or each is drawn as a block of its own.
+                guard let view = table.rowView(atRow: $0, makeIfNecessary: false) else { return false }
+                return view.isSelected == ($0 > 0) && view.isPreviousRowSelected == ($0 > 1)
+            }
+    }
+
     // MARK: - Delete
 
     /// The report: Delete on a song of a 1,000-song playlist showed after 60-85 ms, SwiftUI's list

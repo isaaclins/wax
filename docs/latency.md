@@ -173,7 +173,7 @@ close that a busy Mac takes them over (#1271), are listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json), with the issue that fixes
 each one and its time when it was listed. They're reported but don't fail the run, unless one gets
 more than twice as slow as that time or stops showing. One listed while still within 50 ms has a
-ceiling of its own instead (`failsAboveMs`, 65 ms for ⌘A and the shift-click, #1405):
+ceiling of its own instead (`failsAboveMs`):
 twice 49 ms would let a real slowdown through, and a quick run under 40 ms doesn't call it fixed: it
 was within 50 when listed. Anything else over 50 ms fails it. When a fix lands, its entry goes.
 
@@ -284,10 +284,14 @@ handling, the 30-song shift-click 46 ms (69), shift-↓ 50 (74), ↓ 51 (77) and
 that the table made the range there, at 163, 97, 106 and 140 ms.
 
 #694 has ⌘A at 7.7 s and a shift-click over 30 songs at 98 ms in the test's 2,000-song playlist.
-In the probe's playlist ⌘A is at 42 ms median and 45 checked, the shift-click at 38 and 41
-(2026-12-25, Release build of 0.8.314, Mac mini M4). With the Mac overloaded (load over 100) they
-reached 63 and 57 checked, and neither is at the 40 ms a listed one needs to come off the list, so
-both stay listed, with #1405 and a ceiling of 65 ms. The menu bar's Pin and Add to Queue items now
+In the probe's playlist they were at 42-43 ms checked, and with the Mac overloaded (load over 100) at
+63 and 57. #1405 took SwiftUI's walk through all the rows, which any change of the page's selection
+costs, out of the frame that shows it: the list draws the rows on screen selected itself and hands the
+page the selection right after that frame (`TrackListSelectionShortcuts.Coordinator.select`). In three
+runs on 2026-12-25 (Release, Mac mini M4, load 6-7) ⌘A took 37-38 ms median and 38-39 checked, the
+shift-click 34-35 and 34-43, so both are off the list. Since then both steps end when the rows on
+screen are drawn selected, not when the page has the selection. What is left of ⌘A is every row on
+screen turning selected; a shift-click changes about half of them. The menu bar's Pin and Add to Queue items now
 follow a selection after the frame that shows it. Edit > Select All sends the table `selectAll:`
 instead of a key and still built every row, 5.6 s for 2,000 songs; the list now takes it over too
 (`TrackListSelectAllCommand`), 22-24 ms in the long-list test.

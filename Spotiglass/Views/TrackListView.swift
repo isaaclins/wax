@@ -228,6 +228,7 @@ struct TrackListView<Row: View>: View {
                 tracks: tracks,
                 liveSelection: liveSelection,
                 shownSelection: selection,
+                selectionFeed: selectionFeed,
                 // A row of the table is a song only once the rows above the songs are known:
                 // with a header and a footer they aren't, and the table keeps its own ⌘A and
                 // shift-click (artist pages, whose top tracks are few).
@@ -776,6 +777,12 @@ final class TrackListSelectionFeed {
         ids = selection
     }
 
+    /// Shows `ids` in the rows before the page has them (#1405).
+    func show(_ ids: Set<String>) {
+        store(ids)
+        announce()
+    }
+
     /// Tells the rows built earlier that the selection changed.
     func announce() {
         changes.send(ids)
@@ -1112,6 +1119,8 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
     /// The selection as the page last handed it in: a change that isn't the last click's own
     /// (an arrow key) moves where the next shift-click starts.
     let shownSelection: Set<String>
+    /// The selection as the list's rows draw it.
+    let selectionFeed: TrackListSelectionFeed
     /// `nil` when the songs' rows aren't known: the table then keeps ⌘A and shift-click.
     let rowsAboveTracks: RowsAboveTracks?
     /// The list's Delete (#1066), run by ⌘Delete with `withoutAsking` (#1092). `nil` where
@@ -1178,7 +1187,9 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
 
         func start() {
             guard monitor == nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .leftMouseUp]) {
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [
+                .keyDown, .leftMouseDown, .leftMouseUp, .rightMouseDown,
+            ]) {
                 [weak self] event in
                 MainActor.assumeIsolated {
                     // Not `self?.handle(event) ?? event`: that hands on an event `handle` kept.
@@ -1209,18 +1220,68 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
             TrackListSelectAllCommand.lists.remove(self)
         }
 
+        /// A selection the rows show already and the page doesn't have yet, and the page's selection
+        /// it replaces.
+        private var shownAhead: (ids: Set<String>, replacing: Set<String>, table: NSTableView)?
+
+        /// Selects the songs with `ids`: the rows on screen show it in this frame, and the page
+        /// gets it right after (#1405).
+        ///
+        /// When the page's selection changes, SwiftUI's list walks all of its rows, on screen or
+        /// not, before the frame that shows it. That frame only needs the few rows on screen, so
+        /// they are drawn here, and the walk comes after it and finds them as they should be.
+        private func select(_ ids: Set<String>, in table: NSTableView) {
+            guard let shortcuts else { return }
+            handShownSelectionToPage()
+            shownAhead = (ids, shortcuts.selection, table)
+            show(ids, in: table)
+            MainRunLoop.afterThisFrame { [weak self] in self?.handShownSelectionToPage() }
+        }
+
+        /// Gives the page the selection its rows show already. The next key or click does it too:
+        /// one that was waiting already comes before the frame is done, and Delete would then take
+        /// out the songs selected before.
+        private func handShownSelectionToPage() {
+            guard let shown = shownAhead, let shortcuts else { return }
+            shownAhead = nil
+            let current = shortcuts.selection
+            if current == shown.replacing {
+                shortcuts.selection = shown.ids
+            } else {
+                // The page changed its selection itself meanwhile (another page opened): that stays.
+                show(current, in: shown.table)
+            }
+        }
+
+        /// Draws the songs with `ids` as selected in the rows the table has, and no others.
+        private func show(_ ids: Set<String>, in table: NSTableView) {
+            func isSelected(_ row: Int) -> Bool { trackID(atRow: row, of: table).map(ids.contains) ?? false }
+            table.enumerateAvailableRowViews { view, row in
+                let selected = isSelected(row)
+                if view.isSelected != selected { view.isSelected = selected }
+                // Selected rows next to each other are drawn as one block, with lines between them.
+                let above = isSelected(row - 1)
+                if view.isPreviousRowSelected != above { view.isPreviousRowSelected = above }
+                let below = isSelected(row + 1)
+                if view.isNextRowSelected != below { view.isNextRowSelected = below }
+            }
+            shortcuts?.selectionFeed.show(ids)
+        }
+
         /// Selects every song, when `table` is this list's and takes input. `false` leaves it to
         /// the table.
         func selectAll(in table: NSTableView) -> Bool {
             guard isEnabled, let shortcuts, shortcuts.rowsAboveTracks != nil,
                 let window = marker?.window, table.window === window, isOurs(table)
             else { return false }
-            shortcuts.selection = Set(shortcuts.tracks.map(\.id))
+            select(Set(shortcuts.tracks.map(\.id)), in: table)
             shiftClick.selectedAll(tracks: shortcuts.tracks)
             return true
         }
 
         private func handle(_ event: NSEvent) -> NSEvent? {
+            // Not the mouse-up that ends the shift-click itself: it needs nothing from the page.
+            if event.type != .leftMouseUp { handShownSelectionToPage() }
             guard isEnabled, let shortcuts, let window = marker?.window, event.window === window else { return event }
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             switch event.type {
@@ -1267,11 +1328,13 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
                     )
                     return event
                 }
-                shortcuts.selection = shiftClick.shiftClicked(
-                    id, positions: TrackListSelectionShortcuts.positions(of: shortcuts.tracks), tracks: shortcuts.tracks
-                )
                 // The table didn't get the click, so it takes the keyboard here, as a click gives it.
                 if window.firstResponder !== table { window.makeFirstResponder(table) }
+                select(
+                    shiftClick.shiftClicked(
+                        id, positions: TrackListSelectionShortcuts.positions(of: shortcuts.tracks),
+                        tracks: shortcuts.tracks),
+                    in: table)
                 swallowsMouseUpIn = window
                 return nil
             default:
