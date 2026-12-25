@@ -168,9 +168,13 @@ final class PageChangeRenderScopeTests: XCTestCase {
 
         XCTAssertEqual(browser.sidebarSelection, .playlist("p2"))
         XCTAssertTrue(browser.canNavigateBack)
-        XCTAssertNotNil(ViewBodyTally.counts?["PlaylistBrowserSidebar"], "the sidebar didn't show the playlist")
+        XCTAssertNotNil(ViewBodyTally.counts?["SidebarSelectionList"], "the sidebar didn't show the playlist")
         XCTAssertEqual(window.title, "Daily", "the window wasn't named after the playlist")
-        for view in ["PlaylistBrowserView", "HomeView", "PlaylistBrowserMainDetailColumn", "BrowserTransportBar"] {
+        // The list alone follows the selection: with it, the sidebar built each of its rows again.
+        for view in [
+            "PlaylistBrowserView", "HomeView", "PlaylistBrowserMainDetailColumn", "BrowserTransportBar",
+            "PlaylistBrowserSidebar", "PlaylistsSidebarSectionContent",
+        ] {
             XCTAssertNil(ViewBodyTally.counts?[view], "\(view) ran before the page had anything new to show")
         }
         ViewBodyTally.counts = nil
@@ -203,7 +207,10 @@ final class PageChangeRenderScopeTests: XCTestCase {
         XCTAssertNotNil(ViewBodyTally.counts?["PlaylistBrowserMainDetailColumn"], "the page didn't show the change")
         // The closed lyrics over the page stay built (#674): the page's own identity must not reach
         // what is laid over it, or each load throws them away and builds them again.
-        for view in ["PlaylistBrowserView", "PlaylistBrowserSidebar", "BrowserTransportBar", "LyricsOverlayLayer"] {
+        for view in [
+            "PlaylistBrowserView", "PlaylistBrowserSidebar", "SidebarSelectionList", "BrowserTransportBar",
+            "LyricsOverlayLayer",
+        ] {
             XCTAssertNil(ViewBodyTally.counts?[view], "\(view) ran for a change of the page")
         }
     }

@@ -27,22 +27,41 @@ struct PlaylistsSidebarSectionHeader: View {
 
 }
 
+/// The playlist whose name is being edited in its sidebar row: started by the row itself (an empty
+/// playlist's tile asked for it) or by the sidebar's right-click menu (``SidebarRowMenu``), and
+/// ended by the section, or by the list when another row is selected.
+@MainActor
+final class SidebarPlaylistRename: ObservableObject {
+    @Published private(set) var playlistID: String?
+    @Published var name = ""
+
+    func begin(playlistID: String, name: String) {
+        self.playlistID = playlistID
+        self.name = name
+    }
+
+    func end() {
+        guard playlistID != nil else { return }
+        playlistID = nil
+        name = ""
+    }
+
+    /// Another row was selected: its page opens, and the rename is off.
+    func selectionChanged(to selection: SidebarSelection?) {
+        if let playlistID, selection != .playlist(playlistID) { end() }
+    }
+}
+
 struct PlaylistsSidebarSectionContent: View {
     let playlistState: BrowsingLoadState<[PlaylistRowViewModel]>
     let likedSongsStubRow: PlaylistRowViewModel
     @ObservedObject var viewModel: PlaylistBrowserViewModel
-    /// Which row is selected, which the browser doesn't announce itself (#799).
-    @ObservedObject var sidebar: BrowserSidebarState
+    /// The rename under way. The section doesn't observe which row is selected, which only ends a
+    /// rename: that built every row again for each click (#675).
+    @ObservedObject var rename: SidebarPlaylistRename
     /// Not observed: each row reads by itself whether its playlist is the one playing, so
     /// play/pause re-renders that row only, not the whole section and every row (#422).
     let playbackViewModel: PlaybackSessionViewModel
-    /// Not observed: each row reads by itself whether its playlist is pinned, so a pin re-renders
-    /// that row only, not the whole section and every row (#797).
-    @Environment(\.pinnedItemsStoreReference) private var pinnedStore
-    /// Play, Shuffle and Add to Queue in a row's menu (#1068); set once by the browser.
-    @Environment(\.collectionPlaybackActions) private var playbackActions
-    @State private var editingPlaylistID: String?
-    @State private var editedPlaylistName = ""
     @FocusState private var isPlaylistNameFocused: Bool
     let playlistSummaryFromRow: (PlaylistRowViewModel) -> MusicPlaylistSummary
 
@@ -83,14 +102,8 @@ struct PlaylistsSidebarSectionContent: View {
                         } : nil)
             }
         }
-        .onChange(of: sidebar.selection) { _, newSelection in
-            guard let editingPlaylistID,
-                newSelection != .playlist(editingPlaylistID)
-            else { return }
-            cancelPlaylistNameEditing()
-        }
         .onChange(of: visiblePlaylistIDs) { _, playlistIDs in
-            guard let editingPlaylistID,
+            guard let editingPlaylistID = rename.playlistID,
                 playlistIDs.contains(editingPlaylistID) == false
             else { return }
             cancelPlaylistNameEditing()
@@ -107,7 +120,7 @@ struct PlaylistsSidebarSectionContent: View {
         // Cancel on focus loss instead of committing on blur. This avoids
         // saving an unfinished name after focus moves to another surface.
         .onChange(of: isPlaylistNameFocused) { _, isFocused in
-            guard !isFocused, editingPlaylistID != nil else { return }
+            guard !isFocused, rename.playlistID != nil else { return }
             cancelPlaylistNameEditing()
         }
     }
@@ -150,11 +163,12 @@ struct PlaylistsSidebarSectionContent: View {
                 isActive: mark.isActive,
                 isPlaying: mark.isPlaying,
                 isPinned: pinned,
-                titleOverride: editingPlaylistID == playlist.id
+                titleOverride: rename.playlistID == playlist.id
                     ? AnyView(playlistRenameEditor(playlist: playlist))
                     : nil
             )
         }
+        .modifier(SidebarRowShowMenu())
         .draggable(PinnedItemTransfer(item: .playlist(summary))) {
             PinnedItemDragPill(item: .playlist(summary))
         }
@@ -178,47 +192,15 @@ struct PlaylistsSidebarSectionContent: View {
                 }
             )
         )
-        .contextMenu {
-            let menu = CollectionMenu.menu(
-                for: .playlist(summary),
-                isPinned: pinned,
-                canRename: viewModel.canRenamePlaylist(summary),
-                canDelete: viewModel.canDeletePlaylist(summary),
-                canPlay: playbackActions != nil,
-                link: MusicShareLink.forPin(.playlist(summary))
-            )
-            CollectionMenuItems(menu: menu, placement: .sidebar) { entry in
-                if let collection = CollectionMenuTarget.playlist(summary).playableCollection,
-                    playbackActions?.perform(entry, on: collection) == true
-                {
-                    return
-                }
-                switch entry {
-                case .play, .shuffle, .addToQueue, .goToArtist:
-                    return
-                case .editPlaylistName:
-                    beginPlaylistNameEditing(for: playlist)
-                case .deletePlaylist:
-                    viewModel.requestPlaylistDeletion(summary)
-                case .copyLink:
-                    menu.copyLink()
-                case .pin:
-                    pinnedStore?.pin(.playlist(summary))
-                case .unpin:
-                    pinnedStore?.unpin(id: PinnedItem.id(forKind: .playlist, spotifyID: playlist.id))
-                }
-            }
-        }
     }
 
     private func beginPlaylistNameEditing(for playlist: PlaylistRowViewModel) {
         guard viewModel.canRenamePlaylist(playlistSummaryFromRow(playlist)) else { return }
-        editingPlaylistID = playlist.id
-        editedPlaylistName = playlist.title
+        rename.begin(playlistID: playlist.id, name: playlist.title)
     }
 
     private func playlistRenameEditor(playlist: PlaylistRowViewModel) -> some View {
-        TextField("", text: $editedPlaylistName)
+        TextField("", text: $rename.name)
             .waxFont(.body)
             .textFieldStyle(.plain)
             .focused($isPlaylistNameFocused)
@@ -230,7 +212,7 @@ struct PlaylistsSidebarSectionContent: View {
     private func commitPlaylistName(for playlistID: String) {
         guard
             let capturedPlaylistID = PlaylistRenameEditingPolicy.commitTarget(
-                editingPlaylistID: editingPlaylistID,
+                editingPlaylistID: rename.playlistID,
                 rowID: playlistID,
                 visiblePlaylistIDs: visiblePlaylistIDs
             )
@@ -238,8 +220,8 @@ struct PlaylistsSidebarSectionContent: View {
             cancelPlaylistNameEditing()
             return
         }
-        let name = editedPlaylistName
-        editingPlaylistID = nil
+        let name = rename.name
+        rename.end()
         isPlaylistNameFocused = false
         Task {
             await viewModel.renamePlaylist(id: capturedPlaylistID, name: name)
@@ -247,9 +229,8 @@ struct PlaylistsSidebarSectionContent: View {
     }
 
     private func cancelPlaylistNameEditing() {
-        editingPlaylistID = nil
+        rename.end()
         isPlaylistNameFocused = false
-        editedPlaylistName = ""
     }
 }
 
@@ -329,7 +310,7 @@ private struct SidebarEmptyState: View {
 
 /// The rows of the sidebar's Albums section (#1268), laid out like a pinned album. A click opens
 /// the album the way its pin would (``SavedAlbumsSidebarSectionContent/pins(_:)``); the
-/// right-click menu is an album card's.
+/// right-click menu is an album card's (``SidebarRowMenu``).
 struct SavedAlbumsSidebarSectionContent: View {
     let albums: [MusicAlbum]
     let viewModel: PlaylistBrowserViewModel
@@ -349,8 +330,9 @@ struct SavedAlbumsSidebarSectionContent: View {
         ForEach(albums) { album in
             let item = PinnedItem.album(album)
             PinnedRowView(item: item, onUnpin: nil)
+                .modifier(SidebarRowShowMenu())
                 .tag(SidebarSelection.pinnedItem(item.id))
-                .collectionContextMenu(.album(item, artists: album.artistRefs), browserViewModel: viewModel)
+                .collectionAccessibilityActions(.album(item, artists: album.artistRefs), browserViewModel: viewModel)
         }
     }
 }
