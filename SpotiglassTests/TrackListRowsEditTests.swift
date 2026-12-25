@@ -24,16 +24,18 @@ final class TrackListRowsEditTests: XCTestCase {
     private final class Page: ObservableObject {
         @Published var tracks: [TrackRowViewModel]
         @Published var selection: Set<String> = []
+        @Published var showsList = true
         var showsAtOnce = true
         /// Songs a Delete keeps, as a playlist keeps a local file or an episode.
         var kept: Set<String> = []
         var deletes: [Set<String>] = []
         var moves: [(source: IndexSet, destination: Int)] = []
 
-        init(count: Int) {
+        init(count: Int, idPrefix: String = "t") {
             tracks = TrackRowViewModel.numberedTopTracks(
                 (0..<count).map {
-                    PlaylistBrowsingTestFixtures.fallbackTrack(id: "t\($0)", name: "Track \($0)", artistId: "a")
+                    PlaylistBrowsingTestFixtures.fallbackTrack(
+                        id: "\(idPrefix)\($0)", name: "Track \($0)", artistId: "a")
                 })
         }
 
@@ -58,6 +60,12 @@ final class TrackListRowsEditTests: XCTestCase {
         @ObservedObject var page: Page
 
         var body: some View {
+            if page.showsList {
+                list
+            }
+        }
+
+        private var list: some View {
             TrackListView(
                 tracks: page.tracks,
                 selection: $page.selection,
@@ -186,6 +194,37 @@ final class TrackListRowsEditTests: XCTestCase {
         var drawn: [Int] = []
         table.enumerateAvailableRowViews { view, row in if view.isSelected { drawn.append(row) } }
         XCTAssertEqual(drawn, [3], "rows stayed drawn selected that aren't")
+    }
+
+    /// Another page's songs coming in that frame with nothing selected before or after: comparing
+    /// the page's selection alone can't tell, and the songs of the page left behind would end up
+    /// selected on the new one.
+    func testSongsOfAPageLeftInThatFrameArentSelectedOnTheNextOne() async throws {
+        let page = Page(count: 300)
+        let (table, _) = try show(page)
+        await AppKitTestSupport.settle()
+
+        XCTAssertTrue(selectAll(in: table), "the list left ⌘A to the table")
+        page.tracks = Page(count: 40, idPrefix: "u").tracks
+        await AppKitTestSupport.settle()
+
+        XCTAssertEqual(page.selection, [], "the next page got the songs of the one left behind")
+        var drawn: [Int] = []
+        table.enumerateAvailableRowViews { view, row in if view.isSelected { drawn.append(row) } }
+        XCTAssertEqual(drawn, [], "rows stayed drawn selected that aren't")
+    }
+
+    /// The same, when the list itself goes away with its page.
+    func testAListThatGoesAwayInThatFrameSelectsNothing() async throws {
+        let page = Page(count: 300)
+        let (table, _) = try show(page)
+        await AppKitTestSupport.settle()
+
+        XCTAssertTrue(selectAll(in: table), "the list left ⌘A to the table")
+        page.showsList = false
+        await AppKitTestSupport.settle()
+
+        XCTAssertEqual(page.selection, [], "a list that is gone still changed the page's selection")
     }
 
     /// ⌘A as the key and Edit > Select All run it.

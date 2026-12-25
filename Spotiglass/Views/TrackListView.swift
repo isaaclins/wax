@@ -1218,6 +1218,8 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
             if let menuObserver { NotificationCenter.default.removeObserver(menuObserver) }
             menuObserver = nil
             TrackListSelectAllCommand.lists.remove(self)
+            // The page the selection was made on is gone, and with it what its rows showed.
+            shownAhead = nil
         }
 
         /// A selection the rows show already and the page doesn't have yet, and the page's selection
@@ -1245,10 +1247,13 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
             guard let shown = shownAhead, let shortcuts else { return }
             shownAhead = nil
             let current = shortcuts.selection
-            if current == shown.replacing {
+            // The songs too: with nothing selected before and after, another page's selection looks
+            // the same as this one's.
+            if current == shown.replacing, shown.ids.isSubset(of: shortcuts.tracks.map(\.id)) {
                 shortcuts.selection = shown.ids
             } else {
-                // The page changed its selection itself meanwhile (another page opened): that stays.
+                // The page changed its selection or songs itself meanwhile (another page opened):
+                // what it has stays.
                 show(current, in: shown.table)
             }
         }
