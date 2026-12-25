@@ -372,7 +372,8 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
     func testEveryAuthViewModelConstructionInjectsSettings() throws {
         var offenders: [String] = []
         // Reading a file character by character is slow, and most files never name the type.
-        for file in try testSourceFiles() where file.contents.contains("AuthViewModel(") {
+        // Split so this line doesn't find itself.
+        for file in try testSourceFiles() where file.contents.contains("AuthViewModel" + "(") {
             for (line, argumentList) in constructions(of: "AuthViewModel", in: file.contents)
             where !argumentList.contains("settings:") {
                 offenders.append("\(file.name):\(line)")
