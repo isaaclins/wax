@@ -13,12 +13,12 @@ CI = ROOT / ".github" / "workflows" / "ci.yml"
 
 
 class RunScriptTests(unittest.TestCase):
-    def run_on(self, **files):
+    def run_on(self, *options, **files):
         with tempfile.TemporaryDirectory() as folder:
             for name, text in files.items():
                 (Path(folder) / f"{name}.py").write_text("import os, unittest\n" + textwrap.dedent(text))
             result = subprocess.run(
-                [sys.executable, str(SCRIPT), "--jobs", "2", "--directory", folder],
+                [sys.executable, str(SCRIPT), "--jobs", "2", "--directory", folder, *options],
                 capture_output=True, text=True, timeout=60,
             )
         return result.returncode, result.stdout + result.stderr
@@ -56,6 +56,18 @@ class RunScriptTests(unittest.TestCase):
                 def test_exit(self): os._exit(0)
         """)
         self.assertEqual(code, 1, output)
+        self.assertIn("a test process died", output)
+        self.assertIn("test_a.A.test_exit", output)
+
+    def test_a_test_that_hangs_fails_the_run_and_is_named(self):
+        code, output = self.run_on("--limit", "3", test_a=self.PASSING, test_b="""
+            import time
+            class B(unittest.TestCase):
+                def test_stuck(self): time.sleep(300)
+        """)
+        self.assertEqual(code, 1, output)
+        self.assertIn("not done after 3 s", output)
+        self.assertIn("test_b.B.test_stuck", output)
 
     def test_no_tests_at_all_fails_the_run(self):
         code, output = self.run_on(helper="")

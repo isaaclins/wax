@@ -11,13 +11,18 @@ class with a `setUpClass` or a module with a `setUpModule` share something, so t
 and in order.
 
 Fails when a test fails, when a process dies, and when the number of tests that ran isn't the
-number found, so a test can't go missing unnoticed.
+number found, so a test can't go missing unnoticed. When a test hangs or takes its process down,
+the last lines name the tests that were running.
 """
 
 import argparse
 import concurrent.futures
+import concurrent.futures.process
 import io
+import multiprocessing
+import os
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -54,21 +59,25 @@ def groups(tests):
     return list(found.values())
 
 
-def run(ids, directory):
-    """One group in this process: (tests run, skipped, passed, output, seconds)."""
+def run(ids, directory, busy):
+    """One group in this process: (tests run, skipped, passed, output, seconds). While it runs, a file in `busy` names it."""
+    note = Path(busy) / str(os.getpid())
+    note.write_text("\n".join(ids))
     if directory not in sys.path:
         sys.path.insert(0, directory)
     output = io.StringIO()
     started = time.monotonic()
     suite = unittest.defaultTestLoader.loadTestsFromNames(ids)
     result = unittest.TextTestRunner(stream=output, verbosity=2).run(suite)
-    return result.testsRun, len(result.skipped), result.wasSuccessful(), output.getvalue(), time.monotonic() - started
+    note.unlink()
+    return result.testsRun, len(result.skipped), result.wasSuccessful(), output.getvalue(), time.monotonic() - started, ids
 
 
 def main(argv):
     parser = argparse.ArgumentParser()
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--directory", default=str(TESTS))
+    parser.add_argument("--limit", type=float, default=480, help="give up after this many seconds")
     options = parser.parse_args(argv)
 
     started = time.monotonic()
@@ -85,24 +94,28 @@ def main(argv):
     ran = skipped = 0
     failed = []
     slowest = []
-    with concurrent.futures.ProcessPoolExecutor(max_workers=options.jobs) as pool:
-        running = {pool.submit(run, ids, options.directory): ids for ids in groups(tests)}
-        for done in concurrent.futures.as_completed(running):
-            ids = running[done]
-            try:
-                count, skips, passed, output, seconds = done.result()
-            except Exception as error:  # noqa: BLE001 - a process that died is a failure, whatever the reason
-                count, skips, passed, output, seconds = 0, 0, False, f"{ids}: {error!r}\n", 0
-            ran += count
-            skipped += skips
-            slowest.append((seconds, ids[0]))
-            print(output, end="", flush=True)
-            if not passed:
-                failed.append((ids, output))
+    with tempfile.TemporaryDirectory() as busy, concurrent.futures.ProcessPoolExecutor(max_workers=options.jobs) as pool:
+        running = [pool.submit(run, ids, options.directory, busy) for ids in groups(tests)]
+        try:
+            for done in concurrent.futures.as_completed(running, timeout=options.limit):
+                count, skips, passed, output, seconds, ids = done.result()
+                ran += count
+                skipped += skips
+                slowest.append((seconds, ids[0]))
+                print(output, end="", flush=True)
+                if not passed:
+                    failed.append(output)
+        except (concurrent.futures.TimeoutError, concurrent.futures.process.BrokenProcessPool) as error:
+            what = "a test process died" if isinstance(error, concurrent.futures.process.BrokenProcessPool) \
+                else f"not done after {options.limit:.0f} s"
+            names = "\n".join(note.read_text() for note in sorted(Path(busy).iterdir()))
+            failed.append(f"{what}. Running at that moment:\n{names}\n")
+            for process in multiprocessing.active_children():
+                process.kill()
 
     if failed:
         print(f"\n{'=' * 70}\n{len(failed)} group(s) of tests failed, again without the rest:")
-        for _, output in failed:
+        for output in failed:
             print(output)
     for seconds, name in sorted(slowest, reverse=True)[:3]:
         print(f"slowest: {seconds:5.1f} s  {name}")
