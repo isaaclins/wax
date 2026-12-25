@@ -169,6 +169,44 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         try await assertEachKeyScrolls(popOut)
     }
 
+    /// The pop-out keeps its views when it closes. Closed while a key still glides, now and then the
+    /// lyrics went on with that glide when it opened again: they were left where the key had put them,
+    /// and the next key waited behind it instead of moving them in its own frame (#1409). SwiftUI only
+    /// does it sometimes, so this also checks what rules it out: each opening has a new list.
+    func testThePopOutOpensOnTheCurrentLineAfterClosingDuringAGlide() async throws {
+        let popOut = try await openPopOut()
+        let start = popOut.top
+        for round in 1...3 {
+            LyricsScrollTrace.events = []
+            try popOut.press(.up)
+            let glides = await AppKitTestSupport.settle(
+                until: {
+                    LyricsScrollTrace.events?.contains("scroll animating") == true
+                }, timeout: 3)
+            XCTAssertTrue(glides, "round \(round) started no glide: \(LyricsScrollTrace.events ?? [])")
+            let closed = try XCTUnwrap(popOut.list)
+            await popOut.closeAndOpen()
+            XCTAssertFalse(popOut.list === closed, "round \(round) shows the list that was gliding again")
+            let onLine = await AppKitTestSupport.settle(until: { abs(popOut.top - start) < 1 }, timeout: 3)
+            XCTAssertTrue(
+                onLine, "round \(round) opened at \(popOut.top), not \(start): \(LyricsScrollTrace.events ?? [])")
+            await AppKitTestSupport.settle(passes: 5)
+
+            func oneFrame() { AppKitTestSupport.settle(passes: 1) }
+            let before = popOut.top
+            LyricsScrollTrace.events = []
+            try popOut.press(.up)
+            oneFrame()
+            XCTAssertLessThan(
+                popOut.top, before, "round \(round): ↑ waited for a glide: \(LyricsScrollTrace.events ?? [])")
+            await assertScrolls(popOut, "↑") { abs($0 - (before - Self.line)) < 1 }
+            let rests = await AppKitTestSupport.settle(until: {
+                LyricsScrollTrace.events?.contains("at rest") == true
+            })
+            XCTAssertTrue(rests, "round \(round): the glide never ended")
+        }
+    }
+
     /// The strip and the medium size show no list: the keys leave the hidden one alone.
     func testTheKeysLeaveThePopOutsHiddenLyricsAlone() async throws {
         let popOut = try await openPopOut()
@@ -547,6 +585,17 @@ private final class HostedPopOut: KeyScrolledLyrics {
 
     var root: NSView? { window.contentView }
 
+    /// SwiftUI takes the views of a closed window off it and keeps their state for the next time.
+    func closeAndOpen() async {
+        let content = window.contentView
+        window.contentView = NSView()
+        window.orderOut(nil)
+        await AppKitTestSupport.settle(passes: 5)
+        window.contentView = content
+        window.orderFront(nil)
+        await AppKitTestSupport.settle(passes: 5)
+    }
+
     /// Through the app, where the pop-out's key monitor listens.
     func press(_ key: LyricsKeyboardScrollTests.Key) throws {
         NSApp.sendEvent(try event(key, down: true))
@@ -586,7 +635,7 @@ extension KeyScrolledLyrics {
     }
 
     /// The lyrics list: the tallest scroll view, next to the one of the song's details.
-    private var list: NSScrollView? {
+    fileprivate var list: NSScrollView? {
         func find(_ view: NSView) -> [NSScrollView] {
             ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(find)
         }

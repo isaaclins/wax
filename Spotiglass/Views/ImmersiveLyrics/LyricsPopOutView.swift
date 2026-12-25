@@ -194,6 +194,10 @@ private struct LyricsPopOutPlayerView: View, Equatable {
     /// the lyrics' ``LyricsPositionReader`` follows it, so saving a timing leaves the rest of the
     /// window alone (#867).
     private let timingStore = LyricsTimingStore.shared
+    /// Counts the window closing. It keeps its views for the next time, and the lyrics list kept a
+    /// key's glide with them: opened again it was left where that key had put it, and the next key
+    /// waited behind the old glide, 100 ms and more, or jumped (#1409). So each opening gets a new list.
+    @State private var closings = 0
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -283,7 +287,10 @@ private struct LyricsPopOutPlayerView: View, Equatable {
             await lyricsModel.load(track: lyricTrack)
         }
         // Window closed: the same, as the main window's lyrics do when they close.
-        .onDisappear { lyricsModel.stopWaitingForConnection() }
+        .onDisappear {
+            lyricsModel.stopWaitingForConnection()
+            closings += 1
+        }
     }
 
     private var loadedLyrics: FetchedLyrics? {
@@ -315,6 +322,7 @@ private struct LyricsPopOutPlayerView: View, Equatable {
                 )
             }
         }
+        .id(closings)
         // The lyrics scroll draws past its frame (for the active line's glow); in this small
         // window that put scrolled-away lines under the title row. Sideways the timing hold's
         // box around a line may reach past it (#640).
