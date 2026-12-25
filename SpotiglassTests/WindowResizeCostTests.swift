@@ -656,6 +656,30 @@ final class WindowResizeCostTests: XCTestCase {
         XCTAssertTrue(reachable, "the queue opened again doesn't take the keyboard")
     }
 
+    /// Closed, opened and closed again quickly, the list stays drawn until the last close has slid out:
+    /// the first close's wait used to hide it halfway. Only the shortest time is checked, which a busy
+    /// Mac can't break.
+    func testAQueueClosedTwiceQuicklyHidesItsListOnlyAfterTheLastSlide() async throws {
+        let window = try await hostBrowser(on: .home, animated: false)
+        let flag = StoredFlag.queuePanelVisible
+        flag.isOn = false
+        defer { flag.isOn = false }
+        await toggleQueue(true, in: window)
+        let table = try XCTUnwrap(Self.queueTable(in: window))
+        let reachable = await AppKitTestSupport.settle(until: { table.canBecomeKeyView }, timeout: 20)
+        XCTAssertTrue(reachable, "the open queue doesn't take the keyboard")
+
+        flag.isOn = false
+        try await Task.sleep(for: .milliseconds(200))
+        await toggleQueue(true, in: window)
+        let lastClose = ContinuousClock.now
+        flag.isOn = false
+        let hidden = await AppKitTestSupport.settle(until: { table.isHidden }, timeout: 20)
+        XCTAssertTrue(hidden, "the closed queue's list was never hidden")
+        XCTAssertGreaterThanOrEqual(
+            ContinuousClock.now - lastClose, .milliseconds(500), "the list was hidden while it still slid out")
+    }
+
     /// The first opening built the panel too, 75-95 ms (#673): it is built a moment after the window
     /// shows, out of sight and out of the keyboard's way.
     func testTheQueueIsBuiltBeforeItFirstOpens() async throws {

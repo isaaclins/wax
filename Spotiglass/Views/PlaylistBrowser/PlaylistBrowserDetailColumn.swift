@@ -73,15 +73,15 @@ struct PlaylistBrowserDetailWithQueueSplit<Main: View, Queue: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(.spring(response: 0.38, dampingFraction: 0.84), value: isQueueVisible)
         .onReceive(queuePanel.didChange) { open in
-            if open {
-                MainRunLoop.afterThisFrame { if queuePanel.isOn { isQueueReachable = true } }
-            } else {
-                Task { @MainActor in
-                    // try?: nothing cancels this task.
-                    try? await Task.sleep(for: Self.slideOut)
-                    if !queuePanel.isOn { isQueueReachable = false }
-                }
-            }
+            if open { MainRunLoop.afterThisFrame { if queuePanel.isOn { isQueueReachable = true } } }
+        }
+        // Started again by each opening and closing, so a close waits for its own slide and not for
+        // the rest of an earlier one's, which hid the list halfway out.
+        .task(id: isQueueVisible) {
+            guard !isQueueVisible, isQueueReachable else { return }
+            // try?: it only throws when cancelled, because the queue opened again.
+            try? await Task.sleep(for: Self.slideOut)
+            if !Task.isCancelled { isQueueReachable = false }
         }
         .task {
             guard buildsQueueAhead else { return }
