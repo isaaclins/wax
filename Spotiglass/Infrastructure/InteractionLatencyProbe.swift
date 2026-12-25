@@ -1092,6 +1092,32 @@ final class InteractionLatencyProbe {
     /// too, so a resize that skips frames fails.
     private static var popOutSteps: [Step] {
         [
+            // Opening it again (#1418): it keeps its views when it closes. First its window, then the
+            // lyrics in it, which can come frames later.
+            Step(
+                id: "popOut.open",
+                title: "Pop Out Lyrics opens the pop-out again (its window is there)",
+                prepare: { await $0.closePopOutWithLyrics() },
+                start: { probe in
+                    probe.openPopOut()
+                    return { probe.popOutWindow != nil }
+                },
+                done: { await $0.closePopOut() }
+            ),
+            Step(
+                id: "popOut.open.lyrics",
+                title: "Pop Out Lyrics opens the pop-out again (its lyrics are on the current line)",
+                prepare: { await $0.closePopOutWithLyrics() },
+                start: { probe in
+                    guard let onLine = probe.popOutLyricsTop else { return nil }
+                    probe.openPopOut()
+                    return {
+                        guard let list = probe.lyricsList(.popOut) else { return false }
+                        return abs(list.contentView.bounds.minY - onLine) < 1
+                    }
+                },
+                done: { await $0.closePopOut() }
+            ),
             Step(
                 id: "popOut.toggle.click",
                 title: "Click Play/Pause in the pop-out",
@@ -3119,6 +3145,26 @@ final class InteractionLatencyProbe {
         popOutWidthBeforeSteps = popOutWidthBeforeSteps ?? sizes.width
         if let size { sizes.size = size }
         return await waitUntil { $0.popOutWindow?.frame.height == LyricsPopOutWindow.roomSize.height }
+    }
+
+    /// Where the pop-out's lyrics stood on the current line before the probe closed it.
+    private var popOutLyricsTop: CGFloat?
+
+    /// Untimed: opens the pop-out with its lyrics, notes where they stand on the current line and closes
+    /// it, early enough before the next line that the song is still on this one when it opens again.
+    private func closePopOutWithLyrics() async -> Bool {
+        popOutLyricsTop = nil
+        guard await openLyricsForKeys(.popOut), let list = lyricsList(.popOut) else { return false }
+        popOutLyricsTop = list.contentView.bounds.minY
+        popOutWindow?.close()
+        window?.makeKeyAndOrderFront(nil)
+        return await waitUntil { $0.popOutWindow == nil }
+    }
+
+    /// Timed: the command the palette, the View menu and its shortcut run.
+    private func openPopOut() {
+        inputSentAt = CACurrentMediaTime()
+        scene.commandPaletteManager.execute(commandID: CommandPaletteCommandID.popOutLyrics)
     }
 
     /// How long the edge drag's pointer moves: as long as a quick drag by hand.

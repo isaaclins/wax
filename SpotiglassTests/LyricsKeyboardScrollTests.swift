@@ -11,6 +11,7 @@ import XCTest
 @MainActor
 final class LyricsKeyboardScrollTests: XCTestCase {
     override func tearDown() {
+        LyricsPopOutWindow.hidesWhenClosed = false
         LyricsScrollTrace.events = nil
         LyricsScrollTrace.clock = nil
         ViewTestHost.tearDownAll()
@@ -174,6 +175,7 @@ final class LyricsKeyboardScrollTests: XCTestCase {
     /// and the next key waited behind it instead of moving them in its own frame (#1409). SwiftUI only
     /// does it sometimes, so this also checks what rules it out: each opening has a new list.
     func testThePopOutOpensOnTheCurrentLineAfterClosingDuringAGlide() async throws {
+        LyricsPopOutWindow.hidesWhenClosed = true
         let popOut = try await openPopOut()
         let start = popOut.top
         for round in 1...3 {
@@ -205,6 +207,38 @@ final class LyricsKeyboardScrollTests: XCTestCase {
             })
             XCTAssertTrue(rests, "round \(round): the glide never ended")
         }
+    }
+
+    /// Opening the pop-out again built its lyrics list in the frames after the window showed, so the lyrics
+    /// were first drawn at the top of the song and only then on the current line (#1418). The list is
+    /// built when the window closes, and the opening's first frame has it on the line the song got to.
+    func testThePopOutsLyricsAreOnTheCurrentLineInTheFirstFrameThatOpensIt() async throws {
+        LyricsPopOutWindow.hidesWhenClosed = true
+        let popOut = try await openPopOut()
+        let content = popOut.window.contentView
+        let lineThirty = popOut.top
+        await popOut.close()
+        XCTAssertFalse(popOut.window.isVisible)
+        XCTAssertTrue(popOut.window.contentView === content, "closing took the views out of the window")
+        let built = try XCTUnwrap(popOut.list, "no lyrics are ready for the next opening")
+
+        // The song goes on while the window is closed; its lyrics don't follow.
+        LyricsScrollTrace.events = []
+        popOut.play(line: 32)
+        await AppKitTestSupport.settle(passes: 5)
+        XCTAssertEqual(LyricsScrollTrace.events?.filter { $0.contains("scroll animating") }, [])
+
+        XCTAssertTrue(LyricsPopOutWindow.reopen())
+        func oneFrame() { AppKitTestSupport.settle(passes: 1) }
+        oneFrame()
+        XCTAssertTrue(popOut.window.isVisible)
+        XCTAssertTrue(popOut.list === built, "opening built the lyrics again")
+        XCTAssertGreaterThan(
+            popOut.top, lineThirty + Self.line, "opened on an old line: \(LyricsScrollTrace.events ?? [])")
+        let first = popOut.top
+        await AppKitTestSupport.settle(passes: 10)
+        XCTAssertEqual(popOut.top, first, accuracy: 1, "the lyrics moved after the first frame")
+        XCTAssertFalse(LyricsPopOutWindow.reopen(), "an open pop-out only comes forward")
     }
 
     /// The strip and the medium size show no list: the keys leave the hidden one alone.
@@ -561,11 +595,14 @@ private final class HostedLyrics: KeyScrolledLyrics {
 @MainActor
 private final class HostedPopOut: KeyScrolledLyrics {
     let window: NSWindow
+    private let playback: PlaybackSessionViewModel
+    private let trackURI = "spotify:track:keys-\(UUID().uuidString)"
 
     init(keymap: CommandPaletteKeymapStore?) throws {
         let playback = PlaybackSessionViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
-        Self.pause(playback)
+        self.playback = playback
+        Self.pause(playback, uri: trackURI)
         let model = Self.lyrics()
         LyricsPopOutSizeStore.shared.size = .lyrics
         let settings = try ViewTestHost.makeSettingsStore()
@@ -585,15 +622,21 @@ private final class HostedPopOut: KeyScrolledLyrics {
 
     var root: NSView? { window.contentView }
 
-    /// SwiftUI takes the views of a closed window off it and keeps their state for the next time.
+    /// As ⌘W or its menu closes it: the window hides and keeps its views (#1418).
+    func close() async {
+        window.close()
+        await AppKitTestSupport.settle(passes: 5)
+    }
+
     func closeAndOpen() async {
-        let content = window.contentView
-        window.contentView = NSView()
-        window.orderOut(nil)
+        await close()
+        XCTAssertTrue(LyricsPopOutWindow.reopen(), "there was no closed pop-out to open")
         await AppKitTestSupport.settle(passes: 5)
-        window.contentView = content
-        window.orderFront(nil)
-        await AppKitTestSupport.settle(passes: 5)
+    }
+
+    /// The song goes to `line`.
+    func play(line: Int) {
+        playback.handle(.stateChanged(Self.track(uri: trackURI, onLine: line), isPaused: true, nextTracks: []))
     }
 
     /// Through the app, where the pop-out's key monitor listens.
