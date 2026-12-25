@@ -59,6 +59,13 @@ enum InteractionLatency {
         return lines.joined(separator: "\n")
     }
 
+    /// Whether one of the lyrics' `lines` starts in the `seconds` after `positionMs`: the list then
+    /// glides to it, and a key pressed meanwhile times that glide too (#1409).
+    static func lineStarts(within seconds: Double, of positionMs: Int, in lines: [SyncedLyricLine]) -> Bool {
+        let end = positionMs + Int(seconds * 1000)
+        return lines.contains { $0.startTimeMs > positionMs && $0.startTimeMs <= end }
+    }
+
     /// The tries of one interaction that didn't get through. A try the app had no key window for
     /// proves nothing about the app: the input went to another app's window, so it is done again,
     /// up to as many times as there are tries (at least three) (#1195). That holds wherever the

@@ -763,4 +763,17 @@ final class InteractionLatencyTests: XCTestCase {
     func testSettingsPagesAreClickedByTheirSidebarRow() {
         XCTAssertEqual(SpotiglassSettingsView.sidebarRows, [.account, .equalizer, .appearance, .keyboard])
     }
+
+    /// ↑ in the lyrics is timed only when the song starts no new line around the press (#1409).
+    func testAKeyInTheLyricsWaitsForTheNextLineToPass() {
+        let lines = [1000, 3000].enumerated().map { SyncedLyricLine(id: $0, startTimeMs: $1, words: "la") }
+        func starts(at positionMs: Int) -> Bool {
+            InteractionLatency.lineStarts(within: 0.6, of: positionMs, in: lines)
+        }
+        XCTAssertFalse(starts(at: 2399), "the next line is far enough off")
+        XCTAssertTrue(starts(at: 2400))
+        XCTAssertTrue(starts(at: 2999))
+        XCTAssertFalse(starts(at: 3000), "the line has started; the list's own glide is waited for")
+        XCTAssertFalse(starts(at: 9000), "no line comes after the last")
+    }
 }

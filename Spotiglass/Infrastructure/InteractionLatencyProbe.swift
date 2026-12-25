@@ -3249,16 +3249,24 @@ final class InteractionLatencyProbe {
                     return (shownIn?.firstResponder as? NSView).map(Self.lyricsHaveKeyboard) ?? false
                 })
         else { return false }
-        // A press while the list still glides to the song's next line first has to turn it around.
+        // A press while the list still glides to the song's next line first has to turn it around. So
+        // the list stands still, and no line starts in the quiet time before the press or right at it:
+        // tries that met one took 60 ms (#1409).
         var top: CGFloat?
         var stillSince = CACurrentMediaTime()
         return await waitUntil(
-            timeout: 10,
+            timeout: 15,
             { probe in
                 let now = probe.lyricsList(place)?.contentView.bounds.minY
                 if now != top { stillSince = CACurrentMediaTime() }
                 top = now
-                return CACurrentMediaTime() - stillSince > 0.6
+                guard CACurrentMediaTime() - stillSince > 0.6,
+                    let lyrics = Self.lyricsHoldSurface(
+                        at: place, in: place == .popOut ? probe.popOutWindow : probe.window)?.input.context()
+                else { return false }
+                return !InteractionLatency.lineStarts(
+                    within: Self.settleSeconds + 0.25, of: lyrics.rawPositionMs() + lyrics.savedOffsetMs,
+                    in: lyrics.lines)
             })
     }
 
