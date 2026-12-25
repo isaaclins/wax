@@ -1128,8 +1128,9 @@ struct LyricsFollowSongOnceShown: ViewModifier {
         guard let next = holds.first else { return }
         AfterThisFrame.run(ahead: true) {
             guard change == open else { return }
-            // The lines are at the song's position by now, and stay there until the fade has played.
-            catchingUp.holdsPosition = true
+            // Following since an earlier step, the lines are at the song's position by now, and stay there
+            // until the fade has played. Before that they'd stay where they were as they last closed.
+            if followsSong { catchingUp.holdsPosition = true }
             release(to: next)
             catchUp(Array(holds.dropFirst()), for: open)
         }

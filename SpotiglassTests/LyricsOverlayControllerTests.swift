@@ -550,6 +550,15 @@ final class LyricsOverlayControllerTests: XCTestCase {
     /// list, 18 ms in one refresh. They stay at one position for the fade, in both directions, and
     /// follow the song again after it.
     func testThePositionStandsStillWhileTheLyricsFade() {
+        checkThePositionStandsStill(isShown: true)
+    }
+
+    /// The same for lyrics that open without the container's fade.
+    func testThePositionStandsStillWhenTheLyricsOpenInTheirOwnFrame() {
+        checkThePositionStandsStill(isShown: false)
+    }
+
+    private func checkThePositionStandsStill(isShown: Bool) {
         let playback = PlaybackSessionViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
         playback.handle(.ready(deviceID: "device-1"))
@@ -561,7 +570,7 @@ final class LyricsOverlayControllerTests: XCTestCase {
                 isPaused: false, nextTracks: []))
         let seen = LyricsFadePositions()
         let host = NSHostingView(
-            rootView: LyricsFadePositionProbe(isShowing: false, playback: playback, seen: seen))
+            rootView: LyricsFadePositionProbe(isShowing: false, isShown: isShown, playback: playback, seen: seen))
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless], backing: .buffered,
             defer: false)
@@ -577,7 +586,8 @@ final class LyricsOverlayControllerTests: XCTestCase {
                 }), "\(message): \(seen.stages)")
         }
         func toggle(_ isShowing: Bool) {
-            host.rootView = LyricsFadePositionProbe(isShowing: isShowing, playback: playback, seen: seen)
+            host.rootView = LyricsFadePositionProbe(
+                isShowing: isShowing, isShown: isShown, playback: playback, seen: seen)
             host.layoutSubtreeIfNeeded()
         }
         func followsTheSong() -> Bool { seen.positions(in: seen.stages.count - 1).count > 5 }
@@ -595,11 +605,18 @@ final class LyricsOverlayControllerTests: XCTestCase {
         pump("the closed lyrics never stopped") { seen.stages.last?.fades == false }
         XCTAssertLessThanOrEqual(seen.positions(in: closing).count, 1, "they followed the song while they faded out")
 
-        // Opened again before they have faded out, they follow it once that fade has played.
+        // Opened again, they stand where the song is now, not where it was as they closed.
+        let reopenedAt = playback.progressAnchor?.interpolatedPositionMs(at: Date()) ?? .max
         toggle(true)
+        pump("the lyrics opened again never stood still") { seen.stages.last?.fades == true }
+        let reopening = seen.stages.count - 1
         pump("the lyrics opened again never followed the song") {
             seen.stages.last?.fades == false && followsTheSong()
         }
+        XCTAssertEqual(
+            seen.positions(in: reopening).filter { $0 < reopenedAt }, [], "they faded in on an old line")
+
+        // Opened again before they have faded out, they follow it once that fade has played.
         toggle(false)
         pump("the closing lyrics never stood still") { seen.stages.last?.fades == true }
         toggle(true)
@@ -1676,12 +1693,13 @@ private final class LyricsFadePositions {
 
 private struct LyricsFadePositionProbe: View {
     let isShowing: Bool
+    let isShown: Bool
     let playback: PlaybackSessionViewModel
     let seen: LyricsFadePositions
 
     var body: some View {
         Reader(playback: playback, seen: seen)
-            .modifier(LyricsFollowSongOnceShown(isShowing: isShowing))
+            .modifier(LyricsFollowSongOnceShown(isShowing: isShowing, isShown: isShown))
     }
 
     private struct Reader: View {
