@@ -159,12 +159,18 @@ final class TrackListRowsEditTests: XCTestCase {
         let all = Set(page.tracks.map(\.id))
         let recorder = FrameRecorder { (drawn: Self.songsDrawnSelected(table), page: page.selection.count) }
         defer { recorder.stop() }
+        drawSelectionBlue(in: table)
         ViewBodyTally.counts = [:]
 
         XCTAssertTrue(selectAll(in: table), "the list left ⌘A to the table")
 
         XCTAssertEqual(Self.songsDrawnSelected(table), true, "a song on screen wasn't drawn selected at once")
         XCTAssertEqual(page.selection, ["t4"], "the page's selection changed in the frame of ⌘A")
+        XCTAssertEqual(table.rowView(atRow: 1, makeIfNecessary: false)?.interiorBackgroundStyle, .emphasized)
+        // The rail and the tint follow in the same frame, in one run for each row: as two views,
+        // every row on screen ran two (#1417).
+        var looksInFirstFrame: [String: Int]?
+        MainRunLoop.afterThisFrame { looksInFirstFrame = ViewBodyTally.counts }
         let done = await AppKitTestSupport.settle(until: { page.selection == all })
         XCTAssertTrue(done, "the page never got the selection")
         await AppKitTestSupport.settle()
@@ -172,8 +178,42 @@ final class TrackListRowsEditTests: XCTestCase {
         XCTAssertTrue(
             recorder.frames.allSatisfy(\.drawn), "a frame showed a song not selected: \(recorder.frames)")
         XCTAssertEqual(recorder.frames.first?.page, 1, "the first frame waited for the page: \(recorder.frames)")
-        XCTAssertNotNil(
-            ViewBodyTally.counts?["TrackRowSelectionLook:t0:selected"], "the row's own selection look didn't follow")
+        let looks = (looksInFirstFrame ?? [:]).filter { $0.key.hasPrefix("TrackRowSelectionLook:") }
+        let songs = Self.rowsDrawnSelected(table).map { "TrackRowSelectionLook:t\($0 - 1):selected" }
+        XCTAssertGreaterThan(songs.count, 5)
+        XCTAssertEqual(
+            songs.filter { looks[$0] != 1 }, [],
+            "rows whose selection look didn't run once in the frame of ⌘A: \(looks)")
+        XCTAssertNil(looks.keys.first { $0.hasSuffix(":not selected") }, "a row looked not selected: \(looks)")
+    }
+
+    /// A shift-click into a list without the keyboard that takes rows out of the range: those hear
+    /// of it in the same frame. They were grey before and are never drawn blue, so nothing else
+    /// tells them, and they would keep the tint of a grey selection for a frame (#1417).
+    func testAShiftClickThatShrinksTheRangeLeavesNoRowLookingSelected() async throws {
+        let page = Page(count: 300)
+        let (table, window) = try show(page)
+        await AppKitTestSupport.settle()
+        select(row: 3, of: table, page: page, window: window)
+        await AppKitTestSupport.settle()
+        try shiftClick(row: 7, of: table, in: window)
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(page.selection.count, 5)
+        // The rows were grey until now, and the click gives the list the keyboard.
+        drawSelectionBlue(in: table)
+        ViewBodyTally.counts = [:]
+        var looksInFirstFrame: [String: Int]?
+        MainRunLoop.afterThisFrame { looksInFirstFrame = ViewBodyTally.counts }
+
+        try shiftClick(row: 5, of: table, in: window)
+        XCTAssertEqual(table.rowView(atRow: 5, makeIfNecessary: false)?.interiorBackgroundStyle, .emphasized)
+        await AppKitTestSupport.settle()
+
+        XCTAssertEqual(page.selection, ["t2", "t3", "t4"])
+        let looks = try XCTUnwrap(looksInFirstFrame)
+        for song in ["t5", "t6"] {
+            XCTAssertNotNil(looks["TrackRowSelectionLook:\(song):not selected"], "\(song) didn't hear of it: \(looks)")
+        }
     }
 
     /// The same for a shift-click (#1417): its first frame draws the range selected, no row outside
@@ -187,17 +227,8 @@ final class TrackListRowsEditTests: XCTestCase {
         let range = Set(page.tracks[2...6].map(\.id))
         let recorder = FrameRecorder { (drawn: Self.rowsDrawnSelected(table), page: page.selection.count) }
         defer { recorder.stop() }
-        let row = table.rect(ofRow: 7)
 
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            NSApp.sendEvent(
-                try XCTUnwrap(
-                    NSEvent.mouseEvent(
-                        with: type,
-                        location: table.convert(NSPoint(x: row.minX + row.width * 0.4, y: row.midY), to: nil),
-                        modifierFlags: .shift, timestamp: ProcessInfo.processInfo.systemUptime,
-                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
-        }
+        try shiftClick(row: 7, of: table, in: window)
 
         XCTAssertEqual(Self.rowsDrawnSelected(table), Array(3...7), "the range wasn't drawn selected at once")
         XCTAssertEqual(page.selection, ["t2"], "the page's selection changed in the frame of the click")
@@ -291,6 +322,26 @@ final class TrackListRowsEditTests: XCTestCase {
     /// ⌘A as the key and Edit > Select All run it.
     private func selectAll(in table: NSTableView) -> Bool {
         TrackListSelectAllCommand.lists.allObjects.contains { $0.selectAll(in: table) }
+    }
+
+    /// Draws selected rows blue, as the table does while the list has the keyboard in the active app.
+    /// The app running the tests isn't active, and its tables draw them grey.
+    private func drawSelectionBlue(in table: NSTableView) {
+        table.enumerateAvailableRowViews { view, _ in view.isEmphasized = true }
+    }
+
+    /// A shift-click on the title of the song in `row`, clear of its cover and play button.
+    private func shiftClick(row: Int, of table: NSTableView, in window: NSWindow) throws {
+        let rect = table.rect(ofRow: row)
+        let point = table.convert(NSPoint(x: rect.minX + rect.width * 0.4, y: rect.midY), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            NSApp.sendEvent(
+                try XCTUnwrap(
+                    NSEvent.mouseEvent(
+                        with: type, location: point, modifierFlags: .shift,
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)))
+        }
     }
 
     /// The rows on screen drawn selected, from the top.

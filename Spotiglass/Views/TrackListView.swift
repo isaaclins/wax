@@ -791,12 +791,6 @@ final class TrackListSelectionFeed {
         ids = selection
     }
 
-    /// Shows `ids` in the rows before the page has them (#1405).
-    func show(_ ids: Set<String>) {
-        store(ids)
-        announce()
-    }
-
     /// Tells the rows built earlier that the selection changed.
     func announce() {
         changes.send(ids)
@@ -1269,22 +1263,33 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
                 // The page changed its selection or songs itself meanwhile (another page opened):
                 // what it has stays.
                 show(current, in: shown.table)
+                shortcuts.selectionFeed.announce()
             }
         }
 
         /// Draws the songs with `ids` as selected in the rows the table has, and no others.
         private func show(_ ids: Set<String>, in table: NSTableView) {
             func isSelected(_ row: Int) -> Bool { trackID(atRow: row, of: table).map(ids.contains) ?? false }
+            var allDrawnBlue = true
             table.enumerateAvailableRowViews { view, row in
                 let selected = isSelected(row)
                 if view.isSelected != selected { view.isSelected = selected }
+                if selected, view.interiorBackgroundStyle != .emphasized { allDrawnBlue = false }
                 // Selected rows next to each other are drawn as one block, with lines between them.
                 let above = isSelected(row - 1)
                 if view.isPreviousRowSelected != above { view.isPreviousRowSelected = above }
                 let below = isSelected(row + 1)
                 if view.isNextRowSelected != below { view.isNextRowSelected = below }
             }
-            shortcuts?.selectionFeed.show(ids)
+            guard let feed = shortcuts?.selectionFeed else { return }
+            let deselects = !feed.ids.isSubset(of: ids)
+            feed.store(ids)
+            // A row that turns blue, or stops being blue, runs its ``TrackRowSelectionLook`` for that
+            // and reads the feed again there. Telling every row as well is work this frame can do
+            // without (#1417); the page's own change tells them after it. Rows drawn grey, in a list
+            // without the keyboard, only know from the feed, and so does one that was grey until now
+            // and leaves the selection.
+            if deselects || !allDrawnBlue { feed.announce() }
         }
 
         /// Selects every song, when `table` is this list's and takes input. `false` leaves it to
