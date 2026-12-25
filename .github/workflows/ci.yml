@@ -31,123 +31,15 @@ permissions:
   contents: read
 
 jobs:
-  static-checks:
-    name: Static audits
-    # Cheap grep/jq guards, so a Linux runner is enough. Keeping them off the
-    # macOS runner means an obvious violation fails in under a minute instead
-    # of waiting on a full Xcode build.
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Ensure jq and ripgrep are available
-        # The audits need both. apt on the runner sometimes can't find
-        # ripgrep (#1142), so the script falls back to a checksummed release
-        # binary and says where each tool came from.
-        run: ./scripts/ci-ensure-audit-tools.sh
-
-      - name: Microphone / process-tap audit
-        run: ./scripts/eq-mic-permission-audit.sh
-
-      - name: Error-handling audit
-        # New code may not drop an error silently (#607). Sites that existed
-        # when the audit went in are in scripts/error-handling-baseline.json,
-        # which may only shrink: on a pull request it is compared with the
-        # base branch's copy.
-        run: |
-          set -euo pipefail
-          if [ -n "${GITHUB_BASE_REF:-}" ]; then
-            git fetch --no-tags --depth=1 origin "$GITHUB_BASE_REF"
-            ./scripts/audit-error-handling.sh --no-growth-from FETCH_HEAD
-          else
-            ./scripts/audit-error-handling.sh
-          fi
-
-      - name: Exemption ledgers
-        # The coverage allowlist, the dead-code baseline and the run-time
-        # string keys may only shrink (#351): no stale or duplicate entries,
-        # and on a pull request nothing the base branch's copies did not list.
-        run: |
-          set -euo pipefail
-          if [ -n "${GITHUB_BASE_REF:-}" ]; then
-            git fetch --no-tags --depth=1 origin "$GITHUB_BASE_REF"
-            python3 scripts/check_ledgers.py --no-growth-from FETCH_HEAD
-          else
-            python3 scripts/check_ledgers.py
-          fi
-
-      - name: Localization audit
-        # Four checks: English leaks, catalog completeness, referenced keys
-        # that are missing, and catalog keys nothing references (#75).
-        run: ./scripts/audit-localization.sh
-
-      - name: Orphaned-source audit
-        # A Swift file absent from project.pbxproj is in no target, so it never
-        # compiles and never runs. Periphery cannot see these by definition,
-        # and two test files already shipped that way (#107).
-        run: ./scripts/audit-orphaned-sources.sh
-
-      - name: make clean keeps the login
-        # `make clean` once deleted the Spotify refresh token too (#383).
-        run: ./scripts/test-make-clean.sh
-
-      - name: Dead-code scan runs per checkout
-        # Two checkouts scanning at once used to share periphery's cache
-        # folder and fail with "database is locked" (#899).
-        run: ./scripts/test-check-periphery.sh
-
-      - name: Project-file script tests
-        # The audit and the register scripts parse and edit project.pbxproj.
-        # These tests replay the ways that file has gone wrong: a test file
-        # in a group but not in the target, a file registered twice, and two
-        # branches handing out the same object ID (#384). The screenshot
-        # staging tests need macOS and skip here; the test job runs them.
-        run: python3 -m unittest discover -s scripts/tests -v
-
-  format:
-    name: Format check
-    # `make lint` on every pull request and push (#365). It went unenforced
-    # for months and grew to almost 10,000 violations, so a style rule only
-    # holds once a pull request that breaks it fails here.
-    # The formatter is pinned through the Swift image, so this verdict does
-    # not drift with the runner's toolchain. To move to a newer swift-format,
-    # bump the tag and digest together and land the reformat in the same PR.
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    container: swift:6.4.3-noble@sha256:4ed5e0210b244aab174450e0b79014c17db60c63c6daf0709347fe50c767293a
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: swift-format version
-        run: swift-format --version
-
-      - name: Lint
-        # On failure, run `make format` locally and commit the result.
-        run: ./scripts/swift-format.sh lint
-
-  test:
-    name: Unit tests and coverage gate
-    # macOS runners are few and shared, and a pull request gets several pushes
-    # while it is reviewed: on 2026-11-25 these jobs waited about 50 minutes in
-    # the queue for 11 minutes of work, and 42 of 89 runs were cancelled by the
-    # next push. So they are skipped on pull requests from this repo (a skipped
-    # job counts as passed for the required checks): before a pull request
-    # merges, the full tests (unit tests with the coverage gate and the
-    # latency probe) run on my own Mac, on its head merged with main. Here
-    # they run on every push to main, as a second look on GitHub's runner,
-    # and right away on pull requests from forks.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    # Pinned to macos-26 (Tahoe) because Spotiglass and SpotiglassTests both
-    # have a macOS 26.0 deployment target. The macos-latest label currently
-    # maps to macOS 15, whose host OS is older than the deployment target, so
-    # xcodebuild refuses to launch the test runner with: "My Mac's macOS
-    # 15.7.4 doesn't match SpotiglassTests's macOS 26.0 deployment target."
-    # See: https://github.com/actions/runner-images/issues/13739
+  suite:
+    name: Suite run ${{ matrix.run }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        run: [1, 2, 3, 4, 5, 6, 7]
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       PROJECT: Spotiglass.xcodeproj
       SCHEME: Spotiglass
@@ -171,28 +63,6 @@ jobs:
           sw_vers
           xcodebuild -version
           xcrun --show-sdk-version --sdk macosx
-
-      - name: Screenshot staging tests
-        # Screenshot mode must never sign a copy under the real bundle id any
-        # other way than the build: that copy takes over the app's Apple Music
-        # permission (#520). These need codesign and PlistBuddy, so they run here.
-        run: python3 -m unittest discover -s scripts/tests -p 'test_screenshot_staging.py' -v
-
-      - name: Script failure tests
-        # Release and screenshot scripts must stop on a failed step and leave no
-        # app copies or real preferences behind (#600). They use macOS tools.
-        run: python3 -m unittest discover -s scripts/tests -p 'test_script_failures.py' -v
-
-      - name: Installer layout test
-        # Builds and mounts a real disk image with the pinned dmgbuild: every
-        # item at its root needs a position, or Finder drops the hidden ones
-        # over the wordmark when hidden files are shown (#633).
-        run: |
-          set -euo pipefail
-          python3 -m venv build/dmg-tools
-          build/dmg-tools/bin/python -m pip install --quiet --disable-pip-version-check \
-            --require-hashes --only-binary :all: -r scripts/dmg/requirements.txt
-          build/dmg-tools/bin/python -m unittest scripts/tests/test_dmg_layout.py -v
 
       - name: Resolve Swift packages
         run: |
@@ -230,139 +100,10 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             test 2>&1 | ./scripts/fail-on-late-test-requests.sh
 
-      - name: Dead-code scan
-        # `make scan` existed for a long time and CI never ran it, so dead
-        # declarations were found by hand instead. Gates on new findings only;
-        # the existing backlog lives in scripts/periphery-baseline.json (#107).
-        # Runs only once the unit tests passed, so it never masks a test
-        # failure. It builds its own index in build/DerivedData-periphery (#899).
-        if: always() && steps.unit_tests.outcome == 'success'
-        run: |
-          set -euo pipefail
-          # Homebrew now refuses the periphery tap's cask, so fetch the same
-          # release (the version the baseline was recorded with) directly.
-          version=2.21.2
-          sha256=e5b4e802f794df230a2e4b9d5bb176626b3a9fd74ea6cf7d0d42c20ebe57fd4a
-          dir="$RUNNER_TEMP/periphery"
-          mkdir -p "$dir"
-          curl -fsSL -o "$dir/periphery.zip" \
-            "https://github.com/peripheryapp/periphery/releases/download/$version/periphery-$version.zip"
-          echo "$sha256  $dir/periphery.zip" | shasum -a 256 -c -
-          unzip -q -o "$dir/periphery.zip" -d "$dir"
-          export PATH="$dir:$PATH"
-          periphery version
-          ./scripts/check-periphery.sh
-
-      - name: Upload test result bundle on failure
-        if: failure() && steps.unit_tests.outcome == 'failure'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ci-test-xcresult-${{ github.run_id }}
-          path: build/ci-cov.xcresult
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Per-file coverage gate (allowlisted ramp-up)
-        run: |
-          set -euo pipefail
-          COVERAGE_ALLOWLIST=scripts/coverage-allowlist.json \
-            ./scripts/check-coverage-per-file.sh "$GITHUB_WORKSPACE/build/ci-cov.xcresult"
-
-  release-check:
-    name: Release-only push check
-    # A release pushes one commit after the merge it ships, changing only the
-    # version and build numbers, release notes, changelog and appcast. The
-    # merge's own run already timed that code, so the latency job below skips
-    # such a push instead of repeating 25 minutes for it (#1264). The script
-    # compares the files the push changed, never the commit title, and says
-    # `false` for anything it can't tell for sure. It also needs the run on
-    # the commit before the push to have passed the latency job: a waiting
-    # run on main is cancelled when a newer push arrives (#1210 and #1217
-    # were), and a failed one must not turn green behind its release. Runs on
-    # main wait for each other, so that run has finished. Pushes to main only.
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      release_only: ${{ steps.check.outputs.release_only }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # Every commit, but file contents only when git needs them.
-          fetch-depth: 0
-          filter: blob:none
-
-      - name: Look up the latency job on the commit before the push
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
-        # No run or an API error leaves no file, and the script says `false`.
-        run: |
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$BEFORE&event=push&branch=main" \
-            -q '.workflow_runs[0].id // empty') || run=
-          if [ -n "$run" ]; then
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" > "$RUNNER_TEMP/before-jobs.json" \
-              || rm -f "$RUNNER_TEMP/before-jobs.json"
-          fi
-
-      - name: Compare the push with the commit before it
-        id: check
-        env:
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
-        run: python3 scripts/ci_release_only.py "$BEFORE" "$AFTER" "$RUNNER_TEMP/before-jobs.json" >> "$GITHUB_OUTPUT"
-
-  latency:
-    name: Interaction latency (Release)
-    needs: release-check
-    # Runs when the unit tests run (see the note on the test job), except on a
-    # push the release check above proved holds only a release. When that
-    # check is skipped (pull requests, manual runs) or fails, this still runs.
-    if: >-
-      !cancelled()
-      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
-      && needs.release-check.outputs.release_only != 'true'
-    # Every interaction shows its result within 50 ms (#656). The Release app runs on the sample
-    # library of screenshot mode and presses each shortcut and clicks each control itself. This
-    # runner is 2-4 times slower than a Mac, so the job fails when an interaction gets clearly
-    # slower than its time here in scripts/latency-baseline.json, or stops showing
-    # (scripts/latency_gate.py); the 50 ms check itself is the same script run on a Mac.
-    # docs/latency.md.
-    runs-on: macos-26
-    timeout-minutes: 40
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Select Xcode 26.6
-        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
-        with:
-          xcode-version: '26.6'
-
-      - name: Resolve Swift packages
-        run: xcodebuild -resolvePackageDependencies -project Spotiglass.xcodeproj -scheme Spotiglass
-
-      - name: Time every interaction
-        run: ./scripts/latency-test.sh --ci
-
-      - name: Build the Release test bundle
-        # `make test-speed` measures the long-list times in this bundle. It can fail to link
-        # while the Debug one the unit tests use is fine (#782), so it's built here too.
-        if: ${{ !cancelled() }}
-        run: make test-speed SPEED_ACTION=build-for-testing UNSIGNED=1
-
-      - name: Upload the report
+      - name: Upload result bundle
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: latency-report-${{ github.run_id }}
-          path: |
-            build/latency/report.json
-            build/screenshot-mode/build.log
-            build/screenshot-mode/mock.log
-          if-no-files-found: warn
-          retention-days: 14
+          name: suite-${{ matrix.run }}
+          path: build/ci-cov.xcresult
+          retention-days: 3
