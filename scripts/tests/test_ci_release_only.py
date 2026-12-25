@@ -460,22 +460,44 @@ class Workflow(unittest.TestCase):
         self.assertIn("group: ci-${{ github.ref }}", self.text)
         self.assertIn("cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}", self.text)
 
-    def test_the_latency_job_skips_only_on_a_proved_release(self):
-        block = job_block(self.text, "latency")
-        self.assertIn("needs: release-check", block)
-        condition = re.search(r"if: >-\n((?:\s{6}.*\n)+)", block)
-        self.assertIsNotNone(condition, "the latency job lost its condition")
-        condition = " ".join(condition.group(1).split())
-        # A skipped or failed check must not skip latency: without !cancelled()
-        # the job would be skipped with it on pull requests and manual runs.
-        self.assertTrue(condition.startswith("!cancelled()"), condition)
-        self.assertIn("needs.release-check.outputs.release_only != 'true'", condition)
+    def test_the_latency_jobs_skip_only_on_a_proved_release(self):
+        for job in ("latency-probe", "release-test-bundle", "latency"):
+            with self.subTest(job=job):
+                block = job_block(self.text, job)
+                self.assertRegex(block, r"needs: (release-check\n|\[release-check, )")
+                condition = re.search(r"if: >-\n((?:\s{6}.*\n)+)", block)
+                self.assertIsNotNone(condition, f"the {job} job lost its condition")
+                condition = " ".join(condition.group(1).split())
+                # A skipped or failed check must not skip latency: without !cancelled()
+                # the job would be skipped with it on pull requests and manual runs.
+                self.assertTrue(condition.startswith("!cancelled()"), condition)
+                self.assertIn("needs.release-check.outputs.release_only != 'true'", condition)
+                self.assertIn(
+                    "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository",
+                    condition,
+                )
+
+    def test_the_latency_result_needs_the_probe_and_the_release_bundle(self):
+        # The release check trusts the job named LATENCY alone, so that one may be
+        # green only when both parts passed: not failed, cancelled or skipped.
+        self.assertIn("./scripts/latency-test.sh --ci", job_block(self.text, "latency-probe"))
         self.assertIn(
-            "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository",
-            condition,
+            "make test-speed SPEED_ACTION=build-for-testing", job_block(self.text, "release-test-bundle")
         )
-        self.assertIn("./scripts/latency-test.sh --ci", block)
-        self.assertIn("make test-speed SPEED_ACTION=build-for-testing", block)
+        block = job_block(self.text, "latency")
+        self.assertIn("needs: [release-check, latency-probe, release-test-bundle]", block)
+        self.assertIn("PROBE: ${{ needs.latency-probe.result }}", block)
+        self.assertIn("BUNDLE: ${{ needs.release-test-bundle.result }}", block)
+        script = block.split("run: |\n", 1)[1]
+        for probe in ("success", "failure", "cancelled", "skipped", ""):
+            for bundle in ("success", "failure", "cancelled", "skipped", ""):
+                with self.subTest(probe=probe, bundle=bundle):
+                    result = subprocess.run(
+                        ["bash", "-e", "-c", script],
+                        env={**os.environ, "PROBE": probe, "BUNDLE": bundle},
+                        capture_output=True,
+                    )
+                    self.assertEqual(result.returncode == 0, probe == bundle == "success")
 
     def test_no_other_job_depends_on_the_check(self):
         for job in ("static-checks", "format", "test"):
