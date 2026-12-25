@@ -119,6 +119,15 @@ protocol MusicBrowsingProvider {
     /// such setting, so its default is `false`.
     func playlistLeavesWithTheLibrary(_ playlistID: String) -> Bool
     func playlistTracks(playlistID: String, limit: Int, maxPages: Int) async throws -> [MusicPlaylistTrackItem]
+    /// `playlistTracks`, handing the first page to `firstPage` as soon as it is read when more
+    /// pages follow, so the page shows it while the rest loads. The default reads everything
+    /// first and never calls it.
+    func playlistTracks(
+        playlistID: String,
+        limit: Int,
+        maxPages: Int,
+        firstPage: @escaping @Sendable ([MusicPlaylistTrackItem]) async -> Void
+    ) async throws -> [MusicPlaylistTrackItem]
     /// The description a playlist's owner wrote, for its page's header (#1178); `nil` when it has
     /// none. As the service sends it (Spotify's is HTML): ``CollectionDescriptionText`` makes it
     /// plain text. The default has none.
@@ -398,6 +407,15 @@ extension MusicBrowsingProvider {
         firstPage: @escaping @Sendable (MusicSavedTracksResult) async -> Void
     ) async throws -> MusicSavedTracksResult {
         try await currentUserSavedTracks(limit: limit, maxPages: maxPages)
+    }
+
+    func playlistTracks(
+        playlistID: String,
+        limit: Int,
+        maxPages: Int,
+        firstPage: @escaping @Sendable ([MusicPlaylistTrackItem]) async -> Void
+    ) async throws -> [MusicPlaylistTrackItem] {
+        try await playlistTracks(playlistID: playlistID, limit: limit, maxPages: maxPages)
     }
 
     func lastReadPlaylistTracks(playlistID: String) async -> [MusicPlaylistTrackItem]? { nil }

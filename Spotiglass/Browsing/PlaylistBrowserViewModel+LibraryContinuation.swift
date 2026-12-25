@@ -272,7 +272,7 @@ extension PlaylistBrowserViewModel {
         }
 
         if case .playlist(let detail) = detailState.currentValue,
-            detail.playlist.id == summary.id
+            detail.playlist.id == summary.id, !showsOnlyFirstPage(of: summary.id)
         {
             return detail.tracks.compactMap { $0.spotifyTrackForPinning() }
         }

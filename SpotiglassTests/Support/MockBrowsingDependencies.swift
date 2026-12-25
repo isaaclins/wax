@@ -101,6 +101,7 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
         var lastReadTracksByID: [String: [MusicPlaylistTrackItem]] = [:]
         var lastReadHolds: [String: LastReadHold] = [:]
         var playlistTracksHold: AsyncSignal?
+        var playlistFirstPages: [String: [MusicPlaylistTrackItem]] = [:]
         var updatePlaylistCalls: [(playlistID: String, name: String)] = []
         var addTracksCalls: [(playlistID: String, uris: [String])] = []
         var removeTracksCalls: [(playlistID: String, items: [MusicPlaylistTrackRemoval], snapshotID: String?)] = []
@@ -383,6 +384,23 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
     var lastReadTracksByID: [String: [MusicPlaylistTrackItem]] {
         get { locked { $0.lastReadTracksByID } }
         set { locked { $0.lastReadTracksByID = newValue } }
+    }
+
+    /// The first page a read hands over before the rest, by playlist ID; none by default. The rest
+    /// waits for `playlistTracksHold`.
+    var playlistFirstPages: [String: [MusicPlaylistTrackItem]] {
+        get { locked { $0.playlistFirstPages } }
+        set { locked { $0.playlistFirstPages = newValue } }
+    }
+
+    func playlistTracks(
+        playlistID: String,
+        limit: Int,
+        maxPages: Int,
+        firstPage: @escaping @Sendable ([MusicPlaylistTrackItem]) async -> Void
+    ) async throws -> [MusicPlaylistTrackItem] {
+        if let first = playlistFirstPages[playlistID] { await firstPage(first) }
+        return try await playlistTracks(playlistID: playlistID, limit: limit, maxPages: maxPages)
     }
 
     /// Holds `playlistTracks` until the signal fires, after `onPlaylistTracksInvocation` ran.

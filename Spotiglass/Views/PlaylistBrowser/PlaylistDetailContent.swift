@@ -135,8 +135,8 @@ struct PlaylistDetailContent: View {
     }
 
     /// Drag-to-reorder for a playlist the user may edit (#543); `nil` (no dragging) for the rest,
-    /// while an earlier order or a removal from it is still saving (#1121) or its rows may be guessed
-    /// after a partial edit (#1132), and while the page is
+    /// while an earlier order or a removal from it is still saving (#1121), its rows may be guessed
+    /// after a partial edit (#1132) or only its first page is read, and while the page is
     /// sorted by a column (#1052):
     /// a drop there has no spot in the playlist's own order, like in the Music app.
     private var moveRows: ((IndexSet, Int) -> TrackListRowsEdit?)? {
@@ -388,7 +388,8 @@ struct PlaylistDetailContent: View {
                     }
                     if !detail.playlist.isAlbumDetail, !detail.tracks.isEmpty {
                         PlaylistTrackSortMenu(
-                            sort: trackSort,
+                            // The pick itself: the songs follow it once they are all read.
+                            sort: browserViewModel.trackSorts.sort(forPlaylist: detail.playlist.id),
                             setSort: { [browserViewModel, playlistID = detail.playlist.id] sort in
                                 browserViewModel.setTrackSort(sort, forPlaylist: playlistID)
                             }

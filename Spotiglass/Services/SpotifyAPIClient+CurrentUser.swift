@@ -18,6 +18,23 @@ extension SpotifyAPIClient {
     /// Liked Songs (`GET /v1/me/tracks`). Follows Spotify's continuation links to
     /// completion, up to the caller's page cap or `longestPaging` (#601).
     func currentUserSavedTracks(limit: Int = 50, maxPages: Int? = nil) async throws -> MusicSavedTracksResult {
+        try await savedTracks(limit: limit, maxPages: maxPages, firstPage: nil)
+    }
+
+    func currentUserSavedTracks(
+        limit: Int,
+        maxPages: Int?,
+        firstPage: @escaping @Sendable (MusicSavedTracksResult) async -> Void
+    ) async throws -> MusicSavedTracksResult {
+        try await savedTracks(limit: limit, maxPages: maxPages, firstPage: firstPage)
+    }
+
+    /// `firstPage` gets the first page before the second one is asked for, when one follows.
+    private func savedTracks(
+        limit: Int,
+        maxPages: Int?,
+        firstPage: (@Sendable (MusicSavedTracksResult) async -> Void)?
+    ) async throws -> MusicSavedTracksResult {
         let pageLimit = min(max(1, limit), 50)
         let pageCap = Self.pageCap(maxPages)
         var results: [MusicPlaylistTrackItem] = []
@@ -73,6 +90,9 @@ extension SpotifyAPIClient {
             if pagesFetched >= pageCap {
                 Self.logPageCapIfMore(nextURL, path: "/v1/me/tracks", maxPages: maxPages)
                 break
+            }
+            if pagesFetched == 1, nextURL != nil {
+                await firstPage?(MusicSavedTracksResult(tracks: results, totalAvailable: totalAvailable))
             }
         } while nextURL != nil
 

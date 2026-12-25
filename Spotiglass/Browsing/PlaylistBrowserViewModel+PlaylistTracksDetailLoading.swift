@@ -92,12 +92,51 @@ extension PlaylistBrowserViewModel {
         // Asking the provider for earlier songs above can wait, and another surface may have
         // taken over meanwhile: setting `.loading` then would cover it for good.
         guard session == detailSession else { return }
+        firstPageOnScreen = nil
         detailState = .loading
-        await revalidatePlaylistTracks(playlist: playlist, playlistRow: playlistRow, session: session)
+        // A task of its own, so playing from the first page can wait for it; leaving the page
+        // still cancels it.
+        let read = Task {
+            await revalidatePlaylistTracks(
+                playlist: playlist, playlistRow: playlistRow, session: session, showsFirstPage: true)
+        }
+        playlistFirstPageRead = (session, playlist.id, read)
+        await withTaskCancellationHandler {
+            await read.value
+        } onCancel: {
+            read.cancel()
+        }
     }
 
+    /// Shows the first page of a playlist read that is still running, while nothing is on screen
+    /// yet: Spotify hands out 50 songs a request, so 5,000 songs take 100 requests. The full read
+    /// replaces it; rows are only added below, so nothing moves.
+    private func showPlaylistFirstPage(
+        _ first: [MusicPlaylistTrackItem], playlist: MusicPlaylistSummary, playlistRow: PlaylistRowViewModel,
+        session: Int, reorderGeneration: Int?
+    ) async {
+        // A read that crosses an edit from here may list the playlist from before it (#543).
+        guard !first.isEmpty, session == detailSession, case .loading = detailState,
+            reorderGenerationByPlaylistID[playlist.id] == reorderGeneration, !isSavingEdit(of: playlist.id)
+        else { return }
+        await showPlaylistRows(
+            PlaylistDetailViewModel(
+                playlist: withSidebarTrackCount(playlistRow), tracks: TrackRowViewModel.numberedPlaylistRows(first)),
+            refreshing: true,
+            isComplete: false,
+            session: session
+        )
+    }
+
+    /// Whether `playlistID`'s page shows only the first page of its songs (``firstPageOnScreen``).
+    func showsOnlyFirstPage(of playlistID: String) -> Bool {
+        firstPageOnScreen == playlistID
+    }
+
+    /// `showsFirstPage`: nothing is on screen yet, so the read's first page is shown as soon as
+    /// it arrives.
     private func revalidatePlaylistTracks(
-        playlist: MusicPlaylistSummary, playlistRow: PlaylistRowViewModel, session: Int
+        playlist: MusicPlaylistSummary, playlistRow: PlaylistRowViewModel, session: Int, showsFirstPage: Bool = false
     ) async {
         do {
             var reorderGeneration = reorderGenerationByPlaylistID[playlist.id]
@@ -105,15 +144,29 @@ extension PlaylistBrowserViewModel {
             // limit of 50 (the February 2026 rename also tightened the cap from
             // the legacy `/tracks` endpoint's 100). Passing 100 yields HTTP 400
             // invalid_request and breaks any playlist with more than 50 tracks.
-            var tracks = try await api.playlistTracks(playlistID: playlist.id, limit: 50, maxPages: 200)
+            var tracks: [MusicPlaylistTrackItem]
+            if showsFirstPage {
+                tracks = try await api.playlistTracks(playlistID: playlist.id, limit: 50, maxPages: 200) {
+                    [weak self, reorderGeneration] first in
+                    // Not awaited: the read goes on while the rows draw.
+                    Task { @MainActor in
+                        await self?.showPlaylistFirstPage(
+                            first, playlist: playlist, playlistRow: playlistRow, session: session,
+                            reorderGeneration: reorderGeneration)
+                    }
+                }
+            } else {
+                tracks = try await api.playlistTracks(playlistID: playlist.id, limit: 50, maxPages: 200)
+            }
             // A new order was saved from here while this read ran, or is saving now: the read may
             // list the old order (#543). It is never cached. With this playlist's rows on screen,
-            // they have the new order and stay; without (opened again meanwhile), it is read once
-            // more, and shown even if a save crosses that read too, so the page never keeps loading.
+            // they have the new order and stay; without (opened again meanwhile, or only the first
+            // page of this read showing), it is read once more, and shown even if a save crosses
+            // that read too, so the page never keeps loading.
             var crossed =
                 reorderGenerationByPlaylistID[playlist.id] != reorderGeneration || isSavingEdit(of: playlist.id)
             if crossed {
-                if session == detailSession, showsRowsBeingSaved(playlist.id) {
+                if session == detailSession, showsRowsBeingSaved(playlist.id), !showsOnlyFirstPage(of: playlist.id) {
                     if case .refreshing(let content) = detailState { detailState = .loaded(content) }
                     if isSavingEdit(of: playlist.id) { playlistsWithReadLeftOut.insert(playlist.id) }
                     return
@@ -204,12 +257,15 @@ extension PlaylistBrowserViewModel {
     /// the start of these rows gets the rest the same way; any other list on screen is replaced
     /// at once, as cutting it back would make it jump.
     /// `isComplete`: `detail` holds every row of the list, not the first page of a read still
-    /// running.
+    /// running (``firstPageOnScreen``).
     func showPlaylistRows(
         _ detail: PlaylistDetailViewModel, refreshing: Bool = false, isComplete: Bool = true, session: Int
     ) async {
         if isComplete {
             completeRowsOnScreen = (session, detail.playlist.id, detail.tracks)
+            if showsOnlyFirstPage(of: detail.playlist.id) { firstPageOnScreen = nil }
+        } else {
+            firstPageOnScreen = detail.playlist.id
         }
         let state: (PlaylistDetailViewModel) -> BrowsingLoadState<BrowsingDetailContent> = { shown in
             refreshing ? .refreshing(.playlist(shown)) : .loaded(.playlist(shown))

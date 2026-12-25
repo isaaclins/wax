@@ -338,6 +338,13 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// The detail session in which Liked Songs showed the first page of a read still running
     /// (#442); playing from them then waits for the rest (`detailForPlayback`).
     var likedSongsFirstPageSession: Int?
+    /// The playlist (or Liked Songs) whose page shows only the first page of a read: one still
+    /// running, or one that failed after it. Nothing that needs the whole list counts from those
+    /// rows (``showsOnlyFirstPage(of:)``).
+    var firstPageOnScreen: String?
+    /// The read of a playlist opened with nothing to show; playing from its first page waits for
+    /// it (`detailForPlayback`).
+    var playlistFirstPageRead: (session: Int, playlistID: String, read: Task<Void, Never>)?
     /// The complete rows of the list last put on screen, while the screen may still show only
     /// their start (a long list's first screen, #442); playing from those rows plays these.
     var completeRowsOnScreen: (session: Int, playlistID: String, tracks: [TrackRowViewModel])?
@@ -513,6 +520,8 @@ final class PlaylistBrowserViewModel: ObservableObject {
         likedSongsRevalidationTask = nil
         likedSongsRevalidationTaskGeneration = nil
         likedSongsFirstPageSession = nil
+        firstPageOnScreen = nil
+        playlistFirstPageRead = nil
         completeRowsOnScreen = nil
         likedSongsMutationGeneration += 1
         lastLikedSongsRevalidationAt = nil

@@ -243,8 +243,11 @@ final class PlaylistTrackSorts: ObservableObject {
 }
 
 extension PlaylistBrowserViewModel {
+    /// The sort the page lists its songs by: the one picked, once all songs are read. The first
+    /// page of a longer list stays in the playlist's order, as sorting it would show songs that
+    /// aren't the first ones by that column.
     func trackSort(forPlaylist playlistID: String) -> PlaylistTrackSort {
-        trackSorts.sort(forPlaylist: playlistID)
+        showsOnlyFirstPage(of: playlistID) ? .playlistOrder : trackSorts.sort(forPlaylist: playlistID)
     }
 
     func setTrackSort(_ sort: PlaylistTrackSort, forPlaylist playlistID: String) {

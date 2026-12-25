@@ -42,12 +42,14 @@ extension PlaylistBrowserViewModel {
         // Carrying over the previous surface (for example Home) as a refreshing
         // placeholder would make a revalidation failure surface unrelated content
         // wrapped in a stale-cache banner instead of a terminal error.
+        firstPageOnScreen = nil
         detailState = .loading
         await revalidateLikedSongs(session: session, showsFirstPage: true)
     }
 
     /// Shows the first page of a Liked Songs read that is still running, while nothing is on
-    /// screen yet: reading a thousand Apple Music library songs takes about a second (#442).
+    /// screen yet: reading a thousand Apple Music library songs takes about a second (#442), and
+    /// Spotify hands out 50 songs a request.
     /// The full read replaces it; rows are only added below, so nothing moves.
     private func showLikedSongsFirstPage(_ first: MusicSavedTracksResult, session: Int, generation: Int) async {
         guard !first.tracks.isEmpty, session == detailSession,
@@ -75,9 +77,9 @@ extension PlaylistBrowserViewModel {
     }
 
     /// The detail to play from, given the rows a view showed. Those can be only the start of
-    /// the list (#442): a long list's first screen, or Liked Songs' first page while the rest is
-    /// read. Playing from them would queue just that start, and nothing adds the rest later, so
-    /// this waits for a Liked Songs read still running and otherwise extends the rows to the
+    /// the list (#442): a long list's first screen, or the first page of Liked Songs or a playlist
+    /// while the rest is read. Playing from them would queue just that start, and nothing adds the
+    /// rest later, so this waits for a read still running and otherwise extends the rows to the
     /// complete list they begin. Rows that aren't the start of it play as shown.
     ///
     /// `nil` when, while it waited, another surface opened, another play from here was asked
@@ -103,6 +105,21 @@ extension PlaylistBrowserViewModel {
             if let full, !full.tracks.isEmpty {
                 return PlaylistDetailViewModel(
                     playlist: detail.playlist, tracks: TrackRowViewModel.numberedPlaylistRows(full.tracks))
+            }
+        }
+        if showsOnlyFirstPage(of: detail.playlist.id),
+            let first = playlistFirstPageRead, first.session == session, first.playlistID == detail.playlist.id
+        {
+            await first.read.value
+            guard session == detailSession,
+                request == playbackRequestGeneration,
+                playbackCommands() == commands
+            else { return nil }
+            // The list may have changed between the pages, so the rows needn't start the same.
+            if !showsOnlyFirstPage(of: detail.playlist.id), let complete = completeRowsOnScreen,
+                complete.session == session, complete.playlistID == detail.playlist.id
+            {
+                return PlaylistDetailViewModel(playlist: detail.playlist, tracks: complete.tracks)
             }
         }
         guard let complete = completeRowsOnScreen,

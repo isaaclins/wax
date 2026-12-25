@@ -81,11 +81,13 @@ struct SpotifyAPIClient {
     /// Like ``collectPaged(path:limit:maxPages:transform:)``, but stops after the page where
     /// `isEnough` holds, and says whether Spotify had no page after the last one read. Only the
     /// missing `next` link shows that: a page can hold fewer items than asked for although more
-    /// follow, since `null` entries are dropped (#1097).
+    /// follow, since `null` entries are dropped (#1097). `firstPage` gets the first page's items
+    /// before the second page is asked for, when one follows.
     func collectPaged<ItemDTO: Decodable, Domain>(
         path: String,
         limit: Int,
         maxPages: Int?,
+        firstPage: (@Sendable ([Domain]) async -> Void)? = nil,
         until isEnough: ([Domain]) -> Bool,
         transform: (ItemDTO, Int) -> Domain
     ) async throws -> (items: [Domain], reachedEnd: Bool) {
@@ -135,6 +137,7 @@ struct SpotifyAPIClient {
                     throw Self.repeatedPageError(path: path)
                 }
                 seenNextURLs.insert(key)
+                if pagesFetched == 1 { await firstPage?(results) }
             }
             offset += page.limit
         } while nextURL != nil
