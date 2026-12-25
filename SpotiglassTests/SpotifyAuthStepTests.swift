@@ -329,7 +329,7 @@ final class SpotifyAuthStepTests: XCTestCase {
         let cleaner = SignOutCacheCleanerSpy()
         let viewModel = AuthViewModel(
             settings: makeSettings(clientID: "client-id"),
-            tokenClient: SpotifyTokenClient(httpClient: httpClient),
+            tokenClient: SpotifyTokenClient(httpClient: httpClient, sleep: RecordedWaits().wait),
             refreshTokenStore: store,
             signOutDataCleaner: cleaner.invoke,
             artworkCacheClearer: {}

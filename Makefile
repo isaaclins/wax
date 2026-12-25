@@ -162,7 +162,8 @@ test: signing-check audit-eq-permission audit-error-handling audit-ledgers test-
 #
 # `make test-speed SPEED_ACTION=build-for-testing` only builds the Release test bundle. CI does
 # that on every push to main: a Release test bundle can fail to link while `make test` (Debug)
-# is fine, and nothing else builds one (#782).
+# is fine, and nothing else builds one (#782). Only the app is optimized: the test code itself
+# isn't, in the test target's Release settings, because optimizing it took CI over five minutes.
 SPEED_ACTION ?= test
 SPEED_ONLY_TESTING := $(if $(filter test,$(SPEED_ACTION)),-only-testing:SpotiglassTests/LongListScrollCostTests)
 test-speed: signing-check

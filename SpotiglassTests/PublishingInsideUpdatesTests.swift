@@ -16,6 +16,8 @@ final class PublishingInsideUpdatesTests: XCTestCase {
         super.tearDown()
     }
 
+    private static let warning = "Publishing changes from within view updates"
+
     /// The "Publishing changes" warnings SwiftUI logs while `body` runs.
     private func warnings(during body: () async throws -> Void) async throws -> [String] {
         let logger = Logger(subsystem: "com.isaaclins.spotiglass.tests", category: "PublishingInsideUpdates")
@@ -23,6 +25,9 @@ final class PublishingInsideUpdatesTests: XCTestCase {
         let end = "end \(UUID().uuidString)"
         let store = try OSLogStore(scope: .currentProcessIdentifier)
         let position = store.position(date: Date().addingTimeInterval(-1))
+        // Only the marks and the warning: reading everything the app logs meanwhile took a second a test.
+        let relevant = NSPredicate(
+            format: "category == %@ OR composedMessage CONTAINS %@", "PublishingInsideUpdates", Self.warning)
         logger.error("\(start, privacy: .public)")
         try await body()
         logger.error("\(end, privacy: .public)")
@@ -30,12 +35,13 @@ final class PublishingInsideUpdatesTests: XCTestCase {
         var messages: [String] = []
         // Both marks have to be readable: the log is complete between them then.
         let isComplete = await AppKitTestSupport.settle(until: {
-            messages = ((try? store.getEntries(at: position)) ?? AnySequence([])).map(\.composedMessage)
+            messages = ((try? store.getEntries(at: position, matching: relevant)) ?? AnySequence([])).map(
+                \.composedMessage)
             return messages.contains(start) && messages.contains(end)
         })
         XCTAssertTrue(isComplete, "the log never showed what this test wrote to it")
         let between = messages.drop { $0 != start }.prefix { $0 != end }
-        return between.filter { $0.contains("Publishing changes from within view updates") }
+        return between.filter { $0.contains(Self.warning) }
     }
 
     private func press(_ key: Int, in window: NSWindow) throws {

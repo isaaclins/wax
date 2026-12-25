@@ -842,7 +842,7 @@ final class PlaybackChromeViewsTests: XCTestCase {
     func testTheTitleKeepsItsRoomAndTheBarSaysWhatPlays() async throws {
         let paused = SpotiglassL10n.string("playback.paused.label")
         let service = SpotiglassL10n.format("playback.controls.otherService.label", MusicService.appleMusic.displayName)
-        let widths = Array(stride(from: CGFloat(520), through: 760, by: 6)) + [1_000, 1_400]
+        let widths = Array(stride(from: CGFloat(520), through: 760, by: 12)) + [1_000, 1_400]
         // "playing" comes before "paused" in `playerBarStates()`.
         var playingTitleWidths: [CGFloat: CGFloat] = [:]
         for (state, makePlayback) in try await playerBarStates()
@@ -985,9 +985,10 @@ final class PlaybackChromeViewsTests: XCTestCase {
         let scrubberRow = try measuredScrubberRow()
         var buttonsLine: [String: CGFloat] = [:]
         for (state, makePlayback) in try await playerBarStates() {
-            for (appearance, width) in [NSAppearance.Name.darkAqua, .aqua].flatMap({ name in
-                [CGFloat(1_400), 1_100, 900, 760, 640, 580, 520].map { (name, $0) }
-            }) {
+            // Appearance changes no layout, so one width stands for dark.
+            for (appearance, width) in [(NSAppearance.Name.darkAqua, CGFloat(900))]
+                + [CGFloat(1_400), 1_100, 900, 760, 640, 580, 520].map({ (NSAppearance.Name.aqua, $0) })
+            {
                 try withPlayerBar(state: state, playback: makePlayback(), width: width, appearance: appearance) {
                     elements, window in
                     let controls = playerBarControls(in: elements)

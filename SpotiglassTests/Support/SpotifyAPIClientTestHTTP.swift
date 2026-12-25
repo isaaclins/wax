@@ -300,3 +300,26 @@ final class TokenAwareUnauthorizedHTTPClient: HTTPClient {
         )
     }
 }
+
+/// Stands in for the wait before a retry: returns at once and keeps how long the client asked to wait.
+final class RecordedWaits: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [TimeInterval] = []
+
+    var seconds: [TimeInterval] { lock.withLock { recorded } }
+
+    @Sendable func wait(_ delay: TimeInterval) async throws {
+        lock.withLock { recorded.append(delay) }
+    }
+}
+
+/// Checks each wait against its base delay plus the up to 0.35 s of jitter the clients add.
+func XCTAssertWaits(
+    _ waits: RecordedWaits, _ baseDelays: [TimeInterval], file: StaticString = #filePath, line: UInt = #line
+) {
+    let seconds = waits.seconds
+    XCTAssertEqual(seconds.count, baseDelays.count, "waited \(seconds)", file: file, line: line)
+    for (waited, base) in zip(seconds, baseDelays) {
+        XCTAssertTrue((base...(base + 0.35)).contains(waited), "waited \(seconds)", file: file, line: line)
+    }
+}

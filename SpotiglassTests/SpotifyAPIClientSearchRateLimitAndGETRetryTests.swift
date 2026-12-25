@@ -356,7 +356,8 @@ final class SpotifyAPIClientSearchRateLimitAndGETRetryTests: XCTestCase {
                 """),
         ])
         let client = SpotifyAPIClient(
-            tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: httpClient)
+            tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: httpClient,
+            sleep: RecordedWaits().wait)
 
         let profile = try await client.currentUserProfile()
 
@@ -526,8 +527,11 @@ final class SpotifyRetryAfterTests: XCTestCase {
             .json(slow, statusCode: 429, headers: ["Retry-After": "-5"]),
             .json("", statusCode: 201),
         ])
-        let client = SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "t"), httpClient: http)
+        let waits = RecordedWaits()
+        let client = SpotifyAPIClient(
+            tokenProvider: StaticSpotifyAccessTokenProvider(token: "t"), httpClient: http, sleep: waits.wait)
         try await createPlaylist(client)
         XCTAssertEqual(http.requests.count, 2)
+        XCTAssertWaits(waits, [1])
     }
 }

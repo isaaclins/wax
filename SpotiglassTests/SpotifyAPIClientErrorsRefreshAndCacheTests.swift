@@ -52,9 +52,12 @@ final class SpotifyAPIClientErrorsRefreshAndCacheTests: XCTestCase {
                 { "error": { "status": 429, "message": "Slow down" } }
                 """, statusCode: 429, headers: ["Retry-After": "7"]),
         ])
-        let rateLimitedClient = SpotifyAPIClient(tokenProvider: FailingRefreshTokenProvider(), httpClient: rateLimited)
+        let waits = RecordedWaits()
+        let rateLimitedClient = SpotifyAPIClient(
+            tokenProvider: FailingRefreshTokenProvider(), httpClient: rateLimited, sleep: waits.wait)
         await XCTAssertThrowsSpotifyAPIError(
             try await rateLimitedClient.currentUserProfile(), .rateLimited(retryAfter: 7))
+        XCTAssertWaits(waits, [7, 7])
 
         let forbidden = QueueHTTPClient([
             .json(

@@ -243,16 +243,19 @@ final class SpotifyPlaybackAPIStepTests: XCTestCase {
             (Data(#"{"error":{"status":429,"message":"Still slow"}}"#.utf8), 429),
             (body, 200),
         ])
+        let waits = RecordedWaits()
         let api = SpotifyPlaybackAPI(
             baseURL: URL(string: "https://api.spotify.com")!,
             tokenProvider: tokenProvider,
-            httpClient: httpClient
+            httpClient: httpClient,
+            sleep: waits.wait
         )
 
         let devices = try await api.fetchAvailableDevices()
 
         XCTAssertEqual(devices.map(\.deviceID), ["b"])
         XCTAssertEqual(httpClient.requests.count, 3, "Devices GET should retry rate limits with a bounded budget.")
+        XCTAssertWaits(waits, [1, 2])
     }
 
     func testFetchAvailableDevicesRetryBudgetIsBounded() async throws {
@@ -263,10 +266,12 @@ final class SpotifyPlaybackAPIStepTests: XCTestCase {
             (Data(#"{"error":{"status":500,"message":"Oops 3"}}"#.utf8), 500),
             (Data(#"{"error":{"status":500,"message":"Oops 4"}}"#.utf8), 500),
         ])
+        let waits = RecordedWaits()
         let api = SpotifyPlaybackAPI(
             baseURL: URL(string: "https://api.spotify.com")!,
             tokenProvider: tokenProvider,
-            httpClient: httpClient
+            httpClient: httpClient,
+            sleep: waits.wait
         )
 
         do {
@@ -278,6 +283,7 @@ final class SpotifyPlaybackAPIStepTests: XCTestCase {
             }
         }
         XCTAssertEqual(httpClient.requests.count, 3, "Retry attempts must be capped.")
+        XCTAssertWaits(waits, [1, 2])
     }
 
     func testFetchQueueDoesNotRetryOnRateLimit() async throws {
@@ -314,10 +320,12 @@ final class SpotifyPlaybackAPIStepTests: XCTestCase {
             successStatusCode: 200,
             successBody: body
         )
+        let waits = RecordedWaits()
         let api = SpotifyPlaybackAPI(
             baseURL: URL(string: "https://api.spotify.com")!,
             tokenProvider: tokenProvider,
-            httpClient: httpClient
+            httpClient: httpClient,
+            sleep: waits.wait
         )
 
         let snapshot = try await api.fetchPlayerSnapshot()
@@ -325,6 +333,7 @@ final class SpotifyPlaybackAPIStepTests: XCTestCase {
         XCTAssertEqual(snapshot?.transport.repeatMode, .off)
         XCTAssertEqual(
             httpClient.requestCount, 3, "Player snapshot GET should retry transient network errors with a cap.")
+        XCTAssertWaits(waits, [1, 2])
     }
 }
 

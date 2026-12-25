@@ -28,6 +28,7 @@ struct SpotifyAPIClient {
     /// token-only clients (including catalog test doubles) leave this nil and
     /// retain their existing behavior.
     let scopeProvider: (any SpotifyScopeProviding)?
+    private let sleep: @Sendable (TimeInterval) async throws -> Void
 
     init(
         baseURL: URL = ScreenshotMode.webAPIBaseURL,
@@ -35,7 +36,10 @@ struct SpotifyAPIClient {
         httpClient: HTTPClient = URLSession.shared,
         getResponseCache: SpotifyGETResponseCache? = nil,
         albumTrackRequestCoalescer: AlbumTrackRequestCoalescer = AlbumTrackRequestCoalescer(),
-        scopeProvider: (any SpotifyScopeProviding)? = nil
+        scopeProvider: (any SpotifyScopeProviding)? = nil,
+        sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { delay in
+            try await Task.sleep(for: .seconds(delay))
+        }
     ) {
         self.baseURL = baseURL
         self.tokenProvider = tokenProvider
@@ -44,6 +48,7 @@ struct SpotifyAPIClient {
         self.getResponseCache = getResponseCache
         self.albumTrackRequestCoalescer = albumTrackRequestCoalescer
         self.scopeProvider = scopeProvider ?? (tokenProvider as? any SpotifyScopeProviding)
+        self.sleep = sleep
     }
 
     func makeRequest(path: String, queryItems: [URLQueryItem] = [], accessToken: String) throws -> URLRequest {
@@ -456,8 +461,7 @@ struct SpotifyAPIClient {
             baseDelay = min(pow(2, Double(retryCount)), 4)
         }
         let jitter = Double.random(in: 0...0.35)
-        let nanoseconds = UInt64((baseDelay + jitter) * 1_000_000_000)
-        try await Task.sleep(nanoseconds: nanoseconds)
+        try await sleep(baseDelay + jitter)
     }
 
     func mapHTTPError(statusCode: Int, data: Data, headers: [AnyHashable: Any], request: URLRequest) -> SpotifyAPIError

@@ -19,8 +19,13 @@ final class LongListScrollCostTests: XCTestCase {
     private static let trackCount = 2_000
     private static let coverCount = 64
     nonisolated private static let budget: TimeInterval = 0.050
-    /// Times only mean something in an optimized build; a Debug one takes several times as long.
-    private static let checksTimes = !_isDebugAssertConfiguration()
+    /// Times only mean something with an optimized app; a Debug one takes several times as long.
+    /// The Release test target sets the flag: its own code is compiled without optimization.
+    #if OPTIMIZED_APP
+        private static let checksTimes = true
+    #else
+        private static let checksTimes = false
+    #endif
 
     /// The id of song `index`. Its own prefix, so a row a window of this test leaves behind can't
     /// be counted as a row of another test's list (`PlayPauseRenderScopeTests` uses `t1`...).
@@ -48,6 +53,11 @@ final class LongListScrollCostTests: XCTestCase {
 
     // MARK: - Scrolling
 
+    /// How far the scrolls go. Frame times need a long way; the Debug run checks only that no row
+    /// off screen is built, and a list that builds them does so in the first flicks.
+    private static let flickedSongs: CGFloat = checksTimes ? 1_000 : 200
+    private static let slowlyScrolledSongs: CGFloat = checksTimes ? 300 : 40
+
     func testScrollingABigPlaylistKeepsEveryFrameUnder50ms() async throws {
         let host = try await hostBigPlaylist()
         let table = host.table
@@ -69,9 +79,7 @@ final class LongListScrollCostTests: XCTestCase {
         await prepareMenusOfTheRowsOnScreen(host)
         let lookupsBefore = host.api.savedTrackStatusesCalls.count
         ViewBodyTally.counts = [:]
-        // Flicks through the first 1,000 songs: the whole list in a Debug build on CI comes close
-        // to the two minutes a test may take there.
-        let flick = scrollToBottom(host, flick: true, stoppingAt: rowHeight * 1_000)
+        let flick = scrollToBottom(host, flick: true, stoppingAt: rowHeight * Self.flickedSongs)
         XCTAssertNil(ViewBodyTally.counts?["TrackListRows"], "scrolling walked all the rows again")
         XCTAssertNil(ViewBodyTally.counts?["PlaylistDetailContent"], "scrolling ran the playlist page again")
         // A scroll with the mouse wheel or the arrow keys: new rows come on screen in turn after turn
@@ -93,11 +101,10 @@ final class LongListScrollCostTests: XCTestCase {
             table.rect(ofRow: Self.trackCount - 1).maxY, rowHeight * CGFloat(Self.trackCount), accuracy: rowHeight,
             "the table's height changed while it scrolled")
 
-        // A slow scroll through 300 songs in the middle: all 2,000 at this pace is about 18,000
-        // frames, longer than a Debug build on CI may take for one test.
+        // A slow scroll through songs in the middle.
         let slowStart = rowHeight * 800
         await scrollTo(host, y: slowStart)
-        let slow = scrollToBottom(host, flick: false, stoppingAt: slowStart + rowHeight * 300)
+        let slow = scrollToBottom(host, flick: false, stoppingAt: slowStart + rowHeight * Self.slowlyScrolledSongs)
 
         // The covers were real pictures that loaded, not placeholders for ones that failed.
         let cover = await ArtworkImageStore.shared.image(for: coverURLs[1])
@@ -126,7 +133,7 @@ final class LongListScrollCostTests: XCTestCase {
         let firstFrame = scrollFrame(host, by: 260)
         XCTAssertLessThan(rowBodies(), 50, "the first frame of a scroll built \(rowBodies()) rows")
         ViewBodyTally.counts = [:]
-        let flick = scrollToBottom(host, flick: true, stoppingAt: rowHeight * 1_000)
+        let flick = scrollToBottom(host, flick: true, stoppingAt: rowHeight * Self.flickedSongs)
         XCTAssertNil(ViewBodyTally.counts?["TrackListRows"], "scrolling walked all the rows again")
         XCTAssertNil(
             ViewBodyTally.counts?["SpotiglassTextLink"],

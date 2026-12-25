@@ -179,6 +179,7 @@ struct SpotifyPlaybackAPI: SpotifyPlaybackControlling {
     private let tokenProvider: PlaybackAccessTokenProviding
     private let scopeProvider: (any SpotifyScopeProviding)?
     private let httpClient: HTTPClient
+    private let sleep: @Sendable (TimeInterval) async throws -> Void
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
     private let playerSnapshotFetchCoalescer = PlayerSnapshotFetchCoalescer()
@@ -187,12 +188,16 @@ struct SpotifyPlaybackAPI: SpotifyPlaybackControlling {
         baseURL: URL = ScreenshotMode.webAPIBaseURL,
         tokenProvider: PlaybackAccessTokenProviding,
         httpClient: HTTPClient = URLSession.shared,
-        scopeProvider: (any SpotifyScopeProviding)? = nil
+        scopeProvider: (any SpotifyScopeProviding)? = nil,
+        sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { delay in
+            try await Task.sleep(for: .seconds(delay))
+        }
     ) {
         self.baseURL = baseURL
         self.tokenProvider = tokenProvider
         self.scopeProvider = scopeProvider ?? (tokenProvider as? any SpotifyScopeProviding)
         self.httpClient = httpClient
+        self.sleep = sleep
     }
 
     func transferPlayback(to deviceID: String, play: Bool) async throws {
@@ -417,7 +422,7 @@ struct SpotifyPlaybackAPI: SpotifyPlaybackControlling {
                         .api,
                         "Spotify GET \(path) -> status=\(response.statusCode) on attempt \(attempt); retrying in \(String(format: "%.1f", delay)) s"
                     )
-                    try await Task.sleep(for: .seconds(delay))
+                    try await sleep(delay)
                     continue
                 }
                 return (data, response)
@@ -436,7 +441,7 @@ struct SpotifyPlaybackAPI: SpotifyPlaybackControlling {
                     .api,
                     "Spotify GET \(path) failed on attempt \(attempt) (\(SpotiglassLog.describe(error))); retrying in \(String(format: "%.1f", delay)) s"
                 )
-                try await Task.sleep(for: .seconds(delay))
+                try await sleep(delay)
             }
         }
     }
