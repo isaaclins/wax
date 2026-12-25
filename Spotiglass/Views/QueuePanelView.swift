@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 struct QueuePanelView: View {
@@ -184,7 +185,7 @@ private struct QueueList: View {
         }
         .listStyle(.inset)
         .scrollContentBackground(.hidden)
-        .background(QueueListTable(takesKeyboard: isReachable))
+        .background(QueueListTable(queue: queue, isReachable: isReachable))
         .background(TrackListTableFocus.Probe(focus: tableFocus))
         .environment(\.trackListTableMenus, tableFocus)
         // The list's own menu: a row's was built on every mouse-down to find out whether the row
@@ -944,22 +945,47 @@ struct QueueRemovalNotice: View {
 }
 
 /// Sets up the queue's table, which SwiftUI has no way to: its section titles stay in place, and a
-/// closed queue, which stays built, is no stop for Tab.
+/// closed queue, which stays built, is hidden once it has slid out.
 ///
 /// A title floating at the top of the list (#976) draws a band of the table's own background, which
 /// showed as a light strip across the window's glass behind "Now playing". SwiftUI's `disabled`
-/// alone left the table itself taking the keyboard (#673).
+/// alone left Tab stopping at the table, and its rows in every pass AppKit makes over the window's
+/// views (#673).
 private struct QueueListTable: NSViewRepresentable {
-    let takesKeyboard: Bool
+    let queue: QueuePanelFollowing<QueueViewModel>
+    let isReachable: Bool
 
-    func makeNSView(context: Context) -> Probe { Probe() }
+    func makeNSView(context: Context) -> Probe { Probe(queue: queue, isReachable: isReachable) }
 
-    func updateNSView(_ nsView: Probe, context: Context) { nsView.takesKeyboard = takesKeyboard }
+    func updateNSView(_ nsView: Probe, context: Context) {
+        if nsView.isReachable != isReachable { nsView.isReachable = isReachable }
+    }
 
     final class Probe: NSView {
+        private let queue: QueuePanelFollowing<QueueViewModel>
         private weak var table: NSTableView?
-        var takesKeyboard = true {
-            didSet { table?.refusesFirstResponder = !takesKeyboard }
+        private var opening: AnyCancellable?
+        var isReachable: Bool {
+            didSet { showOrHide() }
+        }
+
+        init(queue: QueuePanelFollowing<QueueViewModel>, isReachable: Bool) {
+            self.queue = queue
+            self.isReachable = isReachable
+            super.init(frame: .zero)
+            opening = queue.openChanges.sink { [weak self] open in
+                if open { self?.showOrHide() }
+            }
+        }
+
+        /// It shows from the frame that opens it, which `isReachable` only follows, until it has slid out.
+        private func showOrHide() {
+            table?.enclosingScrollView?.isHidden = !queue.isOpen && !isReachable
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
         }
 
         override func viewDidMoveToWindow() {
@@ -970,7 +996,7 @@ private struct QueueListTable: NSViewRepresentable {
                 guard let self, let table = TrackListTableFocus.table(around: self) else { return }
                 self.table = table
                 table.floatsGroupRows = false
-                table.refusesFirstResponder = !takesKeyboard
+                showOrHide()
             }
         }
     }

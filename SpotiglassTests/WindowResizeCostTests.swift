@@ -614,6 +614,7 @@ final class WindowResizeCostTests: XCTestCase {
         flag.isOn = true
         window.contentView?.layoutSubtreeIfNeeded()
         XCTAssertTrue(Self.isQueueOnScreen(in: window), "the opening frame didn't show the queue")
+        XCTAssertFalse(table.isHiddenOrHasHiddenAncestor, "the opening frame left the queue's list hidden")
         let ran = (ViewBodyTally.counts ?? [:]).keys.filter { $0.hasPrefix("Queue") }.sorted()
         XCTAssertEqual(ran, [], "opening the queue built parts of it again")
     }
