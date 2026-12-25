@@ -217,7 +217,14 @@ class LongListTests(unittest.TestCase):
     def test_select_all_as_slow_as_694_found_it_fails(self):
         # ⌘A took 7.7 s: it never shows within the probe's 3 s.
         failed = self.judge("mac", m("list.selectAll", [], 8))
-        self.assertEqual(failed, ["list.selectAll (listed at 93 ms for #694)"])
+        self.assertEqual(failed, ["list.selectAll (listed at 45 ms, over 65 for #1405)"])
+
+    def test_select_all_and_shift_click_have_room_on_a_busy_mac_only(self):
+        # 63 and 57 ms with the Mac's load over 100 (#1405) pass; a time past
+        # their 65 ms ceiling doesn't.
+        for id, busy, before in [("list.selectAll", 63, 93), ("list.shiftClick", 57, 66)]:
+            self.assertEqual(self.judge("mac", m(id, [busy] * 8)), [], id)
+            self.assertEqual(len(self.judge("mac", m(id, [before] * 8))), 1, id)
 
 
 

@@ -3,12 +3,19 @@
     <channel>
         <title>Wax</title>
         <item>
-            <title>0.8.314</title>
-            <pubDate>Thu, 24 Dec 2026 06:39:19 +0100</pubDate>
-            <sparkle:version>325</sparkle:version>
-            <sparkle:shortVersionString>0.8.314</sparkle:shortVersionString>
+            <title>0.8.316</title>
+            <pubDate>Fri, 25 Dec 2026 14:19:26 +0100</pubDate>
+            <sparkle:version>327</sparkle:version>
+            <sparkle:shortVersionString>0.8.316</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="plain-text"><![CDATA[0.8.314
+            <description sparkle:format="plain-text"><![CDATA[0.8.316
+• Edit, Select All now selects a long playlist at once, as fast as ⌘A.
+• Sidebar playlists and Search (⌘F) open noticeably faster.
+
+0.8.315
+• ⌘, opens Settings almost instantly.
+
+0.8.314
 • Arrow-key scrolling in the lyrics stays smooth on slower Macs.
 
 0.8.313
@@ -702,15 +709,9 @@
 0.8.115
 • Play and pause respond faster, even with a 1000-song playlist open.
 
-0.8.110
-• Library playlists show the right cover even when the library finishes loading after the list appears.
-
-0.8.109
-• Play/pause now always updates right away, instead of sometimes ignoring a press, and responds about 10 ms sooner.
-
 Notes for older versions: https://github.com/isaaclins/wax/releases
 ]]></description>
-            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.314/Wax-0.8.314.zip" length="23952369" type="application/octet-stream" sparkle:edSignature="2lIH8LOpYmvgjJ9l5Nc+3rmEaol1zY8j4jSdeWa73AQpZ4/OxC4tPC4P0wrDCTubayjlG5N9JoemL+82iAbxCw=="/>
+            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.316/Wax-0.8.316.zip" length="23977444" type="application/octet-stream" sparkle:edSignature="WkdoZqqhRvU5Xhf5stQvcPp7QxNtDD+jp/X7aO5+tXhB4kLOuQrVUYBg1ACoVIXKJHue8wtL72mKf6aOnZOUAA=="/>
         </item>
     </channel>
 </rss>

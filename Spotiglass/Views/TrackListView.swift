@@ -307,9 +307,13 @@ final class TrackListTableFocus {
     /// Opens the table's menu for the song with `id`, as a right-click on its row does: VoiceOver's
     /// show-menu on the row (#729).
     func showMenu(forTrackID id: String) {
-        guard let table = currentTable(), let window = table.window, let row = rowOfTrack?(id),
-            row < table.numberOfRows
-        else { return }
+        guard let table = currentTable(), let row = rowOfTrack?(id) else { return }
+        Self.showMenu(ofRow: row, in: table)
+    }
+
+    /// The same for a row of any list with one menu for its rows (the sidebar's, #675).
+    static func showMenu(ofRow row: Int, in table: NSTableView) {
+        guard let window = table.window, row >= 0, row < table.numberOfRows else { return }
         table.scrollRowToVisible(row)
         let rect = table.rect(ofRow: row)
         let point = table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
@@ -322,7 +326,7 @@ final class TrackListTableFocus {
             // the window's whole content, which has no menu.
             let menu = table.menu(for: event)
         else { return }
-        Self.popUpMenu(menu, event, table)
+        popUpMenu(menu, event, table)
     }
 
     /// Scrolls the song with `id` to the middle of the list and gives the table the keyboard
@@ -552,7 +556,7 @@ final class TrackListTableFocus {
         guard let window = probe?.window, event.window === window,
             let table = currentTable(),
             // On the table itself, not on something over it (a banner, a toast) that covers a row.
-            let hit = window.contentView?.hitTest(event.locationInWindow), hit.isDescendant(of: table)
+            let hit = ClickedView.under(event), hit.isDescendant(of: table)
         else { return }
         // A click on a row that was selected already changes no selection, so nothing else gives
         // the table the keyboard back when it went elsewhere.
@@ -1096,7 +1100,8 @@ extension View {
 /// selection is set here: ⌘A selects every song, a shift-click the songs from the last song
 /// clicked without shift to the clicked one, keeping songs picked with ⌘-click before, as the
 /// table does. A plain click and a ⌘-click are left to the table:
-/// they add one row at most.
+/// they add one row at most. Edit > Select All is no key press: the menu sends the table
+/// `selectAll:`, which ``TrackListSelectAllCommand`` hands here.
 struct TrackListSelectionShortcuts: NSViewRepresentable {
     /// Where the songs start among the table's rows.
     enum RowsAboveTracks {
@@ -1168,6 +1173,7 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
         var isEnabled = true
         weak var marker: NSView?
         private var monitor: Any?
+        private var menuObserver: (any NSObjectProtocol)?
         /// The window whose next mouse-up belongs to a shift-click handled here.
         private weak var swallowsMouseUpIn: NSWindow?
         /// Where a shift-click starts and what it keeps.
@@ -1190,11 +1196,38 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
                     return self.handle(event)
                 }
             }
+            TrackListSelectAllCommand.lists.add(self)
+            // Posted before the menu item's action goes out, so in time for the first one.
+            menuObserver = NotificationCenter.default.addObserver(
+                forName: NSMenu.willSendActionNotification, object: nil, queue: nil
+            ) { [weak self] note in
+                MainActor.assumeIsolated {
+                    guard let self,
+                        (note.userInfo?["MenuItem"] as? NSMenuItem)?.action == TrackListSelectAllCommand.action,
+                        let table = self.marker?.window?.firstResponder as? NSTableView, self.isOurs(table)
+                    else { return }
+                    TrackListSelectAllCommand.catchCommand(of: table)
+                }
+            }
         }
 
         func stop() {
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
+            if let menuObserver { NotificationCenter.default.removeObserver(menuObserver) }
+            menuObserver = nil
+            TrackListSelectAllCommand.lists.remove(self)
+        }
+
+        /// Selects every song, when `table` is this list's and takes input. `false` leaves it to
+        /// the table.
+        func selectAll(in table: NSTableView) -> Bool {
+            guard isEnabled, let shortcuts, shortcuts.rowsAboveTracks != nil,
+                let window = marker?.window, table.window === window, isOurs(table)
+            else { return false }
+            shortcuts.selection = Set(shortcuts.tracks.map(\.id))
+            shiftClick.selectedAll(tracks: shortcuts.tracks)
+            return true
         }
 
         private func handle(_ event: NSEvent) -> NSEvent? {
@@ -1215,9 +1248,7 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
                     return arrow(down: down, extending: keys == .shift, in: table) ? nil : event
                 }
                 guard keys == .command, event.charactersIgnoringModifiers?.lowercased() == "a" else { return event }
-                shortcuts.selection = Set(shortcuts.tracks.map(\.id))
-                shiftClick.selectedAll(tracks: shortcuts.tracks)
-                return nil
+                return selectAll(in: table) ? nil : event
             case .leftMouseUp:
                 // The table selects on a mouse-up too: given the shift-click's, it made the
                 // selection again itself and built the rows this is here to spare.
@@ -1229,7 +1260,7 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
                 guard shortcuts.rowsAboveTracks != nil else { return event }
                 // A control-click opens the row's menu: the table leaves the selection and the
                 // song a shift-click starts from as they are.
-                guard !modifiers.contains(.control), let table = table(at: event.locationInWindow, in: window)
+                guard !modifiers.contains(.control), let table = table(clickedBy: event, in: window)
                 else { return event }
                 let row = table.row(at: table.convert(event.locationInWindow, from: nil))
                 // A button inside the row (an artist's name, the play button) gets its click, shift
@@ -1290,14 +1321,14 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
         /// This list's table, looked up once rather than on every click in the window.
         private weak var table: NSTableView?
 
-        private func table(at point: NSPoint, in window: NSWindow) -> NSTableView? {
+        private func table(clickedBy event: NSEvent, in window: NSWindow) -> NSTableView? {
             if table.map({ $0.window !== window || !isOurs($0) }) ?? true {
                 table = Self.tables(in: window.contentView).first(where: isOurs)
             }
             // Only a click the table itself gets: not one on the scroll bar or on something drawn
             // over the list, like a toast.
-            guard let table, table.visibleRect.contains(table.convert(point, from: nil)),
-                window.contentView?.hitTest(point)?.isDescendant(of: table) == true
+            guard let table, table.visibleRect.contains(table.convert(event.locationInWindow, from: nil)),
+                ClickedView.under(event)?.isDescendant(of: table) == true
             else { return nil }
             return table
         }
@@ -1364,6 +1395,33 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
             tracks.indices.contains(to), tracks.indices.contains(from)
         else { return [id] }
         return base.filter { positions[$0] != nil }.union(tracks[min(from, to)...max(from, to)].map(\.id))
+    }
+}
+
+/// Edit > Select All on the track table (#694). The menu sends `selectAll:` to the view with the
+/// keyboard, the list's own table, whose version of it builds every row. The table is SwiftUI's,
+/// so its class can't be subclassed; its `selectAll:` is replaced by one that asks the track lists
+/// first and runs the table's own for every other table (the sidebar, the queue).
+@MainActor
+enum TrackListSelectAllCommand {
+    static let action = #selector(NSResponder.selectAll(_:))
+    /// The track lists on screen.
+    static let lists = NSHashTable<TrackListSelectionShortcuts.Coordinator>.weakObjects()
+    private static var caught: Set<ObjectIdentifier> = []
+
+    /// Replaces `selectAll:` on the class of `table`, once.
+    static func catchCommand(of table: NSTableView) {
+        guard let tableClass = object_getClass(table), caught.insert(ObjectIdentifier(tableClass)).inserted,
+            let method = class_getInstanceMethod(tableClass, action)
+        else { return }
+        typealias SelectAll = @convention(c) (NSTableView, Selector, Any?) -> Void
+        let tablesOwn = unsafeBitCast(method_getImplementation(method), to: SelectAll.self)
+        let ours: @convention(block) (NSTableView, Any?) -> Void = { table, sender in
+            let taken = MainActor.assumeIsolated { lists.allObjects.contains { $0.selectAll(in: table) } }
+            if !taken { tablesOwn(table, action, sender) }
+        }
+        // On this class alone: a method it inherits stays as it is for other tables.
+        class_replaceMethod(tableClass, action, imp_implementationWithBlock(ours), method_getTypeEncoding(method))
     }
 }
 

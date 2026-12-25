@@ -313,6 +313,7 @@
 		SPKL00000000000000000001 /* SparkleConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = SPKL00000000000000000011 /* SparkleConfiguration.swift */; };
 		SPKL00000000000000000002 /* SparkleUpdaterController.swift in Sources */ = {isa = PBXBuildFile; fileRef = SPKL00000000000000000012 /* SparkleUpdaterController.swift */; };
 		SPKL00000000000000000003 /* CheckForUpdatesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SPKL00000000000000000013 /* CheckForUpdatesView.swift */; };
+		06875D0421B97339DE766951 /* ClickedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81F1D5237773DA5D24701CA0 /* ClickedView.swift */; };
 		47E0912BAAC8D6790C9F4C19 /* CollectionContextMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72C82B0ECDF314D658D1466C /* CollectionContextMenu.swift */; };
 		1FBDAC2EC714B59FF282B6DF /* CollectionContextMenuTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF49FF88AE3A6A9C99B13F36 /* CollectionContextMenuTests.swift */; };
 		F10670000000000000000002 /* MusicShareLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10670000000000000000012 /* MusicShareLinkTests.swift */; };
@@ -418,6 +419,8 @@
 		F12160000000000000000003 /* SidebarLookSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12160000000000000000004 /* SidebarLookSelectionTests.swift */; };
 		F13850000000000000000001 /* SidebarClickKeyboardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F13850000000000000000002 /* SidebarClickKeyboardTests.swift */; };
 		F13890000000000000000001 /* SidebarPinnedSongKeysTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F13890000000000000000002 /* SidebarPinnedSongKeysTests.swift */; };
+		F3450BCC0D315FCA9FBBD447 /* SidebarRowMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56CF883814AC1BC57283DEEB /* SidebarRowMenu.swift */; };
+		AFEA4B20167C378BCDF18CC3 /* SidebarRowMenuTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B2471B5D8181E7B6462E327 /* SidebarRowMenuTests.swift */; };
 		F13410000000000000000003 /* PublishingInsideUpdatesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F13410000000000000000004 /* PublishingInsideUpdatesTests.swift */; };
 		F13910000000000000000003 /* SidebarPinnedPlaylistKeysTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F13910000000000000000004 /* SidebarPinnedPlaylistKeysTests.swift */; };
 		F10620000000000000000004 /* GoToCurrentSongTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10620000000000000000003 /* GoToCurrentSongTests.swift */; };
@@ -902,6 +905,7 @@
 		SPKL00000000000000000011 /* SparkleConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparkleConfiguration.swift; sourceTree = "<group>"; };
 		SPKL00000000000000000012 /* SparkleUpdaterController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparkleUpdaterController.swift; sourceTree = "<group>"; };
 		SPKL00000000000000000013 /* CheckForUpdatesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckForUpdatesView.swift; sourceTree = "<group>"; };
+		81F1D5237773DA5D24701CA0 /* ClickedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClickedView.swift; sourceTree = "<group>"; };
 		72C82B0ECDF314D658D1466C /* CollectionContextMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionContextMenu.swift; sourceTree = "<group>"; };
 		BF49FF88AE3A6A9C99B13F36 /* CollectionContextMenuTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionContextMenuTests.swift; sourceTree = "<group>"; };
 		F10670000000000000000012 /* MusicShareLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicShareLinkTests.swift; sourceTree = "<group>"; };
@@ -1078,6 +1082,8 @@
 		F12160000000000000000004 /* SidebarLookSelectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarLookSelectionTests.swift; sourceTree = "<group>"; };
 		F13850000000000000000002 /* SidebarClickKeyboardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarClickKeyboardTests.swift; sourceTree = "<group>"; };
 		F13890000000000000000002 /* SidebarPinnedSongKeysTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarPinnedSongKeysTests.swift; sourceTree = "<group>"; };
+		56CF883814AC1BC57283DEEB /* SidebarRowMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarRowMenu.swift; sourceTree = "<group>"; };
+		4B2471B5D8181E7B6462E327 /* SidebarRowMenuTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarRowMenuTests.swift; sourceTree = "<group>"; };
 		F13410000000000000000004 /* PublishingInsideUpdatesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PublishingInsideUpdatesTests.swift; sourceTree = "<group>"; };
 		F13910000000000000000004 /* SidebarPinnedPlaylistKeysTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarPinnedPlaylistKeysTests.swift; sourceTree = "<group>"; };
 		F10620000000000000000003 /* GoToCurrentSongTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoToCurrentSongTests.swift; sourceTree = "<group>"; };
@@ -1504,6 +1510,7 @@
 				F12160000000000000000004 /* SidebarLookSelectionTests.swift */,
 				F13850000000000000000002 /* SidebarClickKeyboardTests.swift */,
 				F13890000000000000000002 /* SidebarPinnedSongKeysTests.swift */,
+				4B2471B5D8181E7B6462E327 /* SidebarRowMenuTests.swift */,
 				F13410000000000000000004 /* PublishingInsideUpdatesTests.swift */,
 				F13910000000000000000004 /* SidebarPinnedPlaylistKeysTests.swift */,
 				F10620000000000000000003 /* GoToCurrentSongTests.swift */,
@@ -1801,6 +1808,7 @@
 				E60000000000000000000055 /* PlaylistDetailContent.swift */,
 				SRC0000000000000000080022 /* DetailHeaderActions.swift */,
 				F10520000000000000000004 /* PlaylistTrackSortMenu.swift */,
+				56CF883814AC1BC57283DEEB /* SidebarRowMenu.swift */,
 				SRC000000000000000008001D /* CatalogSearchView.swift */,
 				E60000000000000000000056 /* PlaylistsSidebarSection.swift */,
 				E60000000000000000000057 /* LibrarySidebarRowViews.swift */,
@@ -1887,6 +1895,7 @@
 				582000000000000000000002 /* LegacyLoginItems.m */,
 				PRO00000000000000000000F1 /* SpotiglassLog.swift */,
 				F73400000000000000000002 /* CallLog.swift */,
+				81F1D5237773DA5D24701CA0 /* ClickedView.swift */,
 				34CB6DE4C3097E9A3F722DA9 /* DisplayError.swift */,
 				F73400000000000000000004 /* InteractionLog.swift */,
 				F73400000000000000000006 /* HangWatch.swift */,
@@ -2078,6 +2087,7 @@
 				SPKL00000000000000000001 /* SparkleConfiguration.swift in Sources */,
 				SPKL00000000000000000002 /* SparkleUpdaterController.swift in Sources */,
 				SPKL00000000000000000003 /* CheckForUpdatesView.swift in Sources */,
+				06875D0421B97339DE766951 /* ClickedView.swift in Sources */,
 				47E0912BAAC8D6790C9F4C19 /* CollectionContextMenu.swift in Sources */,
 				728E7A112FEAA74600FB3C01 /* HomeView.swift in Sources */,
 				KSC0000000000000000000001 /* KeychainSecItemClient.swift in Sources */,
@@ -2314,6 +2324,7 @@
 				F1206000000000000000000A /* WaxTypography.swift in Sources */,
 				F12050000000000000000001 /* AppLook.swift in Sources */,
 				F12160000000000000000001 /* SidebarLookSelection.swift in Sources */,
+				F3450BCC0D315FCA9FBBD447 /* SidebarRowMenu.swift in Sources */,
 				F12050000000000000000003 /* LookEditorView.swift in Sources */,
 				F60000000000000000000002 /* SpotiglassComponents.swift in Sources */,
 				SRC000000000000000000001E /* MediaBadges.swift in Sources */,
@@ -2499,6 +2510,7 @@
 				F12160000000000000000003 /* SidebarLookSelectionTests.swift in Sources */,
 				F13850000000000000000001 /* SidebarClickKeyboardTests.swift in Sources */,
 				F13890000000000000000001 /* SidebarPinnedSongKeysTests.swift in Sources */,
+				AFEA4B20167C378BCDF18CC3 /* SidebarRowMenuTests.swift in Sources */,
 				F13410000000000000000003 /* PublishingInsideUpdatesTests.swift in Sources */,
 				F13910000000000000000003 /* SidebarPinnedPlaylistKeysTests.swift in Sources */,
 				F10620000000000000000004 /* GoToCurrentSongTests.swift in Sources */,
@@ -2627,7 +2639,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
-				CURRENT_PROJECT_VERSION = 325;
+				CURRENT_PROJECT_VERSION = 327;
 				DEVELOPMENT_TEAM = BHAF4L4726;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -2648,7 +2660,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
-				CURRENT_PROJECT_VERSION = 325;
+				CURRENT_PROJECT_VERSION = 327;
 				DEVELOPMENT_TEAM = BHAF4L4726;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -2795,7 +2807,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 325;
+				CURRENT_PROJECT_VERSION = 327;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = BHAF4L4726;
@@ -2814,7 +2826,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.8.314;
+				MARKETING_VERSION = 0.8.316;
 				PRODUCT_BUNDLE_IDENTIFIER = com.isaaclins.spotiglass;
 				PRODUCT_NAME = Wax;
 				PRODUCT_MODULE_NAME = Spotiglass;
@@ -2833,7 +2845,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 325;
+				CURRENT_PROJECT_VERSION = 327;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = BHAF4L4726;
@@ -2852,7 +2864,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.8.314;
+				MARKETING_VERSION = 0.8.316;
 				PRODUCT_BUNDLE_IDENTIFIER = com.isaaclins.spotiglass;
 				PRODUCT_NAME = Wax;
 				PRODUCT_MODULE_NAME = Spotiglass;
@@ -2867,7 +2879,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 325;
+				CURRENT_PROJECT_VERSION = 327;
 				DEAD_CODE_STRIPPING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSPrincipalClass = SpotiglassTestsPrincipal;
@@ -2877,7 +2889,7 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.8.314;
+				MARKETING_VERSION = 0.8.316;
 				PRODUCT_BUNDLE_IDENTIFIER = com.isaaclins.spotiglass.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/SpotiglassTests/EQTapRendererC";
@@ -2891,7 +2903,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 325;
+				CURRENT_PROJECT_VERSION = 327;
 				DEAD_CODE_STRIPPING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSPrincipalClass = SpotiglassTestsPrincipal;
@@ -2901,7 +2913,7 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.8.314;
+				MARKETING_VERSION = 0.8.316;
 				PRODUCT_BUNDLE_IDENTIFIER = com.isaaclins.spotiglass.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/SpotiglassTests/EQTapRendererC";

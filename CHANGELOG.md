@@ -2,6 +2,24 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.316] - 2026-12-25
+
+### Fixed
+
+- Choosing Select All from the Edit menu in a playlist with 2,000 songs froze Wax for more than five seconds. The keyboard shortcut ⌘A was already fast, but the menu item took the slow path. Select All from the Edit menu now selects every song at once, the same as ⌘A, and Pin and Add to Queue follow the new selection right away. ([#694](https://github.com/isaaclins/wax/issues/694), [#1404](https://github.com/isaaclins/wax/pull/1404))
+- Opening Search with ⌘F took about 105 ms, and clicking a playlist in the sidebar about 80 to 90 ms, so the new page lagged behind the click. Sidebar clicks, ⌘F and ⌘[ now show the new page in about 30 ms, within one or two frames. ([#675](https://github.com/isaaclins/wax/issues/675), [#1403](https://github.com/isaaclins/wax/pull/1403))
+
+### Behind the scenes
+
+- The latency check let ⌘A and shift-click take up to 93 and 64 ms without failing, so a slowdown could pass unnoticed. ⌘A and shift-click now fail the latency check past 65 ms. ([#694](https://github.com/isaaclins/wax/issues/694), [#1404](https://github.com/isaaclins/wax/pull/1404))
+- The latency check had exceptions for the sidebar click and Back, so those two could be slow without failing. The sidebar click and Back now have to stay under 50 ms like the other steps. ([#675](https://github.com/isaaclins/wax/issues/675), [#1403](https://github.com/isaaclins/wax/pull/1403))
+
+## [0.8.315] - 2026-12-25
+
+### Fixed
+
+- Pressing ⌘, took 110 to 130 ms to show Settings, with a median of 113 ms. The goal is under 50 ms. Settings appears in about 25 to 28 ms, and the window becomes active as soon as its first frame is on screen. ([#676](https://github.com/isaaclins/wax/issues/676), [#1402](https://github.com/isaaclins/wax/pull/1402))
+
 ## [0.8.314] - 2026-12-24
 
 ### Fixed
