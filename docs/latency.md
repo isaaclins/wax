@@ -173,7 +173,7 @@ close that a busy Mac takes them over (#1271), are listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json), with the issue that fixes
 each one and its time when it was listed. They're reported but don't fail the run, unless one gets
 more than twice as slow as that time or stops showing. One listed while still within 50 ms has a
-ceiling of its own instead (`failsAboveMs`, 65 ms for ⌘A and the shift-click, #1405):
+ceiling of its own instead (`failsAboveMs`):
 twice 49 ms would let a real slowdown through, and a quick run under 40 ms doesn't call it fixed: it
 was within 50 when listed. Anything else over 50 ms fails it. When a fix lands, its entry goes.
 
@@ -284,10 +284,16 @@ handling, the 30-song shift-click 46 ms (69), shift-↓ 50 (74), ↓ 51 (77) and
 that the table made the range there, at 163, 97, 106 and 140 ms.
 
 #694 has ⌘A at 7.7 s and a shift-click over 30 songs at 98 ms in the test's 2,000-song playlist.
-In the probe's playlist ⌘A is at 42 ms median and 45 checked, the shift-click at 38 and 41
-(2026-12-25, Release build of 0.8.314, Mac mini M4). With the Mac overloaded (load over 100) they
-reached 63 and 57 checked, and neither is at the 40 ms a listed one needs to come off the list, so
-both stay listed, with #1405 and a ceiling of 65 ms. The menu bar's Pin and Add to Queue items now
+In the probe's playlist they were at 42-43 ms checked, and with the Mac overloaded (load over 100) at
+63 and 57. #1405 took SwiftUI's walk through all the rows, which any change of the page's selection
+costs, out of the frame that shows it: the list draws the rows on screen selected itself and hands the
+page the selection right after that frame (`TrackListSelectionShortcuts.Coordinator.select`). In three
+runs on 2026-12-25 (Release, Mac mini M4, load 6-7) ⌘A took 37-38 ms median and 38-39 checked, the
+shift-click 34-35 and 34-43, so both are off the list. In three more with the load between 4 and 11,
+⌘A took 38-39 median and 40, 45 and 50 checked, the shift-click 35 and 36-37. Since then both steps
+end when the rows on screen are drawn selected, not when the page has the selection. What is left of
+⌘A is every row on screen turning selected; a shift-click changes about half of them. The menu bar's
+Pin and Add to Queue items now
 follow a selection after the frame that shows it. Edit > Select All sends the table `selectAll:`
 instead of a key and still built every row, 5.6 s for 2,000 songs; the list now takes it over too
 (`TrackListSelectAllCommand`), 22-24 ms in the long-list test.
@@ -332,7 +338,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `playback.toggle.key` | Space pauses or resumes | 40-48 → 31-34 → 29-31 | 43-50 → 32-36 → 30-38 | #678, #726§ |
 | `playback.toggle.click` | Click the play/pause button | 39-47 → 31-35 → 32-34 | 41-47 → 35-38 → 33-42 | #678, #726§ |
 | `playback.toggle.mediaKey` | A media key pauses or resumes Spotify: screenshot mode's stand-in player pauses itself in its page, which reports it to the app as Spotify's does | 24-27 | 26-27 | new in #651 |
-| `playback.next` | ⇧⌘→ skips to the next song | 37 → 46-48 → 33-36 | 39 → 50-51 → 36-52 | #704 (fixed in #687, was never; over 50 again at the probe's full window size since #801; single tries still a frame late)¶ |
+| `playback.next` | ⇧⌘→ skips to the next song | 37 → 46-48 → 31-37 | 39 → 50-51 → 34-40 | out of `known` in #704 (fixed in #687, was never; over 50 again at the probe's full window size since #801)¶ |
 | `playback.previous` | ⇧⌘← goes back a song | 38 → 31-38 | 39-53 → 35-44 | out of `known` in #894 (#704; was never; shows at once since #687)¶ |
 | `playback.seek` | ⌘→ jumps ahead in the song | 24-30 → 24-29 → 20-24 | 30-46 → 26-45 → 21-36 (51 once) | out of `known` in #730, thanks to #997 (was never) |
 | `playback.shuffle` | ⌥⌘S turns shuffle on or off | 38-55 → 25-33 → 21-24 | 42-59 → 26-35 → 22-32 | #730 (was never) |
@@ -521,7 +527,7 @@ with main at 54.9, 39.5, 49.8, 54.4 and 42.5 ms (medians 38-43 ms) in the runs b
 Opening takes 28-41 ms. Closed, the lyrics do the same as before, so skipping isn't touched:
 `playback.previous` had medians of 39-44 ms in those runs (main 38-42), `playback.next` 38-42 ms
 in four of them and 50 ms in the first, right after the load average fell from 48 (main 38-42).
-Their tries that come a frame late are #704's.
+Their tries that came a frame late were #704's (see ¶).
 ‖ The lyrics fade in and out over 0.22 s, and a frame that takes longer than one display refresh
 makes the fade skip a step, however soon its first frame came. `lyrics.toggle.frames` times the
 main thread's work in every display refresh of the fade (#937). Core Animation commits once per run
@@ -627,7 +633,23 @@ service is the one you hear, the lyrics show its song. Two runs on 2026-12-02, R
 Three more runs in a row the same evening, load 10-19: Previous checked 35.8, 39.5 and 39.9 ms
 (medians 31-38), so it comes out of `known`. Next's medians are 33-36 ms, but in two of the runs
 one or two of the 8 tries still came a frame late (51.5-55 ms; checked 51.5, 38.7, 41.9), so it
-stays listed under #704 until those tries are found.
+stayed listed under #704 until those tries were found.
+A trace of every run loop pass found them. The work was the same in every try, about 18-20 ms, but in
+the late ones the key reached the app up to 16 ms after it was sent: macOS holds a key until the
+display's next refresh while something in the window is animating. What was animating were the two
+times beside the scrubber, a `Canvas` in a `TimelineView` each. Every new second kept the window's
+whole view graph redrawing for about 0.12 s. The remaining time changes when the position passes the
+song's leftover milliseconds, so it depended on the song: at 0.6-0.8 s it came just as the next
+⇧⌘→ did, at 0.25-0.45 s it hid in the title's fade. An AppKit view now draws the times, as it does the
+track (#409), and a new second redraws only its own pixels. Three Release runs in a row on
+2026-12-25, taking turns with main, load 12-39: Next checked 39.9, 34.8 and 34.5 ms (main 31.4, 41.1
+and 36.3), Previous 37.8, 35.4 and 33.2 (main 36.7, 39.2 and 33.7), ⌥⌘L 36.3, 34.8 and 34.1 (main
+35.4, 37.7 and 37.2). Three more just before, load 3-9: Next 30.0, 36.6 and 36.0.
+`lyrics.toggle.frames` was over its 16.7 ms in some of these full runs, on main too (26.5, 20.7 and
+14.3; with the change 22.1, 19.1 and 14.0, and 57.8, 53.7 and 50.4 in the three just before): #1411.
+Timed with only `lyrics.toggle,playback.next`, four runs each taking turns with main, the change
+doesn't touch it: medians 5.2-6.8 ms (main 5.1-6.9), checked 20.2, 7.0, 6.5 and 6.1 (main 8.2, 6.5,
+6.2 and 8.7). Next checked 34.9, 34.5, 40.7 and 35.4 in those runs (main 37.6, 41.0, 43.3 and 46.6).
 The last twelve rows (#680) are from three full runs on 2026-12-01, Release 0.8.104, on the same
 Mac mini while it was busy (load 8-46); the other rows ran a few ms slower than above in those runs
 too. A menu counts until it starts showing (see above). The language step checks a word every page
@@ -834,7 +856,7 @@ were measured under 50 on a smaller window before #801 sized it. They're listed 
 - ⇧⌘→ pays for the lyrics built ahead and kept in the window while closed (#674): with them off its
   median drops to 33-36 ms, though single tries still reach 48-50. That's the same cost as ⇧⌘←,
   so #704 tracks both. Taking the closed lyrics out of the window during skips (#894) brought both
-  medians to 31-38 ms and ⇧⌘← out of `known`; ⇧⌘→ keeps a late try now and then and stays.
+  medians to 31-38 ms and ⇧⌘← out of `known`; ⇧⌘→ followed once its late tries were found (#704).
 - ⌘S isn't the lyrics: with them off it stays at 42-44 ms median. A Time Profiler trace of 80
   presses shows one layout pass of 22-27 ms in the frame that shows the sidebar, almost all of it
   SwiftUI updating the window's view graph at the new width. Wax's own view bodies in that pass

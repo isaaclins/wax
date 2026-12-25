@@ -189,7 +189,7 @@ final class PlaybackPositionUpdateScopeTests: XCTestCase {
 /// The scrubber's track moves 4 to 7 times a second while a track plays. As a `Canvas` in a
 /// `TimelineView` inside the window's hosting view, each of those ticks laid out the whole window,
 /// constraints and minimum size included: about 8 % of a core (#409). The track is now drawn by an
-/// AppKit view that only redraws.
+/// AppKit view that only redraws, and so are the times beside it (#704).
 @MainActor
 final class ScrubberTickCostTests: XCTestCase {
     private var windows: [NSWindow] = []
@@ -240,46 +240,72 @@ final class ScrubberTickCostTests: XCTestCase {
             .frame(width: 600, height: 30),
             size: CGSize(width: 600, height: 30)
         )
-        // The labels still tick, so the window is live: wait for two of their ticks, however late.
-        // Two, not one: a layout left over from hosting the view can count once.
+        // The track ticks 5 times a second here (600 pt, 4:00) and each time once a second. Every
+        // tick schedules the next with a new timer. The measurement runs until each of the three
+        // ticked, not for a fixed time, so it always measured ticks however late a busy machine
+        // fires them.
+        let views = Self.tickingViews(in: hosting)
+        XCTAssertEqual(views.count, 3, "the track and the two times")
+        XCTAssertEqual(views.filter { $0 is ScrubberTimeCanvasView }.count, 2)
+        var lastTimers = views.map { $0.tickTimer.map(ObjectIdentifier.init) }
+        var ticks = views.map { _ in 0 }
         hosting.layoutCount = 0
-        XCTAssertTrue(
-            AppKitTestSupport.pumpRunLoop(until: { hosting.layoutCount >= 2 }),
-            "the labels never ticked"
-        )
-
-        // The two time labels change once a second each, which still lays out the window: about 2
-        // passes a second. The track alone ticks 5 times a second here (600 pt, 4:00), and each of
-        // its ticks schedules the next with a new timer. The measurement runs until the track
-        // itself ticked 12 times, not for a fixed time, so it always measured ticks however late a
-        // busy machine fires them; the labels' allowance follows the time that really passed.
-        let track = try XCTUnwrap(Self.trackView(in: hosting), "no scrubber track in the bar")
-        var lastTimer = track.tickTimer.map(ObjectIdentifier.init)
-        var trackTicks = 0
-        hosting.layoutCount = 0
-        let start = Date()
         XCTAssertTrue(
             AppKitTestSupport.pumpRunLoop(until: {
-                let timer = track.tickTimer.map(ObjectIdentifier.init)
-                if timer != lastTimer {
-                    lastTimer = timer
-                    trackTicks += 1
+                for (index, view) in views.enumerated() {
+                    let timer = view.tickTimer.map(ObjectIdentifier.init)
+                    if timer != lastTimers[index] {
+                        lastTimers[index] = timer
+                        ticks[index] += 1
+                    }
                 }
-                return trackTicks >= 12
+                return zip(views, ticks).allSatisfy { $1 >= ($0 is ScrubberTimeCanvasView ? 3 : 12) }
             }),
-            "the track stopped ticking, so nothing was measured"
+            "something stopped ticking: \(ticks)"
         )
-        let seconds = Date().timeIntervalSince(start).rounded(.up)
+        // A layout left over from hosting the view can count once.
         XCTAssertLessThanOrEqual(
-            hosting.layoutCount, 2 * Int(seconds) + 3, "the moving track must not lay out the window")
+            hosting.layoutCount, 1,
+            "neither the moving track nor a new second may lay out the window: a key pressed meanwhile waits (#704)")
     }
 
-    private static func trackView(in view: NSView) -> ScrubberTrackCanvasView? {
-        if let track = view as? ScrubberTrackCanvasView { return track }
-        for subview in view.subviews {
-            if let track = trackView(in: subview) { return track }
+    private static func tickingViews(in view: NSView) -> [ScrubberTickingView] {
+        (view as? ScrubberTickingView).map { [$0] } ?? view.subviews.flatMap(tickingViews(in:))
+    }
+
+    /// Each time wakes when its own whole second changes, and only while the song plays.
+    func testTheTimesWakeOnTheirOwnSecondWhilePlaying() throws {
+        let clock = Date().addingTimeInterval(3600)
+        // 1:00.250 into 4:00.773: the elapsed time changes in 0.75 s, the remaining one in 0.523 s.
+        for (time, text, seconds) in [
+            (ScrubberTimeCanvasView.Time.elapsed, "1:00", 0.75),
+            (.remaining, PlaybackProgressScrubberGroup.remainingText(positionMs: 60_250, durationMs: 240_773), 0.523),
+        ] {
+            func drawing(isAdvancing: Bool) -> ScrubberTimeCanvasView.Drawing {
+                let anchor = PlaybackProgressAnchor(
+                    positionMilliseconds: 60_250, anchorDate: clock, durationMilliseconds: 240_773,
+                    isAdvancing: isAdvancing)
+                return .init(
+                    progress: ScrubberProgress(anchor: anchor, durationMilliseconds: 240_773), time: time,
+                    font: NSFont.systemFont(ofSize: 10), color: .black)
+            }
+            let view = ScrubberTimeCanvasView(frame: CGRect(x: 0, y: 0, width: 40, height: 18))
+            view.now = { clock }
+            let window = VisibilityControlledWindow(
+                contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            windows.append(window)
+            window.contentView?.addSubview(view)
+
+            view.drawing = drawing(isAdvancing: true)
+            XCTAssertEqual(view.drawing?.text(at: clock), text)
+            let wait = try XCTUnwrap(view.tickTimer).fireDate.timeIntervalSince(clock)
+            XCTAssertEqual(wait, seconds, accuracy: 0.01, "\(time)")
+            XCTAssertNotEqual(view.drawing?.text(at: clock.addingTimeInterval(wait)), text, "\(time)")
+
+            view.drawing = drawing(isAdvancing: false)
+            XCTAssertNil(view.tickTimer, "paused: no wakeups")
         }
-        return nil
     }
 
     func testTheTrackWakesOnlyWhilePlaying() throws {

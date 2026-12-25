@@ -336,7 +336,9 @@ final class LongListScrollCostTests: XCTestCase {
             )
             // Another shift-click extends from the same song, not from the end of the range, and
             // swaps only the range.
+            // The page has the selection a frame after the rows show it (#1405).
             click(host, row: start + 27, modifiers: .shift)
+            await AppKitTestSupport.settle()
             XCTAssertEqual(
                 browser.selectedDetailTrackIDs, Set((start...(start + 27)).map { Self.songID($0) } + [picked]))
             // A shift-click upwards, then the arrow keys: they go on from the clicked song, as a
@@ -346,6 +348,7 @@ final class LongListScrollCostTests: XCTestCase {
             let bottom = start + 28
             click(host, row: bottom)
             click(host, row: bottom - 7, modifiers: .shift)
+            await AppKitTestSupport.settle()
             XCTAssertEqual(browser.selectedDetailTrackIDs, Set(((bottom - 7)...bottom).map { Self.songID($0) }))
             measure("shift-down") { press(host, arrow: .down, modifiers: .shift) }
             XCTAssertEqual(
