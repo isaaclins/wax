@@ -979,8 +979,9 @@ private struct QueueListTable: NSViewRepresentable {
         }
 
         /// It shows from the frame that opens it, which `isReachable` only follows, until it has slid out.
+        /// The table and not its scroll view, which flashes its scroll bar when it comes back.
         private func showOrHide() {
-            table?.enclosingScrollView?.isHidden = !queue.isOpen && !isReachable
+            table?.isHidden = !queue.isOpen && !isReachable
         }
 
         @available(*, unavailable)
