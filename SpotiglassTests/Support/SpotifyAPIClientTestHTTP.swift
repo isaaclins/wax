@@ -314,7 +314,7 @@ final class RecordedWaits: @unchecked Sendable {
 }
 
 /// Checks each wait against its base delay plus the up to 0.35 s of jitter the clients add.
-func XCTAssertWaits(
+func assertWaits(
     _ waits: RecordedWaits, _ baseDelays: [TimeInterval], file: StaticString = #filePath, line: UInt = #line
 ) {
     let seconds = waits.seconds

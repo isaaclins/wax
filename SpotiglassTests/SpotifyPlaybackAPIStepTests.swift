@@ -146,7 +146,7 @@ final class SpotifyPlaybackAPIStepTests: XCTestCase {
         XCTAssertEqual(snapshot?.transport.repeatMode, .off)
         XCTAssertEqual(
             httpClient.requestCount, 3, "Player snapshot GET should retry transient network errors with a cap.")
-        XCTAssertWaits(waits, [1, 2])
+        assertWaits(waits, [1, 2])
     }
 }
 

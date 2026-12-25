@@ -430,7 +430,7 @@ final class LoopbackOAuthCallbackTests: XCTestCase {
         listener.close()
         // As many as the listener released, so these get its numbers.
         let reused = (0..<3).map { _ in open("/dev/null", O_RDONLY) }
-        defer { reused.forEach { close($0) } }
+        defer { for descriptor in reused { close(descriptor) } }
         XCTAssertFalse(reused.contains(-1))
         listener.close()
         XCTAssertTrue(reused.allSatisfy { fcntl($0, F_GETFD) != -1 }, "closed a descriptor that isn't its own")

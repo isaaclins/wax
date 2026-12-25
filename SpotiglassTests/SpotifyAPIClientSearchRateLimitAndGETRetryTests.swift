@@ -495,6 +495,6 @@ final class SpotifyRetryAfterTests: XCTestCase {
             tokenProvider: StaticSpotifyAccessTokenProvider(token: "t"), httpClient: http, sleep: waits.wait)
         try await createPlaylist(client)
         XCTAssertEqual(http.requests.count, 2)
-        XCTAssertWaits(waits, [1])
+        assertWaits(waits, [1])
     }
 }

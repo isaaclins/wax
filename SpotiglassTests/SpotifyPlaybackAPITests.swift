@@ -561,7 +561,7 @@ final class SpotifyPlaybackAPITests: XCTestCase {
         _ = try await api.fetchAvailableDevices()
 
         XCTAssertEqual(http.requests.count, 2)
-        XCTAssertWaits(waits, [1])
+        assertWaits(waits, [1])
     }
 
     func testFetchPlayerSnapshotEventuallyFailsAfterMaxRetries() async {
@@ -583,7 +583,7 @@ final class SpotifyPlaybackAPITests: XCTestCase {
         } catch {
             XCTFail("wrong error \(error)")
         }
-        XCTAssertWaits(waits, [1, 2])
+        assertWaits(waits, [1, 2])
     }
 
     func testFetchPlayerSnapshotCoalescesConcurrentCallers() async throws {

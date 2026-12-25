@@ -57,7 +57,7 @@ final class SpotifyAPIClientErrorsRefreshAndCacheTests: XCTestCase {
             tokenProvider: FailingRefreshTokenProvider(), httpClient: rateLimited, sleep: waits.wait)
         await XCTAssertThrowsSpotifyAPIError(
             try await rateLimitedClient.currentUserProfile(), .rateLimited(retryAfter: 7))
-        XCTAssertWaits(waits, [7, 7])
+        assertWaits(waits, [7, 7])
 
         let forbidden = QueueHTTPClient([
             .json(
