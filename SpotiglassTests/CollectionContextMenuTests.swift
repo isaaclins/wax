@@ -358,7 +358,7 @@ final class CollectionContextMenuTests: XCTestCase {
             likedSongsStubRow: PlaylistRowViewModel(
                 likedSongsOwnerDisplay: "You", totalTrackCount: nil, artworkURL: nil),
             viewModel: viewModel,
-            sidebar: viewModel.navigation.sidebar,
+            rename: SidebarPlaylistRename(),
             playbackViewModel: playbackViewModel,
             playlistSummaryFromRow: { _ in self.ownPlaylist }
         )

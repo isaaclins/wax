@@ -206,8 +206,6 @@ struct PinnedSidebarLibraryRow: View {
     /// Not observed: the row shows `item` and only acts on the pins, so a new pin elsewhere
     /// doesn't render every pinned row again (#797).
     @Environment(\.pinnedItemsStoreReference) private var pinnedStore
-    @Environment(\.spotiglassLocale) private var spotiglassLocale
-    @Environment(\.collectionPlaybackActions) private var playbackActions
 
     var body: some View {
         #if DEBUG
@@ -218,29 +216,6 @@ struct PinnedSidebarLibraryRow: View {
             isAwayFromThisMac: isAwayFromThisMac,
             onUnpin: { pinnedStore?.unpin(id: item.id) }
         )
-        .contextMenu {
-            // A pinned playlist or album plays, shuffles and queues like its card (#1068), and
-            // every pin but Liked Songs has Copy Link (#1067).
-            let collection = playbackActions == nil ? nil : PlayableCollection(pin: item, artists: [])
-            let menu = CollectionMenu.menu(
-                for: .pinnable(item), isPinned: true, canRename: false, canDelete: false,
-                canPlay: collection != nil, link: MusicShareLink.forPin(item))
-            ForEach(Array(menu.sections.dropLast().enumerated()), id: \.offset) { _, section in
-                ForEach(section, id: \.self) { entry in
-                    Button(menu.title(for: entry, placement: .sidebar, locale: spotiglassLocale)) {
-                        if entry == .copyLink {
-                            menu.copyLink()
-                        } else if let collection {
-                            playbackActions?.perform(entry, on: collection)
-                        }
-                    }
-                    .disabled(!menu.isEnabled(entry))
-                }
-                Divider()
-            }
-            Button(SpotiglassL10n.string("browser.unpin.short", locale: spotiglassLocale)) {
-                pinnedStore?.unpin(id: item.id)
-            }
-        }
+        .modifier(SidebarRowShowMenu())
     }
 }

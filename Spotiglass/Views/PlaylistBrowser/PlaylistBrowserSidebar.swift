@@ -4,9 +4,10 @@ import UniformTypeIdentifiers
 
 struct PlaylistBrowserSidebar: View {
     @ObservedObject var viewModel: PlaylistBrowserViewModel
-    /// The selection, which the browser doesn't announce itself: a page change runs the sidebar
-    /// without running every other view of the browser first (#799).
-    @ObservedObject var sidebar: BrowserSidebarState
+    /// The selection, which the browser doesn't announce itself (#799). Not observed here: only
+    /// ``SidebarSelectionList`` around the rows follows it, so a click doesn't build every row
+    /// again before it shows (#675).
+    let sidebar: BrowserSidebarState
     /// Not observed: the rows read their own playing state, and the scroll to the playing
     /// playlist follows ``PlaybackSessionViewModel/activePlaylistID`` alone (#422).
     let playbackViewModel: PlaybackSessionViewModel
@@ -48,13 +49,22 @@ struct PlaylistBrowserSidebar: View {
     @State private var lookHighlight = SidebarLookHighlight()
     /// Not observed: read when the list picks a row.
     @Environment(\.pinnedItemsStoreReference) private var pinnedStoreReference
+    @Environment(\.collectionPlaybackActions) private var playbackActions
+    /// Kept, not observed: only the playlists' section shows it.
+    @State private var rename = SidebarPlaylistRename()
 
     var body: some View {
         #if DEBUG
             let _ = ViewBodyTally.record("PlaylistBrowserSidebar")
         #endif
         ScrollViewReader { proxy in
-            List(selection: listSelection) {
+            SidebarSelectionList(
+                sidebar: sidebar, selection: listSelection, look: look, lookHighlight: lookHighlight,
+                onSelectionChange: { oldValue, newValue in
+                    rename.selectionChanged(to: newValue)
+                    onSidebarListSelectionChange(oldValue, newValue)
+                }, onRowClick: onSidebarRowClick
+            ) {
                 Section {
                     // First in Library, like Spotify's Search at the top of its sidebar. Pins and
                     // Home follow in the order the user dragged them into (pins above Home by
@@ -76,7 +86,7 @@ struct PlaylistBrowserSidebar: View {
                         playlistState: viewModel.playlistState,
                         likedSongsStubRow: likedSongsStubRow,
                         viewModel: viewModel,
-                        sidebar: sidebar,
+                        rename: rename,
                         playbackViewModel: playbackViewModel,
                         playlistSummaryFromRow: playlistSummaryFromRow
                     )
@@ -107,17 +117,18 @@ struct PlaylistBrowserSidebar: View {
                     }
                 }
             }
+            .contextMenu(forSelectionType: SidebarSelection.self) { rows in
+                if let row = rows.first {
+                    SidebarRowMenu(
+                        row: row, viewModel: viewModel, pinnedStore: pinnedStoreReference,
+                        playbackActions: playbackActions, playlistSummaryFromRow: playlistSummaryFromRow,
+                        rename: rename)
+                }
+            }
             // Every row takes the pin drop itself: a drop on the list as a whole never reached a
             // handler, since the list's rows are what the drag lands on (#1081).
             .environment(\.sidebarPinDrop, pinDroppedTransfers)
             .environment(\.sidebarLookHighlight, lookHighlight)
-            .onChange(of: sidebar.selection) { oldValue, newValue in
-                onSidebarListSelectionChange(oldValue, newValue)
-            }
-            .onChange(of: sidebar.returnsToPageRow) {
-                // A key can have gone on to a pinned song since, which must not play then.
-                if sidebar.restingRow == nil { onSidebarRowClick(sidebar.selection) }
-            }
             .onKeyPress(.return, phases: .down) { _ in
                 // Not while a playlist is renamed in its row: Return saves the name.
                 guard let row = sidebar.restingRow, !(NSApp.keyWindow?.firstResponder is NSText) else {
@@ -164,9 +175,6 @@ struct PlaylistBrowserSidebar: View {
                     // The list's selection: `selection` follows a moment after the click.
                     leavesKeyboard: { sidebar.listSelection == .search },
                     onRepeatClick: { onSidebarRowClick(sidebar.selection) })
-            )
-            .background(
-                SidebarLookSelection(look: look, selection: sidebar.listSelection, highlight: lookHighlight)
             )
             .listStyle(.sidebar)
             .tint(SpotiglassTintStyle())
@@ -276,6 +284,53 @@ struct PlaylistBrowserSidebar: View {
     }
 }
 
+/// The sidebar's list, and all that follows its selected row. The rows come from the sidebar
+/// around it, which doesn't observe the selection: a click, or a page opened from elsewhere, runs
+/// this alone and finds the same rows. Built with the selection, every row ran again before the
+/// click could show (#675).
+private struct SidebarSelectionList<Rows: View>: View {
+    @ObservedObject var sidebar: BrowserSidebarState
+    let selection: Binding<SidebarSelection?>
+    let look: AppLook?
+    let lookHighlight: SidebarLookHighlight
+    let onSelectionChange: (SidebarSelection?, SidebarSelection?) -> Void
+    let onRowClick: (SidebarSelection?) -> Void
+    private let rows: Rows
+
+    init(
+        sidebar: BrowserSidebarState, selection: Binding<SidebarSelection?>, look: AppLook?,
+        lookHighlight: SidebarLookHighlight,
+        onSelectionChange: @escaping (SidebarSelection?, SidebarSelection?) -> Void,
+        onRowClick: @escaping (SidebarSelection?) -> Void,
+        @ViewBuilder rows: () -> Rows
+    ) {
+        self.sidebar = sidebar
+        self.selection = selection
+        self.look = look
+        self.lookHighlight = lookHighlight
+        self.onSelectionChange = onSelectionChange
+        self.onRowClick = onRowClick
+        self.rows = rows()
+    }
+
+    var body: some View {
+        #if DEBUG
+            let _ = ViewBodyTally.record("SidebarSelectionList")
+        #endif
+        List(selection: selection) { rows }
+            .onChange(of: sidebar.selection) { oldValue, newValue in
+                onSelectionChange(oldValue, newValue)
+            }
+            .onChange(of: sidebar.returnsToPageRow) {
+                // A key can have gone on to a pinned song since, which must not play then.
+                if sidebar.restingRow == nil { onRowClick(sidebar.selection) }
+            }
+            .background(
+                SidebarLookSelection(look: look, selection: sidebar.listSelection, highlight: lookHighlight)
+            )
+    }
+}
+
 /// Watches the sidebar list's mouse-downs, and leaves each click to the list as it is: a gesture on
 /// the rows took the click away from the list, and a posted click then selected nothing.
 ///
@@ -341,7 +396,7 @@ private struct SidebarClickWatcher: NSViewRepresentable {
             guard let window = anchor?.window, event.window === window,
                 event.modifierFlags.isDisjoint(with: [.command, .shift, .control]),
                 let table = currentTable(),
-                let hit = window.contentView?.hitTest(event.locationInWindow), hit.isDescendant(of: table),
+                let hit = ClickedView.under(event), hit.isDescendant(of: table),
                 // A click in a playlist's name field while it is renamed is not a click on the row.
                 !(hit is NSText), (hit as? NSTextField)?.isEditable != true
             else { return }

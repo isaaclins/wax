@@ -41,14 +41,6 @@
       "issue": 798,
       "measuredMs": 64
     },
-    "page.back": {
-      "issue": 675,
-      "measuredMs": 42
-    },
-    "page.sidebarClick": {
-      "issue": 675,
-      "measuredMs": 54
-    },
     "palette.pick": {
       "issue": 799,
       "measuredMs": 45
