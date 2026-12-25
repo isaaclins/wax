@@ -20,7 +20,9 @@ extension QueueViewModel {
             optimisticReconcileTargetIDs = snapshot.map(\.id)
             optimisticReconcileDeadline = self.clock.now.advanced(by: optimisticReconcileTimeout)
         }
-        publishMergedState()
+        // Up next's new order follows right after the frame that shows shuffle on or off: every
+        // view with the queue in it runs again for it, the closed lyrics page too (#730).
+        MainRunLoop.afterThisFrame { [weak self] in self?.publishMergedState() }
 
         await playbackSession.toggleShuffle(file: file, line: line)
         if playbackSession.shuffleEnabled != targetShuffle {

@@ -996,6 +996,7 @@ final class QueuePanelTests: XCTestCase {
             didStartShuffleFetch,
             "shuffle should start queue reconciliation after applying its optimistic order"
         )
+        await thisFramesCommit()
         XCTAssertNotEqual(
             queue.upcomingItems.map(\.id),
             original,
@@ -1003,6 +1004,51 @@ final class QueuePanelTests: XCTestCase {
         )
         reconciliationFetch.release()
         await toggleTask.value
+    }
+
+    /// Up next's new order ran every view with the queue in it inside the frame that shows shuffle
+    /// on, which put ⌥⌘S over 40 ms now and then (#730). It follows right after that frame.
+    func testUpNextIsReorderedRightAfterTheFrameThatShowsShuffle() async {
+        let api = QueueTestPlaybackAPI()
+        let clock = ManualPlaybackClock()
+        let playback = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: StubWebPlaybackCommander()), clock: clock,
+            postShuffleSyncDelay: .seconds(10))
+        playback.handle(.ready(deviceID: "device-1"))
+        await playback.syncTransportFromSpotify()
+        let queue = QueueViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api), playbackSession: playback,
+            pollIntervalNanoseconds: 60_000_000_000, clock: clock)
+        api.queueResponse = MusicPlaybackQueue(
+            queue: ["1", "2", "3"].map { id in
+                .track(
+                    MusicTrack(
+                        id: id, name: id, artists: ["A"], albumArtworkURL: nil, durationMilliseconds: 100_000,
+                        isExplicit: false, isPlayable: true, linkedFromID: nil, uri: "spotify:track:\(id)"))
+            })
+        queue.isPanelVisible = true
+        await queue.refreshQueue()
+        let original = queue.upcomingItems.map(\.id)
+        XCTAssertEqual(original.count, 3)
+        let reconciliation = MockCallHold()
+        api.fetchQueueHold = reconciliation
+
+        // Runs at once up to its first wait, as the key press does before its frame is built.
+        let toggle = Task.immediate { await queue.toggleShuffle() }
+        XCTAssertTrue(playback.shuffleEnabled)
+        XCTAssertEqual(queue.upcomingItems.map(\.id), original, "the reorder is in the frame that shows shuffle")
+
+        await thisFramesCommit()
+        XCTAssertNotEqual(queue.upcomingItems.map(\.id), original, "the reorder didn't follow the frame")
+        reconciliation.release()
+        await toggle.value
+    }
+
+    /// Until the frame being built now is committed, and what was held for after it has run.
+    private func thisFramesCommit() async {
+        await withCheckedContinuation { done in
+            MainRunLoop.afterThisFrame { done.resume() }
+        }
     }
 
     func testQueueShuffleOffRestoresPreShuffleSnapshotImmediately() async {
@@ -1044,6 +1090,7 @@ final class QueuePanelTests: XCTestCase {
             didStartShuffleOffFetch,
             "turning shuffle off should start queue reconciliation after restoring its snapshot"
         )
+        await thisFramesCommit()
         XCTAssertEqual(
             queue.upcomingItems.map(\.id),
             original,
@@ -1139,6 +1186,7 @@ final class QueuePanelTests: XCTestCase {
         XCTAssertEqual(original.count, 3)
 
         await queue.toggleShuffle()
+        await thisFramesCommit()
         let afterToggle = queue.upcomingItems.map(\.id)
         XCTAssertNotEqual(afterToggle, original, "Optimistic shuffle should be visible immediately.")
         let optimistic = afterToggle
