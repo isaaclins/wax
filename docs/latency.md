@@ -289,9 +289,11 @@ In the probe's playlist they were at 42-43 ms checked, and with the Mac overload
 costs, out of the frame that shows it: the list draws the rows on screen selected itself and hands the
 page the selection right after that frame (`TrackListSelectionShortcuts.Coordinator.select`). In three
 runs on 2026-12-25 (Release, Mac mini M4, load 6-7) ⌘A took 37-38 ms median and 38-39 checked, the
-shift-click 34-35 and 34-43, so both are off the list. Since then both steps end when the rows on
-screen are drawn selected, not when the page has the selection. What is left of ⌘A is every row on
-screen turning selected; a shift-click changes about half of them. The menu bar's Pin and Add to Queue items now
+shift-click 34-35 and 34-43, so both are off the list. In three more with the load between 4 and 11,
+⌘A took 38-39 median and 40, 45 and 50 checked, the shift-click 35 and 36-37. Since then both steps
+end when the rows on screen are drawn selected, not when the page has the selection. What is left of
+⌘A is every row on screen turning selected; a shift-click changes about half of them. The menu bar's
+Pin and Add to Queue items now
 follow a selection after the frame that shows it. Edit > Select All sends the table `selectAll:`
 instead of a key and still built every row, 5.6 s for 2,000 songs; the list now takes it over too
 (`TrackListSelectAllCommand`), 22-24 ms in the long-list test.

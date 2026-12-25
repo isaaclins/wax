@@ -227,6 +227,33 @@ final class TrackListRowsEditTests: XCTestCase {
         XCTAssertEqual(page.selection, [], "a list that is gone still changed the page's selection")
     }
 
+    /// ⌘Delete that was waiting behind ⌘A comes before that frame is done, and takes out the songs
+    /// that look selected, not the one selected before.
+    func testCommandDeleteRightAfterSelectAllTakesEverySong() async throws {
+        let page = Page(count: 300)
+        let (table, window) = try show(page)
+        await AppKitTestSupport.settle()
+        select(row: 5, of: table, page: page, window: window)
+        await AppKitTestSupport.settle()
+        let all = Set(page.tracks.map(\.id))
+
+        for (key, code) in [("a", UInt16(0)), ("\u{7F}", 51)] {
+            NSApp.sendEvent(
+                try XCTUnwrap(
+                    NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: .command,
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
+                        keyCode: code)))
+            if code == 0 {
+                XCTAssertEqual(page.selection, ["t4"], "⌘A didn't leave the page for after the frame")
+            }
+        }
+        await AppKitTestSupport.settle(until: { !page.deletes.isEmpty })
+
+        XCTAssertEqual(page.deletes, [all])
+    }
+
     /// ⌘A as the key and Edit > Select All run it.
     private func selectAll(in table: NSTableView) -> Bool {
         TrackListSelectAllCommand.lists.allObjects.contains { $0.selectAll(in: table) }
