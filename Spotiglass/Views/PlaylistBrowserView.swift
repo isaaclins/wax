@@ -231,7 +231,8 @@ struct PlaylistBrowserView: View {
         } detail: {
             PlaylistBrowserDetailWithQueueSplit(
                 unifiedRefreshFocus: $unifiedRefreshFocus,
-                queuePanel: queuePanel
+                queuePanel: queuePanel,
+                buildsQueueAhead: lyricsOverlay.buildsLyricsAhead
             ) {
                 PlaylistBrowserMainDetailColumn(
                     viewModel: viewModel,
@@ -270,6 +271,7 @@ struct PlaylistBrowserView: View {
                     browserViewModel: viewModel,
                     queueViewModel: queueViewModel,
                     playbackViewModel: playbackViewModel,
+                    openFlag: queuePanel,
                     openArtist: { openArtistFromTapTarget($0) },
                     onRequestCreatePlaylist: requestCreatePlaylist,
                     onRequestLibraryContinuation: requestLibraryContinuation

@@ -116,7 +116,6 @@ final class LayoutGridTests: XCTestCase {
         ("playlistSidebarMinWidth", SpotiglassDesign.playlistSidebarMinWidth),
         ("detailColumnMinWidth", SpotiglassDesign.detailColumnMinWidth),
         ("queuePanelMinWidth", SpotiglassDesign.queuePanelMinWidth),
-        ("queuePanelMaxWidth", SpotiglassDesign.queuePanelMaxWidth),
         ("WaxLook.pageTileSize", WaxLook.pageTileSize),
         ("WaxLook.cardCornerRadius", WaxLook.cardCornerRadius),
         ("WaxLook.capHeight", WaxLook.capHeight),

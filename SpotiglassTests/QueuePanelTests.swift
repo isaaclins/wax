@@ -2184,6 +2184,48 @@ extension QueuePanelTests {
             ["QueueRowBackground:queue:current:selected", "QueueRowBackground:queue:rest:occurrence:0:not selected"])
     }
 
+    /// The closed queue panel stays built (#673): followed as while it is open, it would lay out its
+    /// list again in the frame of every skip. It catches up once the queue has been quiet, or in
+    /// the frame that opens it.
+    func testTheClosedPanelCatchesUpOnceTheQueueIsQuietOrOpened() async throws {
+        let clock = ManualPlaybackClock()
+        let flag = StoredFlag(key: "queue.panel.visible", defaultValue: true, defaults: nil)
+        let session = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
+        let queue = QueueViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI()), playbackSession: session)
+        let following = QueuePanelFollowing(queue, panel: flag, clock: clock)
+        var draws = 0
+        let subscription = following.objectWillChange.sink { draws += 1 }
+        defer { subscription.cancel() }
+        func change(_ name: String) {
+            queue.upcomingItems = [
+                QueueItem(
+                    id: name, name: name, subtitle: "Artist", albumArtURL: nil, durationMilliseconds: 1,
+                    uri: "spotify:track:\(name)")
+            ]
+        }
+        change("open")
+        XCTAssertEqual(draws, 1, "the open panel follows the queue at once")
+
+        flag.isOn = false
+        change("closed 1")
+        change("closed 2")
+        XCTAssertEqual(draws, 1, "the closed panel drew in the queue's own frame")
+        XCTAssertTrue(following.isBehind)
+        clock.advance(by: QueuePanelFollowing<QueueViewModel>.quiet)
+        let caughtUp = await AppKitTestSupport.settle(until: { !following.isBehind })
+        XCTAssertTrue(caughtUp, "the closed panel never caught up")
+        XCTAssertEqual(draws, 2, "the closed panel catches up once for both changes")
+
+        change("closed 3")
+        flag.isOn = true
+        XCTAssertEqual(draws, 3, "opening it brings it up to date at once")
+        flag.isOn = false
+        flag.isOn = true
+        XCTAssertEqual(draws, 3, "nothing changed since")
+    }
+
     /// The parts of the queue that don't run again for a selection change still follow a switch of
     /// the app's language (#1328).
     func testTheQueuesTitlesFollowALanguageSwitch() async throws {
