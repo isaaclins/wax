@@ -32,6 +32,9 @@ extension QueueViewModel {
             optimisticReconcileDeadline = nil
             publishMergedState()
         }
+        // The refresh publishes the new order first thing. Apple Music's shuffle call returns at
+        // once, and so does a press while the last one is still being sent: still in that frame.
+        await MainRunLoop.thisFrameCommitted()
         await refreshQueue()
     }
 }

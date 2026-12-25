@@ -996,7 +996,7 @@ final class QueuePanelTests: XCTestCase {
             didStartShuffleFetch,
             "shuffle should start queue reconciliation after applying its optimistic order"
         )
-        await thisFramesCommit()
+        await MainRunLoop.thisFrameCommitted()
         XCTAssertNotEqual(
             queue.upcomingItems.map(\.id),
             original,
@@ -1038,17 +1038,48 @@ final class QueuePanelTests: XCTestCase {
         XCTAssertTrue(playback.shuffleEnabled)
         XCTAssertEqual(queue.upcomingItems.map(\.id), original, "the reorder is in the frame that shows shuffle")
 
-        await thisFramesCommit()
+        await MainRunLoop.thisFrameCommitted()
         XCTAssertNotEqual(queue.upcomingItems.map(\.id), original, "the reorder didn't follow the frame")
         reconciliation.release()
         await toggle.value
     }
 
-    /// Until the frame being built now is committed, and what was held for after it has run.
-    private func thisFramesCommit() async {
-        await withCheckedContinuation { done in
-            MainRunLoop.afterThisFrame { done.resume() }
-        }
+    /// Apple Music's shuffle call returns without waiting, so the queue's refresh came in the same
+    /// go and put the new order back into the frame that shows shuffle on (#730).
+    func testUpNextIsReorderedAfterTheFrameWhenTheShuffleCallReturnsAtOnce() async {
+        let provider = ReadOnlyStatePlaybackProvider()
+        provider.queue = MusicPlaybackQueue(
+            queue: ["1", "2", "3"].map { id in
+                .track(
+                    MusicTrack(
+                        id: id, name: id, artists: ["A"], albumArtworkURL: nil, durationMilliseconds: 100_000,
+                        isExplicit: false, isPlayable: true, linkedFromID: nil, uri: "music:song:\(id)"))
+            })
+        let clock = ManualPlaybackClock()
+        let playback = PlaybackSessionViewModel(
+            provider: provider, clock: clock, postShuffleSyncDelay: .seconds(10))
+        playback.handle(.ready(deviceID: "device-1"))
+        provider.state = MusicPlaybackSnapshot(
+            transport: MusicPlaybackTransport(shuffle: false, repeatMode: .off), activeDevice: nil, isPlaying: true,
+            item: .track(PlaylistBrowsingTestFixtures.fallbackTrack(id: "0", name: "0", artistId: "a")),
+            progressMilliseconds: 10_000)
+        await playback.syncTransportFromSpotify()
+        XCTAssertTrue(playback.isTransportMutationReady)
+        let queue = QueueViewModel(
+            provider: provider, playbackSession: playback, pollIntervalNanoseconds: 60_000_000_000, clock: clock)
+        queue.isPanelVisible = true
+        await queue.refreshQueue()
+        let original = queue.upcomingItems.map(\.id)
+        XCTAssertEqual(original.count, 3)
+
+        let toggle = Task.immediate { await queue.toggleShuffle() }
+        XCTAssertTrue(playback.shuffleEnabled)
+        XCTAssertTrue(provider.commands.contains("shuffle true on device-1"), "the shuffle call didn't return at once")
+        XCTAssertEqual(queue.upcomingItems.map(\.id), original, "the reorder is in the frame that shows shuffle")
+
+        await MainRunLoop.thisFrameCommitted()
+        XCTAssertNotEqual(queue.upcomingItems.map(\.id), original, "the reorder didn't follow the frame")
+        await toggle.value
     }
 
     func testQueueShuffleOffRestoresPreShuffleSnapshotImmediately() async {
@@ -1090,7 +1121,7 @@ final class QueuePanelTests: XCTestCase {
             didStartShuffleOffFetch,
             "turning shuffle off should start queue reconciliation after restoring its snapshot"
         )
-        await thisFramesCommit()
+        await MainRunLoop.thisFrameCommitted()
         XCTAssertEqual(
             queue.upcomingItems.map(\.id),
             original,
@@ -1186,7 +1217,7 @@ final class QueuePanelTests: XCTestCase {
         XCTAssertEqual(original.count, 3)
 
         await queue.toggleShuffle()
-        await thisFramesCommit()
+        await MainRunLoop.thisFrameCommitted()
         let afterToggle = queue.upcomingItems.map(\.id)
         XCTAssertNotEqual(afterToggle, original, "Optimistic shuffle should be visible immediately.")
         let optimistic = afterToggle

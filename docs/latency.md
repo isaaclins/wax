@@ -336,7 +336,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `playback.previous` | ⇧⌘← goes back a song | 38 → 31-38 | 39-53 → 35-44 | out of `known` in #894 (#704; was never; shows at once since #687)¶ |
 | `playback.seek` | ⌘→ jumps ahead in the song | 24-30 → 24-29 → 20-24 | 30-46 → 26-45 → 21-36 (51 once) | out of `known` in #730, thanks to #997 (was never) |
 | `playback.shuffle` | ⌥⌘S turns shuffle on or off | 38-55 → 25-33 → 21-24 | 42-59 → 26-35 → 22-32 | #730 (was never) |
-| `playback.repeat` | ⌥⌘R changes repeat | 41-58 → 25-34 | 44-60 → 26-43 | #730 (was never) |
+| `playback.repeat` | ⌥⌘R changes repeat | 41-58 → 25-34 → 24-29 | 44-60 → 26-43 → 29-39 (44 once) | #730 (was never) |
 | `playback.like` | Click the heart in the player bar | 23-26 → 22-23 | 25-30 → 23-24 | new in #976; the heart turns at once, the service is asked after; one heart with the pop-out's since #1003 |
 | `playback.like.key` | ⌥⇧B likes the playing song: it clicks the same heart | 21 | 23 | new in #1064 |
 | `palette.open` | ⌘K opens the command palette | 79 → 26 | 88 → 36 | #671 |
@@ -350,7 +350,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 → 39-47 → 28-35 | 40 → 38 → 44-53 → 32-43 | fixed in #674 (was 114 / 123)‡, #870, #1289; over 40 once in three runs with eight cores busy |
 | `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 → 14-17 → 8-9 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 → 16-20 → 10-12 per refresh | #752‖, #933, #987; fixed in #1363 |
 | `page.search` | ⌘F opens Search | 86 → 25-27 | 89 → 28-30 | fixed in #701 and #799° |
-| `page.back` | ⌘[ goes back a page | 41-62 → 35-38 → 24-28 → 26-27 | 45-63 → 38-48 → 30-42 → 28-39 | #730, #799°, #675 (was never) |
+| `page.back` | ⌘[ goes back a page | 41-62 → 35-38 → 24-28 → 26-27 | 45-63 → 38-48 → 30-42 → 26-40 (44 once) | #730, #799°, #675 (was never) |
 | `page.currentSong` | ⌘L goes to the song that's playing: the sample song plays from no list in Wax, so its album page opens. Every try starts on Home's page, not only with Home's row selected: before #1316 tries 2-8 started on the album and timed one frame | 17 → 66 → 24-30 | 17 → 80 → 28-38 | new in #1062, timed for real in #1316, fixed in #1325 (see below) |
 | `album.libraryButton` | Add / In Library on an album page (the button turns before the service answers). The header is a SwiftUI list row, outside the in-app accessibility tree, so the probe runs the button's action, as for `list.sort` | 38 | 39 | new in #1069 |
 | `page.sidebarClick` | Click a playlist in the sidebar | 60 → 34-45 → 31-34 | 66 → 46-55 → 34-45 | #799°, fixed in #675 (see below) |
@@ -802,8 +802,10 @@ from the key monitor as well changed nothing (20-22 ms median both ways), so it 
 ⌥⌘S still went over 40 ms checked in three of those fifteen runs (43-45). Its press also put Up next
 in its new order, in the frame that shows shuffle on or off, and every view with the queue in it ran
 again for that, the closed lyrics page included. The order now follows right after that frame
-(`MainRunLoop.afterThisFrame`). Main and the change taking turns, five runs each: median / checked
-28-33 / 28-45 ms before, 23-24 / 24-32 after. ⌥⌘R, which reorders nothing, stayed at 24-29 / 29-37.
+(`MainRunLoop.afterThisFrame`), and so does the queue's refresh, which publishes that order too:
+Apple Music's shuffle call returns at once, so its refresh came inside the frame. Main and the
+change taking turns, five runs each: median / checked 28-33 / 28-45 ms before, 23-24 / 24-32 after.
+⌥⌘R, which reorders nothing, stayed at 24-29 / 29-37.
 
 Nine more runs of all four with the change (load 7-36), checked: ⌥⌘S 22-32 ms, ⌘→ 21-36 (but 51 in
 one, where two tries in a row took 100 and 51 ms while the load jumped to 33), ⌥⌘R 33-39 (44 in one),

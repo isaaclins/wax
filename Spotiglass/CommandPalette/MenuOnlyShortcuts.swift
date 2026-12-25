@@ -5,12 +5,12 @@ import AppKit
 /// every menu and brings SwiftUI's menus up to date first, which took 15-23 ms before the command
 /// even ran. The keymap's shortcuts run from the key monitor in under 2 ms (#730).
 ///
-/// ⌘→ and ⌘← (Seek) are menu-only too but stay with the menu bar: since `MenuBarWarmUp` keeps its
-/// items up to date (#997), running them from here timed the same (20-22 ms median both ways).
-///
 /// So the key monitor runs these items itself, as the menu bar would: the same item, only when it
 /// is enabled, with the key its menu shows (macOS moves ⌘[ to ⌘ö on a Swiss German layout). A key
 /// that matches no enabled item goes on to the menu bar as before.
+///
+/// ⌘→ and ⌘← (Seek) are menu-only too but stay with the menu bar: since `MenuBarWarmUp` keeps its
+/// items up to date (#997), running them from here timed the same (20-22 ms median both ways).
 @MainActor
 enum MenuOnlyShortcuts {
     /// The titles of the items, as the menu bar shows them.
