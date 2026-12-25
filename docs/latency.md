@@ -334,9 +334,9 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `playback.toggle.mediaKey` | A media key pauses or resumes Spotify: screenshot mode's stand-in player pauses itself in its page, which reports it to the app as Spotify's does | 24-27 | 26-27 | new in #651 |
 | `playback.next` | ⇧⌘→ skips to the next song | 37 → 46-48 → 33-36 | 39 → 50-51 → 36-52 | #704 (fixed in #687, was never; over 50 again at the probe's full window size since #801; single tries still a frame late)¶ |
 | `playback.previous` | ⇧⌘← goes back a song | 38 → 31-38 | 39-53 → 35-44 | out of `known` in #894 (#704; was never; shows at once since #687)¶ |
-| `playback.seek` | ⌘→ jumps ahead in the song | 24-30 → 24-29 | 30-46 → 26-45 | #730 (was never) |
-| `playback.shuffle` | ⌥⌘S turns shuffle on or off | 38-55 → 25-33 | 42-59 → 26-35 | #730 (was never) |
-| `playback.repeat` | ⌥⌘R changes repeat | 41-58 → 25-34 | 44-60 → 26-43 | #730 (was never) |
+| `playback.seek` | ⌘→ jumps ahead in the song | 24-30 → 24-29 → 20-24 | 30-46 → 26-45 → 21-36 (51 once) | out of `known` in #730, thanks to #997 (was never) |
+| `playback.shuffle` | ⌥⌘S turns shuffle on or off | 38-55 → 25-33 → 21-24 | 42-59 → 26-35 → 22-32 | #730 (was never) |
+| `playback.repeat` | ⌥⌘R changes repeat | 41-58 → 25-34 → 24-29 | 44-60 → 26-43 → 29-39 (44 once) | #730 (was never) |
 | `playback.like` | Click the heart in the player bar | 23-26 → 22-23 | 25-30 → 23-24 | new in #976; the heart turns at once, the service is asked after; one heart with the pop-out's since #1003 |
 | `playback.like.key` | ⌥⇧B likes the playing song: it clicks the same heart | 21 | 23 | new in #1064 |
 | `palette.open` | ⌘K opens the command palette | 79 → 26 | 88 → 36 | #671 |
@@ -350,7 +350,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 → 39-47 → 28-35 | 40 → 38 → 44-53 → 32-43 | fixed in #674 (was 114 / 123)‡, #870, #1289; over 40 once in three runs with eight cores busy |
 | `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 → 14-17 → 8-9 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 → 16-20 → 10-12 per refresh | #752‖, #933, #987; fixed in #1363 |
 | `page.search` | ⌘F opens Search | 86 → 25-27 | 89 → 28-30 | fixed in #701 and #799° |
-| `page.back` | ⌘[ goes back a page | 41-62 → 35-38 → 24-28 → 26-27 | 45-63 → 38-48 → 30-42 → 28-39 | #730, #799°, #675 (was never) |
+| `page.back` | ⌘[ goes back a page | 41-62 → 35-38 → 24-28 → 26-27 | 45-63 → 38-48 → 30-42 → 26-40 (44 once) | #730, #799°, #675 (was never) |
 | `page.currentSong` | ⌘L goes to the song that's playing: the sample song plays from no list in Wax, so its album page opens. Every try starts on Home's page, not only with Home's row selected: before #1316 tries 2-8 started on the album and timed one frame | 17 → 66 → 24-30 | 17 → 80 → 28-38 | new in #1062, timed for real in #1316, fixed in #1325 (see below) |
 | `album.libraryButton` | Add / In Library on an album page (the button turns before the service answers). The header is a SwiftUI list row, outside the in-app accessibility tree, so the probe runs the button's action, as for `list.sort` | 38 | 39 | new in #1069 |
 | `page.sidebarClick` | Click a playlist in the sidebar | 60 → 34-45 → 31-34 | 66 → 46-55 → 34-45 | #799°, fixed in #675 (see below) |
@@ -768,9 +768,9 @@ builds (load 4-25). Two things made shuffle, repeat and ⌘[ slower than seek:
 
 - **The menu bar's search.** They are menu-only commands, so their keys went to the menu bar,
   which looks through every menu and brings SwiftUI's items up to date before it runs one: 15-23 ms
-  from the key to the command, where ⌘→ runs from the key monitor in under 2 ms. The key monitor
-  now runs these three items itself (`MenuOnlyShortcuts`): the same item, only when it is enabled,
-  with the key its menu shows.
+  from the key to the command, where a keymap shortcut runs from the key monitor in under 2 ms. The
+  key monitor now runs these three items itself (`MenuOnlyShortcuts`): the same item, only when it
+  is enabled, with the key its menu shows.
 - **The whole window drew again.** The menu bar's state (shuffle's checkmark, repeat, whether Back
   is enabled) is mirrored on the window's command palette manager, and the window's root view
   observed the scene that passes those changes on. So each change ran the root view's body and,
@@ -789,9 +789,28 @@ Shuffle and repeat stayed under 40 checked in all five; ⌘[ only in two, so it 
 On main of 2026-12-01 (with #674's lyrics work), five more runs in a row under load 10-33: shuffle
 27 / 27-37 ms, repeat 28-31 / 29-39, seek 25-27 / 26-43, ⌘[ 31-32 / 43-49.
 
-Seek stays listed with #730. Its median is 24-29 ms and this work didn't change its path (it runs
-from the key monitor already), but its checked time still reaches 45 ms now and then, also in one
-of these five, at load 3, so it isn't under the list's 40 ms yet.
+Seek stayed listed then. Its median was 24-29 ms, but its checked time still reached 45 ms now and
+then, also in one of these five, at load 3.
+
+Seek is off the list since 2026-12-25 (#730). ⌘→ was thought to run from the key monitor; it goes
+through the menu bar's search. What made some tries slow was the search bringing SwiftUI's menu items
+up to date first, and since #997 the warm-up has done that before the key comes. With the warm-up
+switched off and on in turns (Release 0.8.314, five runs each, load 5-17), seek's checked time was
+30-35 ms without it and 21-25 with it, and 21-34 in all fifteen runs of main that day. Running ⌘→
+from the key monitor as well changed nothing (20-22 ms median both ways), so it stays with the menu bar.
+
+⌥⌘S still went over 40 ms checked in three of those fifteen runs (43-45). Its press also put Up next
+in its new order, in the frame that shows shuffle on or off, and every view with the queue in it ran
+again for that, the closed lyrics page included. The order now follows right after that frame
+(`MainRunLoop.afterThisFrame`), and so does the queue's refresh, which publishes that order too:
+Apple Music's shuffle call returns at once, so its refresh came inside the frame. Main and the
+change taking turns, five runs each: median / checked 28-33 / 28-45 ms before, 23-24 / 24-32 after.
+⌥⌘R, which reorders nothing, stayed at 24-29 / 29-37.
+
+Nine more runs of all four with the change (load 7-36), checked: ⌥⌘S 22-32 ms, ⌘→ 21-36 (but 51 in
+one, where two tries in a row took 100 and 51 ms while the load jumped to 33), ⌥⌘R 33-39 (44 in one),
+⌘[ 27-40 (44 in one). Each stayed at or under 40 in at least five runs in a row; all four together
+in four.
 
 Clicks in the player bar after #678 and #726 (2026-12-02, Release builds of 0.8.116 with and
 without #798's volume model taking turns, five rounds of 8 tries each, on a Mac mini under load
