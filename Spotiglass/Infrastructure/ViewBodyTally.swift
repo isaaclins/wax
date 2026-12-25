@@ -1,4 +1,4 @@
-import SwiftUI
+import Foundation
 
 #if DEBUG
     /// Counts how often chosen view bodies run, so a test can tell what one change of the player
@@ -30,17 +30,3 @@ import SwiftUI
         }
     }
 #endif
-
-extension View {
-    /// Counts this view in ``ViewBodyTally/onScreen`` from the moment SwiftUI puts it on screen
-    /// until it takes it off, so a test can wait for a view to really come and go instead of for a
-    /// number of run-loop turns (#1226). Nothing in release builds.
-    func tallyWhileOnScreen(_ name: String) -> some View {
-        #if DEBUG
-            onAppear { ViewBodyTally.appeared(name) }
-                .onDisappear { ViewBodyTally.disappeared(name) }
-        #else
-            self
-        #endif
-    }
-}

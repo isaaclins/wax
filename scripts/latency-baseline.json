@@ -13,16 +13,6 @@
       "issue": 689,
       "measuredMs": 62
     },
-    "list.selectAll": {
-      "issue": 1405,
-      "measuredMs": 45,
-      "failsAboveMs": 65
-    },
-    "list.shiftClick": {
-      "issue": 1405,
-      "measuredMs": 41,
-      "failsAboveMs": 65
-    },
     "list.shiftDown": {
       "issue": 837,
       "measuredMs": 46
@@ -55,10 +45,6 @@
       "issue": 879,
       "measuredMs": 44
     },
-    "popOut.resize.frames": {
-      "issue": 993,
-      "measuredMs": 26
-    },
     "popOut.widen": {
       "issue": 1148,
       "measuredMs": 52
@@ -67,14 +53,6 @@
       "issue": 1148,
       "measuredMs": 28
     },
-    "playback.next": {
-      "issue": 704,
-      "measuredMs": 52
-    },
-    "playback.seek": {
-      "issue": 730,
-      "measuredMs": 46
-    },
     "player.scrub": {
       "issue": 798,
       "measuredMs": 61
@@ -82,10 +60,6 @@
     "player.volume": {
       "issue": 798,
       "measuredMs": 62
-    },
-    "queue.toggle": {
-      "issue": 673,
-      "measuredMs": 61
     },
     "settings.colorScheme": {
       "issue": 796,

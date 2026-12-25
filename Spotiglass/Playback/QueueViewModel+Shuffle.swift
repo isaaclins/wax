@@ -20,7 +20,9 @@ extension QueueViewModel {
             optimisticReconcileTargetIDs = snapshot.map(\.id)
             optimisticReconcileDeadline = self.clock.now.advanced(by: optimisticReconcileTimeout)
         }
-        publishMergedState()
+        // Up next's new order follows right after the frame that shows shuffle on or off: every
+        // view with the queue in it runs again for it, the closed lyrics page too (#730).
+        MainRunLoop.afterThisFrame { [weak self] in self?.publishMergedState() }
 
         await playbackSession.toggleShuffle(file: file, line: line)
         if playbackSession.shuffleEnabled != targetShuffle {
@@ -30,6 +32,9 @@ extension QueueViewModel {
             optimisticReconcileDeadline = nil
             publishMergedState()
         }
+        // The refresh publishes the new order first thing. Apple Music's shuffle call returns at
+        // once, and so does a press while the last one is still being sent: still in that frame.
+        await MainRunLoop.thisFrameCommitted()
         await refreshQueue()
     }
 }

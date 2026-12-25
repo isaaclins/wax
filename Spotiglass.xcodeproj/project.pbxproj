@@ -115,6 +115,7 @@
 		D40000000000000000000005 /* TrackListRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000015 /* TrackListRow.swift */; };
 		701B0034369539F84952BC3E /* TrackListRowsEditTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F44ED38717A7419503C045C /* TrackListRowsEditTests.swift */; };
 		SRC000000000000000000001B /* TrackListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC000000000000000008001B /* TrackListView.swift */; };
+		F67300000000000000000001 /* QueuePanelFollowing.swift in Sources */ = {isa = PBXBuildFile; fileRef = F67300000000000000000002 /* QueuePanelFollowing.swift */; };
 		F62800000000000000000004 /* TrackStackSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F62800000000000000000003 /* TrackStackSelection.swift */; };
 		D40000000000000000000006 /* ArtistDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000016 /* ArtistDetailView.swift */; };
 		D40000000000000000000008 /* BrowserToolbarPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000018 /* BrowserToolbarPresentation.swift */; };
@@ -708,6 +709,7 @@
 		D40000000000000000000015 /* TrackListRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackListRow.swift; sourceTree = "<group>"; };
 		9F44ED38717A7419503C045C /* TrackListRowsEditTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackListRowsEditTests.swift; sourceTree = "<group>"; };
 		SRC000000000000000008001B /* TrackListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackListView.swift; sourceTree = "<group>"; };
+		F67300000000000000000002 /* QueuePanelFollowing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueuePanelFollowing.swift; sourceTree = "<group>"; };
 		F62800000000000000000003 /* TrackStackSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackStackSelection.swift; sourceTree = "<group>"; };
 		D40000000000000000000016 /* ArtistDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistDetailView.swift; sourceTree = "<group>"; };
 		D40000000000000000000018 /* BrowserToolbarPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserToolbarPresentation.swift; sourceTree = "<group>"; };
@@ -1241,6 +1243,7 @@
 				D40000000000000000000014 /* QueuePanelView.swift */,
 				D40000000000000000000015 /* TrackListRow.swift */,
 				SRC000000000000000008001B /* TrackListView.swift */,
+				F67300000000000000000002 /* QueuePanelFollowing.swift */,
 				F62800000000000000000003 /* TrackStackSelection.swift */,
 				D40000000000000000000016 /* ArtistDetailView.swift */,
 				H80000000000000000000011 /* PlayingWaveformIcon.swift */,
@@ -2271,6 +2274,7 @@
 				D40000000000000000000004 /* QueuePanelView.swift in Sources */,
 				D40000000000000000000005 /* TrackListRow.swift in Sources */,
 				SRC000000000000000000001B /* TrackListView.swift in Sources */,
+				F67300000000000000000001 /* QueuePanelFollowing.swift in Sources */,
 				F62800000000000000000004 /* TrackStackSelection.swift in Sources */,
 				D40000000000000000000006 /* ArtistDetailView.swift in Sources */,
 				E50000000000000000000001 /* MusicPlaybackModels.swift in Sources */,
@@ -2635,7 +2639,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
-				CURRENT_PROJECT_VERSION = 328;
+				CURRENT_PROJECT_VERSION = 332;
 				DEVELOPMENT_TEAM = BHAF4L4726;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -2656,7 +2660,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
-				CURRENT_PROJECT_VERSION = 328;
+				CURRENT_PROJECT_VERSION = 332;
 				DEVELOPMENT_TEAM = BHAF4L4726;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -2803,7 +2807,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 328;
+				CURRENT_PROJECT_VERSION = 332;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = BHAF4L4726;
@@ -2822,7 +2826,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.8.317;
+				MARKETING_VERSION = 0.8.321;
 				PRODUCT_BUNDLE_IDENTIFIER = com.isaaclins.spotiglass;
 				PRODUCT_NAME = Wax;
 				PRODUCT_MODULE_NAME = Spotiglass;
@@ -2841,7 +2845,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 328;
+				CURRENT_PROJECT_VERSION = 332;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = BHAF4L4726;
@@ -2860,7 +2864,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.8.317;
+				MARKETING_VERSION = 0.8.321;
 				PRODUCT_BUNDLE_IDENTIFIER = com.isaaclins.spotiglass;
 				PRODUCT_NAME = Wax;
 				PRODUCT_MODULE_NAME = Spotiglass;
@@ -2875,7 +2879,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 328;
+				CURRENT_PROJECT_VERSION = 332;
 				DEAD_CODE_STRIPPING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSPrincipalClass = SpotiglassTestsPrincipal;
@@ -2885,7 +2889,7 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.8.317;
+				MARKETING_VERSION = 0.8.321;
 				PRODUCT_BUNDLE_IDENTIFIER = com.isaaclins.spotiglass.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/SpotiglassTests/EQTapRendererC";
@@ -2899,7 +2903,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 328;
+				CURRENT_PROJECT_VERSION = 332;
 				DEAD_CODE_STRIPPING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSPrincipalClass = SpotiglassTestsPrincipal;
@@ -2909,7 +2913,7 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.8.317;
+				MARKETING_VERSION = 0.8.321;
 				PRODUCT_BUNDLE_IDENTIFIER = com.isaaclins.spotiglass.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/SpotiglassTests/EQTapRendererC";

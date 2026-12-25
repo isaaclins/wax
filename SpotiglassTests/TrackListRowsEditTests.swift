@@ -24,16 +24,18 @@ final class TrackListRowsEditTests: XCTestCase {
     private final class Page: ObservableObject {
         @Published var tracks: [TrackRowViewModel]
         @Published var selection: Set<String> = []
+        @Published var showsList = true
         var showsAtOnce = true
         /// Songs a Delete keeps, as a playlist keeps a local file or an episode.
         var kept: Set<String> = []
         var deletes: [Set<String>] = []
         var moves: [(source: IndexSet, destination: Int)] = []
 
-        init(count: Int) {
+        init(count: Int, idPrefix: String = "t") {
             tracks = TrackRowViewModel.numberedTopTracks(
                 (0..<count).map {
-                    PlaylistBrowsingTestFixtures.fallbackTrack(id: "t\($0)", name: "Track \($0)", artistId: "a")
+                    PlaylistBrowsingTestFixtures.fallbackTrack(
+                        id: "\(idPrefix)\($0)", name: "Track \($0)", artistId: "a")
                 })
         }
 
@@ -58,6 +60,12 @@ final class TrackListRowsEditTests: XCTestCase {
         @ObservedObject var page: Page
 
         var body: some View {
+            if page.showsList {
+                list
+            }
+        }
+
+        private var list: some View {
             TrackListView(
                 tracks: page.tracks,
                 selection: $page.selection,
@@ -134,6 +142,132 @@ final class TrackListRowsEditTests: XCTestCase {
         XCTAssertTrue(
             AppKitTestSupport.pumpRunLoop(until: { page.selection.count == 1 && window.firstResponder === table }),
             "no song got selected")
+    }
+
+    // MARK: - Selecting
+
+    /// ⌘A took 42-63 ms to show in a 1,000-song playlist: SwiftUI's list walks every row when the
+    /// page's selection changes, in the frame that shows it (#1405). The rows on screen are drawn
+    /// selected in the frame of the key, the page gets the selection after that frame, and no frame
+    /// in between takes it back.
+    func testSelectAllShowsInTheFrameOfTheKeyAndReachesThePageInTheNext() async throws {
+        let page = Page(count: 300)
+        let (table, window) = try show(page)
+        await AppKitTestSupport.settle()
+        select(row: 5, of: table, page: page, window: window)
+        await AppKitTestSupport.settle()
+        let all = Set(page.tracks.map(\.id))
+        let recorder = FrameRecorder { (drawn: Self.songsDrawnSelected(table), page: page.selection.count) }
+        defer { recorder.stop() }
+        ViewBodyTally.counts = [:]
+
+        XCTAssertTrue(selectAll(in: table), "the list left ⌘A to the table")
+
+        XCTAssertEqual(Self.songsDrawnSelected(table), true, "a song on screen wasn't drawn selected at once")
+        XCTAssertEqual(page.selection, ["t4"], "the page's selection changed in the frame of ⌘A")
+        let done = await AppKitTestSupport.settle(until: { page.selection == all })
+        XCTAssertTrue(done, "the page never got the selection")
+        await AppKitTestSupport.settle()
+        XCTAssertFalse(recorder.frames.isEmpty)
+        XCTAssertTrue(
+            recorder.frames.allSatisfy(\.drawn), "a frame showed a song not selected: \(recorder.frames)")
+        XCTAssertEqual(recorder.frames.first?.page, 1, "the first frame waited for the page: \(recorder.frames)")
+        XCTAssertNotNil(
+            ViewBodyTally.counts?["TrackRowSelectionLook:t0:selected"], "the row's own selection look didn't follow")
+    }
+
+    /// The page changing its selection in the frame a new one is shown ahead (a page opened from
+    /// code): the page's stays, and the rows go back to it.
+    func testAPageThatChangesItsSelectionInThatFrameKeepsItsOwn() async throws {
+        let page = Page(count: 300)
+        let (table, window) = try show(page)
+        await AppKitTestSupport.settle()
+        select(row: 5, of: table, page: page, window: window)
+        await AppKitTestSupport.settle()
+
+        XCTAssertTrue(selectAll(in: table), "the list left ⌘A to the table")
+        page.selection = ["t2"]
+        await AppKitTestSupport.settle()
+
+        XCTAssertEqual(page.selection, ["t2"])
+        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: 3))
+        var drawn: [Int] = []
+        table.enumerateAvailableRowViews { view, row in if view.isSelected { drawn.append(row) } }
+        XCTAssertEqual(drawn, [3], "rows stayed drawn selected that aren't")
+    }
+
+    /// Another page's songs coming in that frame with nothing selected before or after: comparing
+    /// the page's selection alone can't tell, and the songs of the page left behind would end up
+    /// selected on the new one.
+    func testSongsOfAPageLeftInThatFrameArentSelectedOnTheNextOne() async throws {
+        let page = Page(count: 300)
+        let (table, _) = try show(page)
+        await AppKitTestSupport.settle()
+
+        XCTAssertTrue(selectAll(in: table), "the list left ⌘A to the table")
+        page.tracks = Page(count: 40, idPrefix: "u").tracks
+        await AppKitTestSupport.settle()
+
+        XCTAssertEqual(page.selection, [], "the next page got the songs of the one left behind")
+        var drawn: [Int] = []
+        table.enumerateAvailableRowViews { view, row in if view.isSelected { drawn.append(row) } }
+        XCTAssertEqual(drawn, [], "rows stayed drawn selected that aren't")
+    }
+
+    /// The same, when the list itself goes away with its page.
+    func testAListThatGoesAwayInThatFrameSelectsNothing() async throws {
+        let page = Page(count: 300)
+        let (table, _) = try show(page)
+        await AppKitTestSupport.settle()
+
+        XCTAssertTrue(selectAll(in: table), "the list left ⌘A to the table")
+        page.showsList = false
+        await AppKitTestSupport.settle()
+
+        XCTAssertEqual(page.selection, [], "a list that is gone still changed the page's selection")
+    }
+
+    /// ⌘Delete that was waiting behind ⌘A comes before that frame is done, and takes out the songs
+    /// that look selected, not the one selected before.
+    func testCommandDeleteRightAfterSelectAllTakesEverySong() async throws {
+        let page = Page(count: 300)
+        let (table, window) = try show(page)
+        await AppKitTestSupport.settle()
+        select(row: 5, of: table, page: page, window: window)
+        await AppKitTestSupport.settle()
+        let all = Set(page.tracks.map(\.id))
+
+        for (key, code) in [("a", UInt16(0)), ("\u{7F}", 51)] {
+            NSApp.sendEvent(
+                try XCTUnwrap(
+                    NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: .command,
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
+                        keyCode: code)))
+            if code == 0 {
+                XCTAssertEqual(page.selection, ["t4"], "⌘A didn't leave the page for after the frame")
+            }
+        }
+        await AppKitTestSupport.settle(until: { !page.deletes.isEmpty })
+
+        XCTAssertEqual(page.deletes, [all])
+    }
+
+    /// ⌘A as the key and Edit > Select All run it.
+    private func selectAll(in table: NSTableView) -> Bool {
+        TrackListSelectAllCommand.lists.allObjects.contains { $0.selectAll(in: table) }
+    }
+
+    /// Whether every song on screen, and not the header, is drawn selected, as one block.
+    private static func songsDrawnSelected(_ table: NSTableView) -> Bool {
+        let shown = table.rows(in: table.visibleRect)
+        return shown.length > 1
+            && (shown.location..<(shown.location + shown.length)).allSatisfy {
+                // Joined to the selected song above it too, or each is drawn as a block of its own.
+                guard let view = table.rowView(atRow: $0, makeIfNecessary: false) else { return false }
+                return view.isSelected == ($0 > 0) && view.isPreviousRowSelected == ($0 > 1)
+            }
     }
 
     // MARK: - Delete

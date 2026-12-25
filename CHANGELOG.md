@@ -2,6 +2,42 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.321] - 2026-12-25
+
+### Fixed
+
+- While the pop-out window grew or shrank, its animation could stutter, because some frames took a full screen refresh to draw instead of a fraction of one. The pop-out window's resize now draws each frame within one refresh, and the small waveform holds still during the resize. ([#993](https://github.com/isaaclins/wax/issues/993), [#1412](https://github.com/isaaclins/wax/pull/1412))
+
+### Behind the scenes
+
+- The latency check for the pop-out resize was left out of the baseline, so a frame going over one refresh would no longer fail it. The pop-out resize frame check is back in the latency baseline and fails again when a frame goes over one refresh. ([#993](https://github.com/isaaclins/wax/issues/993), [#1412](https://github.com/isaaclins/wax/pull/1412))
+
+## [0.8.320] - 2026-12-25
+
+### Fixed
+
+- In a 1,000-song playlist, ⌘A and shift-click could take longer than 50 ms to show the selection on a busy Mac, so the highlight lagged behind the key press or click. The rows on screen show the new selection in the same frame as the key press or click, about 40 ms or less in normal use. ([#1405](https://github.com/isaaclins/wax/issues/1405), [#1413](https://github.com/isaaclins/wax/pull/1413))
+
+### Behind the scenes
+
+- The latency checks for ⌘A and shift-click were on the known-slow list, so going over 50 ms never failed them. Both checks are off that list, fail past 50 ms like every other step, and end when the rows on screen show the selection. ([#1405](https://github.com/isaaclins/wax/issues/1405), [#1413](https://github.com/isaaclins/wax/pull/1413))
+
+## [0.8.319] - 2026-12-25
+
+### Fixed
+
+- Pressing ⇧⌘→ sometimes took one extra frame to show the next song, in one or two of eight tries. The times beside the scrubber redrew the whole window every second, and macOS held the key until the next refresh. Only the times beside the scrubber redraw each second, so ⇧⌘→ responds on time. ([#704](https://github.com/isaaclins/wax/issues/704), [#1406](https://github.com/isaaclins/wax/pull/1406))
+
+## [0.8.318] - 2026-12-25
+
+### Fixed
+
+- Turning shuffle on or off with ⌥⌘S sometimes took over 40 ms to show. The queue also redrew in that same step, even when the lyrics page was closed. The shuffle button changes right away, and the queue takes its new order one frame later. ([#730](https://github.com/isaaclins/wax/issues/730), [#1407](https://github.com/isaaclins/wax/pull/1407))
+
+### Behind the scenes
+
+- The latency baseline still listed ⌘→ as slow even though it was already fast. The docs also said it ran from the key monitor, when it actually goes through the menu bar. ⌘→ is off the slow list, and the docs describe its real path. ([#730](https://github.com/isaaclins/wax/issues/730), [#1407](https://github.com/isaaclins/wax/pull/1407))
+
 ## [0.8.317] - 2026-12-25
 
 ### Fixed

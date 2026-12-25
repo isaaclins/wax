@@ -411,8 +411,6 @@ enum SpotiglassDesign {
         return max(playlistSidebarMinWidth, browserWidth - others)
     }
 
-    static let queuePanelMaxWidth: CGFloat = 420
-
     /// The narrowest the browser gets while the queue panel is open: the detail column and the
     /// queue side by side at their minimums. The window can't be made narrower than this with
     /// the queue showing, so the panel is never cut off at the window's edge (#413).

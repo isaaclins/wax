@@ -573,7 +573,9 @@ final class InteractionLatencyProbe {
                 },
                 start: { probe in
                     guard let rows = probe.shiftClickRows else { return nil }
-                    return probe.clickSong(row: rows.upperBound, modifiers: .shift, expecting: rows.count)
+                    guard probe.clickSong(row: rows.upperBound, modifiers: .shift, expecting: rows.count) != nil
+                    else { return nil }
+                    return { probe.trackListShowsSelected(rows) }
                 }
             ),
             // After a shift-click upwards, as the long-list test presses them (#718).
@@ -609,9 +611,11 @@ final class InteractionLatencyProbe {
                 title: "⌘A in a long playlist",
                 prepare: { await $0.prepareListClick(keyboard: .list) },
                 start: { probe in
-                    guard let table = probe.trackList() else { return nil }
+                    guard let table = probe.trackList(), table.numberOfRows > 2 else { return nil }
+                    // Every row but the header and the footer.
+                    let songs = 1...(table.numberOfRows - 2)
                     probe.press(.a, [.command])
-                    return { (probe.browser?.selectedDetailTrackIDs.count ?? 0) >= table.numberOfRows - 2 }
+                    return { probe.trackListShowsSelected(songs) }
                 },
                 // `menu.song` right-clicks this playlist next: inside a whole-list selection its
                 // menu would be the one for every song.
@@ -2994,6 +2998,17 @@ final class InteractionLatencyProbe {
         let before = browser.selectedDetailTrackIDs
         press(key, modifiers)
         return { browser.selectedDetailTrackIDs != before && browser.selectedDetailTrackIDs.count == count }
+    }
+
+    /// Whether the rows on screen are drawn selected where they are in `rows`, and only there. What
+    /// someone sees, not the page's selection: that follows a frame later (#1405).
+    private func trackListShowsSelected(_ rows: ClosedRange<Int>) -> Bool {
+        guard let table = trackList() else { return false }
+        let shown = table.rows(in: table.visibleRect)
+        return shown.length > 0
+            && (shown.location..<(shown.location + shown.length)).allSatisfy {
+                table.rowView(atRow: $0, makeIfNecessary: false)?.isSelected == rows.contains($0)
+            }
     }
 
     /// Scrolls the long list, untimed, so `row` is in the middle of what it shows.
