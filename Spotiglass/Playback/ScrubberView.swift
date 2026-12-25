@@ -50,7 +50,7 @@ struct ScrubberProgress: Equatable {
     var remainingBoundaryMilliseconds: Int { max(durationMilliseconds, 0) % 1_000 }
 }
 
-/// Scrubber plus elapsed/remaining labels driven by `PlaybackProgressAnchor` and `TimelineView`.
+/// Scrubber plus elapsed/remaining labels driven by `PlaybackProgressAnchor`.
 ///
 /// Two things here are deliberate (#394):
 ///
@@ -59,8 +59,8 @@ struct ScrubberProgress: Equatable {
 ///   when a drag began gave the scrubber a new identity mid-gesture, so SwiftUI
 ///   dropped the gesture: the click never seeked, and the drag position stayed
 ///   stuck on screen, even into the next track.
-/// - Only pixels move. The times and the played part of the track are drawn in
-///   a `Canvas` inside a `TimelineView`; the views around them are sized once
+/// - Only pixels move. The times and the played part of the track are drawn by
+///   AppKit views (``ScrubberTickingView``); the views around them are sized once
 ///   per track. When the moving parts were views, every tick re-ran layout for
 ///   the whole window, and redrawing at display rate kept a CPU core busy.
 struct PlaybackProgressScrubberGroup: View {
@@ -81,13 +81,10 @@ struct PlaybackProgressScrubberGroup: View {
         HStack(spacing: SpotiglassDesign.spacingS) {
             ScrubberTimeLabel(
                 progress: progress,
+                time: .elapsed,
                 widestText: Self.widestTime(durationMs: durationMs),
-                boundaryMilliseconds: 0,
-                minWidth: SpotiglassDesign.Layout.timeLabelMinWidth,
-                alignment: .trailing
-            ) { positionMs in
-                Self.elapsedText(positionMs: positionMs)
-            }
+                minWidth: SpotiglassDesign.Layout.timeLabelMinWidth
+            )
 
             // The track is the essential seeking surface. Its surrounding
             // timestamps must not consume its entire width (#329).
@@ -107,13 +104,10 @@ struct PlaybackProgressScrubberGroup: View {
 
             ScrubberTimeLabel(
                 progress: progress,
+                time: .remaining,
                 widestText: Self.remainingText(Self.widestTime(durationMs: durationMs)),
-                boundaryMilliseconds: progress.remainingBoundaryMilliseconds,
-                minWidth: SpotiglassDesign.Layout.timeLabelMinWidth,
-                alignment: .leading
-            ) { positionMs in
-                Self.remainingText(positionMs: positionMs, durationMs: durationMs)
-            }
+                minWidth: SpotiglassDesign.Layout.timeLabelMinWidth
+            )
         }
         .animation(.smooth(duration: 0.24), value: isEnabled)
     }
@@ -145,39 +139,101 @@ struct PlaybackProgressScrubberGroup: View {
 /// "1:24 of 4:00", so the drawn copy stays out of the accessibility tree.
 private struct ScrubberTimeLabel: View {
     var progress: ScrubberProgress
+    var time: ScrubberTimeCanvasView.Time
     var widestText: String
-    /// The label's text changes right after the position passes this, mod 1000.
-    var boundaryMilliseconds: Int
     var minWidth: CGFloat
-    var alignment: Alignment
-    var text: (Int) -> String
-
-    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         Text(widestText)
             .hidden()
-            .frame(minWidth: minWidth, alignment: alignment)
-            .overlay {
-                // A width of 0 asks the schedule for its slowest rate: one
-                // tick each time this label's whole second changes.
-                TimelineView(progress.schedule(trackWidth: 0, boundaryMilliseconds: boundaryMilliseconds)) { context in
-                    let label = Text(text(progress.positionMilliseconds(at: context.date)))
-                    Canvas { canvas, size in
-                        let resolved = canvas.resolve(label)
-                        let textSize = resolved.measure(in: size)
-                        // Whole pixels: on a 1x display a half-pixel origin blurs
-                        // the one-pixel minus of the remaining time away.
-                        let snap = { (value: CGFloat) in (value * displayScale).rounded() / displayScale }
-                        let x = alignment == .trailing ? size.width - textSize.width : 0
-                        let origin = CGPoint(x: snap(x), y: snap((size.height - textSize.height) / 2))
-                        canvas.draw(resolved, in: CGRect(origin: origin, size: textSize))
-                    }
-                }
-            }
+            .frame(minWidth: minWidth, alignment: time == .elapsed ? .trailing : .leading)
+            // Drawn by an AppKit view, as the track is. As a `Canvas` in a `TimelineView`, each
+            // new second kept the whole window redrawing for about 0.12 s, and a key pressed in
+            // that time waited for the display's next refresh: with some songs' lengths the
+            // remaining time changed just as the next ⇧⌘→ came, and the skip was a frame late (#704).
+            .overlay { ScrubberTimeCanvas(progress: progress, time: time) }
             .waxFont(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
             .accessibilityHidden(true)
+    }
+}
+
+private struct ScrubberTimeCanvas: NSViewRepresentable {
+    var progress: ScrubberProgress
+    var time: ScrubberTimeCanvasView.Time
+
+    func makeNSView(context: Context) -> ScrubberTimeCanvasView {
+        ScrubberTimeCanvasView()
+    }
+
+    func updateNSView(_ view: ScrubberTimeCanvasView, context: Context) {
+        let environment = context.environment
+        let font = (environment.font ?? .caption.monospacedDigit()).resolve(in: environment.fontResolutionContext)
+        view.drawing = ScrubberTimeCanvasView.Drawing(
+            progress: progress,
+            time: time,
+            font: font.ctFont as NSFont,
+            color: NSColor(cgColor: Color.secondary.resolve(in: environment).cgColor) ?? .secondaryLabelColor
+        )
+    }
+}
+
+/// Draws one of the two times and redraws it each time its whole second changes. Nothing around
+/// it is laid out again: ``ScrubberTimeLabel`` holds the room.
+final class ScrubberTimeCanvasView: ScrubberTickingView {
+    enum Time {
+        case elapsed, remaining
+    }
+
+    struct Drawing: Equatable {
+        var progress: ScrubberProgress
+        var time: Time
+        var font: NSFont
+        var color: NSColor
+
+        /// The time's text changes right after the position passes this, mod 1000.
+        var boundaryMilliseconds: Int { time == .elapsed ? 0 : progress.remainingBoundaryMilliseconds }
+
+        func text(at date: Date) -> String {
+            let position = progress.positionMilliseconds(at: date)
+            return switch time {
+            case .elapsed:
+                PlaybackProgressScrubberGroup.elapsedText(positionMs: position)
+            case .remaining:
+                PlaybackProgressScrubberGroup.remainingText(
+                    positionMs: position, durationMs: progress.durationMilliseconds)
+            }
+        }
+    }
+
+    var drawing: Drawing? {
+        didSet {
+            guard drawing != oldValue else { return }
+            needsDisplay = true
+            if drawing?.progress != oldValue?.progress { restartTicks() }
+        }
+    }
+
+    /// A width of 0 asks the schedule for its slowest rate: one tick each time this time's whole
+    /// second changes.
+    override var tickSchedule: ScrubberTimelineSchedule? {
+        drawing.map { $0.progress.schedule(trackWidth: 0, boundaryMilliseconds: $0.boundaryMilliseconds) }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let drawing else { return }
+        let text = NSAttributedString(
+            string: drawing.text(at: now()),
+            attributes: [.font: drawing.font, .foregroundColor: drawing.color]
+        )
+        let size = text.size()
+        // Whole pixels: on a 1x display a half-pixel origin blurs the one-pixel minus of the
+        // remaining time away.
+        let scale = window?.backingScaleFactor ?? 1
+        text.draw(
+            at: CGPoint(
+                x: drawing.time == .elapsed ? ((bounds.width - size.width) * scale).rounded(.down) / scale : 0,
+                y: ((bounds.height - size.height) / 2 * scale).rounded() / scale
+            ))
     }
 }
 
@@ -377,37 +433,11 @@ private struct ScrubberTrackCanvas: NSViewRepresentable {
     }
 }
 
-/// Draws the track, its played part and the thumb, and redraws them on the
-/// ticks of a `ScrubberTimelineSchedule`. Marking a view for display costs a
+/// Redraws itself on the ticks of a `ScrubberTimelineSchedule`. Marking a view for display costs a
 /// repaint of its own pixels; nothing around it is laid out again.
-/// Not `final`: a test counts the redraws its ticks ask for.
-class ScrubberTrackCanvasView: NSView {
-    struct Drawing: Equatable {
-        var trackHeight: CGFloat
-        var progress: ScrubberProgress
-        var dragFraction: Double?
-        var thumbDiameter: CGFloat
-        var showsThumb = true
-        /// How far the view reaches past each end of the track.
-        var overhang: CGFloat
-        var colors: ScrubberTrackDrawing.Colors
-
-        var isPaused: Bool { dragFraction != nil || !progress.isAdvancing }
-
-        func fraction(at date: Date) -> Double {
-            dragFraction.map { min(max($0, 0), 1) } ?? progress.fraction(at: date)
-        }
-    }
-
-    var drawing: Drawing? {
-        didSet {
-            guard drawing != oldValue else { return }
-            needsDisplay = true
-            if drawing?.progress != oldValue?.progress || drawing?.isPaused != oldValue?.isPaused {
-                restartTicks()
-            }
-        }
-    }
+class ScrubberTickingView: NSView {
+    /// When to redraw; `nil` or a paused one: never by itself.
+    var tickSchedule: ScrubberTimelineSchedule? { nil }
 
     /// Fires at the schedule's next tick. Internal so tests can see whether
     /// the view still wakes.
@@ -415,8 +445,6 @@ class ScrubberTrackCanvasView: NSView {
     /// The clock ticks are scheduled from. Internal so a test can stall it
     /// without stalling the main thread.
     var now: () -> Date = Date.init
-    private var ticks: AnyIterator<Date>?
-    private var scheduledTrackWidth: CGFloat = -1
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
@@ -453,39 +481,15 @@ class ScrubberTrackCanvasView: NSView {
         restartTicks()
     }
 
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        // The tick rate follows the track's width.
-        if trackWidth != scheduledTrackWidth {
-            restartTicks()
-        }
-    }
-
-    private var trackWidth: CGFloat {
-        max(bounds.width - 2 * (drawing?.overhang ?? 0), 0)
-    }
-
-    private func restartTicks() {
+    func restartTicks() {
         tickTimer?.invalidate()
         tickTimer = nil
-        ticks = nil
-        scheduledTrackWidth = trackWidth
-        guard let window, window.occlusionState.contains(.visible), let drawing, !drawing.isPaused else { return }
-        let schedule = ScrubberTimelineSchedule(
-            anchor: drawing.progress.anchor,
-            isPaused: false,
-            trackWidth: trackWidth
-        )
+        guard let window, window.occlusionState.contains(.visible), let schedule = tickSchedule, !schedule.isPaused
+        else { return }
         let now = now()
-        let entries = schedule.entries(from: now, mode: .normal)
-        ticks = entries
-        scheduleNextTick(after: now)
-    }
-
-    private func scheduleNextTick(after date: Date) {
-        guard let ticks else { return }
+        var ticks = schedule.entries(from: now, mode: .normal).makeIterator()
         var next = ticks.next()
-        while let candidate = next, candidate <= date {
+        while let candidate = next, candidate <= now {
             next = ticks.next()
         }
         guard let next else { return }
@@ -498,17 +502,74 @@ class ScrubberTrackCanvasView: NSView {
                 self.restartTicks()
             }
         }
-        // Up to a tenth of a tick late is invisible and lets macOS group wakeups.
+        // Up to a tenth of a tick late is invisible and lets macOS group wakeups; a time's
+        // whole second, the slowest tick, no more than 30 ms.
         let interval =
             1
             / Double(
                 ScrubberTimelineSchedule.ticksPerSecond(
-                    durationMilliseconds: drawing?.progress.durationMilliseconds ?? 0,
-                    trackWidth: trackWidth
+                    durationMilliseconds: schedule.anchor?.durationMilliseconds ?? 0,
+                    trackWidth: schedule.trackWidth
                 ))
-        timer.tolerance = interval / 10
+        timer.tolerance = min(interval / 10, 0.03)
         RunLoop.main.add(timer, forMode: .common)
         tickTimer = timer
+    }
+}
+
+/// Draws the track, its played part and the thumb, moved by its ticks.
+/// Not `final`: a test counts the redraws its ticks ask for.
+class ScrubberTrackCanvasView: ScrubberTickingView {
+    struct Drawing: Equatable {
+        var trackHeight: CGFloat
+        var progress: ScrubberProgress
+        var dragFraction: Double?
+        var thumbDiameter: CGFloat
+        var showsThumb = true
+        /// How far the view reaches past each end of the track.
+        var overhang: CGFloat
+        var colors: ScrubberTrackDrawing.Colors
+
+        var isPaused: Bool { dragFraction != nil || !progress.isAdvancing }
+
+        func fraction(at date: Date) -> Double {
+            dragFraction.map { min(max($0, 0), 1) } ?? progress.fraction(at: date)
+        }
+    }
+
+    var drawing: Drawing? {
+        didSet {
+            guard drawing != oldValue else { return }
+            needsDisplay = true
+            if drawing?.progress != oldValue?.progress || drawing?.isPaused != oldValue?.isPaused {
+                restartTicks()
+            }
+        }
+    }
+
+    override var tickSchedule: ScrubberTimelineSchedule? {
+        drawing.map {
+            ScrubberTimelineSchedule(anchor: $0.progress.anchor, isPaused: $0.isPaused, trackWidth: trackWidth)
+        }
+    }
+
+    private var scheduledTrackWidth: CGFloat = -1
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        // The tick rate follows the track's width.
+        if trackWidth != scheduledTrackWidth {
+            restartTicks()
+        }
+    }
+
+    override func restartTicks() {
+        scheduledTrackWidth = trackWidth
+        super.restartTicks()
+    }
+
+    private var trackWidth: CGFloat {
+        max(bounds.width - 2 * (drawing?.overhang ?? 0), 0)
     }
 
     override func draw(_ dirtyRect: NSRect) {

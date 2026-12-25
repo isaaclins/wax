@@ -67,10 +67,6 @@
       "issue": 1148,
       "measuredMs": 28
     },
-    "playback.next": {
-      "issue": 704,
-      "measuredMs": 52
-    },
     "player.scrub": {
       "issue": 798,
       "measuredMs": 61
