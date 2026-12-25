@@ -173,7 +173,7 @@ close that a busy Mac takes them over (#1271), are listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json), with the issue that fixes
 each one and its time when it was listed. They're reported but don't fail the run, unless one gets
 more than twice as slow as that time or stops showing. One listed while still within 50 ms has a
-ceiling of its own instead (`failsAboveMs`, 65 ms for the five from #1271, all off the list since):
+ceiling of its own instead (`failsAboveMs`, 65 ms for ⌘A and the shift-click, #1405):
 twice 49 ms would let a real slowdown through, and a quick run under 40 ms doesn't call it fixed: it
 was within 50 when listed. Anything else over 50 ms fails it. When a fix lands, its entry goes.
 
@@ -285,11 +285,13 @@ that the table made the range there, at 163, 97, 106 and 140 ms.
 
 #694 has ⌘A at 7.7 s and a shift-click over 30 songs at 98 ms in the test's 2,000-song playlist.
 In the probe's playlist ⌘A is at 42 ms median and 45 checked, the shift-click at 38 and 41
-(2026-12-25, Release build of 0.8.314, Mac mini M4), so neither is listed any more; with the Mac
-overloaded (load over 100) they reached 63 and 57 checked. The menu bar's Pin and Add to Queue items
-now follow a selection after the frame that shows it. Edit > Select All sends the table
-`selectAll:` instead of a key and still built every row, 5.6 s for 2,000 songs; the list now takes
-it over too (`TrackListSelectAllCommand`), 22-24 ms in the long-list test. Going from a range back to one song, with ↓ or a
+(2026-12-25, Release build of 0.8.314, Mac mini M4). With the Mac overloaded (load over 100) they
+reached 63 and 57 checked, and neither is at the 40 ms a listed one needs to come off the list, so
+both stay listed, with #1405 and a ceiling of 65 ms. The menu bar's Pin and Add to Queue items now
+follow a selection after the frame that shows it. Edit > Select All sends the table `selectAll:`
+instead of a key and still built every row, 5.6 s for 2,000 songs; the list now takes it over too
+(`TrackListSelectAllCommand`), 22-24 ms in the long-list test.
+Going from a range back to one song, with ↓ or a
 click, took 52-71 ms and shift-↓ up to 58 ms: each row the selection left or reached was built
 again, and its track number, a string literal, was looked up as a key in the app's language, which
 makes macOS parse the whole strings file again each time. The localization audit now refuses such
