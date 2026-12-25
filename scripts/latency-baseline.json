@@ -73,10 +73,6 @@
       "issue": 1148,
       "measuredMs": 28
     },
-    "playback.next": {
-      "issue": 704,
-      "measuredMs": 52
-    },
     "playback.seek": {
       "issue": 730,
       "measuredMs": 46
