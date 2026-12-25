@@ -40,8 +40,7 @@ final class PlaylistBrowserPreviewSupportTests: XCTestCase {
         XCTAssertNil(try cache.loadTracksIgnoringAge(playlistID: "p", snapshotID: "s"))
         try cache.saveTracks([], playlistID: "p", snapshotID: "s", cachedAt: Date())
         try cache.invalidateTracks(playlistID: "p")
-        XCTAssertNil(try cache.loadLibraryContinuationIndex(now: Date(), maxAge: 60))
-        XCTAssertNil(try cache.loadLibraryContinuationIndexIgnoringAge())
+        XCTAssertNil(try cache.loadLibraryContinuationIndex())
         try cache.saveLibraryContinuationIndex(LibraryContinuationLibrary(), cachedAt: Date())
         try cache.invalidateLibraryContinuationIndex()
 

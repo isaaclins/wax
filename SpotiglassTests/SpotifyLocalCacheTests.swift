@@ -73,22 +73,12 @@ final class SpotifyLocalCacheTests: XCTestCase {
         let library = LibraryContinuationLibrary(savedTracks: [track])
         try cache.saveLibraryContinuationIndex(library, cachedAt: Date(timeIntervalSince1970: 1_000))
 
-        XCTAssertEqual(
-            try cache.loadLibraryContinuationIndex(
-                now: Date(timeIntervalSince1970: 1_100),
-                maxAge: 200
-            ),
-            library
-        )
-        XCTAssertNil(
-            try cache.loadLibraryContinuationIndex(
-                now: Date(timeIntervalSince1970: 1_300),
-                maxAge: 200
-            )
-        )
-        XCTAssertEqual(try cache.loadLibraryContinuationIndexIgnoringAge(), library)
+        let entry = try XCTUnwrap(try cache.loadLibraryContinuationIndex())
+        XCTAssertEqual(entry.library, library)
+        XCTAssertTrue(entry.isValid(now: Date(timeIntervalSince1970: 1_100), maxAge: 200))
+        XCTAssertFalse(entry.isValid(now: Date(timeIntervalSince1970: 1_300), maxAge: 200))
         try cache.invalidateLibraryContinuationIndex()
-        XCTAssertNil(try cache.loadLibraryContinuationIndexIgnoringAge())
+        XCTAssertNil(try cache.loadLibraryContinuationIndex())
     }
 
     // MARK: - Pinned items per-account
@@ -393,7 +383,7 @@ final class SpotifyLocalCacheTests: XCTestCase {
 
         XCTAssertNil(try cache.loadPlaylistsBundle())
         XCTAssertNil(try cache.loadTracksIgnoringAge(playlistID: "P", snapshotID: "S"))
-        XCTAssertNil(try cache.loadLibraryContinuationIndexIgnoringAge())
+        XCTAssertNil(try cache.loadLibraryContinuationIndex())
         XCTAssertEqual(
             try cache.loadGETResponseRecord(digest: "catalog", allowExpired: true)?.data,
             Data([1])
@@ -418,11 +408,43 @@ final class SpotifyLocalCacheTests: XCTestCase {
         let newAccountLibrary = try SpotifyLocalCache(rootDirectory: root)
         XCTAssertNil(try newAccountLibrary.loadPlaylistsBundle())
         XCTAssertNil(try newAccountLibrary.loadTracksIgnoringAge(playlistID: "OLD", snapshotID: "S"))
-        XCTAssertNil(try newAccountLibrary.loadLibraryContinuationIndexIgnoringAge())
+        XCTAssertNil(try newAccountLibrary.loadLibraryContinuationIndex())
 
         let newPlaylist = PlaylistBrowsingTestFixtures.playlist(id: "NEW", name: "New account")
         try newAccountLibrary.savePlaylists([newPlaylist], cachedAt: Date())
         XCTAssertEqual(try newAccountLibrary.loadPlaylistsBundle()?.playlists, [newPlaylist])
+    }
+
+    // MARK: - Staged writes
+
+    func testAStagedWriteIsReadableOnlyOnceCommittedAndReplacesTheOldFile() throws {
+        let (cache, root) = try makeCache()
+        let old = PlaylistBrowsingTestFixtures.track(id: "old")
+        let new = PlaylistBrowsingTestFixtures.track(id: "new")
+        try cache.saveTracks([old], playlistID: "P", snapshotID: "S")
+
+        try cache.stageTracks([new], playlistID: "P", snapshotID: "S", cachedAt: Date()).discard()
+        let staged = try cache.stageTracks([new], playlistID: "P", snapshotID: "S", cachedAt: Date())
+        XCTAssertEqual(try cache.loadTracksIgnoringAge(playlistID: "P", snapshotID: "S"), [old])
+
+        try staged.commit()
+        XCTAssertEqual(try cache.loadTracksIgnoringAge(playlistID: "P", snapshotID: "S"), [new])
+        XCTAssertEqual(
+            try FileManager.default.subpathsOfDirectory(atPath: root.path).sorted(), ["tracks", "tracks/P.json"])
+    }
+
+    func testAWriteStagedBeforeTheAccountWasClearedIsNotPutInPlace() throws {
+        let (cache, root) = try makeCache()
+        let index = try cache.stageLibraryContinuationIndex(LibraryContinuationLibrary(), cachedAt: Date())
+        let tracks = try cache.stageTracks([], playlistID: "OLD", snapshotID: "S", cachedAt: Date())
+
+        try SpotifyLocalCache(rootDirectory: root).clearPrivateAccountData()
+        try index.commit()
+        try tracks.commit()
+
+        let newAccount = try SpotifyLocalCache(rootDirectory: root)
+        XCTAssertNil(try newAccount.loadLibraryContinuationIndex())
+        XCTAssertNil(try newAccount.loadTracksIgnoringAge(playlistID: "OLD", snapshotID: "S"))
     }
 
     // MARK: - CachedPlaylistTracks.isValid TTL boundary

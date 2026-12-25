@@ -303,6 +303,6 @@ struct SpotifyAutoplayReads: SpotifyAutoplayCatalog, @unchecked Sendable {
         }
         // Playlists "More from your library" collected, when the list itself isn't on disk.
         // try?: as above.
-        return ((try? cache.loadLibraryContinuationIndexIgnoringAge())?.playlists ?? []).map(\.tracks)
+        return ((try? cache.loadLibraryContinuationIndex())?.library.playlists ?? []).map(\.tracks)
     }
 }
