@@ -215,9 +215,9 @@ class LongListTests(unittest.TestCase):
         self.assertEqual(failed, ["list.clickAfterRange (listed at 49 ms for #837)"])
 
     def test_select_all_and_shift_click_over_50_ms_fail_on_a_mac(self):
-        # Off the known list since #1405: 53 and 57 ms, as they were on a busy Mac before it.
+        # Off the known list since #1405: 63 and 57 ms, as they were on a busy Mac before it.
         # ⌘A that never shows within the probe's 3 s, as #694 found it (7.7 s), fails too.
-        for id, slow in [("list.selectAll", [53] * 8), ("list.shiftClick", [57] * 8), ("list.selectAll", [])]:
+        for id, slow in [("list.selectAll", [63] * 8), ("list.shiftClick", [57] * 8), ("list.selectAll", [])]:
             self.assertEqual(self.judge("mac", m(id, slow, 0 if slow else 8)), [id])
 
 

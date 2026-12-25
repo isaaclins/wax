@@ -176,6 +176,40 @@ final class TrackListRowsEditTests: XCTestCase {
             ViewBodyTally.counts?["TrackRowSelectionLook:t0:selected"], "the row's own selection look didn't follow")
     }
 
+    /// The same for a shift-click (#1417): its first frame draws the range selected, no row outside
+    /// it, and the page gets the range after that frame.
+    func testAShiftClickShowsItsRangeInTheFrameOfTheClickAndReachesThePageInTheNext() async throws {
+        let page = Page(count: 300)
+        let (table, window) = try show(page)
+        await AppKitTestSupport.settle()
+        select(row: 3, of: table, page: page, window: window)
+        await AppKitTestSupport.settle()
+        let range = Set(page.tracks[2...6].map(\.id))
+        let recorder = FrameRecorder { (drawn: Self.rowsDrawnSelected(table), page: page.selection.count) }
+        defer { recorder.stop() }
+        let row = table.rect(ofRow: 7)
+
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            NSApp.sendEvent(
+                try XCTUnwrap(
+                    NSEvent.mouseEvent(
+                        with: type,
+                        location: table.convert(NSPoint(x: row.minX + row.width * 0.4, y: row.midY), to: nil),
+                        modifierFlags: .shift, timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+        }
+
+        XCTAssertEqual(Self.rowsDrawnSelected(table), Array(3...7), "the range wasn't drawn selected at once")
+        XCTAssertEqual(page.selection, ["t2"], "the page's selection changed in the frame of the click")
+        let done = await AppKitTestSupport.settle(until: { page.selection == range })
+        XCTAssertTrue(done, "the page never got the range: \(page.selection.sorted())")
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(recorder.frames.first?.page, 1, "the first frame waited for the page: \(recorder.frames)")
+        XCTAssertTrue(
+            recorder.frames.allSatisfy { $0.drawn == Array(3...7) },
+            "a frame showed another range: \(recorder.frames)")
+    }
+
     /// The page changing its selection in the frame a new one is shown ahead (a page opened from
     /// code): the page's stays, and the rows go back to it.
     func testAPageThatChangesItsSelectionInThatFrameKeepsItsOwn() async throws {
@@ -257,6 +291,12 @@ final class TrackListRowsEditTests: XCTestCase {
     /// ⌘A as the key and Edit > Select All run it.
     private func selectAll(in table: NSTableView) -> Bool {
         TrackListSelectAllCommand.lists.allObjects.contains { $0.selectAll(in: table) }
+    }
+
+    /// The rows on screen drawn selected, from the top.
+    private static func rowsDrawnSelected(_ table: NSTableView) -> [Int] {
+        guard let shown = Range(table.rows(in: table.visibleRect)) else { return [] }
+        return shown.filter { table.rowView(atRow: $0, makeIfNecessary: false)?.isSelected == true }
     }
 
     /// Whether every song on screen, and not the header, is drawn selected, as one block.

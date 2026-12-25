@@ -172,10 +172,10 @@ Interactions that are over 50 ms on a Mac today (a `.frames` one: over one displ
 close that a busy Mac takes them over (#1271), are listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json), with the issue that fixes
 each one and its time when it was listed. They're reported but don't fail the run, unless one gets
-more than twice as slow as that time or stops showing. One listed while still within 50 ms has a
-ceiling of its own instead (`failsAboveMs`):
-twice 49 ms would let a real slowdown through, and a quick run under 40 ms doesn't call it fixed: it
-was within 50 when listed. Anything else over 50 ms fails it. When a fix lands, its entry goes.
+more than twice as slow as that time or stops showing. One listed while still within 50 ms can have
+a ceiling of its own instead (`failsAboveMs`; no entry has one now): twice its time would let a real
+slowdown through, and a quick run under 40 ms doesn't call it fixed: it was within 50 when listed.
+Anything else over 50 ms fails it. When a fix lands, its entry goes.
 
 ### Waiting for the display
 
