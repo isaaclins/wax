@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.319] - 2026-12-25
+
+### Fixed
+
+- Pressing ⇧⌘→ sometimes took one extra frame to show the next song, in one or two of eight tries. The times beside the scrubber redrew the whole window every second, and macOS held the key until the next refresh. Only the times beside the scrubber redraw each second, so ⇧⌘→ responds on time. ([#704](https://github.com/isaaclins/wax/issues/704), [#1406](https://github.com/isaaclins/wax/pull/1406))
+
 ## [0.8.318] - 2026-12-25
 
 ### Fixed
