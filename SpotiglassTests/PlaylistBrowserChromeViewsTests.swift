@@ -34,12 +34,6 @@ final class PlaylistBrowserChromeViewsTests: XCTestCase {
         XCTAssertThrowsError(try stale.inspect().find(text: "Showing cached data. Cached"))
     }
 
-    func testLibraryHomeSidebarRow() throws {
-        let row = LibraryHomeSidebarRow()
-        ViewTestHost.host(row)
-        XCTAssertNoThrow(try row.inspect().find(text: "Home"))
-    }
-
     func testPlaylistsSidebarSectionContentLoaded() async throws {
         let api = MockBrowsingAPI(
             playlistResults: [.success([PlaylistBrowsingTestFixtures.playlist(id: "one", name: "One")])],
@@ -119,18 +113,5 @@ final class PlaylistBrowserChromeViewsTests: XCTestCase {
         .pinnedItemsStore(store)
         ViewTestHost.host(error)
         XCTAssertNoThrow(try error.inspect().find(text: "Oops"))
-    }
-
-    func testPinnedSidebarLibraryRow() throws {
-        let pin = PinnedItem.playlist(
-            PlaylistBrowsingTestFixtures.playlist(id: "p1", name: "Pinned Mix")
-        )
-        let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
-        store.bind(userID: "test-user")
-        store.pin(pin)
-        let row = PinnedSidebarLibraryRow(item: pin)
-            .pinnedItemsStore(store)
-        ViewTestHost.host(row)
-        XCTAssertNoThrow(try row.inspect().find(text: "Pinned Mix"))
     }
 }

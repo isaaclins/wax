@@ -1239,43 +1239,9 @@ final class QueuePanelTests: XCTestCase {
         )
     }
 
-    func testQueueRefreshCoalescesConcurrentManualRequests() async {
-        let api = QueueTestPlaybackAPI()
-        let firstFetch = MockCallHold()
-        api.fetchQueueHold = firstFetch
-        let playback = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: StubWebPlaybackCommander()))
-        playback.handle(.ready(deviceID: "device-1"))
-        playback.handle(
-            .stateChanged(
-                PlaybackNowPlaying(
-                    name: "T", artists: ["A"], albumName: nil, albumID: nil, albumArtURL: nil,
-                    durationMilliseconds: 60_000, positionMilliseconds: 0, uri: "spotify:track:t"),
-                isPaused: false,
-                nextTracks: []
-            ))
-        let queue = QueueViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: api), playbackSession: playback,
-            pollIntervalNanoseconds: 60_000_000_000, pollJitterFraction: 0)
-        queue.setPanelVisible(true)
-
-        // Each refresh runs at once up to its fetch or its wait, so the second one arrives
-        // while the first one's fetch is in flight.
-        let first = Task.immediate { await queue.refreshQueue() }
-        let didStartFirstFetch = await firstFetch.entered.wait(timeout: .seconds(mustHappenTimeout))
-        XCTAssertTrue(didStartFirstFetch, "the first refresh should be fetching before the second")
-        let second = Task.immediate { await queue.refreshQueue() }
-        firstFetch.release()
-        await first.value
-        await second.value
-
-        XCTAssertFalse(api.concurrentFetchDetected, "Queue refreshes should never overlap in-flight network requests.")
-        XCTAssertEqual(api.maxConcurrentFetches, 1)
-    }
-
-    /// The failure behind the flaky coalescing test: a manual refresh that
-    /// joined an in-flight refresh returned at once, before any fetch it asked
-    /// for had run. It now returns only after its follow-up fetch finished.
+    /// A manual refresh that joined an in-flight refresh returned at once,
+    /// before any fetch it asked for had run. It now returns only after its
+    /// follow-up fetch finished, and the two fetches never overlap.
     func testManualRefreshThatJoinsAnInFlightRefreshWaitsForItsFollowUpFetch() async {
         let api = QueueTestPlaybackAPI()
         let firstFetch = MockCallHold()
@@ -1452,27 +1418,6 @@ final class QueuePanelTests: XCTestCase {
 
         XCTAssertEqual(queue.lastError?.title, "Playback unavailable")
         XCTAssertFalse(api.actions.contains(where: { $0.hasPrefix("addToQueue:") }))
-    }
-
-    func testQueuePrefetchForLyricsAllowsHiddenPanelFetch() async {
-        let api = QueueTestPlaybackAPI()
-        let playback = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: StubWebPlaybackCommander()))
-        playback.handle(.ready(deviceID: "device-1"))
-        playback.handle(
-            .stateChanged(
-                PlaybackNowPlaying(
-                    name: "T", artists: [], albumName: nil, albumID: nil, albumArtURL: nil,
-                    durationMilliseconds: 60_000, positionMilliseconds: 0, uri: "spotify:track:t"),
-                isPaused: false,
-                nextTracks: []
-            ))
-        let queue = QueueViewModel(provider: SpotifyPlaybackProvider(playbackAPI: api), playbackSession: playback)
-        queue.setPanelVisible(false)
-
-        await queue.prefetchQueueForLyricsOverlay()
-
-        XCTAssertTrue(api.actions.contains("fetchQueue"))
     }
 
     /// Opening the lyrics reads the queue, which mostly comes back as it was. Each read still set
@@ -1802,7 +1747,6 @@ private final class QueueTestPlaybackAPI: SpotifyPlaybackControlling {
         var addToQueueErrors: [Error?] = []
         var concurrentFetchDetected = false
         var setShuffleAttempts = 0
-        var maxConcurrentFetches = 0
         var currentConcurrentFetches = 0
         var reportedTransport = MusicPlaybackTransport(shuffle: false, repeatMode: .off)
     }
@@ -1812,7 +1756,6 @@ private final class QueueTestPlaybackAPI: SpotifyPlaybackControlling {
 
     var actions: [String] { locked { $0.actions } }
     var concurrentFetchDetected: Bool { locked { $0.concurrentFetchDetected } }
-    var maxConcurrentFetches: Int { locked { $0.maxConcurrentFetches } }
     /// Every shuffle write that reached the player, including the ones it refused.
     var setShuffleAttempts: Int { locked { $0.setShuffleAttempts } }
     var queueResponse: MusicPlaybackQueue {
@@ -1895,7 +1838,6 @@ private final class QueueTestPlaybackAPI: SpotifyPlaybackControlling {
         let hold = locked { state -> MockCallHold? in
             state.actions.append("fetchQueue")
             state.currentConcurrentFetches += 1
-            state.maxConcurrentFetches = max(state.maxConcurrentFetches, state.currentConcurrentFetches)
             if state.currentConcurrentFetches > 1 {
                 state.concurrentFetchDetected = true
             }

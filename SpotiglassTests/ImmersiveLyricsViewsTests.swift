@@ -562,27 +562,14 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
         XCTAssertFalse(rootSource.contains(".accessibilityHidden(lyricsOverlayController.isPresented)"))
     }
 
+    /// The song's cover is behind the lyrics, and Reduce Transparency takes it away.
     func testBackgroundLayerInspectable() throws {
-        let view = ImmersiveLyricsBackgroundLayer(
-            reduceTransparency: true,
-            albumArtURL: nil
-        )
-        .frame(width: 320, height: 240)
-
-        ViewTestHost.host(view, size: CGSize(width: 320, height: 240))
-        XCTAssertNoThrow(try view.inspect())
-    }
-
-    func testBackgroundLayerWithAlbumArtURL() throws {
         let url = URL(string: "https://example.com/cover.png")!
-        let view = ImmersiveLyricsBackgroundLayer(
-            reduceTransparency: false,
-            albumArtURL: url
-        )
-        .frame(width: 400, height: 300)
+        let normal = ImmersiveLyricsBackgroundLayer(reduceTransparency: false, albumArtURL: url)
+        XCTAssertEqual(try normal.inspect().findAll(ImmersiveBlurredArtwork.self).count, 1)
 
-        ViewTestHost.host(view, size: CGSize(width: 400, height: 300))
-        XCTAssertNoThrow(try view.inspect())
+        let reduced = ImmersiveLyricsBackgroundLayer(reduceTransparency: true, albumArtURL: url)
+        XCTAssertTrue(try reduced.inspect().findAll(ImmersiveBlurredArtwork.self).isEmpty)
     }
 
     func testBackgroundLayerBuildsAllTransparencyAndArtworkBranches() {
@@ -603,19 +590,6 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
                 reduceTransparency: false,
                 albumArtURL: url
             ).body
-    }
-
-    func testBlurredArtworkRendersInitialImageWithoutInspection() {
-        let url = URL(string: "https://example.com/initial-cover.png")!
-        let artwork = ImmersiveBlurredArtwork(
-            url: url,
-            initialImage: NSImage(size: NSSize(width: 64, height: 64))
-        )
-
-        // Hosting renders the GeometryReader closure and image branch, but does
-        // not rely on ViewInspector (which is incompatible with this machine's
-        // macOS 27 SwiftUI for some other lyrics views).
-        _ = ViewTestHost.host(artwork, size: CGSize(width: 360, height: 280))
     }
 
     func testBlurredArtworkSizingAndDownscalingBranches() {
@@ -810,38 +784,6 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
         }
         let center = try centerPixel(of: view, size: CGSize(width: 360, height: 280))
         XCTAssertLessThan(center.redComponent + center.greenComponent + center.blueComponent, 0.05)
-    }
-
-    /// Writes into a directory of its own rather than the user's real artwork
-    /// cache. Sharing that directory with the app and with every other test made
-    /// this fail whenever something else trimmed or cleared the cache mid-run
-    /// (#364), and it edited the caches of whoever ran the suite.
-    func testBlurredArtworkHostsAndReadsACachedImageFromDisk() async throws {
-        let directory = spotiglassTestsTemporaryDirectory()
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = URL(string: "https://example.com/blur-art-\(UUID().uuidString).png")!
-        let file = ArtworkImageStore.cacheFileURL(for: url, diskDirectory: directory)
-        let png: [UInt8] = [
-            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-            0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
-            0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-            0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
-            0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
-            0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
-            0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
-            0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
-            0x42, 0x60, 0x82,
-        ]
-        try Data(png).write(to: file)
-
-        let cached = try XCTUnwrap(
-            ArtworkImageStore.cachedImageIfAvailable(for: url, diskDirectory: directory)
-        )
-
-        let view = ImmersiveBlurredArtwork(url: url, initialImage: cached)
-            .frame(width: 360, height: 280)
-        ViewTestHost.host(view, size: CGSize(width: 360, height: 280))
-        XCTAssertNoThrow(try view.inspect())
     }
 
     func testLyricsAutoCenterControllerEngageAndIdleResume() async {

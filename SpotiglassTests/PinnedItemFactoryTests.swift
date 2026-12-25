@@ -138,10 +138,4 @@ final class PinnedItemFactoryTests: XCTestCase {
         XCTAssertEqual(PinnedItem.id(forKind: .track, spotifyID: "x"), "track:x")
         XCTAssertEqual(PinnedItem.id(forKind: .likedSongs, spotifyID: "x"), "likedSongs:x")
     }
-
-    func testPinnedItemKindRoundTripsThroughRawValue() {
-        for k in PinnedItemKind.allCases {
-            XCTAssertEqual(PinnedItemKind(rawValue: k.rawValue), k)
-        }
-    }
 }

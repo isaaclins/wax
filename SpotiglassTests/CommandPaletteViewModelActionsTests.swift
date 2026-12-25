@@ -71,7 +71,7 @@ final class CommandPaletteViewModelActionsTests: XCTestCase {
         XCTAssertFalse(didExecute)
     }
 
-    func testExecuteSelectionHidesUnlessKeepsPaletteOpen() async {
+    func testExecuteSelectionHidesThePalette() async {
         let viewModel = CommandPaletteViewModel()
         viewModel.show()
         let closing = CommandPaletteItem(
@@ -87,21 +87,6 @@ final class CommandPaletteViewModelActionsTests: XCTestCase {
         viewModel.selectedIndex = 0
         await viewModel.executeSelection()
         XCTAssertFalse(viewModel.isPresented)
-
-        viewModel.show()
-        let staying = CommandPaletteItem(
-            id: "stay",
-            title: "Stay",
-            subtitle: nil,
-            iconSystemName: "gear",
-            section: .commands,
-            keywords: [],
-            keepsPaletteOpen: true,
-            action: {}
-        )
-        viewModel.testingReplaceSections([(.commands, [staying])])
-        await viewModel.executeSelection()
-        XCTAssertTrue(viewModel.isPresented)
     }
 
     func testExecuteSelectionUnpinAndEnqueue() async {

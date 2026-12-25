@@ -330,22 +330,14 @@ final class CommandPaletteViewsBatchTests: XCTestCase {
         XCTAssertNoThrow(try view.inspect().find(text: expected))
     }
 
-    func testBackdropBlurVariants() throws {
-        var dismissed = false
-        let blurred = CommandPaletteBackdropView(
-            backdropBlur: true,
-            onDismiss: { dismissed = true }
-        )
-        ViewTestHost.host(blurred, size: CGSize(width: 400, height: 300))
-        XCTAssertNoThrow(try blurred.inspect())
-
-        let clear = CommandPaletteBackdropView(
-            backdropBlur: false,
-            onDismiss: { dismissed = true }
-        )
-        ViewTestHost.host(clear)
-        XCTAssertNoThrow(try clear.inspect())
-        XCTAssertFalse(dismissed)
+    /// A click outside the panel closes the palette, with the blur on or off.
+    func testAClickOnTheBackdropDismissesWithAndWithoutBlur() throws {
+        for backdropBlur in [true, false] {
+            var dismissals = 0
+            let backdrop = CommandPaletteBackdropView(backdropBlur: backdropBlur, onDismiss: { dismissals += 1 })
+            try backdrop.inspect().find(ViewType.ZStack.self).callOnTapGesture()
+            XCTAssertEqual(dismissals, 1, "blur \(backdropBlur)")
+        }
     }
 
     /// Selection was carried by a list row background only, and the row broke
@@ -393,14 +385,19 @@ final class CommandPaletteViewsBatchTests: XCTestCase {
             fallbackSystemName: "person.fill"
         )
         ViewTestHost.host(avatar)
-        XCTAssertNoThrow(try avatar.inspect())
+        XCTAssertTrue(try symbols(in: avatar).contains("person.fill"), "no picture: the avatar shows its symbol")
 
         let trackArt = CommandPaletteTrackArtwork(
             imageURL: URL(string: "https://example.com/t.jpg")!,
             fallbackSystemName: "music.note"
         )
         ViewTestHost.host(trackArt)
-        XCTAssertNoThrow(try trackArt.inspect())
+        XCTAssertTrue(try symbols(in: trackArt).contains("music.note"), "the symbol stands in until the cover loads")
+    }
+
+    /// The names of the SF Symbols `view` draws.
+    private func symbols(in view: some View) throws -> [String] {
+        try view.inspect().findAll(ViewType.Image.self).compactMap { try? $0.actualImage().name() }
     }
 
     func testResultsBodyStates() throws {
@@ -467,9 +464,7 @@ final class CommandPaletteViewsBatchTests: XCTestCase {
         XCTAssertThrowsError(try body.inspect().find(text: "No results for \"radioh\""))
     }
 
-    func testSectionedListTapAndIconLeading() throws {
-        let vm = CommandPaletteViewModel()
-        vm.show()
+    func testIconRowShowsItsTitleAndIcon() throws {
         let iconOnly = CommandPaletteItem(
             id: "cmd-icon",
             title: "Settings",
@@ -479,21 +474,12 @@ final class CommandPaletteViewsBatchTests: XCTestCase {
             keywords: [],
             action: {}
         )
-        vm.testingReplaceSections([(.commands, [iconOnly, sampleItem()])])
-        vm.selectedIndex = 1
-        let list = CommandPaletteSectionedListView(
-            viewModel: vm,
-            sections: vm.sections,
-            accessibilityReduceMotion: false
-        )
-        ViewTestHost.host(list, size: CGSize(width: 700, height: 400))
-        // The list is lazy, which ViewInspector can't search: check the row it builds instead.
         let row = CommandPaletteResultRowView(item: iconOnly, isSelected: false)
         XCTAssertNoThrow(try row.inspect().find(text: "Settings"))
 
         let leading = CommandPaletteRowLeadingView(item: iconOnly)
         ViewTestHost.host(leading)
-        XCTAssertNoThrow(try leading.inspect().find(ViewType.Image.self))
+        XCTAssertEqual(try symbols(in: leading), ["gear"])
     }
 
     func testPrefetchProgressHeaderPhases() throws {
@@ -571,9 +557,11 @@ final class CommandPaletteViewsBatchTests: XCTestCase {
                 )
             }
         }
+        // The list of results is lazy, which ViewInspector can't search: the card is read without one.
+        vm.testingReplaceSections([])
         let host = CardHost(viewModel: vm)
         ViewTestHost.host(host, size: CGSize(width: 700, height: 420))
-        XCTAssertNoThrow(try host.inspect())
+        XCTAssertNoThrow(try host.inspect().find(text: "Loading 1 of 4 playlists…"))
 
         vm.searchProvider = { _, _ in
             throw SpotifyAPIError.server(statusCode: 500, message: "err", details: nil)
@@ -581,9 +569,10 @@ final class CommandPaletteViewsBatchTests: XCTestCase {
         vm.query = "ab"
         vm.refresh()
         await vm.waitForSearchCompletion()
-        XCTAssertNotNil(vm.error?.message)
+        let message = try XCTUnwrap(vm.error?.message)
+        vm.testingReplaceSections([])
         ViewTestHost.host(host, size: CGSize(width: 700, height: 420))
-        XCTAssertNoThrow(try host.inspect())
+        XCTAssertNoThrow(try host.inspect().find(text: message))
     }
 
 }

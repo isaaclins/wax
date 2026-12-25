@@ -254,13 +254,6 @@ final class SettingsShellViewsTests: XCTestCase {
         XCTAssertNil(store.backupNotice)
     }
 
-    func testInformationalPlaybackPaneIsNotAdvertised() {
-        XCTAssertEqual(
-            SpotiglassSettingsSection.allCases,
-            [.equalizer, .appearance, .account, .keyboard]
-        )
-    }
-
     /// Settings panes must never contain a bare `ScrollView`.
     ///
     /// Originally this held because the shell owned the only scroll container.

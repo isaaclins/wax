@@ -20,7 +20,7 @@ final class ArtworkViewTests: XCTestCase {
     func testLoadsWhenURLPresent() throws {
         let view = ArtworkView(url: URL(string: "https://example.com/a.jpg"), size: 48)
         ViewTestHost.host(view, size: CGSize(width: 80, height: 80))
-        XCTAssertNoThrow(try view.inspect().find(ViewType.Group.self))
+        XCTAssertEqual(try view.inspect().find(ArtworkPlaceholderContent.self).actualView().state, .loading)
     }
 
     func testCircularArtworkViewUsesCircularPlaceholder() throws {
@@ -52,11 +52,15 @@ final class ArtworkViewTests: XCTestCase {
         for state in [ArtworkPlaceholderState.none, .loading, .failed] {
             let thumbnail = ArtworkPlaceholderContent(state: state, size: 28)
             ViewTestHost.host(thumbnail, size: CGSize(width: 40, height: 40))
-            XCTAssertNoThrow(try thumbnail.inspect())
+            XCTAssertNoThrow(try thumbnail.inspect().find(ViewType.Image.self), "\(state)")
 
             let header = ArtworkPlaceholderContent(state: state, size: 120)
             ViewTestHost.host(header, size: CGSize(width: 160, height: 160))
-            XCTAssertNoThrow(try header.inspect())
+            if state == .loading {
+                XCTAssertNoThrow(try header.inspect().find(ViewType.ProgressView.self))
+            } else {
+                XCTAssertNoThrow(try header.inspect().find(ViewType.Image.self), "\(state)")
+            }
         }
     }
 }

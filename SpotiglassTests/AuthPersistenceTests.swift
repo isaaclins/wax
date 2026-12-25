@@ -61,27 +61,4 @@ final class AuthPersistenceTests: XCTestCase {
         XCTAssertNotNil(err.errorDescription)
         XCTAssertTrue(err.errorDescription!.contains("\(bizarre)"))
     }
-
-    func testRecoverySuggestionForUnexpectedStatusIsOSDerivedString() {
-        // We can't predict the OS string, but the recoverySuggestion getter
-        // must be exercised. For errSecParam the OS provides a short message.
-        let err = KeychainRefreshTokenStoreError.unexpectedStatus(errSecParam)
-        // Either OS returns a message or we get nil — both are valid.
-        _ = err.recoverySuggestion
-    }
-
-    func testEqualityRespectsAssociatedValue() {
-        XCTAssertEqual(
-            KeychainRefreshTokenStoreError.unexpectedStatus(errSecParam),
-            KeychainRefreshTokenStoreError.unexpectedStatus(errSecParam)
-        )
-        XCTAssertNotEqual(
-            KeychainRefreshTokenStoreError.unexpectedStatus(errSecParam),
-            KeychainRefreshTokenStoreError.unexpectedStatus(errSecIO)
-        )
-        XCTAssertNotEqual(
-            KeychainRefreshTokenStoreError.invalidStoredData,
-            KeychainRefreshTokenStoreError.unexpectedStatus(errSecParam)
-        )
-    }
 }

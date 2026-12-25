@@ -38,18 +38,6 @@ final class BrowserChromeViewsTests: XCTestCase {
         XCTAssertTrue(BrowserToolbarPresentation.showsTitleInToolbar(for: viewModel.breadcrumbPath))
     }
 
-    func testPlayingWaveformIconPausedAndPlaying() throws {
-        let playing = PlayingWaveformIcon(isPlaying: true)
-            .frame(width: 24, height: 16)
-        ViewTestHost.host(playing, size: CGSize(width: 48, height: 32))
-        XCTAssertNoThrow(try playing.inspect())
-
-        let paused = PlayingWaveformIcon(isPlaying: false, color: .red)
-            .frame(width: 24, height: 16)
-        ViewTestHost.host(paused, size: CGSize(width: 48, height: 32))
-        XCTAssertNoThrow(try paused.inspect())
-    }
-
     /// The icon sits in every playing row, so it must hold still for someone who
     /// asked the system for less motion (#118). Drives the playback and the
     /// Reduce Motion change on a live host, since both decide the frozen state.
@@ -170,14 +158,20 @@ final class BrowserChromeViewsTests: XCTestCase {
     func testPlayingWaveformIconFollowsPlaybackChanges() throws {
         let driver = WaveformMotionDriver(isPlaying: false)
         let view = WaveformMotionDriverView(driver: driver)
-        ViewTestHost.host(view, size: CGSize(width: 48, height: 32))
+        let host = ViewTestHost.host(view, size: CGSize(width: 48, height: 32))
+        func waveformBars(in view: NSView) -> WaveformBarsView? {
+            (view as? WaveformBarsView) ?? view.subviews.compactMap { waveformBars(in: $0) }.first
+        }
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { waveformBars(in: host.view) != nil }))
+        let bars = try XCTUnwrap(waveformBars(in: host.view))
+        XCTAssertFalse(bars.isAnimating)
 
+        // With Reduce Motion on, on the Mac running this, the bars hold still while playing too.
+        let moves = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         driver.isPlaying = true
-        AppKitTestSupport.settle()
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { bars.isAnimating == moves }), "playing moves the bars")
         driver.isPlaying = false
-        AppKitTestSupport.settle()
-
-        XCTAssertNoThrow(try view.inspect())
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { !bars.isAnimating }), "pausing stops the bars")
     }
 
     func testNavigationToolbarChromeIsDisabledWhenCannotNavigate() async throws {

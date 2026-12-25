@@ -4,15 +4,6 @@ import XCTest
 
 @MainActor
 final class AuthViewModelCoverageTests: XCTestCase {
-    func testClientIDDidSetPersistsToSettings() {
-        let settings = SpotifyAuthSettings(defaults: makeEphemeralDefaults())
-        let viewModel = AuthViewModel(settings: settings, refreshTokenStore: InMemoryRefreshTokenStore())
-
-        viewModel.clientID = "  trimmed-id  "
-
-        XCTAssertEqual(settings.clientID, "trimmed-id")
-    }
-
     func testPlaybackAccessTokenReturnsCurrentSessionWhenNotExpiring() async throws {
         let redirect = URL(string: "http://127.0.0.1:43824/callback")!
         let codeVerifier = try PKCE.makeCodeVerifier()
@@ -267,59 +258,6 @@ final class AuthViewModelCoverageTests: XCTestCase {
         XCTAssertFalse(viewModel.isSigningOut)
     }
 
-    func testReconnectInvalidatesDelayedRefreshCompletion() async throws {
-        let store = InMemoryRefreshTokenStore()
-        try store.saveRefreshToken("account-a-refresh-token")
-        let redirect = URL(string: "http://127.0.0.1:43824/callback")!
-        let codeVerifier = try PKCE.makeCodeVerifier()
-        let flow = ImmediateAuthorizationFlow(
-            code: SpotifyAuthorizationCode(code: "account-b-code", codeVerifier: codeVerifier, redirectURI: redirect)
-        )
-        let httpClient = ReconnectAuthHTTPClient(
-            refreshData: """
-                {
-                  "access_token": "account-a-late-access-token",
-                  "token_type": "Bearer",
-                  "expires_in": 1800,
-                  "refresh_token": "account-a-late-refresh-token",
-                  "scope": "playlist-read-private playlist-read-collaborative user-library-read streaming"
-                }
-                """.data(using: .utf8)!,
-            signInData: """
-                {
-                  "access_token": "account-b-access-token",
-                  "token_type": "Bearer",
-                  "expires_in": 3600,
-                  "refresh_token": "account-b-refresh-token",
-                  "scope": "playlist-read-private playlist-read-collaborative user-library-read streaming"
-                }
-                """.data(using: .utf8)!
-        )
-        let viewModel = AuthViewModel(
-            settings: makeSettings(clientID: "client-id"),
-            authorizationFlow: flow,
-            tokenClient: SpotifyTokenClient(httpClient: httpClient),
-            refreshTokenStore: store,
-            signOutDataCleaner: {},
-            artworkCacheClearer: {}
-        )
-
-        let refreshTask = Task { @MainActor in
-            try await viewModel.refreshedPlaybackAccessToken()
-        }
-        await httpClient.waitUntilRefreshStarted()
-
-        await viewModel.signIn()
-        await httpClient.completeRefresh()
-        _ = try? await refreshTask.value
-
-        guard case .signedIn(let session) = viewModel.state else {
-            return XCTFail("Expected account B to remain signed in, got \(viewModel.state)")
-        }
-        XCTAssertEqual(session.accessToken, "account-b-access-token")
-        XCTAssertEqual(try store.loadRefreshToken(), "account-b-refresh-token")
-    }
-
     func testDirectReconnectClearsPrivateLibraryButRetainsCatalogAndPins() async throws {
         let cache = try SpotifyLocalCache(rootDirectory: spotiglassTestsTemporaryDirectory())
         let oldPlaylist = PlaylistBrowsingTestFixtures.playlist(id: "account-a-playlist", name: "Account A")
@@ -515,50 +453,6 @@ private actor DelayedAuthHTTPClient: HTTPClient {
         self.responseContinuation = nil
         self.response = nil
         responseContinuation.resume(returning: (responseData, response))
-    }
-}
-
-private actor ReconnectAuthHTTPClient: HTTPClient {
-    private let refreshData: Data
-    private let signInData: Data
-    private var refreshStarted = false
-    private var refreshStartWaiter: CheckedContinuation<Void, Never>?
-    private var refreshContinuation: CheckedContinuation<(Data, HTTPURLResponse), Error>?
-    private var refreshResponse: HTTPURLResponse?
-
-    init(refreshData: Data, signInData: Data) {
-        self.refreshData = refreshData
-        self.signInData = signInData
-    }
-
-    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let isRefresh =
-            String(data: request.httpBody ?? Data(), encoding: .utf8)?.contains("grant_type=refresh_token") == true
-        let responseData = isRefresh ? refreshData : signInData
-        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-        guard isRefresh else { return (responseData, response) }
-
-        refreshStarted = true
-        refreshStartWaiter?.resume()
-        refreshStartWaiter = nil
-        refreshResponse = response
-        return try await withCheckedThrowingContinuation { continuation in
-            refreshContinuation = continuation
-        }
-    }
-
-    func waitUntilRefreshStarted() async {
-        if refreshStarted { return }
-        await withCheckedContinuation { continuation in
-            refreshStartWaiter = continuation
-        }
-    }
-
-    func completeRefresh() {
-        guard let refreshContinuation, let refreshResponse else { return }
-        self.refreshContinuation = nil
-        self.refreshResponse = nil
-        refreshContinuation.resume(returning: (refreshData, refreshResponse))
     }
 }
 

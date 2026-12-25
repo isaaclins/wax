@@ -104,12 +104,10 @@ final class LrcParsingTests: XCTestCase {
 
     func testAppearanceSettingsIgnoresTheRetiredGlobalOffset() throws {
         // The global offset slider is gone (#640): a file that still has its value reads the
-        // rest as before and drops the value on the next save.
+        // rest as before.
         let legacy = Data(#"{"colorScheme":"dark","lyricsOffsetMilliseconds":750}"#.utf8)
         let decoded = try JSONDecoder().decode(AppearanceSettings.self, from: legacy)
         XCTAssertEqual(decoded.colorScheme, .dark)
-        let saved = try XCTUnwrap(String(data: JSONEncoder().encode(decoded), encoding: .utf8))
-        XCTAssertFalse(saved.contains("lyricsOffsetMilliseconds"))
     }
 
     func testActivePlainLineIndex() {

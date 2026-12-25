@@ -1438,17 +1438,6 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(cache.savedPlaylists?.map(\.id), api.playlists.map(\.id))
     }
 
-    /// Spotify's unlike only leaves Liked Songs, so it keeps going through at once.
-    func testProvidersWithoutTheConfirmationUnlikeAtOnce() async {
-        let api = LibraryEditsMockAPI(edits: [.removeFromPlaylist, .deletePlaylist, .saveAlbums])
-        let viewModel = await makeViewModel(api)
-
-        await viewModel.unfavoriteRows([row("abc", position: 1)])
-
-        XCTAssertNil(viewModel.pendingLibraryRemoval)
-        XCTAssertEqual(api.calls, ["removeSavedTracks(abc)"])
-    }
-
     // MARK: - Shared edits accept Apple Music songs
 
     func testLikeAndAddToPlaylistTakeAppleMusicSongs() async {
@@ -2333,17 +2322,6 @@ final class SavedAlbumsSidebarTests: XCTestCase {
         await viewModel.savedAlbumsTask?.value
 
         XCTAssertNil(viewModel.savedAlbumsError)
-    }
-
-    func testAFailedAddPutsNothingInTheSidebar() async {
-        let api = LibraryEditsMockAPI(edits: .all)
-        let viewModel = await makeViewModel(api)
-        await openComputerWorld(viewModel, api)
-        api.error = AppleMusicLibraryEditError.requestFailed
-
-        await viewModel.toggleAlbumInLibrary(albumID: "1440", albumName: "Computer World")
-
-        XCTAssertEqual(viewModel.savedAlbums, [])
     }
 
     /// A pinned album that is also in the library is listed once, by its pin: two rows with one

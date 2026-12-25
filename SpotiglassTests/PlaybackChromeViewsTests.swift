@@ -1317,18 +1317,6 @@ final class PlaybackChromeViewsTests: XCTestCase {
         XCTAssertFalse(playButton.isDisabled())
     }
 
-    func testPlaybackControlsArtistLineRendersOpenArtistButtons() throws {
-        let playback = makePlayingPlayback()
-        let view = PlaybackControlsView(
-            viewModel: playback,
-            isLyricsPresented: .constant(false),
-            openArtist: { _ in }
-        )
-
-        ViewTestHost.host(view, size: CGSize(width: 900, height: 120))
-        XCTAssertNoThrow(try view.inspect().find(viewWithAccessibilityLabel: "Open artist M83"))
-    }
-
     func testPlaybackControlsKeepLyricsAndArtistActionsSeparate() throws {
         let playback = makePlayingPlayback(artists: ["M83", "The Weeknd"])
         let view = PlaybackControlsView(

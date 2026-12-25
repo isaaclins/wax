@@ -27,6 +27,7 @@ final class PlaylistListRowViewTests: XCTestCase {
         let row = PlaylistRowViewModel(likedSongsOwnerDisplay: "Me", totalTrackCount: 10, artworkURL: nil)
         let view = PlaylistListRow(playlist: row)
         ViewTestHost.host(view)
-        XCTAssertNoThrow(try view.inspect().find(ViewType.Image.self))
+        let symbols = try view.inspect().findAll(ViewType.Image.self).compactMap { try? $0.actualImage().name() }
+        XCTAssertTrue(symbols.contains("heart.fill"), "no heart among \(symbols)")
     }
 }

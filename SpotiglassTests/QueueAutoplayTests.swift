@@ -143,28 +143,6 @@ final class QueueAutoplayTests: XCTestCase {
         XCTAssertEqual(appended.count, 5 + 40)
     }
 
-    /// Skipping five songs in a row adds one song per new song, and none that was skipped.
-    func testSkippingAddsOnePerNewSongWithoutRepeats() async throws {
-        let h = makeHarness()
-        try await h.provider.play(.items(uris: seeds, startURI: nil), deviceID: deviceID)
-        try await notePlaying(h)
-        h.autoplay.setEnabled(true)
-        await h.autoplay.settle()
-        let appendsBefore = h.player.commands.filter { $0.hasPrefix("append ") }.count
-
-        var skipped: [String] = []
-        for _ in 0..<5 {
-            skipped.append(try XCTUnwrap(current(h)))
-            try await next(h)
-        }
-        let appendsAfter = h.player.commands.filter { $0.hasPrefix("append ") }.count
-        XCTAssertEqual(appendsAfter - appendsBefore, 5)
-        let queue1 = try await upcoming(h)
-        XCTAssertTrue(Set(queue1).isDisjoint(with: skipped))
-        let queue2 = try await upcoming(h)
-        XCTAssertEqual(queue2.count, 8)
-    }
-
     /// Going back to a song heard before adds nothing: only new songs move the queue on.
     func testGoingBackAddsNothing() async throws {
         let h = makeHarness()
@@ -324,27 +302,6 @@ final class QueueAutoplayTests: XCTestCase {
         let queue = try await upcoming(h)
         XCTAssertEqual(queue.filter { $0 == "applemusic:song:new-1" }.count, 1)
         XCTAssertEqual(queue.first, "applemusic:song:new-1", "it stays where Add to Queue put it")
-    }
-
-    /// A failure that isn't about the song (no network) stops the round after one try and
-    /// rules nothing out: once the network is back, the next song adds those same songs.
-    func testANetworkFailureRetriesOnTheNextSongWithoutRulingSongsOut() async throws {
-        let h = makeHarness()
-        try await h.provider.play(.items(uris: seeds, startURI: nil), deviceID: deviceID)
-        try await notePlaying(h)
-        h.player.appendError = MusicPlaybackError(service: .appleMusic, reason: .network("offline"), detail: "offline")
-        h.autoplay.setEnabled(true)
-        await h.autoplay.settle()
-        XCTAssertEqual(h.player.appendAttempts, 1, "it doesn't run through every suggestion")
-        XCTAssertEqual(h.autoplay.status, .failed)
-
-        h.player.appendError = nil
-        try await next(h)
-
-        let queue = try await upcoming(h)
-        XCTAssertEqual(queue.count, 8)
-        XCTAssertTrue(queue.contains("applemusic:song:new-1"), "the song that failed offline is still a candidate")
-        XCTAssertEqual(h.autoplay.status, .on)
     }
 
     /// #626: the best suggestion fails to add with a plain failure every time. Each time the

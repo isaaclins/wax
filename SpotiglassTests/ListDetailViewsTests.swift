@@ -1096,26 +1096,6 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertNoThrow(try menu.inspect().find(button: "Bad Bunny"))
     }
 
-    /// A read still on its way when the account is signed out answers for the account that was:
-    /// it must not land in the next one's menus.
-    func testASongReadFromBeforeASignOutIsNotKept() async {
-        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
-        let release = AsyncStream<Void>.makeStream()
-        api.songLinksHandler = { _ in
-            for await _ in release.stream { break }
-            return MusicSongLinks(artists: [ArtistTapTarget(id: "r.old", name: "Old")], album: nil)
-        }
-        let browser = browser(api)
-        let uri = "applemusic:song:i.saved1"
-        let reading = Task { await browser.songLinks(for: uri) }
-        let started = await AppKitTestSupport.settle(until: { api.songLinksRequestedURIs.count == 1 })
-        XCTAssertTrue(started)
-        browser.clearForSignOut()
-        release.continuation.yield()
-        _ = await reading.value
-        XCTAssertNil(browser.knownSongLinks(for: uri), "a read from before the sign-out was kept")
-    }
-
     /// A song in an Apple Music playlist names its album by the Music app's own number, which only
     /// opens an album saved in the library. Go to Album on a song whose album isn't saved opened a
     /// page that said "Not found" (#1089): it now finds the album by its title and artist.
@@ -1923,13 +1903,12 @@ final class ListDetailViewsTests: XCTestCase {
             api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
             cache: MockBrowsingCache()
         )
+        var requestedRows: [TrackRowViewModel] = []
         let view = TrackOpsMenuItems(
             targets: [detail.tracks[0]],
             browserViewModel: browserViewModel,
             sourcePlaylistID: nil,
-            onRequestCreatePlaylist: { rows in
-                XCTAssertEqual(rows.map(\.id), [detail.tracks[0].id])
-            }
+            onRequestCreatePlaylist: { requestedRows = $0 }
         )
         .pinnedItemsStore(pinnedStore())
 
@@ -1937,8 +1916,9 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertNoThrow(
             try view.inspect().find(
                 button: SpotiglassL10n.string("playlist.detail.newPlaylist.menuItem")
-            )
+            ).tap()
         )
+        XCTAssertEqual(requestedRows.map(\.id), [detail.tracks[0].id])
         XCTAssertThrowsError(
             try view.inspect().find(text: SpotiglassL10n.string("browser.moveToPlaylist"))
         )

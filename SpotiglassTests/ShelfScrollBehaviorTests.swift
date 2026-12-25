@@ -97,45 +97,18 @@ final class ShelfScrollBehaviorTests: XCTestCase {
         XCTAssertEqual(settle(90, after: nil), cardStride)
     }
 
-    // MARK: - A real shelf
+    // MARK: - Listening
 
-    /// Only checks that a shelf with the behavior lays out and overflows, so it has
-    /// somewhere to scroll. Scrolling itself can't be replayed here: test windows sit
-    /// off every display, where SwiftUI never animates a scroll, so even a shelf with
-    /// no target behavior stays at 0. The wheel and swipe positions above come from
-    /// the app itself.
-    func testShelfWithTheBehaviorOverflowsSoItCanScroll() throws {
-        let shelf = ScrollView(.horizontal) {
-            HStack(spacing: SpotiglassDesign.spacingM) {
-                ForEach(0..<12, id: \.self) { _ in
-                    Rectangle().frame(width: HomeMediaCardView.artworkSize, height: 80)
-                }
-            }
-            .scrollTargetLayout()
-        }
-        .frame(width: 600, height: 100)
-        .shelfScrollBehavior()
-        let controller = ViewTestHost.host(shelf, size: CGSize(width: 600, height: 120))
-        defer { ViewTestHost.tearDownAll() }
-
-        let scrollView = try XCTUnwrap(Self.firstScrollView(in: controller.view))
-        let documentWidth = try XCTUnwrap(scrollView.documentView).frame.width
-        XCTAssertGreaterThan(documentWidth, scrollView.contentView.bounds.width, "the shelf has to overflow to scroll")
-    }
-
-    private static func firstScrollView(in view: NSView) -> NSScrollView? {
-        if let scrollView = view as? NSScrollView { return scrollView }
-        for subview in view.subviews {
-            if let found = firstScrollView(in: subview) { return found }
-        }
-        return nil
-    }
-
-    func testStartingTheMonitorTwiceIsHarmless() {
+    func testStartingTheMonitorTwiceIsHarmless() throws {
         let monitor = ShelfScrollInputMonitor()
         monitor.start()
         monitor.start()
-        XCTAssertNil(monitor.lastInput)
+        let wheel = try XCTUnwrap(
+            CGEvent(
+                scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -1, wheel2: 0, wheel3: 0
+            ))
+        NSApp.sendEvent(try XCTUnwrap(NSEvent(cgEvent: wheel)))
+        XCTAssertEqual(monitor.lastInput, .wheel)
     }
 
     // MARK: - Every shelf uses it

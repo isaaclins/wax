@@ -46,7 +46,9 @@ final class HiddenPlaybackWebViewSmokeTests: XCTestCase {
         let view = SpotiglassPlaybackHostView(host: host)
             .frame(width: 4, height: 4)
         ViewTestHost.host(view, size: CGSize(width: 8, height: 8))
-        XCTAssertNotNil(host.commander)
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { host.webView?.superview is SpotiglassPlaybackHostContainer }),
+            "the player's web view isn't in the window")
     }
 
     func testLegacyHostedRepresentableBuildsWebView() {
@@ -56,8 +58,11 @@ final class HiddenPlaybackWebViewSmokeTests: XCTestCase {
         )
         let view = HiddenPlaybackWebView(commander: commander, coordinator: coordinator)
             .frame(width: 4, height: 4)
-        ViewTestHost.host(view, size: CGSize(width: 8, height: 8))
-        XCTAssertNotNil(commander)
+        let root = ViewTestHost.host(view, size: CGSize(width: 8, height: 8)).view
+        func showsWebView(_ view: NSView) -> Bool {
+            view is AccessibilityHiddenPlaybackWebView || view.subviews.contains { showsWebView($0) }
+        }
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { showsWebView(root) }), "no web view in the window")
     }
 
     func testMultipleSceneContainersReuseAndTransferOneWebView() {

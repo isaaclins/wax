@@ -12,9 +12,9 @@ final class SpotifyAuthorizationFlowTests: XCTestCase {
     }
 
     func testDefaultTimeoutExtensionUses120Seconds() async throws {
-        let flow = ImmediateAuthorizationFlow()
-        let code = try await flow.requestAuthorizationCode(clientID: "cid")
-        XCTAssertEqual(code.code, "stub")
+        let flow = TimeoutRecordingAuthorizationFlow()
+        _ = try await flow.requestAuthorizationCode(clientID: "cid")
+        XCTAssertEqual(flow.timeouts, [120])
     }
 
     /// The loopback round trip takes milliseconds. Every wait in it is bounded far under the
@@ -84,9 +84,12 @@ final class SpotifyAuthorizationFlowTests: XCTestCase {
     }
 }
 
-private struct ImmediateAuthorizationFlow: SpotifyAuthorizationFlowing {
+private final class TimeoutRecordingAuthorizationFlow: SpotifyAuthorizationFlowing, @unchecked Sendable {
+    private(set) var timeouts: [TimeInterval] = []
+
     func requestAuthorizationCode(clientID: String, timeout: TimeInterval) async throws -> SpotifyAuthorizationCode {
-        SpotifyAuthorizationCode(
+        timeouts.append(timeout)
+        return SpotifyAuthorizationCode(
             code: "stub", codeVerifier: "verifier", redirectURI: URL(string: "http://127.0.0.1:1/callback")!)
     }
 }

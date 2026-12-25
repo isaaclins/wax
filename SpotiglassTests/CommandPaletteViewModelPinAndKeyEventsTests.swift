@@ -5,26 +5,6 @@ import XCTest
 
 @MainActor
 final class CommandPaletteViewModelPinAndKeyEventsTests: XCTestCase {
-    func testExecuteSelectionPinningRunsPinAction() async {
-        let vm = CommandPaletteViewModel()
-        var didPin = false
-        let item = CommandPaletteItem(
-            id: "track-x",
-            title: "T",
-            subtitle: "S",
-            iconSystemName: "music.note",
-            section: .tracks,
-            keywords: [],
-            pinAction: { didPin = true },
-            unpinAction: nil,
-            action: {}
-        )
-        vm.testingReplaceSections([(.tracks, [item])])
-        vm.selectedIndex = 0
-        await vm.executeSelectionPinning()
-        XCTAssertTrue(didPin)
-    }
-
     func testCanPinSelectedItemFalseWhenNoPinAction() {
         let vm = CommandPaletteViewModel()
         let item = CommandPaletteItem(
@@ -112,15 +92,16 @@ final class CommandPaletteViewModelPinAndKeyEventsTests: XCTestCase {
         keymapStore.editorText = """
             {
               "bindings": [
-                { "keystrokes": ["cmd-k"], "command": "\(CommandPaletteCommandID.openPalette)", "when": "always" },
-                { "keystrokes": ["cmd-k"], "command": "\(CommandPaletteCommandID.openPalette)", "when": "always" }
+                { "keystrokes": ["cmd-k"], "command": "\(CommandPaletteCommandID.toggleSidebar)", "when": "always" },
+                { "keystrokes": ["cmd-k"], "command": "\(CommandPaletteCommandID.toggleSidebar)", "when": "always" }
               ]
             }
             """
         keymapStore.applyEditorText()
 
         let manager = CommandPaletteManager(keymapStore: keymapStore)
-        manager.viewModel.hide()
+        var toggles = 0
+        manager.toggleSidebar = { toggles += 1 }
 
         guard
             let event = NSEvent.keyEvent(
@@ -140,6 +121,6 @@ final class CommandPaletteViewModelPinAndKeyEventsTests: XCTestCase {
         }
 
         XCTAssertTrue(manager.handleKeyEvent(event))
-        XCTAssertTrue(manager.viewModel.isPresented)
+        XCTAssertEqual(toggles, 1, "the second binding toggled the sidebar back")
     }
 }

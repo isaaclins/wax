@@ -54,7 +54,6 @@ final class PinnedRowViewTests: XCTestCase {
         ViewTestHost.host(view)
         XCTAssertNoThrow(try view.inspect().find(text: "Not on this Mac"))
         XCTAssertThrowsError(try view.inspect().find(text: "Unavailable"))
-        XCTAssertFalse(pin.isStale)
     }
 
     /// An album of the sidebar's Albums section (#1268) isn't a pin: no ✕, and VoiceOver reads

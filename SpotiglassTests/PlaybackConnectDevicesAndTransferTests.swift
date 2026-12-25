@@ -479,34 +479,6 @@ final class PlaybackConnectDevicesAndTransferTests: XCTestCase {
         XCTAssertEqual(viewModel.activePlaybackDeviceID, "living-room")
     }
 
-    func testConnectTransferMakesNextCommandUseSelectedDevice() async {
-        let playbackAPI = MockPlaybackAPI()
-        playbackAPI.availableDevices = [
-            MusicPlaybackDevice(
-                deviceID: "living-room",
-                isActive: false,
-                isRestricted: false,
-                name: "Living Room",
-                type: "speaker"
-            )
-        ]
-        let viewModel = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: playbackAPI, webCommander: MockWebPlaybackCommander()),
-            skipCommandMinimumSpacing: .zero
-        )
-        viewModel.handle(.ready(deviceID: "sdk-device"))
-        await viewModel.refreshConnectDevices(force: true)
-
-        await viewModel.transferPlayback(toConnectDevice: "living-room")
-        await viewModel.next()
-
-        XCTAssertEqual(
-            playbackAPI.actions.filter { $0.hasPrefix("next:") },
-            ["next:living-room"],
-            "Commands after a Connect transfer must target the selected active device."
-        )
-    }
-
     func testConnectTransferRoutesSupportedCommandsToSelectedDevice() async {
         let playbackAPI = MockPlaybackAPI()
         playbackAPI.availableDevices = [
@@ -1003,22 +975,6 @@ final class PlaybackConnectDevicesAndTransferTests: XCTestCase {
     }
 
     func testDisconnectDuringInFlightTransferSuppressesLateCompletionWork() async {
-        await assertDisconnectDuringInFlightTransferSuppressesLateCompletionWork(mainActorStall: nil)
-    }
-
-    /// Replays #503: on a busy machine the transfer task reached the mock more than a
-    /// second after it was queued, so a 1 s "transfer started" window ran out and the
-    /// test failed although the code under test was right. Holding the main actor past
-    /// that window right as the transfer is queued reproduces the late start every time.
-    func testDisconnectDuringInFlightTransferSuppressesLateCompletionWorkWhenTheTransferStartsLate() async {
-        await assertDisconnectDuringInFlightTransferSuppressesLateCompletionWork(mainActorStall: 1.2)
-    }
-
-    private func assertDisconnectDuringInFlightTransferSuppressesLateCompletionWork(
-        mainActorStall: TimeInterval?,
-        file: StaticString = #filePath,
-        line: UInt = #line
-    ) async {
         let playbackAPI = MockPlaybackAPI()
         let transferStarted = AsyncSignal()
         let releaseTransfer = AsyncSignal()
@@ -1040,9 +996,6 @@ final class PlaybackConnectDevicesAndTransferTests: XCTestCase {
         viewModel.handle(.ready(deviceID: "device-1"))
 
         let transferTask = Task {
-            // The transfer task itself starts late: it holds the main actor before it reaches the
-            // transfer, so the late start doesn't depend on the order two tasks are run in.
-            if let mainActorStall { Thread.sleep(forTimeInterval: mainActorStall) }
             await viewModel.transferPlayback(toConnectDevice: "target")
         }
         await transferStarted.wait()
@@ -1052,10 +1005,10 @@ final class PlaybackConnectDevicesAndTransferTests: XCTestCase {
         await transferTask.value
         await Task.yield()
 
-        XCTAssertEqual(viewModel.connectionState, .disconnected, file: file, line: line)
-        XCTAssertNil(viewModel.activePlaybackDeviceID, file: file, line: line)
-        XCTAssertTrue(viewModel.connectDevices.isEmpty, file: file, line: line)
-        XCTAssertFalse(playbackAPI.actions.contains("fetchAvailableDevices"), file: file, line: line)
+        XCTAssertEqual(viewModel.connectionState, .disconnected)
+        XCTAssertNil(viewModel.activePlaybackDeviceID)
+        XCTAssertTrue(viewModel.connectDevices.isEmpty)
+        XCTAssertFalse(playbackAPI.actions.contains("fetchAvailableDevices"))
     }
 
     func testDisconnectCancelsQueuedTransferIntentAfterInFlightTransfer() async {

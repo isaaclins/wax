@@ -56,26 +56,56 @@ final class QueueViewModelCoreTests: XCTestCase {
         XCTAssertTrue(api.actions.contains("fetchQueue"))
     }
 
-    func testHandleSdkQueueSnapshotChangeNoOpsWhenPanelHidden() {
+    func testHandleSdkQueueSnapshotChangeNoOpsWhenPanelHidden() async {
         let api = MockPlaybackAPI()
         let playback = PlaybackSessionViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
         let queue = QueueViewModel(provider: SpotifyPlaybackProvider(playbackAPI: api), playbackSession: playback)
+        // Only a playing or paused song makes the handler read the queue at all.
+        playback.setConnectionState(
+            .playing(
+                PlaybackNowPlaying(
+                    name: "T",
+                    artists: [],
+                    albumName: nil,
+                    albumID: nil,
+                    albumArtURL: nil,
+                    durationMilliseconds: 1,
+                    positionMilliseconds: 0,
+                    uri: "spotify:track:1"
+                )))
         queue.setPanelVisible(false)
-        let fetchCountBefore = api.actions.filter { $0 == "fetchQueue" }.count
         queue.handleSdkQueueSnapshotChanged()
-        let fetchCountAfter = api.actions.filter { $0 == "fetchQueue" }.count
-        XCTAssertEqual(fetchCountBefore, fetchCountAfter)
+        await AppKitTestSupport.settle()
+        XCTAssertFalse(api.actions.contains("fetchQueue"))
+        XCTAssertNil(queue.pollTask)
     }
 
-    func testSetAppActiveNoOpsWhenUnchanged() async {
+    func testSetAppActiveNoOpsWhenUnchanged() {
         let api = MockPlaybackAPI()
         let playback = PlaybackSessionViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
-        let queue = QueueViewModel(provider: SpotifyPlaybackProvider(playbackAPI: api), playbackSession: playback)
-        queue.isAppActive = true
+        let queue = QueueViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api), playbackSession: playback,
+            pollIntervalNanoseconds: 60_000_000_000)
+        playback.setConnectionState(
+            .playing(
+                PlaybackNowPlaying(
+                    name: "T",
+                    artists: [],
+                    albumName: nil,
+                    albumID: nil,
+                    albumArtURL: nil,
+                    durationMilliseconds: 1,
+                    positionMilliseconds: 0,
+                    uri: "spotify:track:1"
+                )))
+        queue.isPanelVisible = true
+        queue.restartPollingIfNeeded()
+        let pollTask = queue.pollTask
+        XCTAssertNotNil(pollTask)
         queue.setAppActive(true)
-        queue.setPanelVisible(false)
+        XCTAssertEqual(queue.pollTask, pollTask, "the app was already active, so the running poll goes on")
         queue.setAppActive(false)
         XCTAssertNil(queue.pollTask)
     }

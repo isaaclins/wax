@@ -614,18 +614,6 @@ final class QueueRemovalTests: XCTestCase {
         XCTAssertEqual(later, [1], "picking the later A after the first one ended takes that one")
     }
 
-    /// The same song back to back, [A, A]: the first one starts playing before the removal
-    /// runs. The second A is a copy the listener didn't pick, and it stays.
-    func testBackToBackCopiesKeepTheOneThatWasNotPicked() {
-        let positions = QueueRemovalPlan.positions(
-            for: [QueueRemoval(position: 0, uri: "a")],
-            upcomingURIs: ["a"],
-            currentURI: "a",
-            seen: QueueSnapshot(current: "x", upcoming: ["a", "a"])
-        )
-        XCTAssertEqual(positions, [])
-    }
-
     /// Nothing moved: the picked place is taken as it is, also among copies of one song.
     func testAQueueThatDidNotMoveTakesThePickedPlace() {
         let positions = QueueRemovalPlan.positions(

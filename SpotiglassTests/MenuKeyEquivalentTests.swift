@@ -299,17 +299,19 @@ final class MenuKeyEquivalentTests: XCTestCase {
     /// then on the app is in use.
     func testAClickBeforeTheFirstWarmUpDoesntEndIt() throws {
         XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { NSApp.mainMenu != nil }))
-        let counted = CountedWarmUp()
-        counted.warmUp.start()
-        defer { counted.warmUp.stop() }
-        counted.warmUp.inputArrived()
+        let stepped = SteppedWarmUp()
+        stepped.warmUp.start()
+        defer { stepped.warmUp.stop() }
+        stepped.warmUp.inputArrived()
 
-        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { counted.lookups == 1 }))
-        XCTAssertTrue(counted.warmUp.isRunning)
+        stepped.runTheWait()
+        XCTAssertEqual(stepped.lookups, 1)
+        XCTAssertFalse(stepped.warmUp.isInUse)
         try changeTheMenuBar()
-        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { counted.lookups == 2 }))
-        counted.warmUp.inputArrived()
-        XCTAssertTrue(counted.warmUp.isInUse)
+        stepped.runTheWait()
+        XCTAssertEqual(stepped.lookups, 2)
+        stepped.warmUp.inputArrived()
+        XCTAssertTrue(stepped.warmUp.isInUse)
     }
 
     /// A warm-up whose waits the test runs by hand: each lookup it schedules lands in `waiting`
@@ -391,25 +393,6 @@ final class MenuKeyEquivalentTests: XCTestCase {
         XCTAssertTrue(stepped.live.isEmpty)
     }
 
-    func testRepeatCycleCommandAdvancesThroughAllModes() async {
-        let manager = CommandPaletteManager(keymapStore: makeStore())
-        manager.playbackTransportMutationPrerequisite = { true }
-        manager.repeatMutationPrerequisite = { true }
-        var mode = MusicRepeatMode.off
-
-        for expectedMode in [MusicRepeatMode.context, .track, .off] {
-            let advanced = expectation(description: "repeat advanced to \(expectedMode.rawValue)")
-            manager.cycleRepeat = {
-                mode = mode.next
-                advanced.fulfill()
-            }
-
-            manager.execute(commandID: CommandPaletteCommandID.cycleRepeat)
-            await fulfillment(of: [advanced], timeout: mustHappenTimeout)
-            XCTAssertEqual(mode, expectedMode)
-        }
-    }
-
     func testPlaybackMenuUsesEffectiveToggleReadiness() {
         let manager = CommandPaletteManager(keymapStore: makeStore())
         let commands = makeCommands(manager: manager)
@@ -436,23 +419,6 @@ final class MenuKeyEquivalentTests: XCTestCase {
         XCTAssertEqual(commands.selectedRepeatMode, .track)
         XCTAssertTrue(commands.isPlaybackTransportMutationEnabled)
         XCTAssertTrue(commands.isRepeatMutationEnabled, "one service: Repeat follows the same player")
-    }
-
-    func testPlaybackMenuCanSelectSpecificRepeatMode() async {
-        let manager = CommandPaletteManager(keymapStore: makeStore())
-        manager.playbackTransportMutationPrerequisite = { true }
-        manager.repeatMutationPrerequisite = { true }
-        let selected = expectation(description: "specific repeat mode selected")
-        var selectedMode: MusicRepeatMode?
-        manager.setRepeatModeAction = { mode in
-            selectedMode = mode
-            selected.fulfill()
-        }
-
-        manager.requestRepeatMode(.track)
-        await fulfillment(of: [selected], timeout: mustHappenTimeout)
-
-        XCTAssertEqual(selectedMode, .track)
     }
 
     func testPrefetchMenuTitleReflectsInFlightState() {

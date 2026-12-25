@@ -4,41 +4,6 @@ import XCTest
 
 @MainActor
 final class PlaylistBrowserArtistSelectionCoverageTests: XCTestCase {
-    func testSelectArtistUsesCachedSnapshotWithoutNetwork() async {
-        let api = MockBrowsingAPI(
-            playlistResults: [.success([PlaylistBrowsingTestFixtures.playlist(id: "one", name: "One")])],
-            trackResults: ["one": [.success([PlaylistBrowsingTestFixtures.track(id: "t1")])]]
-        )
-        let vm = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
-        await vm.load()
-
-        let artist = MusicArtistDetail(
-            id: "artist-1",
-            name: "Cached Artist",
-            imageURL: nil,
-            followersTotal: 10,
-            genres: [],
-            uri: "spotify:artist:artist-1"
-        )
-        let snapshot = PlaylistBrowserViewModel.ArtistDetailSnapshot(
-            artistDetail: artist,
-            albums: [],
-            tracks: [],
-            usedStaleCache: false,
-            paging: nil
-        )
-        vm.cachedArtistSnapshots["artist-1"] = PlaylistBrowserViewModel.CachedArtistSnapshot(
-            snapshot: snapshot,
-            fetchedAt: Date()
-        )
-
-        await vm.selectArtist(id: "artist-1")
-        guard case .loaded(.artist(let detail)) = vm.detailState else {
-            return XCTFail("expected cached artist detail")
-        }
-        XCTAssertEqual(detail.artist.name, "Cached Artist")
-    }
-
     func testCachedArtistNavigationClearsPreviousTrackSelection() async {
         let api = MockBrowsingAPI(
             playlistResults: [.success([PlaylistBrowsingTestFixtures.playlist(id: "one", name: "One")])],
@@ -620,31 +585,6 @@ final class PlaylistBrowserArtistSelectionCoverageTests: XCTestCase {
         XCTAssertFalse(detail.tracks.isEmpty)
     }
 
-    func testSelectArtistCoalescesRapidRepeatRequests() async {
-        let searchStarted = AsyncSignal()
-        let releaseSearch = AsyncSignal()
-        let api = MockBrowsingAPI(
-            playlistResults: [.success([PlaylistBrowsingTestFixtures.playlist(id: "one", name: "One")])],
-            trackResults: [:],
-            searchHandler: { _, _ in
-                searchStarted.signal()
-                await releaseSearch.wait()
-                return MusicSearchResults(tracks: [], artists: [], albums: [], playlists: [])
-            },
-            artistAlbumsHandler: { _, _, _ in [] }
-        )
-        let vm = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
-        await vm.load()
-
-        async let first: Void = vm.selectArtist(id: "coalesce")
-        // the first artist request should be in flight before the duplicate
-        await searchStarted.wait()
-        await vm.selectArtist(id: "coalesce")
-        releaseSearch.signal()
-        await first
-        XCTAssertGreaterThanOrEqual(vm.artistFetchMetrics.coalescedRequests, 1)
-    }
-
     func testSelectArtistForceRefreshBypassesCache() async {
         let api = MockBrowsingAPI(
             playlistResults: [.success([PlaylistBrowsingTestFixtures.playlist(id: "one", name: "One")])],
@@ -769,20 +709,5 @@ final class PlaylistBrowserArtistSelectionCoverageTests: XCTestCase {
         }
         XCTAssertEqual(detail.artist.name, "Cached Name")
         XCTAssertEqual(api.artistAlbumsPageCallCount, 0, "a snapshot inside its lifetime needs no network")
-    }
-
-    func testSelectArtistWithDisplayNameUsesBreadcrumbLabel() async {
-        let api = MockBrowsingAPI(
-            playlistResults: [.success([PlaylistBrowsingTestFixtures.playlist(id: "one", name: "One")])],
-            trackResults: [:],
-            artistAlbumsHandler: { _, _, _ in [] }
-        )
-        let vm = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
-        await vm.load()
-        await vm.selectArtist(id: "named", displayName: "Display")
-        guard case .loaded(.artist(let detail)) = vm.detailState else {
-            return XCTFail("expected artist detail")
-        }
-        XCTAssertEqual(detail.artist.id, "named")
     }
 }

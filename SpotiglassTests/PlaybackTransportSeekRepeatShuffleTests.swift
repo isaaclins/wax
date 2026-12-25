@@ -795,27 +795,6 @@ final class PlaybackTransportSeekRepeatShuffleTests: XCTestCase {
         }
     }
 
-    func testShuffleSyncIgnoresStaleTransportWhilePending() async {
-        let api = MockPlaybackAPI()
-        api.transportResponses = [MusicPlaybackTransport(shuffle: false, repeatMode: .off)]
-        let viewModel = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()),
-            clock: ManualPlaybackClock(),
-            pendingShuffleTimeout: .seconds(5),
-            postShuffleSyncDelay: .seconds(10)
-        )
-        viewModel.handle(.ready(deviceID: "device-1"))
-        await viewModel.syncTransportFromSpotify()
-
-        await viewModel.toggleShuffle()
-        XCTAssertTrue(viewModel.shuffleEnabled)
-
-        await viewModel.syncTransportFromSpotify()
-        XCTAssertTrue(
-            viewModel.shuffleEnabled,
-            "Stale shuffle transport read should not overwrite optimistic local state while pending.")
-    }
-
     func testShufflePendingClearsWhenTransportMatchesExpectedState() async {
         let api = MockPlaybackAPI()
         api.transportResponses = [
@@ -921,6 +900,7 @@ final class PlaybackTransportSeekRepeatShuffleTests: XCTestCase {
         ]
         let viewModel = PlaybackSessionViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()),
+            clock: ManualPlaybackClock(),
             postShuffleSyncDelay: .seconds(10)
         )
         viewModel.handle(.ready(deviceID: "device-1"))
@@ -930,9 +910,12 @@ final class PlaybackTransportSeekRepeatShuffleTests: XCTestCase {
         XCTAssertTrue(viewModel.shuffleEnabled)
 
         // This simulates a delayed sync response from an older mutation; it
-        // should be ignored instead of regressing the newer local target.
+        // should be ignored instead of regressing the newer local target. The pending window is
+        // over, so only the read's older version holds it back.
+        viewModel.pendingShuffleDeadline = viewModel.clock.now
         api.transportResponses = [MusicPlaybackTransport(shuffle: false, repeatMode: .off)]
         await viewModel.syncTransportFromSpotify(minimumShuffleMutationVersion: 0)
+        XCTAssertTrue(api.transportResponses.isEmpty, "the stale answer was never read")
         XCTAssertTrue(viewModel.shuffleEnabled)
     }
 

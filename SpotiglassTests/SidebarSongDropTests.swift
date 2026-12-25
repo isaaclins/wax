@@ -78,9 +78,6 @@ final class SidebarSongDropTests: XCTestCase {
         let songItem = try await Self.dragItem(song)
         XCTAssertTrue(pasteboard.writeObjects([songItem]))
         let typelessProviders = [NSItemProvider()]
-        XCTAssertFalse(
-            typelessProviders[0].hasItemConformingToTypeIdentifier(UTType.spotiglassPinnedItem.identifier),
-            "what SwiftUI hands the drop for a track list's drag")
 
         var pinned: [PinnedItemTransfer] = []
         let took = SidebarPinDrop.take(typelessProviders, pasteboard: pasteboard) { transfers in

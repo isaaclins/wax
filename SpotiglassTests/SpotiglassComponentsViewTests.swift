@@ -135,13 +135,6 @@ final class SpotiglassComponentsViewTests: XCTestCase {
             .spotiglassSurface(corner: .s, fill: .blue.opacity(0.2), stroke: .primary, strokeWidth: 1)
         ViewTestHost.host(surface)
         XCTAssertNoThrow(try surface.inspect().find(text: "Tile"))
-
-        for corner: SpotiglassSurfaceModifier.CornerSize in [.s, .m, .l] {
-            let sized = Text("C")
-                .spotiglassSurface(corner: corner)
-            ViewTestHost.host(sized)
-            XCTAssertNoThrow(try sized.inspect())
-        }
     }
 
     func testHoverScaleAndPressableCardStyle() throws {

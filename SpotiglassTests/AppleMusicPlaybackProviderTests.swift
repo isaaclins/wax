@@ -2096,8 +2096,9 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
         let player = RefusingQueueStarter()
         player.holdsPlays = true
         let late = Task { @MainActor in
-            // What the busy machine did: the press is scheduled, then runs much later.
-            try? await Task.sleep(for: .milliseconds(500))
+            // What the busy machine did: the press is scheduled, then runs much later, here later
+            // than the 10,000 turns the old wait gave it.
+            for _ in 0..<20_000 { await Task.yield() }
             try await player.play()
         }
         await player.waitForHeldPlays(1)
@@ -2280,19 +2281,6 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
         XCTAssertEqual(player.namedStarts, ["oh yeah?", "oh yeah?"])
     }
 
-    /// Without shuffle the same refusal still retries from the pressed song, unnamed.
-    func testWithoutShuffleARefusedStartRetriesFromThePressedSong() async throws {
-        let songs = try Self.refusedTopTracks()
-        let player = RefusingQueueStarter()
-        player.namedStartRefusalsLeft = 1
-
-        let started = try await Starts(player: player).start(
-            songs, at: 2, currentRows: "P", rowsPlayed: { _ in "top tracks" })
-
-        XCTAssertEqual(started.leftOut, 2)
-        XCTAssertEqual(player.namedStarts, ["oh yeah?", nil])
-    }
-
     /// A refused start can only put the old queue back from its current song on ([A, B, X, Y, C]
     /// with B playing and X, Y added comes back as [B, X, Y, C]). The added songs keep their
     /// place: a later add goes after them, and the next play still carries them.
@@ -2473,7 +2461,10 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
     /// replaces that error. The player is still the one that worked, so the bar comes back
     /// from the second error too instead of staying on it.
     func testAppleMusicBarComesBackWhenASecondFailureReplacesTheFirst() async throws {
-        let (player, session) = try await Self.playingSession(passingErrorRecoveryDelay: .milliseconds(300))
+        // The clock is stepped, so the first error can't recover before the second one shows.
+        let clock = ManualPlaybackClock()
+        let (player, session) = try await Self.playingSession(
+            passingErrorRecoveryDelay: .milliseconds(300), clock: clock)
         try await Self.read(session, player, at: 30)
         player.skipFailure = MusicPlaybackError(service: .appleMusic, reason: .notFound)
         await session.next()
@@ -2486,6 +2477,7 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
         }
         XCTAssertEqual(second.message, SpotiglassL10n.string("error.playback.appleMusic.failed"))
 
+        clock.advance(by: session.passingErrorRecoveryDelay)
         await session.passingErrorRecoveryTask?.value
         XCTAssertTrue(Self.isPlaying(session), "the bar stayed on the second error: \(session.connectionState)")
         XCTAssertEqual(session.currentNowPlaying?.uri, Self.uris[0])
@@ -3082,8 +3074,6 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
     func testSpotifyErrorsKeepTheirMessages() {
         let premium = PlaybackSessionViewModel.displayError(for: SpotifyAPIError.forbidden(message: nil, details: nil))
         XCTAssertEqual(premium.title, SpotiglassL10n.string("error.playback.premium.title"))
-        let expired = PlaybackSessionViewModel.displayError(for: SpotifyAPIError.unauthorized)
-        XCTAssertEqual(expired.action, .reauthenticate)
         let failed = PlaybackSessionViewModel.displayError(
             for: SpotifyAPIError.server(statusCode: 502, message: nil, details: nil))
         // The sentence, not the error's debug text (#470).

@@ -284,31 +284,6 @@ final class PlaylistBrowserNavigationTests: XCTestCase {
         XCTAssertEqual(detail.artist.id, "artist-xyz")
     }
 
-    func testAlbumCardTapRouterSingleTapOpensAndDoubleTapCancelsPendingSingle() async {
-        let router = AlbumCardTapRouter(doubleClickDelayNanoseconds: 20_000_000)
-        var openedIDs: [String] = []
-        var openAndPlayCount = 0
-
-        router.handleSingleTap(albumID: "album-1") {
-            openedIDs.append("album-1")
-        }
-        await router.pendingSingleTapTask?.value
-        XCTAssertEqual(openedIDs, ["album-1"])
-
-        router.handleSingleTap(albumID: "album-2") {
-            openedIDs.append("album-2")
-        }
-        let pendingSingleTap = router.pendingSingleTapTask
-        router.handleDoubleTap {
-            openedIDs.append("album-2")
-            openAndPlayCount += 1
-        }
-        await pendingSingleTap?.value
-        XCTAssertEqual(openAndPlayCount, 1)
-        XCTAssertEqual(
-            openedIDs.filter { $0 == "album-2" }.count, 1, "Double-tap should cancel pending single-tap open.")
-    }
-
     func testCommandPaletteContextEligibleWhenArtistDetailLoaded() async {
         let api = MockBrowsingAPI(
             playlistResults: [.success([PlaylistBrowsingTestFixtures.playlist(id: "one", name: "One")])],

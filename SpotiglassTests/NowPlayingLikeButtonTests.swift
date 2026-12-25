@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import ViewInspector
 import XCTest
 
 @testable import Spotiglass
@@ -265,8 +266,9 @@ final class NowPlayingLikeButtonTests: XCTestCase {
         XCTAssertEqual(heart(in: window)?.accessibilityLabel(), label(isLiked: false), "the heart went back")
 
         let failure = try XCTUnwrap(hub.failure)
-        let note = NSHostingView(rootView: NowPlayingLikeFailureNote(failure: failure))
-        XCTAssertGreaterThan(note.fittingSize.height, 0, "the note has its title and reason")
+        let note = NowPlayingLikeFailureNote(failure: failure)
+        XCTAssertNoThrow(try note.inspect().find(text: failure.title))
+        XCTAssertNoThrow(try note.inspect().find(text: failure.message), "the note says why")
         hub.dismissFailure()
         XCTAssertNil(hub.failure)
     }

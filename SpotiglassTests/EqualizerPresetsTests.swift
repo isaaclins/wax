@@ -18,19 +18,6 @@ final class EqualizerPresetsTests: XCTestCase {
         XCTAssertEqual(names, expectedBuiltInNames)
     }
 
-    func testBuiltInPresetsAllUseTenBandsClampedToRange() {
-        for preset in EqualizerPreset.builtIns {
-            XCTAssertEqual(
-                preset.bands.count, EqualizerSettings.bandCount, "Preset \(preset.name) should have 10 bands")
-            for (index, value) in preset.bands.enumerated() {
-                XCTAssertTrue(
-                    EqualizerSettings.gainRangeDB.contains(value),
-                    "Preset \(preset.name) band[\(index)] = \(value) outside \(EqualizerSettings.gainRangeDB)"
-                )
-            }
-        }
-    }
-
     func testFlatPresetIsAllZeros() {
         XCTAssertEqual(EqualizerPreset.flat.name, "Flat")
         XCTAssertEqual(EqualizerPreset.flat.bands, Array(repeating: 0, count: EqualizerSettings.bandCount))

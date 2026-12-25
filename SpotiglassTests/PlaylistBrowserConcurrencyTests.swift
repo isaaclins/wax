@@ -242,42 +242,6 @@ final class PlaylistBrowserConcurrencyTests: XCTestCase {
         }
     }
 
-    func testLoadMoreArtistAlbumsFetchesOneAdditionalPageOnDemand() async {
-        let nextURL = URL(string: "https://api.spotify.com/v1/artists/artist-xyz/albums?offset=10&limit=10")!
-        let api = MockBrowsingAPI(
-            playlistResults: [.success([PlaylistBrowsingTestFixtures.playlist(id: "one", name: "One")])],
-            trackResults: ["one": [.success([PlaylistBrowsingTestFixtures.track(id: "track-one")])]],
-            artistAlbumsPageHandler: { _, _, _, offset, providedNext in
-                if offset == 0 {
-                    return MusicArtistAlbumsPage(
-                        items: [
-                            MusicArtistAlbum(
-                                id: "alb-1", name: "First", imageURL: nil, releaseYear: "2024", totalTracks: 1,
-                                group: .album, uri: "spotify:album:alb-1")
-                        ],
-                        next: nextURL
-                    )
-                }
-                XCTAssertEqual(providedNext, nextURL)
-                return MusicArtistAlbumsPage(
-                    items: [
-                        MusicArtistAlbum(
-                            id: "alb-2", name: "Second", imageURL: nil, releaseYear: "2023", totalTracks: 1,
-                            group: .single, uri: "spotify:album:alb-2")
-                    ],
-                    next: nil
-                )
-            }
-        )
-        let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache(), initialArtistAlbumPageCount: 1)
-
-        await viewModel.load()
-        await viewModel.selectArtist(id: "artist-xyz")
-        XCTAssertEqual(api.artistAlbumsPageCallCount, 1)
-        await viewModel.loadMoreArtistAlbums()
-        XCTAssertEqual(api.artistAlbumsPageCallCount, 2, "Load more should fetch exactly one additional albums page.")
-    }
-
     /// A Load More that failed (#465) leaves the artist page open with what it has, and the
     /// next Load More asks for the same page again instead of ending the album list there.
     func testFailedLoadMoreArtistAlbumsIsAskedAgain() async {

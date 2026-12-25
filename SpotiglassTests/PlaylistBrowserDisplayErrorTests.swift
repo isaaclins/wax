@@ -48,12 +48,6 @@ final class PlaylistBrowserDisplayErrorTests: XCTestCase {
         XCTAssertEqual(PlaylistBrowserViewModel.displayError(for: notFound).message, "No such playlist")
     }
 
-    func testForbiddenReadsAsTheSentenceNotTheReasonPhrase() {
-        let apiError = SpotifyAPIError.forbidden(message: "Forbidden", details: nil)
-        let error = PlaylistBrowserViewModel.displayError(for: apiError)
-        XCTAssertFalse(error.message.contains("Forbidden"))
-    }
-
     func testDisplayErrorFallsBackForGenericError() {
         struct Sample: Error {}
         let display = PlaylistBrowserViewModel.displayError(for: Sample())

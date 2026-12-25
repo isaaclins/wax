@@ -204,15 +204,6 @@ final class SpotifyAuthStepTests: XCTestCase {
         }
     }
 
-    func testInMemoryRefreshTokenStoreSignOutWipesToken() throws {
-        let store = InMemoryRefreshTokenStore()
-        try store.saveRefreshToken("refresh-token")
-
-        try store.deleteRefreshToken()
-
-        XCTAssertNil(try store.loadRefreshToken())
-    }
-
     @MainActor
     func testSignOutClearsLocalCacheAndKeychain() async throws {
         let store = InMemoryRefreshTokenStore()

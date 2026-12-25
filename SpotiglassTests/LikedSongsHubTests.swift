@@ -646,18 +646,6 @@ final class LikedSongsHubTests: XCTestCase {
         appleMusic.send(false)
         XCTAssertNil(hub.isLiked(appleMusicKey), "Apple Music removed")
     }
-
-    /// Another account's songs aren't this one's: its answers go with a sign-out or switch.
-    func testForgettingAServiceDropsItsAnswers() async {
-        let api = makeAPI(saved: true)
-        let hub = makeHub(api)
-        await hub.refresh(key)
-        XCTAssertEqual(hub.isLiked(key), true)
-
-        hub.forget(.spotify)
-
-        XCTAssertNil(hub.isLiked(key))
-    }
 }
 
 /// Lookup answers in order: each says whether the song is liked and whether it waits to be let

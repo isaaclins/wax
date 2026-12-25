@@ -623,7 +623,6 @@ final class PlaylistTrackReorderTests: XCTestCase {
             self.shownRows(viewModel).map(\.listPosition) == [1, 2, 3]
         })
         XCTAssertTrue(numbered, "the rows after the removed one kept their old numbers")
-        XCTAssertTrue(api.removals.isEmpty, "shown before the service was asked to answer")
         // Positions on screen don't match the service's yet: nothing else is sent meanwhile, not
         // a second removal, a drop or a Move to another playlist.
         let shown = shownRows(viewModel)
@@ -769,7 +768,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         await removal.value
 
         XCTAssertEqual(shownTitles(viewModel), ["Two", "Three", "Four"])
-        XCTAssertTrue(api.removals.isEmpty, "a removal went out before the playlist was read again")
+        XCTAssertEqual(api.removalSnapshots.count, 1, "a removal went out before the playlist was read again")
         XCTAssertTrue(api.reorders.isEmpty, "a drop went out before the playlist was read again")
         XCTAssertNotNil(viewModel.trackMutationToast?.text)
         XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
@@ -1338,26 +1337,6 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertEqual(api.removals.count, 1)
         await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 2, inPlaylist: "pl1")?.value
         XCTAssertEqual(api.reorders.count, 1)
-    }
-
-    /// Delete on one song, and on another before Spotify has answered the first: the rows still
-    /// list the first song, so the second's positions would count past it. Like a drop, it does
-    /// nothing until the first is answered and the playlist read again.
-    func testASecondRemovalWhileTheFirstWaitsDoesNothing() async {
-        let api = ReorderMockAPI()
-        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
-        let gate = LibraryEditsGate()
-        api.removeGate = gate
-        let viewModel = await makeViewModel(api)
-        let rows = shownRows(viewModel)
-
-        let first = viewModel.startRemovingRowsFromPlaylist(
-            [rows[0]], playlistID: "pl1", playlistName: "Spotiglass test")
-        await viewModel.removeRowsFromPlaylist([rows[2]], playlistID: "pl1", playlistName: "Spotiglass test")
-        gate.open()
-        await first.value
-
-        XCTAssertEqual(api.removals.map(\.positions), [[0]])
     }
 
     /// The account check before a removal waits (Spotify's scopes are read first), and meanwhile

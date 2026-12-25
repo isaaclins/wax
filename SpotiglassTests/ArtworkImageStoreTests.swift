@@ -51,7 +51,7 @@ final class ArtworkImageStoreTests: XCTestCase {
         wait(for: [expectation], timeout: mustHappenTimeout)
     }
 
-    func testClearAllCachedImages() async {
+    func testClearAllCachedImages() async throws {
         let dir = spotiglassTestsTemporaryDirectory()
         let config = URLSessionConfiguration.ephemeral
         let store = ArtworkImageStore(
@@ -61,10 +61,11 @@ final class ArtworkImageStoreTests: XCTestCase {
             urlSessionFactory: { URLSession(configuration: config) }
         )
         let url = URL(string: "https://example.com/clear.png")!
-        _ = await store.image(for: url)
+        try validArtworkPNGData().write(to: ArtworkImageStore.cacheFileURL(for: url, diskDirectory: dir))
+        let cached = await store.image(for: url)
+        XCTAssertNotNil(cached, "the cover on disk loads before the clear")
         await store.clearAllCachedImages()
-        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-        XCTAssertTrue(files.isEmpty)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), [])
     }
 
     func testClearFencesDelayedLoadAndAllowsPostClearRetry() async {

@@ -252,7 +252,6 @@ final class AudioOutputTraceTests: XCTestCase {
         XCTAssertTrue(lines[0].contains("; microphone in use by "), lines[0])
         for device in MacAudioOutputHardware.enumerateOutputDevices() {
             XCTAssertTrue(lines[0].contains(", \(device.id)) "), lines[0])
-            XCTAssertTrue(lines[0].contains(", \(device.id)) "), lines[0])
         }
         if let id = MacAudioOutputHardware.defaultOutputDeviceID(),
             let rate = MacAudioOutputHardware.nominalSampleRate(deviceID: id)

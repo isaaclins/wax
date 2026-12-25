@@ -133,16 +133,6 @@ final class LayoutGridTests: XCTestCase {
         }
     }
 
-    /// Rows that render a track fill their height exactly: artwork plus the
-    /// row's own padding. Before, the padding (2 x 6) left 4 pt of slack, so
-    /// the artwork sat a little off the row's centre line.
-    func testTrackRowHeightIsArtworkPlusPadding() {
-        XCTAssertEqual(
-            TrackListRow.listRowHeight,
-            TrackRowMetrics.artworkSize + 2 * TrackRowMetrics.verticalPadding
-        )
-    }
-
     // MARK: - No loose numbers in views
 
     func testViewsUseNoLooseSpacingNumbers() throws {

@@ -13,7 +13,6 @@ final class HiddenPlaybackWebViewConfigurationTests: XCTestCase {
         let config = HiddenPlaybackWebViewConfiguration.make(coordinator: coordinator)
         XCTAssertEqual(config.websiteDataStore.isPersistent, false)
         XCTAssertFalse(config.preferences.javaScriptCanOpenWindowsAutomatically)
-        XCTAssertNotNil(config.userContentController)
     }
 
     func testHandlerNamesAreStable() {

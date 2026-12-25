@@ -528,20 +528,6 @@ final class PinnedItemsStoreTests: XCTestCase {
         XCTAssertEqual(cache.saved["u"]?.map(\.id), ["track:track-real"])
     }
 
-    func testMarkStale() {
-        let cache = RecordingPinnedCache()
-        let store = PinnedItemsStore(cache: cache)
-        store.bind(userID: "u")
-        let p = PinnedItem.playlist(
-            MusicPlaylistSummary(
-                id: "x", name: "X",
-                ownerID: "test-owner", ownerName: "o", imageURL: nil, trackCount: 0, snapshotID: "s")
-        )
-        store.pin(p)
-        store.markStale(id: p.id, true)
-        XCTAssertTrue(store.items.first?.isStale == true)
-    }
-
     func testMarkStaleIgnoresUnknownIDAndCanClearStaleFlag() {
         let cache = RecordingPinnedCache()
         let store = PinnedItemsStore(cache: cache)
@@ -669,35 +655,6 @@ final class PinnedItemsStoreTests: XCTestCase {
         XCTAssertEqual(
             store.items.map(\.id), [b.id, a.id],
             "Unlisted pins keep their relative order at the end; unknown IDs are ignored.")
-    }
-
-    /// Locks the `UTType.spotiglassPinnedItem` JSON wire format used by
-    /// drag-to-pin (`.draggable` sources, `dropDestination` sink).
-    func testPinnedTransferCodableRoundTripAndUnpin() throws {
-        let cache = RecordingPinnedCache()
-        let store = PinnedItemsStore(cache: cache)
-        store.bind(userID: "u1")
-        let playlist = PinnedItem.playlist(
-            MusicPlaylistSummary(
-                id: "p1",
-                name: "A",
-                ownerID: "test-owner",
-                ownerName: "o",
-                imageURL: nil,
-                trackCount: 0,
-                snapshotID: "s"
-            )
-        )
-        store.pin(playlist)
-
-        let transfer = PinnedItemTransfer(item: playlist)
-        let data = try JSONEncoder().encode(transfer)
-        let decoded = try JSONDecoder().decode(PinnedItemTransfer.self, from: data)
-        XCTAssertEqual(decoded, transfer)
-        XCTAssertEqual(decoded.item.id, playlist.id)
-
-        store.unpin(id: decoded.item.id)
-        XCTAssertTrue(store.items.isEmpty)
     }
 }
 

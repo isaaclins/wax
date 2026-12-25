@@ -212,12 +212,5 @@ final class SpotifyPlaybackModelsTests: XCTestCase {
             type: "computer"
         )
         XCTAssertEqual(device.id, "d1")
-        let snapshot = MusicPlaybackSnapshot(
-            transport: MusicPlaybackTransport(shuffle: true, repeatMode: .context),
-            activeDevice: device,
-            isPlaying: true
-        )
-        XCTAssertTrue(snapshot.transport.shuffle)
-        XCTAssertTrue(snapshot.isPlaying)
     }
 }

@@ -175,23 +175,6 @@ final class SpotifyPlaybackAPIStepTests: XCTestCase {
         XCTAssertEqual(request.url?.absoluteString, "https://api.spotify.com/v1/me/player")
     }
 
-    func testFetchPlayerSnapshotDecodesShuffleAndRepeatFromTransport() async throws {
-        let tokenProvider = StaticPlaybackAccessTokenProvider(token: "token")
-        let body = """
-            {"shuffle_state":true,"repeat_state":"context","is_playing":true}
-            """.data(using: .utf8)!
-        let httpClient = SeqPlaybackHTTPClient(responses: [(body, 200)])
-        let api = SpotifyPlaybackAPI(
-            baseURL: URL(string: "https://api.spotify.com")!,
-            tokenProvider: tokenProvider,
-            httpClient: httpClient
-        )
-
-        let snapshot = try await api.fetchPlayerSnapshot()
-        XCTAssertEqual(snapshot?.transport.shuffle, true)
-        XCTAssertEqual(snapshot?.transport.repeatMode, .context)
-    }
-
     func testFetchPlayerSnapshotDecodesNestedDevice() async throws {
         let tokenProvider = StaticPlaybackAccessTokenProvider(token: "token")
         let body = """

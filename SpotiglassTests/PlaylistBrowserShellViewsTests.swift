@@ -356,7 +356,6 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         controller.view.frame = CGRect(x: 0, y: 0, width: 400, height: 640)
         controller.view.layoutSubtreeIfNeeded()
         await AppKitTestSupport.settle()
-        XCTAssertTrue(PlaylistBrowserView.mutualExclusionWidth(for: 400, sidebarWidth: SpotiglassDesign.sidebarWidth))
     }
 
     /// #501: the toolbar is outside the window's content, so hiding the page behind the open
@@ -423,40 +422,6 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         let row = LibraryHomeSidebarRow()
         ViewTestHost.host(row, size: CGSize(width: 220, height: 36))
         ViewTestHost.assertFindLocalizedText("browser.home", in: row)
-    }
-
-    func testPlaylistBrowserSidebarWithLibraryRowsHosts() throws {
-        let browserVM = PlaylistBrowserViewModel(
-            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
-            cache: MockBrowsingCache()
-        )
-        let playbackVM = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
-        let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
-        store.bind(userID: "u1")
-        let liked = PlaylistRowViewModel(likedSongsOwnerDisplay: "You", totalTrackCount: nil, artworkURL: nil)
-        let sidebar = PlaylistBrowserSidebar(
-            viewModel: browserVM,
-            sidebar: browserVM.navigation.sidebar,
-            playbackViewModel: playbackVM,
-            libraryRowOrder: [LibrarySidebarOrder.homeToken],
-            likedSongsStubRow: liked,
-            playlistSummaryFromRow: { row in
-                MusicPlaylistSummary(
-                    id: row.id, name: row.title,
-                    ownerID: "test-owner", ownerName: row.owner,
-                    imageURL: row.artworkURL, trackCount: 0, snapshotID: row.snapshotID
-                )
-            },
-            onLibraryAppear: {},
-            onSidebarListSelectionChange: { _, _ in },
-            moveLibraryRows: { _, _ in },
-            pinDroppedTransfers: { _ in false },
-            pinDroppedTransfersAtLibraryRow: { _, _ in false }
-        )
-        .pinnedItemsStore(store)
-        ViewTestHost.host(sidebar, size: CGSize(width: 280, height: 520))
-        XCTAssertNoThrow(try sidebar.inspect().find(text: "Library"))
     }
 
     func testDetailColumnWithLoadedPlaylistHostsTracks() async throws {

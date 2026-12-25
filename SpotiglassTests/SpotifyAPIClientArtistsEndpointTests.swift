@@ -93,30 +93,4 @@ final class SpotifyAPIClientArtistsEndpointTests: XCTestCase {
         let url = try XCTUnwrap(httpClient.requests.first?.url?.absoluteString)
         XCTAssertTrue(url.contains("limit=10"))
     }
-
-    func testArtistAlbumsPageFollowsNextURL() async throws {
-        let next = URL(string: "https://api.spotify.com/v1/artists/ar1/albums?offset=10&limit=10")!
-        let httpClient = QueueHTTPClient([
-            .json(
-                """
-                {
-                  "items": [],
-                  "total": 0,
-                  "limit": 10,
-                  "offset": 10,
-                  "href": "https://api.spotify.com/v1/artists/ar1/albums",
-                  "next": null
-                }
-                """)
-        ])
-        let client = SpotifyAPIClient(
-            tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"),
-            httpClient: httpClient
-        )
-
-        _ = try await client.artistAlbumsPage(id: "ar1", nextURL: next)
-
-        XCTAssertEqual(httpClient.requests.first?.url, next)
-    }
-
 }

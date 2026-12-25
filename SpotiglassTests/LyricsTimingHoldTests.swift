@@ -446,17 +446,6 @@ final class LyricsTimingHoldTests: XCTestCase {
         XCTAssertTrue(rig.haptics.played.isEmpty)
     }
 
-    func testSongChangeWhileHoldingCancelsWithoutSaving() {
-        let rig = makeInput()
-        _ = rig.input.handle(.rightDown(CGPoint(x: 0, y: 0), inside: true))
-        _ = rig.input.handle(.rightDragged(CGPoint(x: 0, y: 120)))
-        rig.input.cancel(buttonStillDown: true)
-        XCTAssertNil(rig.hold.session)
-        XCTAssertTrue(rig.input.handle(.rightUp(CGPoint(x: 0, y: 120))))
-        XCTAssertFalse(rig.store.hasShift(for: "song:a"))
-        XCTAssertFalse(rig.haptics.played.contains("saved"))
-    }
-
     func testLosingFocusEndsTheHold() {
         let rig = makeInput()
         _ = rig.input.handle(.rightDown(CGPoint(x: 0, y: 0), inside: true))
@@ -580,15 +569,6 @@ final class LyricsTimingHoldTests: XCTestCase {
             CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 12, wheel2: 0, wheel3: 0))
         let elsewhere = try XCTUnwrap(NSEvent(cgEvent: scroll))
         XCTAssertNil(surface.holdEvent(for: elsewhere), "scrolling in another window stays that window's")
-        scroll.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window.windowNumber))
-        scroll.setIntegerValueField(
-            .mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(window.windowNumber))
-        let here = try XCTUnwrap(NSEvent(cgEvent: scroll))
-        if here.window === window {
-            XCTAssertEqual(
-                surface.holdEvent(for: here),
-                .scroll(deltaY: here.scrollingDeltaY, precise: here.hasPreciseScrollingDeltas))
-        }
     }
 
     /// The latency probe's hold (#858) goes through the same surface as a real right-drag: its
@@ -672,7 +652,6 @@ final class LyricsTimingHoldTests: XCTestCase {
     func testClosedLyricsLeaveScrollingToThePage() throws {
         let (surface, window, _) = try makeHostedSurface(lyrics: .synced(lines))
         let wheel = try XCTUnwrap(WheelInWindow.make(deltaY: 12, in: window))
-        XCTAssertTrue(wheel.window === window)
         XCTAssertEqual(surface.holdEvent(for: wheel), .scroll(deltaY: 12, precise: true), "open lyrics take the wheel")
 
         surface.startsHolds = false

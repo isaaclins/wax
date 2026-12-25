@@ -83,10 +83,6 @@ final class InactiveWindowAppearanceTests: XCTestCase {
         XCTAssertEqual(clamped.saturationComponent, 1, accuracy: 0.001)
     }
 
-    func testTheInactiveSaturationTokenGreysRatherThanFades() {
-        XCTAssertEqual(SpotiglassDesign.inactiveWindowAccentSaturation, 0)
-    }
-
     // MARK: - The shared shape style
 
     func testAccentStyleResolvesToTheSystemAccentInAKeyWindow() {
@@ -102,26 +98,6 @@ final class InactiveWindowAppearanceTests: XCTestCase {
 
         XCTAssertEqual(SpotiglassAccentStyle().resolve(in: environment), SpotiglassDesign.inactiveAccent)
         XCTAssertNotEqual(SpotiglassAccentStyle().resolve(in: environment), SpotiglassDesign.controlAccent)
-    }
-
-    func testAccentStyleFollowsTheWindowRatherThanAFixedColor() {
-        var key = EnvironmentValues()
-        key.appearsActive = true
-        var inactive = EnvironmentValues()
-        inactive.appearsActive = false
-
-        XCTAssertNotEqual(
-            SpotiglassAccentStyle().resolve(in: key),
-            SpotiglassAccentStyle().resolve(in: inactive)
-        )
-    }
-
-    func testShorthandAccentStyleIsTheSameDecision() {
-        var environment = EnvironmentValues()
-        environment.appearsActive = false
-        let shorthand: SpotiglassAccentStyle = .spotiglassAccent
-
-        XCTAssertEqual(shorthand.resolve(in: environment), SpotiglassAccentStyle().resolve(in: environment))
     }
 
     // MARK: - Custom drawn surfaces still render either way
@@ -148,13 +124,6 @@ final class InactiveWindowAppearanceTests: XCTestCase {
 
     func testWaveformIconRendersInAnInactiveWindow() throws {
         let view = PlayingWaveformIcon(isPlaying: true).environment(\.appearsActive, false)
-
-        ViewTestHost.host(view, size: CGSize(width: 24, height: 24))
-        XCTAssertNoThrow(try view.inspect())
-    }
-
-    func testWaveformIconStillHonorsAnExplicitColorOverride() throws {
-        let view = PlayingWaveformIcon(isPlaying: false, color: .red)
 
         ViewTestHost.host(view, size: CGSize(width: 24, height: 24))
         XCTAssertNoThrow(try view.inspect())

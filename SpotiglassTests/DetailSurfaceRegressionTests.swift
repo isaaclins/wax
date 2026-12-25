@@ -134,48 +134,6 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         XCTAssertEqual(played, [topRow.playableURI].compactMap { $0 })
     }
 
-    func testNativeTrackListWritesSelectionBinding() throws {
-        let track = TrackRowViewModel.numberedTopTracks([
-            PlaylistBrowsingTestFixtures.fallbackTrack(
-                id: "selectable-track",
-                name: "Selectable Track",
-                artistId: "artist-1"
-            )
-        ])[0]
-        var selection: Set<String> = []
-        let view = TrackListView(
-            tracks: [track],
-            selection: Binding(
-                get: { selection },
-                set: { selection = $0 }
-            ),
-            rowBuilder: { row in
-                TrackListRow(
-                    trackNumber: row.listPosition,
-                    track: row,
-                    playURI: { _ in },
-                    togglePlayPause: {},
-                    isCurrent: false,
-                    isPlaying: false,
-                    openArtist: { _ in },
-                    drawsRowHighlights: false
-                )
-            }
-        )
-        .pinnedItemsStore(pinnedStore())
-        let controller = ViewTestHost.host(view, size: CGSize(width: 700, height: 300))
-        XCTAssertTrue(
-            AppKitTestSupport.pumpRunLoop(until: { (Self.firstTableView(in: controller.view)?.numberOfRows ?? 0) > 0 }),
-            "the track list never showed its row"
-        )
-        let table = try XCTUnwrap(Self.firstTableView(in: controller.view))
-        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
-        table.displayIfNeeded()
-        AppKitTestSupport.settle()
-
-        XCTAssertEqual(selection, [track.id])
-    }
-
     /// In a song list the table painted the selected row 14 pt wider on each side than the tint
     /// Wax painted behind the playing song, so one stuck out past the other (#1204). Both are
     /// rendered here as the app draws them and must cover the same frame.

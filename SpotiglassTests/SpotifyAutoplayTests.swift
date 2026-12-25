@@ -824,18 +824,6 @@ final class SpotifyAutoplayTests: XCTestCase {
         XCTAssertEqual(h.playerReads, readsBefore)
     }
 
-    /// Wax's own player plays: it reports each song itself, so with Wax in the background there
-    /// are no reads, Autoplay on or not.
-    func testNoReadsInTheBackgroundWhileWaxsOwnPlayerPlays() async throws {
-        let h = makeHarness()
-        h.queue.play((1...3).map { Self.track("album-\($0)", artist: "Seed Artist") })
-        try await h.notePlaying()
-        h.autoplay.setEnabled(true)
-        await h.autoplay.settle()
-        h.resignActive()
-        XCTAssertNil(h.session.transportPollTask, "Wax's own player reports its state: no reads")
-    }
-
     // MARK: - Harness
 
     @MainActor

@@ -474,10 +474,16 @@ final class LoopbackOAuthCallbackTests: XCTestCase {
         XCTAssertTrue(Self.nothingListens(on: port))
     }
 
+    /// The second close must be a no-op: by then the descriptor numbers can belong to someone else.
     func testListenerCloseIsIdempotent() throws {
         let listener = try startListener(state: "S")
         listener.close()
-        listener.close()  // second close must be a no-op (guarded by didClose flag)
+        // As many as the listener released, so these get its numbers.
+        let reused = (0..<3).map { _ in open("/dev/null", O_RDONLY) }
+        defer { reused.forEach { close($0) } }
+        XCTAssertFalse(reused.contains(-1))
+        listener.close()
+        XCTAssertTrue(reused.allSatisfy { fcntl($0, F_GETFD) != -1 }, "closed a descriptor that isn't its own")
     }
 
 }

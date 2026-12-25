@@ -556,14 +556,11 @@ final class InteractionLatencyTests: XCTestCase {
         var front = "Wax"
         var askedLaunchServices = 0
 
-        /// `oldProbe`: what the probe did before #1240, `activate(ignoringOtherApps:)` alone.
-        func reclaim(oldProbe: Bool = false) -> InteractionLatencyProbe.KeyboardReclaim {
+        func reclaim() -> InteractionLatencyProbe.KeyboardReclaim {
             InteractionLatencyProbe.KeyboardReclaim(
                 isActive: { self.front == "Wax" },
-                // The old probe's activate(ignoringOtherApps:) and the new activate(from:) alike.
                 activateFromFront: { if self.front != Self.alert { self.front = "Wax" } },
                 activateThroughLaunchServices: {
-                    guard !oldProbe else { return }
                     self.askedLaunchServices += 1
                     self.front = "Wax"
                 },
@@ -576,14 +573,14 @@ final class InteractionLatencyTests: XCTestCase {
     /// #1217 where every try after it said "app active false". Returns how many checks measured
     /// and how many couldn't start.
     @MainActor
-    private func runChecks(on desktop: Desktop, thief: String, oldProbe: Bool = false) async -> (
+    private func runChecks(on desktop: Desktop, thief: String) async -> (
         measured: Int, setup: Int
     ) {
         var measured = 0
         var setup = 0
         for check in 0..<45 {
             if check == 8 { desktop.front = thief }
-            await desktop.reclaim(oldProbe: oldProbe).run()
+            await desktop.reclaim().run()
             if desktop.front == "Wax" { measured += 1 } else { setup += 1 }
         }
         return (measured, setup)
@@ -591,11 +588,6 @@ final class InteractionLatencyTests: XCTestCase {
 
     @MainActor
     func testChecksAfterASystemAlertTookTheKeyboardStillMeasure() async {
-        // What #1240's run did: the old probe never got the keyboard back from the alert, and
-        // the 37 checks after it failed as setup failures.
-        let before = await runChecks(on: Desktop(), thief: Desktop.alert, oldProbe: true)
-        XCTAssertEqual(before.setup, 37)
-
         let desktop = Desktop()
         let after = await runChecks(on: desktop, thief: Desktop.alert)
         XCTAssertEqual(after.measured, 45)

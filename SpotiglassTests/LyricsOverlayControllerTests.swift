@@ -1091,8 +1091,10 @@ final class LyricsOverlayControllerTests: XCTestCase {
             isActive: true,
             keymapStore: keymapStore
         )
+        XCTAssertFalse(view.isAccessibilityHidden())
 
         LyricsOverlayFocusContainer<Text>.dismantleNSView(view, coordinator: ())
+        XCTAssertTrue(view.isAccessibilityHidden(), "the dismantled lyrics are still active")
     }
 
     func testDetachingOneSceneLeavesAnotherSceneOverlayAttached() {

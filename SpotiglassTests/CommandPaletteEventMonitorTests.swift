@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import ViewInspector
 import XCTest
 
 @testable import Spotiglass
@@ -18,18 +17,12 @@ final class CommandPaletteEventMonitorTests: XCTestCase {
             CommandPaletteEventMonitor(manager: manager).frame(width: 1, height: 1),
             size: CGSize(width: 4, height: 4)
         )
-        XCTAssertGreaterThan(host.view.bounds.width, 0)
+        XCTAssertNotNil(host.view.window)
+        XCTAssertTrue(manager.paletteWindow() === host.view.window, "the palette doesn't know its window")
     }
 
-    func testEventMonitorHostsAndDismantles() throws {
-        let manager = CommandPaletteManager()
-        let wrapper = CommandPaletteEventMonitor(manager: manager)
-            .frame(width: 1, height: 1)
-        ViewTestHost.host(wrapper, size: CGSize(width: 4, height: 4))
-        XCTAssertNoThrow(try wrapper.inspect())
-    }
-
-    func testCoordinatorUpdateAndDismantle() {
+    /// Keys go to the manager the coordinator has now, and to none once the view is gone.
+    func testCoordinatorUpdateAndDismantle() throws {
         let manager = CommandPaletteManager()
         let monitor = CommandPaletteEventMonitor(manager: manager)
         let coordinator = monitor.makeCoordinator()
@@ -37,32 +30,16 @@ final class CommandPaletteEventMonitorTests: XCTestCase {
         coordinator.start()
         let replacement = CommandPaletteManager()
         coordinator.manager = replacement
-        CommandPaletteEventMonitor.dismantleNSView(nsView, coordinator: coordinator)
-    }
-
-    func testCoordinatorForwardsKeyEventsToManager() {
-        let manager = CommandPaletteManager()
-        let coordinator = CommandPaletteEventMonitor.Coordinator(manager: manager)
-        coordinator.start()
         manager.viewModel.show()
-        let escape = NSEvent.keyEvent(
-            with: .keyDown,
-            location: .zero,
-            modifierFlags: [],
-            timestamp: 0,
-            windowNumber: 0,
-            context: nil,
-            characters: "",
-            charactersIgnoringModifiers: "",
-            isARepeat: false,
-            keyCode: 53
-        )!
-        let handled = MainActor.assumeIsolated {
-            manager.handleKeyEvent(escape)
-        }
-        XCTAssertTrue(handled)
-        XCTAssertFalse(manager.viewModel.isPresented)
-        coordinator.stop()
+        replacement.viewModel.show()
+        try sendEscape()
+        XCTAssertFalse(replacement.viewModel.isPresented, "esc didn't reach the palette")
+        XCTAssertTrue(manager.viewModel.isPresented, "esc went to the replaced palette")
+
+        replacement.viewModel.show()
+        CommandPaletteEventMonitor.dismantleNSView(nsView, coordinator: coordinator)
+        try sendEscape()
+        XCTAssertTrue(replacement.viewModel.isPresented, "the palette still gets keys after its view is gone")
     }
 
     func testCoordinatorIgnoresUnhandledEvents() {
@@ -88,13 +65,27 @@ final class CommandPaletteEventMonitorTests: XCTestCase {
         coordinator.stop()
     }
 
-    func testMakeCoordinatorStartsOnlyOnce() {
+    /// A second start must not add a second monitor, which stop would leave running.
+    func testMakeCoordinatorStartsOnlyOnce() throws {
         let manager = CommandPaletteManager()
         let monitor = CommandPaletteEventMonitor(manager: manager)
         let coordinator = monitor.makeCoordinator()
         coordinator.start()
         coordinator.start()
         coordinator.stop()
+        manager.viewModel.show()
+        try sendEscape()
+        XCTAssertTrue(manager.viewModel.isPresented, "a monitor was left running after stop")
+    }
+
+    /// Sends esc through the app, where the palette's key monitor listens.
+    private func sendEscape() throws {
+        AppKitTestSupport.activateAppIfNeeded()
+        NSApp.sendEvent(
+            try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                    characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)))
     }
 
     func testFocusedRecorderReceivesSpaceBeforeGlobalShortcut() throws {

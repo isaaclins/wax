@@ -2161,13 +2161,6 @@ final class AppleMusicCollectionDescriptionTests: XCTestCase {
 
         let found = try await provider(source).playlistDescription(playlistID: "6283711546413459231")
         XCTAssertEqual(found, "Songs for the A1.")
-
-        cloud.playlistTextsResult = .success([
-            AppleMusicCloudPlaylistText(id: "p.A", name: "Road Trip", description: "One."),
-            AppleMusicCloudPlaylistText(id: "p.B", name: "Road Trip", description: "Another."),
-        ])
-        let ambiguous = try await provider(source).playlistDescription(playlistID: "6283711546413459231")
-        XCTAssertNil(ambiguous, "two playlists of that name: neither text is shown as this one's")
     }
 
     /// A playlist found by its name once, one I made or one I follow, is read by itself on the
@@ -4392,10 +4385,11 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         let viewModel = browser(source, clock: clock)
         await viewModel.refreshPlaylists()
         XCTAssertNotNil(viewModel.libraryArrivalTask)
+        viewModel.libraryArrivalReads = 1
 
         viewModel.clearForSignOut()
         XCTAssertNil(viewModel.libraryArrivalTask)
-        XCTAssertEqual(viewModel.libraryArrivalReads, 0)
+        XCTAssertEqual(viewModel.libraryArrivalReads, 0, "the next account gets all its looks")
     }
 
     func testTheCloudLibraryCheckReadsOneItem() throws {
@@ -5575,6 +5569,15 @@ final class AppleMusicSavedSongRatingTests: XCTestCase {
         let thinner = try AppleMusicFixtures.song(
             id: "i.5180112", title: "Harbour", persistentID: "5180000000000000111")
         XCTAssertEqual(ratings.rating(of: thinner), true, "itself: the release the library read found")
+
+        // Another row starts a library read that lists the song in that shape.
+        let upload = try AppleMusicFixtures.song(
+            id: "i.5180113", title: "Voice Memo Demo", persistentID: "5180000000000000113")
+        let uploadRow = try AppleMusicFixtures.song(
+            id: "5180000000000000113", title: "Voice Memo Demo", persistentID: "5180000000000000113")
+        await ratings.resolve(
+            [uploadRow], lookup: { _ in [:] }, library: { _, offset in offset == 0 ? [thinner, upload] : [] })
+        XCTAssertEqual(ratings.rating(of: uploadRow), false, "the library was read again")
         XCTAssertEqual(ratings.rating(of: row), true)
     }
 

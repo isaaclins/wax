@@ -149,9 +149,6 @@ final class CommandPaletteManagerTests: XCTestCase {
         manager.execute(commandID: CommandPaletteCommandID.openSettings)
         await fulfillment(of: [settings], timeout: mustHappenTimeout)
 
-        manager.connectPlayback = {}
-        manager.execute(commandID: CommandPaletteCommandID.connectPlayback)
-
         let next = expectation(description: "next")
         manager.selectNextPlaylist = { next.fulfill() }
         manager.execute(commandID: CommandPaletteCommandID.selectNextPlaylist)

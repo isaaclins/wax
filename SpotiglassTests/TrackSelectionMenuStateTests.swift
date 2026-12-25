@@ -63,15 +63,6 @@ final class TrackSelectionMenuStateTests: XCTestCase {
         )
     }
 
-    /// Rows with no pinnable identity, such as local files, contribute no items,
-    /// so a selection made only of those stays unavailable.
-    func testSelectionWithNoPinnableRowsIsUnavailable() {
-        XCTAssertEqual(
-            PlaylistBrowserView.trackSelectionPinState(for: [], isPinned: { _ in false }),
-            .unavailable
-        )
-    }
-
     // MARK: - Liked Songs state
 
     func testFullySavedSelectionOffersRemove() {

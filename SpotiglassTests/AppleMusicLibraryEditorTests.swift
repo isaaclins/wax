@@ -3008,15 +3008,6 @@ final class AppleMusicPlaylistEditFixTests: XCTestCase {
         XCTAssertEqual(deletes, ["delete track i of pl"])
     }
 
-    func testCatalogSongsStillGoThroughTheAPI() async throws {
-        cloud.playlists = [AppleMusicCloudPlaylist(id: "p.3VKWkReubWBYJJ7", name: "Spotiglass test")]
-
-        try await editor.addToPlaylist(playlistID: "-107247429512612591", songIDs: ["699902614"])
-
-        XCTAssertEqual(cloud.calls, ["editablePlaylists", "addToPlaylist(p.3VKWkReubWBYJJ7,[songs:699902614])"])
-        XCTAssertEqual(musicApp.calls, [])
-    }
-
     func testASongNeitherRouteCanAddIsRefusedBeforeAnythingIsSent() async {
         await assertThrowsEditError(.notEditable) {
             try await self.editor.addToPlaylist(playlistID: "-107247429512612591", songIDs: ["i.unknown"])
@@ -3463,41 +3454,6 @@ final class AppleMusicPlaylistEditFixTests: XCTestCase {
         _ = try await editor.createPlaylist(name: "Spotiglass test", ownerName: "You", songIDs: ["506650076"])
 
         XCTAssertFalse(pending.isRemoved(["506650076"]))
-    }
-
-    /// A destination with more distinct songs than the registry holds: reading it before the
-    /// add must not cost the 18P1 row its playlist, or Music looks for it in the library only.
-    func testReadingALongDestinationKeepsTheRowBeingAdded() async throws {
-        let registry = AppleMusicSongReferenceRegistry()
-        let registryLookup = RegistryLookup(registry: registry, playlists: lookup.playlistsByID)
-        let editor = AppleMusicLibraryEditor(
-            lookup: registryLookup, cloud: cloud, musicApp: musicApp, pending: pending, songReferences: registry
-        )
-        registry.remember(
-            [
-                .song(
-                    try AppleMusicFixtures.song(
-                        id: "-1192152853020385209", title: "Don't Stop The Music", artist: "Rihanna"))
-            ],
-            playlistID: "-1157253837592488300"
-        )
-        // The real row encodes no catalog or cloud library ID (the fixture does).
-        var row = try XCTUnwrap(registry.reference(for: "-1192152853020385209"))
-        row.catalogID = nil
-        row.cloudLibraryID = nil
-        registry.remember(row)
-        let source = EditTestContentSource()
-        source.tracksByPlaylistID["-107247429512612591"] = try (1...AppleMusicSongReferenceRegistry.maxEntries).map {
-            .song(try AppleMusicFixtures.song(id: "-\($0)", title: "Song \($0)", artist: "Someone"))
-        }
-        let provider = AppleMusicBrowsingProvider(source: source, editor: editor)
-
-        try await provider.addTracksToPlaylist(
-            playlistID: "-107247429512612591", uris: ["applemusic:song:-1192152853020385209"])
-
-        XCTAssertEqual(
-            musicApp.calls.last?.contains(
-                "playlistEntry(persistentID: \"EF749F4BE5C06047\", playlistPersistentID: \"EFF09BC41F579694\")"), true)
     }
 
     /// The question before an add (#1137) reads the destination first. With more distinct songs

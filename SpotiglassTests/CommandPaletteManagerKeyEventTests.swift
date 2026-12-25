@@ -528,28 +528,6 @@ final class CommandPaletteManagerKeyEventTests: XCTestCase {
         await fulfillment(of: [openPlaylist], timeout: mustHappenTimeout)
     }
 
-    func testPaletteOpenReturnExecutesSelection() async {
-        let manager = CommandPaletteManager()
-        manager.viewModel.show()
-        manager.viewModel.testingReplaceSections([
-            (
-                .commands,
-                [
-                    CommandPaletteItem(
-                        id: "run",
-                        title: "Run",
-                        subtitle: nil,
-                        iconSystemName: "command",
-                        section: .commands,
-                        keywords: [],
-                        action: {}
-                    )
-                ]
-            )
-        ])
-        XCTAssertTrue(manager.handleKeyEvent(keyDown(keyCode: 36)))
-    }
-
     func testSignedOutKeymapStillMatchesWhenConfigured() throws {
         let url = makeCommandPaletteTestsTempSettingsURL()
         let settings = SpotiglassSettingsStore(fileURL: url)
@@ -679,15 +657,36 @@ final class CommandPaletteManagerKeyEventTests: XCTestCase {
         await fulfillment(of: [openArtist], timeout: mustHappenTimeout)
     }
 
-    func testExecutePinEnqueueAndOpenPalette() {
+    func testExecutePinEnqueueAndOpenPalette() async {
         let manager = CommandPaletteManager()
         manager.viewModel.show()
         manager.execute(commandID: CommandPaletteCommandID.openPalette)
         XCTAssertTrue(manager.viewModel.isPresented)
 
-        manager.execute(commandID: CommandPaletteCommandID.pinSelected)
-        manager.execute(commandID: CommandPaletteCommandID.unpinSelected)
-        manager.execute(commandID: CommandPaletteCommandID.enqueueSelected)
+        // A palette that isn't shown runs no search, so the row stays highlighted.
+        let rowManager = CommandPaletteManager()
+        let pinned = expectation(description: "pinned")
+        let unpinned = expectation(description: "unpinned")
+        let enqueued = expectation(description: "enqueued")
+        let track = CommandPaletteItem(
+            id: "track",
+            title: "Track",
+            subtitle: nil,
+            iconSystemName: "music.note",
+            section: .tracks,
+            keywords: [],
+            pinAction: { pinned.fulfill() },
+            unpinAction: { unpinned.fulfill() },
+            queueAction: { enqueued.fulfill() },
+            action: {}
+        )
+        rowManager.viewModel.testingReplaceSections([(.tracks, [track])])
+        rowManager.execute(commandID: CommandPaletteCommandID.pinSelected)
+        await fulfillment(of: [pinned], timeout: mustHappenTimeout)
+        rowManager.execute(commandID: CommandPaletteCommandID.unpinSelected)
+        await fulfillment(of: [unpinned], timeout: mustHappenTimeout)
+        rowManager.execute(commandID: CommandPaletteCommandID.enqueueSelected)
+        await fulfillment(of: [enqueued], timeout: mustHappenTimeout)
     }
 
     func testPaletteReturnExecutesSelection() async {

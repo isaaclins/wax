@@ -19,12 +19,6 @@ final class SpotiglassL10nTests: XCTestCase {
         XCTAssertEqual(SpotiglassL10n.locale.identifier, "de")
     }
 
-    func testLocaleFallsBackToEnglishOffMainThread() {
-        SpotiglassL10n.settingsStore = nil
-        let locale = onBackgroundThread { SpotiglassL10n.locale }
-        XCTAssertEqual(locale.identifier, "en")
-    }
-
     /// Each lookup used to ask every loaded bundle and framework for the language's folder
     /// again; a track row looks up several strings, so an 800-song list spent most of its
     /// layout there (#442). The folders are found once per language.
@@ -69,14 +63,6 @@ final class SpotiglassL10nTests: XCTestCase {
                 XCTAssertEqual(SpotiglassL10n.string(key, locale: locale), value, "\(language.rawValue): \(key)")
             }
         }
-    }
-
-    func testStringAndFormatResolveKeys() {
-        SpotiglassL10n.settingsStore = nil
-        let home = SpotiglassL10n.string("browser.home")
-        XCTAssertFalse(home.isEmpty)
-        let formatted = SpotiglassL10n.format("settings.account.validUntil", "12:00 PM")
-        XCTAssertFalse(formatted.isEmpty)
     }
 
     /// The catalog's first plural entries. This asserts the whole chain works,

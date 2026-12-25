@@ -22,9 +22,4 @@ final class PlaylistBrowserTypesTests: XCTestCase {
         let sampler = BrowserWidthSampler()
         XCTAssertEqual(sampler.latestWidth, 2000, accuracy: 0.01)
     }
-
-    func testUnifiedRefreshFocusHashable() {
-        XCTAssertEqual(UnifiedRefreshFocus.mainContent, UnifiedRefreshFocus.mainContent)
-        XCTAssertNotEqual(UnifiedRefreshFocus.mainContent, UnifiedRefreshFocus.queuePanel)
-    }
 }

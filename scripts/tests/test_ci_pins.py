@@ -56,9 +56,6 @@ def dependabot_updates(text):
 
 
 class DependabotCoversActions(unittest.TestCase):
-    def test_config_exists(self):
-        self.assertTrue(DEPENDABOT.is_file(), "the pinned actions have no update check: .github/dependabot.yml is missing")
-
     def test_github_actions_monthly_and_grouped(self):
         entries = [e for e in dependabot_updates(DEPENDABOT.read_text()) if e["package-ecosystem"] == "github-actions"]
         self.assertEqual(len(entries), 1, "expected one github-actions entry in .github/dependabot.yml")

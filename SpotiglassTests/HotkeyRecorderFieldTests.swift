@@ -604,43 +604,4 @@ final class ZHotkeyRecorderFieldTests: XCTestCase {
         XCTAssertEqual(keymap.primaryShortcut(for: CommandPaletteCommandID.openSettings), original)
         XCTAssertEqual(applied, 0)
     }
-
-    func testHostedRepresentableUpdateAndTeardown() throws {
-        let url = makeCommandPaletteTestsTempSettingsURL()
-        let settings = SpotiglassSettingsStore(fileURL: url)
-        let keymap = CommandPaletteKeymapStore(settingsStore: settings)
-        harnessRoots.append(settings)
-        harnessRoots.append(keymap)
-        let field = HotkeyRecorderField(
-            commandID: CommandPaletteCommandID.openSettings,
-            keymapStore: keymap,
-            onRecordingChange: { _ in },
-            onCaptureConflict: { _, _ in },
-            onApplied: {}
-        )
-        ViewTestHost.host(field.frame(width: 220, height: 32), size: CGSize(width: 240, height: 40))
-        field.keymapStore.lastError = nil
-    }
-
-    func testSwiftUIRepresentableMounts() throws {
-        let url = makeCommandPaletteTestsTempSettingsURL()
-        let settings = SpotiglassSettingsStore(fileURL: url)
-        let keymap = CommandPaletteKeymapStore(settingsStore: settings)
-        harnessRoots.append(settings)
-        harnessRoots.append(keymap)
-        let spec = CommandPaletteCommandCatalog.editable.first!
-        let field = HotkeyRecorderField(
-            commandID: spec.commandID,
-            keymapStore: keymap,
-            onRecordingChange: { _ in },
-            onCaptureConflict: { _, _ in },
-            onApplied: {}
-        )
-        let controller = NSHostingController(rootView: field.frame(width: 200, height: 28))
-        harnessRoots.append(controller)
-        controller.view.frame = NSRect(x: 0, y: 0, width: 200, height: 28)
-        controller.view.layoutSubtreeIfNeeded()
-        XCTAssertGreaterThan(controller.view.bounds.width, 100)
-        XCTAssertEqual(field.commandID, spec.commandID)
-    }
 }

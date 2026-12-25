@@ -52,7 +52,8 @@ final class PlaybackSessionPlayAndDedupeTests: XCTestCase {
 
         XCTAssertNil(viewModel.latestPlayerSnapshot)
         viewModel.handle(.ready(deviceID: "device-1"))
-        await viewModel.syncTransportFromSpotify()
+        // The read `ready` started itself: asking for a sync here would read the player anyway.
+        await viewModel.transportSyncSchedulerTask?.value
 
         XCTAssertTrue(
             playbackAPI.actions.contains("fetchPlayerSnapshot"),

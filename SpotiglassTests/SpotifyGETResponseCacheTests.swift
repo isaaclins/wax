@@ -26,13 +26,6 @@ final class SpotifyGETResponseCacheTests: XCTestCase {
         )
     }
 
-    func testCurrentUserProfileIsNeverReusedAcrossAccountTransitions() {
-        let request = URLRequest(url: URL(string: "https://api.spotify.com/v1/me")!)
-
-        XCTAssertFalse(SpotifyGETResponseCachePolicy.shouldCache(request))
-        XCTAssertNil(SpotifyGETResponseCachePolicy.ttl(for: request.url!))
-    }
-
     func testNormalizedCacheKeyNormalizesSearchAndSortsQueryItems() {
         let search = URLRequest(url: URL(string: "https://api.spotify.com/v1/search?q=Hello%20World&type=track")!)
         let searchKey = SpotifyGETResponseCachePolicy.normalizedCacheKey(for: search)

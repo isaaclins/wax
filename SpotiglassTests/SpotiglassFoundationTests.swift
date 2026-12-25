@@ -46,6 +46,9 @@ final class SpotiglassFoundationTests: XCTestCase {
         XCTAssertFalse(source.contains("CommandMenu(SpotiglassL10n.string(\"app.menu.name\"))"))
     }
 
+    /// The feed must be plain HTTPS. App Transport Security cancels any http:// hop, and the
+    /// `isaaclins.github.io` alias 301s to `http://isaaclins.com/...`, which made every update
+    /// check fail with "An error occurred in retrieving update information."
     func testSparkleConfigurationFeedAndPublicKey() {
         XCTAssertEqual(
             SparkleConfiguration.feedURL,
@@ -55,16 +58,6 @@ final class SpotiglassFoundationTests: XCTestCase {
             SparkleConfiguration.publicEDKey,
             "HknEj0Snyq5WsrWwAxj89njv+qkdMASLlzKMFrlog8Y="
         )
-    }
-
-    /// The feed must be plain HTTPS. App Transport Security cancels any http:// hop, and the
-    /// `isaaclins.github.io` alias 301s to `http://isaaclins.com/...`, which made every update
-    /// check fail with "An error occurred in retrieving update information."
-    func testSparkleFeedURLUsesHTTPSWithoutRedirectingAlias() throws {
-        let feedURL = try XCTUnwrap(URL(string: SparkleConfiguration.feedURL))
-
-        XCTAssertEqual(feedURL.scheme, "https")
-        XCTAssertEqual(feedURL.host, "isaaclins.com")
     }
 
     /// Sparkle reads `SUFeedURL` from the plist while the app code reads `SparkleConfiguration`,

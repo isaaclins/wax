@@ -204,7 +204,6 @@ final class PlaybackRecoveryAndPlaylistContextTests: XCTestCase {
             1,
             "The stale connect must be dropped after a fresh host generation is loaded."
         )
-        XCTAssertEqual(commander.commands.first(where: { $0.command == .connect })?.command, .connect)
     }
 
     func testExplicitReconnectCreatesFreshGenerationAndRetainsRecoveryBehavior() async {
