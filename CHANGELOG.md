@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.315] - 2026-12-25
+
+### Fixed
+
+- Pressing ⌘, took 110 to 130 ms to show Settings, with a median of 113 ms. The goal is under 50 ms. Settings appears in about 25 to 28 ms, and the window becomes active as soon as its first frame is on screen. ([#676](https://github.com/isaaclins/wax/issues/676), [#1402](https://github.com/isaaclins/wax/pull/1402))
+
 ## [0.8.314] - 2026-12-24
 
 ### Fixed
