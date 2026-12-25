@@ -526,8 +526,12 @@ final class TrackListTableFocus {
         window.makeFirstResponder(nil)
     }
 
-    func scrollToTop() {
-        currentTable()?.scrollRowToVisible(0)
+    /// Nothing selected and scrolled to the top, as a list just built. Told to the table itself:
+    /// SwiftUI leaves a row it has scrolled away selected there, and an arrow key would go on from it.
+    func startOver() {
+        guard let table = currentTable() else { return }
+        table.deselectAll(nil)
+        table.scrollRowToVisible(0)
     }
 
     /// Watches the window's mouse-downs for a click on the table (the keyboard) and a double-click

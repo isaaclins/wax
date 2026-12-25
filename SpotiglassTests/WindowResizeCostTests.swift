@@ -620,7 +620,7 @@ final class WindowResizeCostTests: XCTestCase {
     }
 
     /// The closed queue stays built, so the keyboard has to leave it: Return would play and Delete
-    /// remove a song nobody sees. Opened again, it starts with nothing selected.
+    /// remove a song nobody sees. Opened again, it starts at its top with nothing selected.
     func testTheClosedQueueGivesUpTheKeyboardAndItsSelection() async throws {
         let window = try await hostBrowser(on: .home, animated: false)
         let flag = StoredFlag.queuePanelVisible
@@ -628,13 +628,17 @@ final class WindowResizeCostTests: XCTestCase {
         defer { flag.isOn = false }
         let queue = try XCTUnwrap(hostedLyrics?.queueViewModel)
         await toggleQueue(true, in: window)
-        queue.upcomingItems = (0..<3).map { index in
+        queue.upcomingItems = (0..<60).map { index in
             QueueItem(
                 id: "queue:rest:occurrence:\(index)", name: "Song \(index)", subtitle: "Artist", albumArtURL: nil,
                 durationMilliseconds: 1, uri: "spotify:track:next-\(index)")
         }
         await AppKitTestSupport.settle()
         let table = try XCTUnwrap(Self.queueTable(in: window))
+        let scroll = try XCTUnwrap(table.enclosingScrollView)
+        let top = scroll.contentView.bounds.minY
+        table.scrollRowToVisible(table.numberOfRows - 1)
+        XCTAssertGreaterThan(scroll.contentView.bounds.minY, top + 100, "the queue's list didn't scroll")
         table.selectRowIndexes(IndexSet(integer: table.numberOfRows - 1), byExtendingSelection: false)
         window.makeFirstResponder(table)
         await AppKitTestSupport.settle()
@@ -650,6 +654,7 @@ final class WindowResizeCostTests: XCTestCase {
         XCTAssertTrue(cleared, "the closed queue kept its selection")
         await AppKitTestSupport.settle()
         XCTAssertFalse(table.canBecomeKeyView, "Tab still reaches the closed queue")
+        XCTAssertEqual(scroll.contentView.bounds.minY, top, accuracy: 1, "the closed queue stayed scrolled down")
 
         await toggleQueue(true, in: window)
         let reachable = await AppKitTestSupport.settle(until: { table.canBecomeKeyView }, timeout: 20)

@@ -216,8 +216,8 @@ private struct QueueList: View {
             if reachable {
                 prepareMenusWhileOpen?(Array(rowsOnScreen.rowsOnScreen.values))
             } else {
+                tableFocus.startOver()
                 select([])
-                tableFocus.scrollToTop()
             }
         }
     }
