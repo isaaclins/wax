@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.323] - 2026-12-26
+
+### Fixed
+
+- Pressing ↑ in the pop-out's lyrics sometimes took 70 to 180 ms to respond. If the pop-out was closed mid-scroll, the old scroll could come back when it reopened and move the lyrics the wrong way. The pop-out opens on the line being sung, and the first ↑ or ↓ scrolls at once. ([#1409](https://github.com/isaaclins/wax/issues/1409), [#1416](https://github.com/isaaclins/wax/pull/1416))
+
+### Behind the scenes
+
+- The latency check could press ↑ just as the lyrics moved to the next line, so the key had to reverse that scroll and looked about 60 ms slower than it is. The check now waits until the lyrics stand still before it presses the key. ([#1409](https://github.com/isaaclins/wax/issues/1409), [#1416](https://github.com/isaaclins/wax/pull/1416))
+
 ## [0.8.322] - 2026-12-25
 
 ### Fixed
