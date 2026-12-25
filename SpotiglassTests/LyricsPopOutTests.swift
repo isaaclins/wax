@@ -1254,6 +1254,46 @@ final class LyricsPopOutTests: XCTestCase {
         }
     }
 
+    /// While the glass grows or shrinks, the controls ride its bottom edge (#993). Taking the animation
+    /// out of what is in them once made them jump to their new place in the first frame, on top of
+    /// the lyrics.
+    func testTheControlsRideTheGlassWhileItChangesSize() throws {
+        let (_, keymap) = makeManager()
+        defer { ViewTestHost.tearDownAll() }
+        let (playback, _, _, lyrics) = playingWithLyrics()
+        let window = try hostPopOut(
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics })
+                .environment(\._accessibilityReduceMotion, false),
+            size: LyricsPopOutSize.lyrics.glassSize
+        )
+        waitUntilReady(lyrics)
+        let next = SpotiglassL10n.string("playback.controls.next")
+        /// Where the Next button is now, not where it is going.
+        func top() -> CGFloat? {
+            func button(in view: NSView) -> NSView? {
+                if view is NSButton, view.accessibilityLabel() == next { return view }
+                return view.subviews.lazy.compactMap { button(in: $0) }.first
+            }
+            return window.contentView.flatMap { button(in: $0) }.map { $0.convert($0.bounds, to: nil).maxY }
+        }
+        let high = LyricsPopOutSize.lyrics.glassSize.height - LyricsPopOutSize.medium.glassSize.height
+        let withLyrics = try XCTUnwrap(top())
+        let sizes = LyricsPopOutSizeStore.shared
+        for size in [LyricsPopOutSize.medium, .lyrics] {
+            let end = size == .medium ? withLyrics + high : withLyrics
+            let start = size == .medium ? withLyrics : withLyrics + high
+            var between = false
+            sizes.size = size
+            let arrived = AppKitTestSupport.pumpRunLoop(until: {
+                guard let now = top() else { return false }
+                if abs(now - start) > 1, abs(now - end) > 1 { between = true }
+                return abs(now - end) < 0.5
+            })
+            XCTAssertTrue(arrived, "to \(size): the controls never got to their place")
+            XCTAssertTrue(between, "to \(size): the controls jumped to their new place")
+        }
+    }
+
     /// At the medium size the header, its spacing and the controls' room add up to more than the
     /// glass; the column once insisted on its height and pushed the row of controls 20 pt down,
     /// half under the glass's bottom edge. Every control sits inside the glass, with room below it.

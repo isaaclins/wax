@@ -429,6 +429,9 @@ private struct LyricsPopOutChrome<Body: View, StripLine: View>: View {
                     // times beside the progress bar were drawn again on every frame.
                     .transaction(value: size) { $0.animation = nil }
                     .compositingGroup()
+                    // SwiftUI places each control by itself, without the animation taken out above:
+                    // they jumped to their new place at once. As a group they ride the edge.
+                    .geometryGroup()
                     .padding(.horizontal, Self.inset)
                     .padding(.bottom, Self.inset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
