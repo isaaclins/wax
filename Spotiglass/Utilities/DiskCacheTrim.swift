@@ -23,6 +23,8 @@ enum DiskCacheTrim {
 
     /// `willDelete` runs after a file's last check, right before it is deleted
     /// (`SpotiglassTests` only, to write or trim in that moment).
+    /// Returns the bytes left in `directory`, or `nil` when it can't be listed.
+    @discardableResult
     static func trim(
         directory: URL,
         maxBytes: Int64,
@@ -31,7 +33,7 @@ enum DiskCacheTrim {
         keepingFileNames kept: Set<String> = [],
         fileManager: FileManager = .default,
         willDelete: (URL) -> Void = { _ in }
-    ) {
+    ) -> Int64? {
         lock.lock()
         defer { lock.unlock() }
 
@@ -44,7 +46,7 @@ enum DiskCacheTrim {
                 options: [.skipsHiddenFiles]
             )
         else {
-            return
+            return nil
         }
 
         /// Deletes the file unless it was written or used since it was listed.
@@ -77,7 +79,7 @@ enum DiskCacheTrim {
             entries.append((url, size, date))
         }
 
-        guard total > maxBytes else { return }
+        guard total > maxBytes else { return total }
         entries.sort { $0.date < $1.date }
         for entry in entries {
             guard total > maxBytes * 3 / 4 else { break }
@@ -85,5 +87,6 @@ enum DiskCacheTrim {
                 total -= entry.size
             }
         }
+        return total
     }
 }
