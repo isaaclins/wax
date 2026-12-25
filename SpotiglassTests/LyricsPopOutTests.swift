@@ -1225,7 +1225,9 @@ final class LyricsPopOutTests: XCTestCase {
         defer { ViewTestHost.tearDownAll() }
         let (playback, _, _, lyrics) = playingWithLyrics()
         let window = try hostPopOut(
-            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics })
+                // With Reduce Motion, as on GitHub's Macs, the waveform never moves.
+                .environment(\._accessibilityReduceMotion, false),
             size: LyricsPopOutSize.lyrics.glassSize
         )
         waitUntilReady(lyrics)
@@ -2414,7 +2416,9 @@ extension LyricsPopOutSize {
     }
 }
 
-/// Counts how often each of SwiftUI's drawing layers in a window draws (#993).
+/// Counts how often each of SwiftUI's drawing layers in a window draws in quick succession (#993).
+/// A layer that waited longer starts over: the times beside the progress bar, drawn once a second,
+/// never add up to something that moves.
 @MainActor
 private final class DrawingLayerCounter {
     private typealias Display = @convention(c) (CALayer, Selector) -> Void
@@ -2422,6 +2426,7 @@ private final class DrawingLayerCounter {
     private(set) var counts: [ObjectIdentifier: Int] = [:]
     var most: Int { counts.values.max() ?? 0 }
 
+    private var lastDrawn: [ObjectIdentifier: Double] = [:]
     private weak var window: NSWindow?
     private var end = Double.infinity
     private let method: Method
@@ -2450,15 +2455,21 @@ private final class DrawingLayerCounter {
 
     func start(until end: Double) {
         counts = [:]
+        lastDrawn = [:]
         self.end = end
     }
 
     private func count(_ layer: CALayer) {
-        guard CACurrentMediaTime() < end else { return }
+        let now = CACurrentMediaTime()
+        guard now < end else { return }
         var above: CALayer? = layer
         while let current = above {
             if let view = current.delegate as? NSView {
-                if view.window === window { counts[ObjectIdentifier(layer), default: 0] += 1 }
+                if view.window === window {
+                    let id = ObjectIdentifier(layer)
+                    counts[id] = now - lastDrawn[id, default: 0] < 0.5 ? counts[id, default: 0] + 1 : 1
+                    lastDrawn[id] = now
+                }
                 return
             }
             above = current.superlayer
