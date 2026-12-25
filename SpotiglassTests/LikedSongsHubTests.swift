@@ -57,22 +57,6 @@ final class LikedSongsHubTests: XCTestCase {
         XCTAssertEqual(LikedSongsHub.Key(service: .appleMusic, uri: "applemusic:song:123")?.id, "123")
     }
 
-    /// The pop-out with every main window closed: no browser exists, the heart still reads and
-    /// changes Liked Songs through the app's own provider.
-    func testTheHeartLikesTheSongWithNoWindowOpen() async {
-        let api = makeAPI(saved: false)
-        let hub = makeHub(api)
-
-        await hub.refresh(key)
-        XCTAssertEqual(hub.isLiked(key), false)
-
-        await hub.toggle(key)
-
-        XCTAssertEqual(api.saveTracksCalls, [["t1"]])
-        XCTAssertEqual(hub.isLiked(key), true)
-        XCTAssertNil(hub.failure)
-    }
-
     /// The heart fills on the click, while the request is still on its way (#656).
     func testTheHeartChangesBeforeTheRequestIsAnswered() async {
         let gate = AsyncSignal()
@@ -152,38 +136,9 @@ final class LikedSongsHubTests: XCTestCase {
         XCTAssertEqual(second.savedTrackState(for: "t1"), true)
     }
 
-    /// An album saved in a window while the heart's lookup is out: the lookup answers from before
-    /// the save, and the hearts' own ask for the save found it on its way. The heart asks again
-    /// instead of keeping the stale answer until the next song.
-    func testAnAlbumSavedDuringALookupIsAskedAgain() async {
-        let gate = AsyncSignal()
-        let answers = LookupAnswers()
-        let api = MockBrowsingAPI(
-            playlistResults: [], trackResults: [:],
-            savedTrackStatusesHandler: { ids in
-                let answer = answers.next()
-                if answer.waits { await gate.wait() }
-                return ids.map { _ in answer.isSaved }
-            })
-        let hub = makeHub(api)
-        let window = makeWindow(api, hub: hub)
-
-        let lookup = Task { await hub.refresh(key) }
-        await settle { api.savedTrackStatusesCalls.count == 1 }
-        // The album's songs, this one among them, are now in the library; which, the window doesn't say.
-        window.shareLikedSongsEdit(ids: [], isSaved: nil)
-        // The heart's ask for that edit: the first lookup is still out, so it waits for that one.
-        let ask = Task { await hub.refresh(key) }
-        gate.signal()
-        await lookup.value
-        await ask.value
-
-        XCTAssertEqual(api.savedTrackStatusesCalls.count, 2)
-        XCTAssertEqual(hub.isLiked(key), true)
-    }
-
-    /// The same with an answer already there: the album save clears it while the lookup is out,
-    /// and the heart asks again instead of staying blank and disabled.
+    /// An album saved in a window while the heart, its answer already there, looks the song up
+    /// again: the album save clears the answer while the lookup is out, and the heart asks again
+    /// instead of staying blank and disabled.
     func testAnAlbumSavedDuringALookupOfAKnownSongIsAskedAgain() async {
         let gate = AsyncSignal()
         let answers = LookupAnswers([(false, false), (false, true)])
@@ -654,7 +609,7 @@ private final class LookupAnswers: @unchecked Sendable {
     private let lock = NSLock()
     private var answers: [(isSaved: Bool, waits: Bool)]
 
-    init(_ answers: [(isSaved: Bool, waits: Bool)] = [(false, true)]) {
+    init(_ answers: [(isSaved: Bool, waits: Bool)]) {
         self.answers = answers
     }
 

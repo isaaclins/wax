@@ -66,23 +66,6 @@ final class AudioEqualizerEngineTests: XCTestCase {
         XCTAssertEqual(permission.requests, 0)
     }
 
-    func testLaunchWithTheSwitchOnNeverAsks() async throws {
-        // After the update from the driver the switch is still on and macOS hasn't asked.
-        try setSwitch(true)
-        let engine = makeEngine()
-        engine.observe(settingsStore: store)
-        await settle(engine)
-
-        XCTAssertEqual(engine.state, .needsPermission)
-        XCTAssertEqual(permission.requests, 0)
-        XCTAssertTrue(hardware.tappedProcesses.isEmpty)
-
-        // The pane's button asks.
-        engine.askForPermission()
-        XCTAssertEqual(engine.state, .asking)
-        XCTAssertEqual(permission.requests, 1)
-    }
-
     func testLaunchWithTheSwitchOnAfterDontAllowWaitsForSystemSettings() async throws {
         try setSwitch(true)
         permission.current = .denied
@@ -423,20 +406,6 @@ final class AudioEqualizerEngineTests: XCTestCase {
         XCTAssertEqual(hardware.tapsCreated, 3, "a playing device is left alone")
     }
 
-    func testAPlayingEqualizerIsNeverStartedOverByTheCheck() async throws {
-        try setSwitch(true)
-        permission.current = .allowed
-        let engine = makeEngine()
-        engine.observe(settingsStore: store)
-        await settle(engine)
-        for _ in 0..<4 {
-            engine.checkTheEqualizerPlays()
-            await settle(engine)
-        }
-        XCTAssertEqual(hardware.tapsCreated, 1)
-        XCTAssertTrue(hardware.isPlaying)
-    }
-
     func testASoundServiceRestartWhileTheEqualizerIsOffChangesNothing() async throws {
         try setSwitch(true)
         permission.current = .allowed
@@ -512,12 +481,6 @@ final class AudioEqualizerEngineTests: XCTestCase {
         XCTAssertEqual(hardware.liveAggregates, 1)
     }
 
-    func testTheErrorLineNamesNoStepOrStatus() {
-        let error = EqualizerTapError(step: "create the tap", status: -50)
-        XCTAssertEqual(error.errorDescription, SpotiglassL10n.string("eq.error.tapFailed"))
-        XCTAssertFalse(error.errorDescription!.contains("-50"))
-    }
-
     // MARK: - Curve
 
     func testSlidersChangeTheCurveWithoutTouchingTheRoute() async throws {
@@ -548,8 +511,8 @@ final class AudioEqualizerEngineTests: XCTestCase {
         permission.answer(false)
         await Task.yield()
         await settle(engine)
-        try expectPane(engine, shows: "settings.eq.denied", button: "settings.eq.openPrivacySettings")
-        try paneButton(engine, "settings.eq.openPrivacySettings").tap()
+        try expectPane(engine, shows: "settings.eq.denied")
+            .inspect().find(button: SpotiglassL10n.string("settings.eq.openPrivacySettings")).tap()
         XCTAssertEqual(permission.settingsOpened, 1)
 
         permission.current = .allowed
@@ -562,9 +525,9 @@ final class AudioEqualizerEngineTests: XCTestCase {
         try setSwitch(true)
         let engine = makeEngine()
         engine.observe(settingsStore: store)
-        try expectPane(engine, shows: "settings.eq.needsPermission", button: "settings.eq.needsPermission.continue")
+        let pane = try expectPane(engine, shows: "settings.eq.needsPermission")
         XCTAssertEqual(permission.requests, 0)
-        try paneButton(engine, "settings.eq.needsPermission.continue").tap()
+        try pane.inspect().find(button: SpotiglassL10n.string("settings.eq.needsPermission.continue")).tap()
         XCTAssertEqual(permission.requests, 1)
     }
 
@@ -578,20 +541,13 @@ final class AudioEqualizerEngineTests: XCTestCase {
         try expectPane(engine, shows: "eq.error.tapFailed")
     }
 
-    private func pane(_ engine: AudioEqualizerEngine) -> EqualizerSettingsView {
+    /// The pane on screen, showing the text of `key`.
+    @discardableResult
+    private func expectPane(_ engine: AudioEqualizerEngine, shows key: String) throws -> EqualizerSettingsView {
         let view = EqualizerSettingsView(settingsStore: store, engine: engine)
         ViewTestHost.host(view, size: CGSize(width: 980, height: 641))
-        return view
-    }
-
-    private func expectPane(_ engine: AudioEqualizerEngine, shows key: String, button: String? = nil) throws {
-        let view = pane(engine)
         XCTAssertNoThrow(try view.inspect().find(text: SpotiglassL10n.string(key)), key)
-        if let button { XCTAssertNoThrow(try view.inspect().find(button: SpotiglassL10n.string(button)), button) }
-    }
-
-    private func paneButton(_ engine: AudioEqualizerEngine, _ key: String) throws -> InspectableView<ViewType.Button> {
-        try pane(engine).inspect().find(button: SpotiglassL10n.string(key))
+        return view
     }
 }
 

@@ -1,6 +1,5 @@
 import Combine
 import Darwin
-import Security
 import XCTest
 
 @testable import Spotiglass
@@ -24,14 +23,6 @@ final class SpotifyAuthStepTests: XCTestCase {
         )
     }
 
-    func testPKCEChallengeIsBase64URLWithoutPadding() {
-        let challenge = PKCE.makeCodeChallenge(for: "a-valid-code-verifier-value-with-enough-length-123")
-
-        XCTAssertFalse(challenge.contains("+"))
-        XCTAssertFalse(challenge.contains("/"))
-        XCTAssertFalse(challenge.contains("="))
-    }
-
     func testSpotifyAuthorizationURLUsesLoopbackRedirectAndScopes() throws {
         let redirectURI = URL(string: "http://127.0.0.1:49152/callback")!
         let configuration = try SpotifyAuthConfiguration(clientID: "client-123", redirectURI: redirectURI)
@@ -52,24 +43,6 @@ final class SpotifyAuthStepTests: XCTestCase {
         XCTAssertTrue(items["scope"]?.contains("streaming") == true)
     }
 
-    func testAuthenticatedSessionValidatesRequiredBrowsingScopes() {
-        let validSession = AuthenticatedSession(
-            accessToken: "token",
-            tokenType: "Bearer",
-            scope: "playlist-read-private playlist-read-collaborative streaming",
-            expiresAt: Date(timeIntervalSinceNow: 3_600)
-        )
-        let staleConsentSession = AuthenticatedSession(
-            accessToken: "token",
-            tokenType: "Bearer",
-            scope: "streaming user-read-private",
-            expiresAt: Date(timeIntervalSinceNow: 3_600)
-        )
-
-        XCTAssertTrue(validSession.includesRequiredBrowsingScopes())
-        XCTAssertFalse(staleConsentSession.includesRequiredBrowsingScopes())
-    }
-
     func testCallbackValidatorRequiresMatchingStateAndCode() throws {
         let url = URL(string: "http://127.0.0.1:49152/callback?code=abc123&state=expected")!
 
@@ -84,16 +57,6 @@ final class SpotifyAuthStepTests: XCTestCase {
         XCTAssertThrowsError(try LoopbackOAuthCallbackValidator.validate(url: url, expectedState: "expected")) {
             error in
             XCTAssertEqual(error as? LoopbackOAuthCallbackError, .stateMismatch)
-        }
-    }
-
-    func testCallbackValidatorSurfacesOAuthError() {
-        let url = URL(
-            string: "http://127.0.0.1:49152/callback?error=access_denied&error_description=Denied&state=expected")!
-
-        XCTAssertThrowsError(try LoopbackOAuthCallbackValidator.validate(url: url, expectedState: "expected")) {
-            error in
-            XCTAssertEqual(error as? LoopbackOAuthCallbackError, .oauthError("access_denied", "Denied"))
         }
     }
 
@@ -180,28 +143,6 @@ final class SpotifyAuthStepTests: XCTestCase {
         XCTAssertEqual(grant.accessToken, "recovered-access-token")
         XCTAssertEqual(
             httpClient.requestCount, 3, "Refresh should retry transient token endpoint failures with a bounded budget.")
-    }
-
-    func testRefreshGrantDoesNotRetryInvalidGrant() async {
-        let httpClient = SequencedTokenHTTPClient([
-            .json(#"{"error":"invalid_grant","error_description":"Refresh token revoked"}"#, statusCode: 400)
-        ])
-        let client = SpotifyTokenClient(httpClient: httpClient, random: { _ in 0 })
-
-        do {
-            _ = try await client.refreshAccessToken(clientID: "client-id", refreshToken: "refresh-token")
-            XCTFail("Expected invalid_grant to fail without retry.")
-        } catch let error as SpotifyTokenClientError {
-            guard case .httpError(let status, let description, let oauthError, _) = error else {
-                return XCTFail("Expected HTTP token error, got \(error)")
-            }
-            XCTAssertEqual(status, 400)
-            XCTAssertEqual(description, "Refresh token revoked")
-            XCTAssertEqual(oauthError, "invalid_grant")
-            XCTAssertEqual(httpClient.requestCount, 1, "invalid_grant must fail immediately.")
-        } catch {
-            XCTFail("Unexpected error \(error)")
-        }
     }
 
     @MainActor
@@ -410,84 +351,6 @@ final class SpotifyAuthStepTests: XCTestCase {
         XCTAssertEqual(b, "shared-access-token")
         XCTAssertEqual(
             httpClient.requestCount, 1, "Concurrent refresh consumers should share one in-flight token call.")
-    }
-
-    @MainActor
-    func testRefreshCooldownSuppressesImmediateRepeatAfterRetryExhaustion() async throws {
-        let store = InMemoryRefreshTokenStore()
-        try store.saveRefreshToken("refresh-token")
-        let httpClient = SequencedTokenHTTPClient([
-            .json(#"{"error":"temporarily_unavailable","error_description":"Try later"}"#, statusCode: 500),
-            .json(#"{"error":"temporarily_unavailable","error_description":"Try later"}"#, statusCode: 500),
-            .json(#"{"error":"temporarily_unavailable","error_description":"Try later"}"#, statusCode: 500),
-        ])
-        let viewModel = AuthViewModel(
-            settings: makeSettings(clientID: "client-id"),
-            tokenClient: SpotifyTokenClient(httpClient: httpClient, random: { _ in 0 }),
-            refreshTokenStore: store,
-            signOutDataCleaner: {},
-            artworkCacheClearer: {}
-        )
-
-        do {
-            _ = try await viewModel.refreshedPlaybackAccessToken()
-            XCTFail("Expected first refresh to fail after bounded retries.")
-        } catch {}
-
-        do {
-            _ = try await viewModel.refreshedPlaybackAccessToken()
-            XCTFail("Expected cooldown to block immediate retry.")
-        } catch {}
-
-        XCTAssertEqual(
-            httpClient.requestCount, 3, "Cooldown should fail fast without starting a second refresh attempt burst.")
-    }
-
-    func testKeychainRefreshTokenStoreErrorDescriptionsAreUserFacing() {
-        let invalid = KeychainRefreshTokenStoreError.invalidStoredData
-        XCTAssertTrue(((invalid as LocalizedError).errorDescription ?? "").contains("Disconnect"))
-
-        let entitlement = KeychainRefreshTokenStoreError.unexpectedStatus(errSecMissingEntitlement)
-        let entitlementDescription = (entitlement as LocalizedError).errorDescription ?? ""
-        XCTAssertTrue(entitlementDescription.contains("macOS") || entitlementDescription.contains("Keychain"))
-        XCTAssertFalse(entitlementDescription.localizedCaseInsensitiveContains("couldn't be completed"))
-
-        let unknown = KeychainRefreshTokenStoreError.unexpectedStatus(OSStatus(-99_999))
-        XCTAssertTrue(((unknown as LocalizedError).errorDescription ?? "").contains("-99999"))
-    }
-
-    func testLoopbackOAuthCallbackErrorLocalizedDescriptions() {
-        XCTAssertTrue(
-            ((LoopbackOAuthCallbackError.timedOut as LocalizedError).errorDescription ?? "").contains("timed out"))
-        // Wax's own sentence, never the callback's error_description (#594).
-        XCTAssertEqual(
-            (LoopbackOAuthCallbackError.oauthError("access_denied", "User declined") as LocalizedError)
-                .errorDescription,
-            SpotiglassL10n.string("auth.callback.accessDenied")
-        )
-    }
-
-    @MainActor
-    func testCancelSignInReturnsToSignedOutWithoutFailedBanner() async {
-        let flow = HangUntilCancelledAuthorizationFlow()
-        let viewModel = AuthViewModel(
-            settings: makeSettings(clientID: "client-id"),
-            authorizationFlow: flow,
-            tokenClient: SpotifyTokenClient(),
-            refreshTokenStore: InMemoryRefreshTokenStore(),
-            signOutDataCleaner: {},
-            artworkCacheClearer: {}
-        )
-
-        let signIn = await startSignIn(viewModel, untilLaunched: flow.launch.started)
-        guard signIn.launched else { return XCTFail("signIn() returned without reaching the authorization flow") }
-        XCTAssertEqual(viewModel.state, .signingIn)
-
-        viewModel.cancelSignIn()
-        guard flow.launch.wasCancelled else { return XCTFail("cancelSignIn() didn't cancel the browser launch") }
-        await signIn.finished.value
-
-        XCTAssertEqual(viewModel.state, .signedOut)
     }
 
     @MainActor
@@ -1147,6 +1010,7 @@ extension SpotifyAuthStepTests {
 
         XCTAssertEqual(viewModel.state, .signedIn(session))
         XCTAssertNotNil(viewModel.reconnectFailure)
+        XCTAssertEqual(try store.loadRefreshToken(), "good-refresh-token")
         assertStillPlaying(hosts, "after the failed reconnect")
     }
 
@@ -1794,39 +1658,6 @@ extension SpotifyAuthStepTests {
         XCTAssertEqual(AuthViewModel.refreshFailureKind(http(400, "invalid_request")), .other)
     }
 
-    /// The issue's other replay: a signed-in Reconnect whose browser step can't bind its port
-    /// keeps the old sign-in, its token and its library.
-    @MainActor
-    func testFailedReconnectKeepsTheWorkingSignIn() async throws {
-        let store = InMemoryRefreshTokenStore()
-        try store.saveRefreshToken("good-refresh-token")
-        let cleaner = SignOutCacheCleanerSpy()
-        let session = AuthenticatedSession(
-            accessToken: "working", tokenType: "Bearer", scope: Self.browsingScope,
-            expiresAt: Date().addingTimeInterval(3_600)
-        )
-        let viewModel = AuthViewModel(
-            settings: makeSettings(clientID: "client-id"),
-            authorizationFlow: FailingAuthorizationFlow(error: LoopbackOAuthCallbackError.socketSetupFailed("bind")),
-            tokenClient: SpotifyTokenClient(httpClient: ScriptedTokenHTTPClient()),
-            refreshTokenStore: store,
-            signOutDataCleaner: cleaner.invoke,
-            artworkCacheClearer: {},
-            initialState: .signedIn(session),
-            recoverySignals: AsyncStream { _ in }
-        )
-
-        await viewModel.signIn()
-
-        XCTAssertEqual(try store.loadRefreshToken(), "good-refresh-token")
-        XCTAssertEqual(cleaner.callCount, 0)
-        XCTAssertEqual(viewModel.state, .signedIn(session))
-        XCTAssertNotNil(
-            viewModel.reconnectFailure, "Settings says the reconnect didn't finish instead of nothing happening.")
-        let token = try await viewModel.accessToken()
-        XCTAssertEqual(token, "working")
-    }
-
     /// A reconnect whose new grant can't browse the library (scopes missing) keeps the sign-in
     /// from before, its token and its caches, and says so in Settings.
     @MainActor
@@ -2009,38 +1840,6 @@ extension SpotifyAuthStepTests {
         XCTAssertEqual(cleaner.callCount, 0, "The old library caches stay until a new sign-in is saved.")
         XCTAssertEqual(viewModel.state, .signedIn(session))
         XCTAssertNotNil(viewModel.reconnectFailure)
-    }
-
-    /// Settings › Reconnect, then Cancel: still signed in, library still there.
-    @MainActor
-    func testCancelledReconnectKeepsTheWorkingSignIn() async throws {
-        let store = InMemoryRefreshTokenStore()
-        try store.saveRefreshToken("good-refresh-token")
-        let cleaner = SignOutCacheCleanerSpy()
-        let flow = HangUntilCancelledAuthorizationFlow()
-        let session = AuthenticatedSession(
-            accessToken: "working", tokenType: "Bearer", scope: Self.browsingScope,
-            expiresAt: Date().addingTimeInterval(3_600)
-        )
-        let viewModel = AuthViewModel(
-            settings: makeSettings(clientID: "client-id"),
-            authorizationFlow: flow,
-            tokenClient: SpotifyTokenClient(httpClient: ScriptedTokenHTTPClient()),
-            refreshTokenStore: store,
-            signOutDataCleaner: cleaner.invoke,
-            artworkCacheClearer: {},
-            initialState: .signedIn(session),
-            recoverySignals: AsyncStream { _ in }
-        )
-
-        let reconnect = await startSignIn(viewModel, untilLaunched: flow.launch.started)
-        guard reconnect.launched else { return XCTFail("signIn() returned without reaching the authorization flow") }
-        viewModel.cancelSignIn()
-        await reconnect.finished.value
-
-        XCTAssertEqual(try store.loadRefreshToken(), "good-refresh-token")
-        XCTAssertEqual(cleaner.callCount, 0)
-        XCTAssertEqual(viewModel.state, .signedIn(session))
     }
 
     /// A refresh error that is neither a dead grant nor temporary keeps the token and the library

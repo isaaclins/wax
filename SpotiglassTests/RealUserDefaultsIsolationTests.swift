@@ -132,21 +132,9 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
             "The hosted view must have written through @AppStorage for this to prove anything.")
     }
 
-    /// Replays #1348: the view writes its marker many turns of the main queue after it was hosted,
-    /// as on a busy Mac. The check used to look after three.
-    @MainActor
-    func testAHostedAppStorageWriteThatComesLateIsWaitedFor() async {
-        defer { ViewTestHost.tearDownAll() }
-        let marker = uniqueStringMarker()
-
-        let leaked = await keysLeakedByHosting(
-            AppStorageProbe(marker: marker, turnsBeforeWriting: 50), marker: marker, into: .standard)
-
-        XCTAssertEqual(leaked, [])
-        XCTAssertEqual(ViewTestHost.appStorageDefaults.string(forKey: AppStorageProbe.key), marker)
-    }
-
-    /// A hosted view bound to the real domain, on time or late, is still caught.
+    /// A hosted view bound to the real domain is still caught, on time or late. Late replays #1348:
+    /// the view writes its marker many turns of the main queue after it was hosted, as on a busy
+    /// Mac. The check used to look after three.
     @MainActor
     func testAHostedAppStorageWriteIntoTheRealDomainIsCaught() async {
         defer { ViewTestHost.tearDownAll() }
@@ -383,7 +371,8 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
     /// initializer defaults to `SpotifyAuthSettings()` on `.standard`.
     func testEveryAuthViewModelConstructionInjectsSettings() throws {
         var offenders: [String] = []
-        for file in try testSourceFiles() {
+        // Reading a file character by character is slow, and most files never name the type.
+        for file in try testSourceFiles() where file.contents.contains("AuthViewModel(") {
             for (line, argumentList) in constructions(of: "AuthViewModel", in: file.contents)
             where !argumentList.contains("settings:") {
                 offenders.append("\(file.name):\(line)")
@@ -408,7 +397,7 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
 
         while index < characters.count {
             if characters[index] == "\n" { line += 1 }
-            guard index + token.count <= characters.count,
+            guard characters[index] == token[0], index + token.count <= characters.count,
                 Array(characters[index..<index + token.count]) == token
             else {
                 index += 1

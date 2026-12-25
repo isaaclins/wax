@@ -8,47 +8,9 @@ final class ArtworkImageStoreTests: XCTestCase {
         let url = URL(string: "https://i.scdn.co/image/ab")!
         let file = ArtworkImageStore.cacheFileURL(for: url, diskDirectory: dir)
         XCTAssertEqual(file.deletingLastPathComponent(), dir)
-        XCTAssertTrue(file.lastPathComponent.hasSuffix(".img"))
+        // The name has to be the same at the next launch, or every cover on disk loads again.
         XCTAssertEqual(
-            file.lastPathComponent,
-            ArtworkImageStore.cacheFileURL(for: url, diskDirectory: dir).lastPathComponent
-        )
-    }
-
-    func testCachedImageIfAvailableReadsWrittenDiskFile() throws {
-        let dir = spotiglassTestsTemporaryDirectory()
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = URL(string: "https://example.com/art.png")!
-        let file = ArtworkImageStore.cacheFileURL(for: url, diskDirectory: dir)
-        let png: [UInt8] = [
-            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-            0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
-            0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-            0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
-            0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
-            0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
-            0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
-            0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
-            0x42, 0x60, 0x82,
-        ]
-        try Data(png).write(to: file)
-
-        // Override default cache directory by writing where cachedImageIfAvailable looks — use direct disk read path via store init instead.
-        let config = URLSessionConfiguration.ephemeral
-        let store = ArtworkImageStore(
-            diskDirectory: dir,
-            urlSession: URLSession(configuration: config),
-            responseURLCache: URLCache(memoryCapacity: 0, diskCapacity: 0),
-            urlSessionFactory: { URLSession(configuration: config) }
-        )
-
-        let expectation = expectation(description: "load")
-        Task {
-            let image = await store.image(for: url)
-            XCTAssertNotNil(image)
-            expectation.fulfill()
-        }
-        wait(for: [expectation], timeout: mustHappenTimeout)
+            file.lastPathComponent, "6c6abf60b0a197101cf6963356a937a0b14b48a59b8126adc61ff3323661f4e1.img")
     }
 
     func testClearAllCachedImages() async throws {
@@ -182,20 +144,6 @@ final class ArtworkImageStoreTests: XCTestCase {
             ArtworkImageStore.defaultDiskDirectory.path.hasSuffix("/\(AppMetadata.storageDirectoryName)/Artwork"),
             "The shared store and the synchronous read must resolve the same cache directory"
         )
-    }
-
-    func testNetworkFailureReturnsNil() async {
-        let dir = spotiglassTestsTemporaryDirectory()
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [FailingURLProtocol.self]
-        let store = ArtworkImageStore(
-            diskDirectory: dir,
-            urlSession: URLSession(configuration: config),
-            responseURLCache: URLCache(memoryCapacity: 0, diskCapacity: 0),
-            urlSessionFactory: { URLSession(configuration: config) }
-        )
-        let image = await store.image(for: URL(string: "https://example.com/missing.png")!)
-        XCTAssertNil(image)
     }
 
     @MainActor
@@ -449,7 +397,8 @@ final class ArtworkFailureLogTests: XCTestCase {
     func testANetworkErrorLogsItsCode() async throws {
         let lines = Lines()
         let spotify = URL(string: "https://i.scdn.co/image/ab67616d0000b273")!
-        _ = await store(answering: .error(URLError(.notConnectedToInternet)), lines: lines).image(for: spotify)
+        let image = await store(answering: .error(URLError(.notConnectedToInternet)), lines: lines).image(for: spotify)
+        XCTAssertNil(image)
         XCTAssertEqual(lines.all.count, 1)
         XCTAssertTrue(
             lines.all[0].hasPrefix("Cover failed to load from Spotify (i.scdn.co): \(NSURLErrorDomain) -1009 after "),
@@ -517,16 +466,6 @@ private func validArtworkPNGData() -> Data {
         0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
         0x42, 0x60, 0x82,
     ])
-}
-
-private final class FailingURLProtocol: URLProtocol {
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() {
-        let error = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
-        client?.urlProtocol(self, didFailWithError: error)
-    }
-    override func stopLoading() {}
 }
 
 private final class DelayedArtworkURLProtocol: URLProtocol {

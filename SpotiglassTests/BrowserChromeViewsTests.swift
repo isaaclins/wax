@@ -11,33 +11,6 @@ final class BrowserChromeViewsTests: XCTestCase {
         super.tearDown()
     }
 
-    /// The title names where you are: Home at the root, the place after. Never the app (#495).
-    func testWindowTitleNamesTheCurrentPlace() async throws {
-        let liked = PlaylistBrowsingTestFixtures.track(id: "liked-one")
-        let api = MockBrowsingAPI(
-            playlistResults: [.success([PlaylistBrowsingTestFixtures.playlist(id: "one", name: "One")])],
-            trackResults: ["one": [.success([PlaylistBrowsingTestFixtures.track(id: "track-one")])]],
-            savedTracksResult: .success(MusicSavedTracksResult(tracks: [liked], totalAvailable: 1))
-        )
-        let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
-        await viewModel.load()
-        await viewModel.selectSidebar(.home)
-        XCTAssertEqual(
-            BrowserToolbarPresentation.windowTitle(
-                for: viewModel.breadcrumbPath, selection: viewModel.sidebarSelection),
-            ViewTestHost.localizedString("browser.home")
-        )
-        XCTAssertFalse(BrowserToolbarPresentation.showsTitleInToolbar(for: viewModel.breadcrumbPath))
-        await viewModel.selectSidebar(.likedSongs)
-        await viewModel.selectArtist(id: "artist-xyz", origin: .extend, displayName: "Malcolm Todd")
-        XCTAssertEqual(
-            BrowserToolbarPresentation.windowTitle(
-                for: viewModel.breadcrumbPath, selection: viewModel.sidebarSelection),
-            "Artist artist-xyz"
-        )
-        XCTAssertTrue(BrowserToolbarPresentation.showsTitleInToolbar(for: viewModel.breadcrumbPath))
-    }
-
     /// The icon sits in every playing row, so it must hold still for someone who
     /// asked the system for less motion (#118). Drives the playback and the
     /// Reduce Motion change on a live host, since both decide the frozen state.

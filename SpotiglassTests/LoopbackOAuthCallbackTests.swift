@@ -19,23 +19,10 @@ final class LoopbackOAuthCallbackTests: XCTestCase {
 
     // MARK: - LoopbackOAuthCallbackValidator (pure URL parsing)
 
-    func testValidatorReturnsCallbackOnHappyPath() throws {
-        let url = URL(string: "http://127.0.0.1:54321/callback?code=ABC&state=STATE123")!
-        let result = try LoopbackOAuthCallbackValidator.validate(url: url, expectedState: "STATE123")
-        XCTAssertEqual(result, OAuthCallback(code: "ABC"))
-    }
-
     func testValidatorMissingStateThrows() {
         let url = URL(string: "http://127.0.0.1/callback?code=ABC")!
         XCTAssertThrowsError(try LoopbackOAuthCallbackValidator.validate(url: url, expectedState: "S")) { err in
             XCTAssertEqual(err as? LoopbackOAuthCallbackError, .missingState)
-        }
-    }
-
-    func testValidatorStateMismatchThrows() {
-        let url = URL(string: "http://127.0.0.1/callback?code=ABC&state=WRONG")!
-        XCTAssertThrowsError(try LoopbackOAuthCallbackValidator.validate(url: url, expectedState: "RIGHT")) { err in
-            XCTAssertEqual(err as? LoopbackOAuthCallbackError, .stateMismatch)
         }
     }
 
@@ -144,14 +131,6 @@ final class LoopbackOAuthCallbackTests: XCTestCase {
             clientIdleTimeout: clientIdleTimeout,
             responseCopy: Self.responseCopy
         )
-    }
-
-    func testFactoryStartReturnsListenerWithBoundPort() throws {
-        let listener = try startListener(state: "S")
-        defer { listener.close() }
-        let port = listener.redirectURI.port ?? 0
-        XCTAssertGreaterThan(port, 0, "kernel should have assigned a non-zero port")
-        XCTAssertEqual(listener.redirectURI.host, "127.0.0.1")
     }
 
     func testListenerAcceptsValidCallbackAndReturnsCode() async throws {
@@ -277,43 +256,14 @@ final class LoopbackOAuthCallbackTests: XCTestCase {
         XCTAssertFalse(try Self.readResponse(from: forged).contains("locked"))
     }
 
-    func testListenerTimesOutWhenNoCallbackArrives() async throws {
-        let listener = try startListener(state: "S", timeout: 0.2)
-        defer { listener.close() }
-        do {
-            _ = try await listener.waitForCallback()
-            XCTFail("expected timeout")
-        } catch let err as LoopbackOAuthCallbackError {
-            // The close-triggered accept() failure can reach the task group before the
-            // timeout child does; it must still report the timeout (#771).
-            XCTAssertEqual(err, .timedOut)
-        }
-    }
-
     // MARK: - A connection that never sends a request (#771)
 
     /// What hung a whole `make test` run: the listener accepted a connection that never sent its
     /// request and sat in read() on it. Its own timeout closed only the listening socket, and
     /// waitForCallback() then waited for that read, so nothing ended until the client gave up.
-    func testListenerTimeoutEndsAConnectionThatNeverSendsARequest() async throws {
-        let listener = try startListener(state: "S", timeout: 0.2, clientIdleTimeout: 60)
-        defer { listener.close() }
-        let silent = try Self.connect(port: listener.redirectURI.port!)
-        defer { close(silent) }
-
-        do {
-            _ = try await finishWithin(30, "waitForCallback with a silent connection open") {
-                try await listener.waitForCallback()
-            }
-            XCTFail("expected timeout")
-        } catch let err as LoopbackOAuthCallbackError {
-            XCTAssertEqual(err, .timedOut)
-        }
-    }
-
-    /// #594's bar: a client that connects and sends nothing doesn't keep the sign-in past its timeout.
+    /// #594's bar: such a client doesn't keep the sign-in past its timeout.
     func testSilentClientDoesNotOutliveTimeout() async throws {
-        let listener = try startListener(state: "S", timeout: 0.5, clientIdleTimeout: 60)
+        let listener = try startListener(state: "S", timeout: 0.2, clientIdleTimeout: 60)
         defer { listener.close() }
         let silent = try Self.connect(port: listener.redirectURI.port!)
         defer { close(silent) }

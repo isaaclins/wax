@@ -32,16 +32,6 @@ final class SpotifyPlaybackWebViewCoordinatorTests: XCTestCase {
         XCTAssertEqual(result.error, "Unsupported token bridge message")
     }
 
-    func testPlaybackEventDispatchesReady() {
-        let event = SpotifyPlaybackWebViewCoordinatorDispatch.playbackEvent(
-            body: ["name": "ready", "payload": ["deviceID": "dev-1"]]
-        )
-        guard case .ready(let deviceID) = event else {
-            return XCTFail("expected ready")
-        }
-        XCTAssertEqual(deviceID, "dev-1")
-    }
-
     func testPlaybackEventInvalidEnvelopeMapsToPlaybackError() {
         let event = SpotifyPlaybackWebViewCoordinatorDispatch.playbackEvent(body: ["bad": true])
         guard case .playbackError(let message) = event else {

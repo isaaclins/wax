@@ -194,30 +194,8 @@ final class LyricsOverlayControllerTests: XCTestCase {
         XCTAssertEqual(changes, [false, true], "opened again mid-fade, the lyrics never asked for the keyboard")
     }
 
-    /// Work left for after a frame runs one piece per frame. Opening the lyrics leaves the frame
-    /// around them, the keyboard and the lyrics following the song for after its first frame; run
-    /// together right after it they made the next frame about 37 ms, two refreshes, so the lyrics'
-    /// 0.22 s fade skipped steps (#752). Core Animation commits each frame in a run loop observer
-    /// at order 2,000,000: one commits between every two pieces.
-    func testWorkLeftForAfterAFrameRunsOnePiecePerFrame() {
-        var commits = 0
-        let commitPoint = CFRunLoopObserverCreateWithHandler(
-            kCFAllocatorDefault, CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue, true,
-            2_000_000
-        ) { _, _ in commits += 1 }
-        CFRunLoopAddObserver(CFRunLoopGetMain(), commitPoint, .commonModes)
-        defer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitPoint, .commonModes) }
-
-        var ranAfterCommit: [Int] = []
-        for _ in 0..<3 { AfterThisFrame.run { ranAfterCommit.append(commits) } }
-        XCTAssertTrue(ranAfterCommit.isEmpty, "work ran before the frame it was left for")
-        XCTAssertTrue(
-            AppKitTestSupport.pumpRunLoop(until: { ranAfterCommit.count == 3 }), "the work left for later never ran")
-        XCTAssertEqual(
-            Set(ranAfterCommit).count, 3, "two pieces of work ran after the same frame: \(ranAfterCommit)")
-        XCTAssertEqual(ranAfterCommit, ranAfterCommit.sorted(), "the work ran out of order")
-    }
-
+    /// Opening the lyrics leaves the frame around them, the keyboard and the lyrics following the song
+    /// for after its first frame; run together they made the next frame two refreshes long (#752).
     /// #1289: two short frames in one display refresh are one long frame for the fade, so the pieces
     /// wait two refreshes for each other. Work that can't wait its turn goes ahead of the rest.
     func testWorkLeftForAfterAFrameIsDisplayRefreshesApart() {

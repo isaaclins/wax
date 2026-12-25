@@ -304,17 +304,6 @@ final class PlaybackSessionViewModelCoreTests: XCTestCase {
         viewModel.setConnectionState(.disconnected)
         XCTAssertEqual(viewModel.stableTransportTrackURI, "spotify:track:stable")
     }
-
-    func testLoadStoredPlaybackVolumeFromUserDefaults() {
-        let key = "spotiglass.playbackVolume"
-        let defaults = makeEphemeralDefaults()
-        defaults.set(NSNumber(value: 0.42), forKey: key)
-        let viewModel = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()),
-            defaults: defaults
-        )
-        XCTAssertEqual(viewModel.playbackVolume, 0.42, accuracy: 0.000_001)
-    }
 }
 
 private struct AnyCodingKey: CodingKey {

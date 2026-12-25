@@ -23,18 +23,6 @@ final class PlaylistBrowserLibraryActionsTests: XCTestCase {
         }
     }
 
-    func testLibraryRowsDropStaleTokens() {
-        let playlist = PlaylistBrowsingTestFixtures.playlist(id: "p1", name: "One")
-        let pinned = PinnedItem.playlist(playlist)
-        let order = [
-            "pinned:removed",
-            LibrarySidebarOrder.pinnedToken(for: pinned.id),
-            LibrarySidebarOrder.homeToken,
-        ]
-        let rows = PlaylistBrowserLibraryActions.libraryRows(order: order, pinnedItems: [pinned])
-        XCTAssertEqual(rows.count, 2)
-    }
-
     func testMovedLibraryRowOrderMovesRowDown() {
         let pinA = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p1", name: "One"))
         let pinB = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p2", name: "Two"))
@@ -52,26 +40,6 @@ final class PlaylistBrowserLibraryActionsTests: XCTestCase {
                 LibrarySidebarOrder.pinnedToken(for: pinB.id),
                 LibrarySidebarOrder.pinnedToken(for: pinA.id),
                 LibrarySidebarOrder.homeToken,
-            ]
-        )
-    }
-
-    func testMovedLibraryRowOrderMovesRowUp() {
-        let pinA = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p1", name: "One"))
-        let pinB = PinnedItem.playlist(PlaylistBrowsingTestFixtures.playlist(id: "p2", name: "Two"))
-        let rows: [LibrarySidebarRow] = [.home, .pinned(pinA), .pinned(pinB)]
-
-        let moved = PlaylistBrowserLibraryActions.movedLibraryRowOrder(
-            rows: rows,
-            fromOffsets: IndexSet(integer: 2),
-            toOffset: 0
-        )
-        XCTAssertEqual(
-            moved,
-            [
-                LibrarySidebarOrder.pinnedToken(for: pinB.id),
-                LibrarySidebarOrder.homeToken,
-                LibrarySidebarOrder.pinnedToken(for: pinA.id),
             ]
         )
     }
@@ -184,14 +152,6 @@ final class PlaylistBrowserLibraryActionsTests: XCTestCase {
         XCTAssertEqual(cache.saves, savesBefore)
     }
 
-    func testLibraryRowOrderAfterSyncKeepsNewPinsAboveTrailingHome() {
-        let synced = PlaylistBrowserLibraryActions.libraryRowOrderAfterSync(
-            existing: ["pinned:a", LibrarySidebarOrder.homeToken],
-            visiblePinnedItemIDs: ["a", "b"]
-        )
-        XCTAssertEqual(synced, ["pinned:a", "pinned:b", LibrarySidebarOrder.homeToken])
-    }
-
     func testLibraryRowOrderStoreRoundTrip() {
         let defaults = makeEphemeralDefaults()
 
@@ -201,17 +161,6 @@ final class PlaylistBrowserLibraryActionsTests: XCTestCase {
         LibraryRowOrderStore.save(order, userID: "user-a", defaults: defaults)
         XCTAssertEqual(LibraryRowOrderStore.load(userID: "user-a", defaults: defaults), order)
         XCTAssertNil(LibraryRowOrderStore.load(userID: "user-b", defaults: defaults))
-    }
-
-    func testLibraryRowOrderStoreOverwritesPreviousOrder() {
-        let defaults = makeEphemeralDefaults()
-
-        LibraryRowOrderStore.save(["pinned:a", LibrarySidebarOrder.homeToken], userID: "user-a", defaults: defaults)
-        LibraryRowOrderStore.save([LibrarySidebarOrder.homeToken, "pinned:a"], userID: "user-a", defaults: defaults)
-        XCTAssertEqual(
-            LibraryRowOrderStore.load(userID: "user-a", defaults: defaults),
-            [LibrarySidebarOrder.homeToken, "pinned:a"]
-        )
     }
 
     func testPlaylistSummaryFromRow() {

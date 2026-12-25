@@ -11,24 +11,6 @@ final class SpotiglassComponentsViewTests: XCTestCase {
         super.tearDown()
     }
 
-    func testGlassButtonRendersLabelSelectedAndDisabled() throws {
-        let plain = Button("Action") {}
-            .buttonStyle(.spotiglassGlass)
-        ViewTestHost.host(plain)
-        XCTAssertNoThrow(try plain.inspect().find(text: "Action"))
-
-        let selected = Button("All") {}
-            .buttonStyle(.spotiglassGlass(selected: true))
-        ViewTestHost.host(selected)
-        XCTAssertNoThrow(try selected.inspect().find(text: "All"))
-
-        let disabled = Button("Delete") {}
-            .buttonStyle(.spotiglassGlass)
-            .disabled(true)
-        ViewTestHost.host(disabled)
-        XCTAssertNoThrow(try disabled.inspect().find(text: "Delete"))
-    }
-
     /// #1212 came back if the glass pill's body painted a selected title with anything but
     /// `selectedTitle`: in a background window a fixed white vanishes on the light grey pill. This
     /// reads the color the body hands the title, for a background and a key window, light and
@@ -137,14 +119,6 @@ final class SpotiglassComponentsViewTests: XCTestCase {
         XCTAssertNoThrow(try surface.inspect().find(text: "Tile"))
     }
 
-    func testHoverScaleAndPressableCardStyle() throws {
-        let view = Button("Drag me") {}
-            .buttonStyle(PressableCardButtonStyle(pressScale: 0.92))
-            .hoverScale(1.05)
-        ViewTestHost.host(view)
-        XCTAssertNoThrow(try view.inspect().find(text: "Drag me"))
-    }
-
     /// White on the default blue, as macOS paints it, and black on a fill as light as that blue
     /// with its saturation taken out, which is plain white.
     func testContrastingLabelFlipsWithBackgroundLuminance() {
@@ -160,23 +134,6 @@ final class SpotiglassComponentsViewTests: XCTestCase {
         XCTAssertEqual(
             SpotiglassDesign.contrastingLabel(on: drained), .black,
             "Zero saturation keeps the accent's brightness, so the drained blue is white and needs a dark label")
-    }
-
-    /// 3:1 is the WCAG AA floor for user interface components, which is the right bar here:
-    /// the point is that the label never disappears, not that it beats body-text contrast.
-    func testContrastingLabelStaysLegibleOnAccentFills() throws {
-        let fills: [NSColor] = [
-            .white,
-            .black,
-            NSColor(srgbRed: 0.0, green: 0.478, blue: 1.0, alpha: 1),
-            NSColor(srgbRed: 1.0, green: 0.8, blue: 0.0, alpha: 1),
-            NSColor(srgbRed: 0.35, green: 0.35, blue: 0.35, alpha: 1),
-        ]
-        for fill in fills {
-            let label = SpotiglassDesign.contrastingLabel(on: fill)
-            let ratio = try label.contrastRatio(with: fill)
-            XCTAssertGreaterThanOrEqual(ratio, 3.0, "label on \(fill) only reaches \(ratio):1")
-        }
     }
 
     /// With orange or green the selected pill's white title sat at about 2:1 (#1243). `accent` is

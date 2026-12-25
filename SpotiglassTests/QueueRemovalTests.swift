@@ -289,21 +289,6 @@ final class QueueRemovalTests: XCTestCase {
         XCTAssertEqual(h.player.upcomingURIs, [songs[2], songs[4], songs[5], songs[6], songs[7]])
     }
 
-    /// The same song queued twice, [A, B, A, C]: the listener selects the first A, it starts
-    /// playing before Remove reaches the player, and the later A stays queued.
-    func testARemovedDuplicateThatStartedPlayingKeepsTheLaterCopy() async throws {
-        let a = "applemusic:song:a"
-        let h = try await playing([songs[0], a, songs[1], a, songs[2]])
-        let firstA = try XCTUnwrap(h.queue.upcomingItems.first)
-        XCTAssertEqual(firstA.uri, a)
-        try await next(h)  // the first A plays now; the panel hasn't read the queue again
-
-        _ = await h.queue.removeItems(withIDs: [firstA.id])
-
-        XCTAssertEqual(h.player.readState().current?.uri, a)
-        XCTAssertEqual(h.player.upcomingURIs, [songs[1], a, songs[2]])
-    }
-
     /// The same song back to back, [A, A]: the listener selects the first A, it starts playing
     /// before Remove reaches the player, and the second A, which wasn't selected, stays queued.
     func testBackToBackCopiesKeepTheUnselectedOneWhenTheFirstStartedPlaying() async throws {

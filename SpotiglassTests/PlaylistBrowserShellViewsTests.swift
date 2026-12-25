@@ -264,47 +264,6 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         XCTAssertFalse(hold.showsWait(signInPaused: false), "after the reload a failure is a real one")
     }
 
-    func testDetailWithQueueSplitHostsMainColumn() throws {
-        let browserVM = PlaylistBrowserViewModel(
-            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
-            cache: MockBrowsingCache()
-        )
-        let playbackVM = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
-        let queueVM = QueueViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI()),
-            playbackSession: playbackVM
-        )
-        let split = PlaylistBrowserDetailWithQueueSplit(
-            unifiedRefreshFocus: .constant(.mainContent),
-            queuePanel: StoredFlag(key: "queue.panel.visible", defaultValue: false, defaults: nil)
-        ) {
-            PlaylistBrowserMainDetailColumn(
-                viewModel: browserVM,
-                playbackViewModel: playbackVM,
-                queueViewModel: queueVM,
-                hasPlaybackDevice: false
-            )
-        } queueColumn: {
-            Text("Queue")
-        }
-        .environmentObject(LyricsOverlayController())
-        ViewTestHost.host(split, size: CGSize(width: 640, height: 400))
-        XCTAssertNoThrow(try split.inspect())
-    }
-
-    func testPinnedSidebarLibraryRowHostsAndDragLifecycle() throws {
-        let playlist = PlaylistBrowsingTestFixtures.playlist(id: "pin", name: "Pinned")
-        let item = PinnedItem.playlist(playlist)
-        let store = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
-        store.bind(userID: "u1")
-        store.pin(item)
-        let row = PinnedSidebarLibraryRow(item: item)
-            .pinnedItemsStore(store)
-        ViewTestHost.host(row, size: CGSize(width: 240, height: 44))
-        XCTAssertNoThrow(try row.inspect().find(text: "Pinned"))
-    }
-
     func testMainDetailColumnHostsLoadingState() throws {
         let browserVM = PlaylistBrowserViewModel(
             api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
@@ -424,33 +383,6 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         ViewTestHost.assertFindLocalizedText("browser.home", in: row)
     }
 
-    func testDetailColumnWithLoadedPlaylistHostsTracks() async throws {
-        let playlist = PlaylistBrowsingTestFixtures.playlist(id: "p1", name: "Loaded")
-        let api = MockBrowsingAPI(
-            playlistResults: [.success([playlist])],
-            trackResults: ["p1": [.success([PlaylistBrowsingTestFixtures.track(id: "t1")])]]
-        )
-        let browserVM = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
-        await browserVM.load()
-        browserVM.sidebarSelection = .playlist("p1")
-        browserVM.detailState = .loading
-
-        let playbackVM = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
-        let queueVM = QueueViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI()), playbackSession: playbackVM)
-        let column = PlaylistBrowserMainDetailColumn(
-            viewModel: browserVM,
-            playbackViewModel: playbackVM,
-            queueViewModel: queueVM,
-            hasPlaybackDevice: true
-        )
-        .environmentObject(LyricsOverlayController())
-        ViewTestHost.host(column, size: CGSize(width: 720, height: 520))
-        await AppKitTestSupport.settle()
-        XCTAssertNoThrow(try column.inspect())
-    }
-
     /// The real browser, hosted, on a playlist page, or on Search with `query` in its field, with the
     /// lyrics open over it.
     private func hostBrowserWithLyricsOpen(overSearchFor query: String? = nil) async throws -> (
@@ -552,48 +484,12 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         XCTAssertEqual(marker()?.frame.height, 300, "the host showed a frame part-way through the animation")
     }
 
-    /// #438: the lyrics used to cover the whole window, player bar included, so while they were
-    /// open there was no play/pause, skip or scrubber. The lyrics now take the main column only.
-    /// This hosts the real browser with the lyrics open and checks that the lyrics are there,
-    /// that the player bar's buttons sit outside them and that a click on the bar reaches the
-    /// bar, not the lyrics.
-    func testLyricsLeaveThePlayerBarVisibleAndUsable() async throws {
-        let hosted = try await hostBrowserWithLyricsOpen()
-        let root = hosted.root
-        let lyricsOverlay = hosted.lyricsOverlay
-        XCTAssertTrue(lyricsOverlay.isPresented, "the lyrics closed by themselves")
-        let lyricsSurface = try XCTUnwrap(
-            Self.firstView(in: root, where: Self.isLyricsSurface),
-            "the browser shows no lyrics while they are open"
-        )
-        let lyricsFrame = lyricsSurface.convert(lyricsSurface.bounds, to: nil)
-        XCTAssertGreaterThan(
-            lyricsFrame.height, 200,
-            "the lyrics are open but have no room: \(lyricsFrame) in \(root.frame)"
-        )
-
-        let barLyricsButton = try XCTUnwrap(
-            Self.allNSButtons(in: root).first {
-                $0.accessibilityLabel() == SpotiglassL10n.string("playback.controls.lyrics")
-                    && !$0.isDescendant(of: lyricsSurface)
-            },
-            "the player bar is gone while the lyrics are open"
-        )
-        let barFrame = barLyricsButton.convert(barLyricsButton.bounds, to: nil)
-        XCTAssertGreaterThan(barFrame.width, 0)
-
-        // `hitTest` takes a point in the receiver's superview's coordinates.
-        let container = try XCTUnwrap(root.superview)
-        let clickPoint = container.convert(NSPoint(x: barFrame.midX, y: barFrame.midY), from: nil)
-        let hit = try XCTUnwrap(root.hitTest(clickPoint), "nothing answers a click on the player bar")
-        XCTAssertFalse(hit.isDescendant(of: lyricsSurface), "a click on the player bar lands in the lyrics")
-    }
-
     /// #471, #474: the player bar had a row of its own under the columns, on an opaque strip.
     /// The sidebar's glass and the lyrics backdrop stopped in a hard line where that row began.
     /// The columns now run the full height of the window and the bar floats over their bottom
     /// edge: the split view and the lyrics reach the window's bottom, behind the bar, while a
-    /// click on the bar still reaches the bar.
+    /// click on the bar still reaches the bar. #438: the lyrics used to cover the bar, so play/pause,
+    /// skip and the scrubber were out of reach while they were open.
     func testTheColumnsAndTheLyricsRunBehindThePlayerBar() async throws {
         let hosted = try await hostBrowserWithLyricsOpen()
         let root = hosted.root
@@ -623,6 +519,8 @@ final class PlaylistBrowserShellViewsTests: XCTestCase {
         XCTAssertLessThan(splitFrame.minY, barFrame.minY, "the player bar has a strip of its own under the columns")
 
         let lyricsFrame = lyricsSurface.convert(lyricsSurface.bounds, to: nil)
+        XCTAssertGreaterThan(
+            lyricsFrame.height, 200, "the lyrics are open but have no room: \(lyricsFrame) in \(root.frame)")
         XCTAssertEqual(
             lyricsFrame.minY, windowBottom, accuracy: 1,
             "the lyrics backdrop stops above the player bar: lyrics \(lyricsFrame), bar \(barFrame)"

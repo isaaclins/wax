@@ -95,8 +95,13 @@ final class SongNavigationRenderScopeTests: XCTestCase {
     }
 
     func testRedrawingTheBrowserRunsNoSongRowAgain() async throws {
+        ViewBodyTally.counts = [:]
         let redraw = try await hostBrowser()
         // The rows are on screen and read the navigation: else there's nothing to count.
+        let shown = ViewBodyTally.counts ?? [:]
+        for id in Self.trackIDs.prefix(5) {
+            XCTAssertNotNil(shown["SongCreditLinks:\(id)"], "row \(id)'s artists never showed")
+        }
         ViewBodyTally.counts = [:]
         redraw.count += 1
         _ = await AppKitTestSupport.settle(until: { ViewBodyTally.counts?["PlaylistBrowserView"] != nil })
@@ -109,17 +114,6 @@ final class SongNavigationRenderScopeTests: XCTestCase {
                 $0.hasPrefix("SongCreditLinks:") || $0.hasPrefix("TrackListRow:") || $0.hasPrefix("TrackOpsMenuItems:")
             }
             XCTAssertEqual(rows.sorted(), [], "song rows that ran again on redraw \(round)")
-        }
-    }
-
-    /// The counter above counts something: the rows' artist links are on screen and do run.
-    func testTheRowsArtistLinksAreCounted() async throws {
-        ViewBodyTally.counts = [:]
-        _ = try await hostBrowser()
-        let counts = ViewBodyTally.counts ?? [:]
-        ViewBodyTally.counts = nil
-        for id in Self.trackIDs.prefix(5) {
-            XCTAssertNotNil(counts["SongCreditLinks:\(id)"], "row \(id)'s artists never showed")
         }
     }
 }

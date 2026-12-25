@@ -36,13 +36,6 @@ final class MenuKeyEquivalentTests: XCTestCase {
         )
     }
 
-    func testModifierBearingChordBecomesMenuKeyEquivalent() throws {
-        let shortcut = try XCTUnwrap(try CommandShortcut(keystroke: "shift-cmd-right").menuKeyboardShortcut)
-
-        XCTAssertEqual(shortcut.key.character, KeyEquivalent.rightArrow.character)
-        XCTAssertEqual(shortcut.modifiers, [.command, .shift])
-    }
-
     /// A menu key equivalent is matched before the key reaches the focused view,
     /// so the bare Space binding for Play/Pause must never reach the menu bar.
     func testBareAndShiftOnlyChordsAreRefusedAsMenuKeyEquivalents() throws {

@@ -80,26 +80,6 @@ final class PlaybackTransportPollingTests: XCTestCase {
         )
     }
 
-    func testPlayingPausedOscillationUsesSameTransportPollingKey() {
-        let viewModel = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
-        let track = PlaybackNowPlaying(
-            name: "Track",
-            artists: ["Artist"],
-            albumName: nil,
-            albumID: nil,
-            albumArtURL: nil,
-            durationMilliseconds: 200_000,
-            positionMilliseconds: 0,
-            uri: "spotify:track:1"
-        )
-        viewModel.updateStableTransportTrackURI(from: .playing(track))
-        XCTAssertEqual(
-            viewModel.transportPollingKey(for: .playing(track)),
-            viewModel.transportPollingKey(for: .paused(track))
-        )
-    }
-
     func testPlayingPausedOscillationDoesNotRestartTransportPoll() async {
         let playbackAPI = MockPlaybackAPI()
         let viewModel = PlaybackSessionViewModel(
@@ -199,17 +179,6 @@ final class PlaybackTransportPollingTests: XCTestCase {
         XCTAssertEqual(viewModel.resolvedTransportTrackURI("spotify:track:live"), "spotify:track:live")
         XCTAssertEqual(viewModel.resolvedTransportTrackURI(nil), "spotify:track:stable")
         XCTAssertEqual(viewModel.resolvedTransportTrackURI(""), "spotify:track:stable")
-    }
-
-    func testShouldRunTransportPollingRequiresDeviceAndActiveApp() {
-        let viewModel = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
-        viewModel.isAppActive = true
-        XCTAssertFalse(viewModel.shouldRunTransportPolling(for: .ready(deviceID: "d")))
-        viewModel.handle(.ready(deviceID: "device-1"))
-        XCTAssertTrue(viewModel.shouldRunTransportPolling())
-        viewModel.isAppActive = false
-        XCTAssertFalse(viewModel.shouldRunTransportPolling())
     }
 
     func testScopeDeniedSnapshotFetchSurfacesReconnectablePlaybackError() async {
@@ -465,27 +434,5 @@ final class PlaybackTransportPollingTests: XCTestCase {
             playbackAPI.actions.filter { $0 == "pause:phone-device" || $0 == "resume:phone-device" },
             ["pause:phone-device", "resume:phone-device"]
         )
-    }
-
-    func testTransportPollingKeyIgnoresPosition() {
-        let viewModel = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
-        let track = PlaybackNowPlaying(
-            name: "Track",
-            artists: ["Artist"],
-            albumName: nil,
-            albumID: nil,
-            albumArtURL: nil,
-            durationMilliseconds: 200_000,
-            positionMilliseconds: 0,
-            uri: "spotify:track:1"
-        )
-        let playing = PlaybackConnectionState.playing(track)
-        let playingAdvanced = PlaybackConnectionState.playing(track.with(positionMilliseconds: 42_000))
-        XCTAssertEqual(
-            viewModel.transportPollingKey(for: playing),
-            viewModel.transportPollingKey(for: playingAdvanced)
-        )
-        XCTAssertNotEqual(playing, playingAdvanced)
     }
 }

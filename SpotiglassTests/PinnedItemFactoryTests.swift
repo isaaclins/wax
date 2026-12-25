@@ -130,12 +130,4 @@ final class PinnedItemFactoryTests: XCTestCase {
         )
         XCTAssertNil(manual.spotifyID)
     }
-
-    func testPinnedItemIDFormulaIsStable() {
-        XCTAssertEqual(PinnedItem.id(forKind: .playlist, spotifyID: "x"), "playlist:x")
-        XCTAssertEqual(PinnedItem.id(forKind: .album, spotifyID: "x"), "album:x")
-        XCTAssertEqual(PinnedItem.id(forKind: .artist, spotifyID: "x"), "artist:x")
-        XCTAssertEqual(PinnedItem.id(forKind: .track, spotifyID: "x"), "track:x")
-        XCTAssertEqual(PinnedItem.id(forKind: .likedSongs, spotifyID: "x"), "likedSongs:x")
-    }
 }

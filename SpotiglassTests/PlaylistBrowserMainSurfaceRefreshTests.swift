@@ -126,21 +126,6 @@ final class PlaylistBrowserMainSurfaceRefreshTests: XCTestCase {
         vm.refreshRoutingQueuePanelFocused = false
         await vm.performUnifiedRefresh(queueRefresh: { queueRefreshed = true })
         XCTAssertGreaterThan(vm.detailSession, sessionBefore, "Refresh stayed off after the lyrics closed.")
-    }
-
-    func testPerformUnifiedRefreshWithoutQueueFocusRefreshesTheMainSurface() async {
-        let api = MockBrowsingAPI(
-            playlistResults: [.success([PlaylistBrowsingTestFixtures.playlist(id: "one", name: "One")])],
-            trackResults: ["one": [.success([PlaylistBrowsingTestFixtures.track(id: "t1")])]]
-        )
-        let vm = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
-        await vm.load()
-        vm.refreshRoutingQueuePanelVisible = true
-        vm.refreshRoutingQueuePanelFocused = false
-        var queueRefreshed = false
-
-        await vm.performUnifiedRefresh(queueRefresh: { queueRefreshed = true })
-
         XCTAssertFalse(queueRefreshed, "A visible but unfocused queue panel does not own the refresh.")
     }
 
@@ -153,7 +138,9 @@ final class PlaylistBrowserMainSurfaceRefreshTests: XCTestCase {
         let vm = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
         await vm.load()
         await vm.selectArtist(id: "artist-1")
+        let readsBefore = api.artistAlbumsPageCallCount
         await vm.refreshSelectedPlaylist()
+        XCTAssertGreaterThan(api.artistAlbumsPageCallCount, readsBefore, "the artist wasn't asked for again")
         guard case .loaded(.artist(let detail)) = vm.detailState else {
             return XCTFail("expected artist detail")
         }

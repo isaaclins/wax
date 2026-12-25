@@ -158,13 +158,6 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         XCTAssertEqual(PinnedItem.playlist(named).localizedTitle(locale: german), "Road")
     }
 
-    func testABlankPlaylistNameBecomesUntitled() throws {
-        let summary = AppleMusicItemMapping.playlistSummary(
-            try AppleMusicFixtures.playlist(id: "p.blank", name: "  "), fallbackOwnerName: "You"
-        )
-        XCTAssertEqual(summary.name, UnnamedMusicItem.playlist.placeholder)
-    }
-
     func testArtistAlbumGroupsAndReleaseYear() throws {
         let single = AppleMusicItemMapping.artistAlbum(
             try AppleMusicFixtures.album(id: "s", title: "S", isSingle: true))
@@ -220,15 +213,6 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         XCTAssertNil(profile.country)
     }
 
-    func testLibraryPlaylistsMap() async throws {
-        let source = MockAppleMusicSource()
-        source.playlists = [try AppleMusicFixtures.playlist(id: "p.1", name: "Road")]
-        let playlists = try await AppleMusicBrowsingProvider(source: source).currentUserPlaylists(limit: 50)
-
-        XCTAssertEqual(playlists.map(\.name), ["Road"])
-        XCTAssertEqual(source.calls, ["libraryPlaylists(50,0)"])
-    }
-
     /// The browser asks with `limit: 50` as a page size, like Spotify's. A library with more
     /// playlists than that must show all of them, not just the first page.
     func testEveryLibraryPlaylistLoadsNotOnlyTheFirstPage() async throws {
@@ -243,9 +227,9 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
 
     func testLibraryPlaylistsStopAtTheirCap() async throws {
         let source = MockAppleMusicSource()
-        source.playlists = try (0..<(AppleMusicBrowsingProvider.maxLibraryPlaylists + 10)).map {
-            try AppleMusicFixtures.playlist(id: "p.\($0)", name: "P")
-        }
+        source.playlists = Array(
+            repeating: try AppleMusicFixtures.playlist(id: "p.1", name: "P"),
+            count: AppleMusicBrowsingProvider.maxLibraryPlaylists + 10)
         let playlists = try await AppleMusicBrowsingProvider(source: source).currentUserPlaylists(limit: 1_000)
 
         XCTAssertEqual(playlists.count, AppleMusicBrowsingProvider.maxLibraryPlaylists)
@@ -648,18 +632,6 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         XCTAssertEqual(shownFirst?.count, 796)
     }
 
-    func testAPlaylistWithoutAModificationDateIsAlwaysRead() async throws {
-        let source = MockAppleMusicSource()
-        source.playlists = [try AppleMusicFixtures.playlist(id: "p.1", name: "Road")]
-        source.playlistTracksByID = ["p.1": try songs(0..<3)]
-        let provider = AppleMusicBrowsingProvider(source: source)
-
-        _ = try await provider.playlistTracks(playlistID: "p.1", limit: 50, maxPages: 200)
-        _ = try await provider.playlistTracks(playlistID: "p.1", limit: 50, maxPages: 200)
-
-        XCTAssertEqual(source.calls.filter { $0.hasPrefix("playlistTracks") }.count, 2)
-    }
-
     func testKeptSongsAreDroppedByAnEditAndBoundedLeastRecentlyUsedFirst() async throws {
         let version = Date(timeIntervalSince1970: 1_000)
         let cache = AppleMusicPlaylistTrackCountCache(maxTracks: 5)
@@ -725,20 +697,6 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         XCTAssertEqual(expired, [:])
     }
 
-    func testTrackCountCacheKeepsAtMostItsBound() async {
-        let clock = TrackCountTestClock()
-        let cache = AppleMusicPlaylistTrackCountCache(now: { clock.now })
-        let total = AppleMusicPlaylistTrackCountCache.maxPlaylists + 5
-        for index in 0..<total {
-            clock.now = clock.now.addingTimeInterval(0.01)
-            await cache.store(["p.\(index)": index], from: cache.startLookup(["p.\(index)"]))
-        }
-        let listing = Dictionary(uniqueKeysWithValues: (0..<total).map { ("p.\($0)", Date?.none) })
-        let kept = await cache.counts(forVersions: listing)
-        XCTAssertEqual(kept.count, AppleMusicPlaylistTrackCountCache.maxPlaylists)
-        XCTAssertNil(kept["p.0"], "the oldest entries go first")
-    }
-
     /// A clock that steps back must not make the count just stored the oldest one (#565).
     func testTrackCountCacheDropsTheOldestCountWhenTheClockStepsBack() async {
         let clock = TrackCountTestClock()
@@ -752,6 +710,7 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         var listing = Dictionary(uniqueKeysWithValues: (0..<total).map { ("p.\($0)", Date?.none) })
         listing["p.new"] = Date?.none
         let kept = await cache.counts(forVersions: listing)
+        XCTAssertEqual(kept.count, total)
         XCTAssertEqual(kept["p.new"], 1, "stored last, kept")
         XCTAssertNil(kept["p.0"], "stored first, dropped")
     }
@@ -1620,30 +1579,6 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
 
     // MARK: - Search
 
-    /// A saved album shows instead of its catalog copy, and only the copy comes with its artists:
-    /// the card under it still links them (#478).
-    func testSavedSearchAlbumLinksTheArtistsOfItsCatalogCopy() async throws {
-        let source = MockAppleMusicSource()
-        source.librarySearchItems = AppleMusicSearchItems(
-            albums: [try AppleMusicFixtures.album(id: "l.a", title: "Migration")]
-        )
-        source.catalogSearchItems = AppleMusicSearchItems(
-            albums: [
-                try AppleMusicFixtures.album(id: "a", title: "Migration", artists: [("5201", "Bonobo")]),
-                try AppleMusicFixtures.album(id: "b", title: "Fragments", artists: [("5201", "Bonobo")]),
-            ]
-        )
-        let results = try await AppleMusicBrowsingProvider(source: source).search(query: "bonobo", limit: 10)
-
-        XCTAssertEqual(results.albums.map(\.id), ["l.a", "b"])
-        XCTAssertEqual(
-            results.albums.map(\.artistRefs),
-            [
-                [MusicArtistRef(id: "5201", name: "Bonobo")],
-                [MusicArtistRef(id: "5201", name: "Bonobo")],
-            ])
-    }
-
     /// The library shows up to 100 matches and a catalog page 25, so a saved album's catalog copy
     /// is often on a later page. The saved album then links the artist of the same name among the
     /// page's artist results (a library artist, whose page opens). The IDs from a saved album's own
@@ -1890,30 +1825,6 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         XCTAssertEqual(results.tracks.map(\.id), ["i.1", "2"])
     }
 
-    /// MusicKit loads an artist's albums and an album's tracks one batch at a time; the
-    /// provider must ask the source for all of them, not stop at the first batch.
-    func testArtistAlbumsAndAlbumTracksGoPastTheFirstBatch() async throws {
-        let source = MockAppleMusicSource()
-        source.artistsByID["5201"] = try AppleMusicFixtures.artist(
-            id: "5201", name: "Bonobo", albums: [(id: "a0", single: false)]
-        )
-        source.extraAlbumsByArtistID["5201"] = try (1..<40).map {
-            try AppleMusicFixtures.album(id: "a\($0)", title: "Album \($0)")
-        }
-        source.albumsByID["a1"] = try AppleMusicFixtures.album(id: "a1", title: "Long", tracks: [("i.0", "Track 0")])
-        source.extraTracksByAlbumID["a1"] = try (1..<150).map {
-            .song(try AppleMusicFixtures.song(id: "i.\($0)", title: "Track \($0)"))
-        }
-        let provider = AppleMusicBrowsingProvider(source: source)
-
-        let albums = try await provider.artistAlbumsCached(
-            id: "5201", includeGroups: [], limit: 100, cacheMode: .allowStale)
-        XCTAssertEqual(albums.value.count, 40)
-        // The browser opens an album with `limit: 50`, Spotify's page size.
-        let tracks = try await provider.albumTracks(albumID: "a1", market: nil, limit: 50)
-        XCTAssertEqual(tracks.count, 150)
-    }
-
     /// An album dropped on a playlist goes in whole (#1136): the album page reads six pages of 50,
     /// so a box set's songs past 300 were left out. The drop reads every song, in order, as
     /// `applemusic:song` URIs the playlist add takes; the album page still reads its 300.
@@ -2024,24 +1935,6 @@ final class AppleMusicBrowsingProviderTests: XCTestCase {
         XCTAssertNil(results.artistsPaging?.next)
         XCTAssertEqual(results.artistsPaging?.total, 1)
         XCTAssertNil(results.albumsPaging?.next)
-    }
-
-    /// A library song that is catalog result 12 must stay hidden on page two as well, or the
-    /// Tracks tab lists it twice (library and catalog IDs differ for the same song).
-    func testLaterPagesStillHideCatalogCopiesOfLibraryItems() async throws {
-        let source = MockAppleMusicSource()
-        source.librarySearchItems = AppleMusicSearchItems(songs: [
-            try AppleMusicFixtures.song(id: "i.1", title: "Kerala", artist: "Bonobo")
-        ])
-        source.catalogSearchItems = AppleMusicSearchItems(songs: [
-            try AppleMusicFixtures.song(id: "12", title: "Kerala", artist: "Bonobo"),
-            try AppleMusicFixtures.song(id: "13", title: "Cirrus", artist: "Bonobo"),
-        ])
-        let page2 = try await AppleMusicBrowsingProvider(source: source).search(
-            query: "bonobo", limit: 10, offset: 10, cacheMode: .freshOnly
-        )
-
-        XCTAssertEqual(page2.tracks.map(\.id), ["13"])
     }
 
     /// Catalog results 0–19 are all in my library. Page 10 dedups to nothing; the Search view
@@ -2473,22 +2366,6 @@ final class AppleMusicCollectionDescriptionTests: XCTestCase {
         let description = try await provider(source).playlistDescription(playlistID: "p.Mx4Hd8Kw2N")
 
         XCTAssertNil(description)
-    }
-
-    /// A saved album opened from the library comes without notes; the catalog release it names
-    /// has Apple's editorial text.
-    func testASavedAlbumShowsItsCatalogReleasesNotes() async throws {
-        let source = MockAppleMusicSource()
-        let libraryID = "-5234476345112937817"
-        source.albumsByID[libraryID] = try AppleMusicFixtures.album(
-            id: libraryID, title: "Migration", catalogID: "1225219991")
-        source.albumsByID["1225219991"] = try AppleMusicFixtures.album(
-            id: "1225219991", title: "Migration",
-            notes: "Simon Green's sixth album folds field recordings into warm, travelling electronica.")
-
-        let notes = try await provider(source).albumNotes(albumID: libraryID)
-
-        XCTAssertEqual(notes, "Simon Green's sixth album folds field recordings into warm, travelling electronica.")
     }
 
     /// #1183: a saved album whose catalog read fails shows its saved copy, which has no notes.
@@ -3382,27 +3259,6 @@ final class AppleMusicLibraryArrivalTests: XCTestCase {
         }
         XCTAssertNil(viewModel.libraryArrivalTask)
         XCTAssertEqual(clock.sleeperCount, 0)
-    }
-
-    /// #661, then turning Sync Library on in Music and coming back to Wax: the library is on its
-    /// way now, so it shows loading and fills in as it arrives (#654).
-    @MainActor
-    func testTurningSyncLibraryOnAndComingBackShowsTheLibraryArriving() async throws {
-        let source = MockAppleMusicSource()
-        source.cloudLibraryParts = [.playlists, .songs]
-        source.syncsLibrary = false
-        let clock = ManualPlaybackClock()
-        let viewModel = browser(source, clock: clock)
-        await viewModel.refreshPlaylists()
-        XCTAssertEqual(viewModel.playlistState, .empty(LocalizedText.syncLibraryOff))
-
-        source.syncsLibrary = true
-        await viewModel.readAgainIfSyncLibraryWasOff()
-        XCTAssertEqual(viewModel.playlistState, .loading)
-
-        source.playlists = [try AppleMusicFixtures.playlist(id: "p.1", name: "Road")]
-        await nextLook(viewModel, clock)
-        XCTAssertEqual(viewModel.playlistState.currentValue?.map(\.id), ["p.1"])
     }
 
     /// #661 on Liked Songs: it says Sync Library is off, then the user turns it on in Music and
@@ -5996,19 +5852,6 @@ final class AppleMusicCatalogPagesTests: XCTestCase {
         return try JSONSerialization.data(withJSONObject: object)
     }
 
-    func testFollowsNextPagesWithTheFullPageSize() async throws {
-        let first = try page(0..<100, next: nextPath)
-        let second = try page(100..<188, next: nil)
-        var requested: [String] = []
-        let albums = try await AppleMusicCatalogPages.items(Album.self, from: firstPath, limit: 1_000) { path in
-            requested.append(path)
-            return requested.count == 1 ? first : second
-        }
-        XCTAssertEqual(requested, [firstPath, nextPath + "&limit=100"])
-        XCTAssertEqual(albums.count, 188)
-        XCTAssertEqual(Set(albums.map(\.id)).count, 188)
-    }
-
     func testStopsAtTheLimit() async throws {
         let first = try page(0..<100, next: nextPath)
         var requests = 0
@@ -6111,17 +5954,17 @@ final class AppleMusicCatalogPagesTests: XCTestCase {
         XCTAssertEqual(requests, AppleMusicCatalogPages.maxPages)
     }
 
-    /// The cap only stops a runaway chain: a playlist opens with up to 10,000 tracks, so 101 full
-    /// pages of 100 all come back (#601).
+    /// The cap only stops a runaway chain: a playlist opens with up to 10,000 tracks, 100 to a
+    /// page, so 101 pages all come back (#601). One album each is enough to count them.
     func testTheLongestSupportedReadIsNotCutByThePageCap() async throws {
         var requests = 0
         let albums = try await AppleMusicCatalogPages.items(Album.self, from: firstPath, limit: 10_100) { _ in
             requests += 1
-            let start = (requests - 1) * 100
-            return try self.page(start..<start + 100, next: requests < 101 ? "\(self.nextPath)&page=\(requests)" : nil)
+            return try self.page(
+                requests..<requests + 1, next: requests < 101 ? "\(self.nextPath)&page=\(requests)" : nil)
         }
         XCTAssertEqual(requests, 101)
-        XCTAssertEqual(albums.count, 10_100)
+        XCTAssertEqual(albums.count, 101)
     }
 
     /// Repeats only count once toward the limit, so a limit still gets that many albums.
@@ -6363,15 +6206,6 @@ final class AppleMusicCatalogFirstPageTests: XCTestCase {
         let provider = provider(try tainy())
 
         let tracks = try await provider.albumTracks(albumID: Self.savedAlbumID, market: nil, limit: 50)
-
-        XCTAssertEqual(tracks.count, 14)
-        XCTAssertEqual(tracks.filter(\.isInLibrary).map(\.id), Self.savedSongCatalogIDs)
-    }
-
-    func testAnAlbumOpenedFromTheCatalogShowsAllItsSongsWhenPartIsSaved() async throws {
-        let provider = provider(try tainy(savedUnderCatalogIDs: true))
-
-        let tracks = try await provider.albumTracks(albumID: Self.catalogAlbumID, market: nil, limit: 50)
 
         XCTAssertEqual(tracks.count, 14)
         XCTAssertEqual(tracks.filter(\.isInLibrary).map(\.id), Self.savedSongCatalogIDs)

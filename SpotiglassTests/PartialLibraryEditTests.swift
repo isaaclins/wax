@@ -683,12 +683,15 @@ final class PartialLibraryEditTests: XCTestCase {
         let source = EditTestContentSource()
         source.playlists = [try AppleMusicFixtures.playlist(id: "-1", name: "Mix")]
         let provider = AppleMusicBrowsingProvider(source: source, editor: editor)
-        _ = try await provider.libraryPlaylists(limit: 100)
 
         let authorization = AccountMusicAuthorization()
         let session = AppleMusicSession(authorization: authorization, pendingEdits: editor.pending)
         await session.refresh()
         let following = Task { await session.followAccountChanges { authorization.handled.continuation.yield() } }
+        // Following forgets the earlier read when it starts too, so read between two changes.
+        authorization.changes.continuation.yield()
+        for await _ in authorization.handled.stream { break }
+        _ = try await provider.libraryPlaylists(limit: 100)
         authorization.changes.continuation.yield()
         for await _ in authorization.handled.stream { break }
         following.cancel()

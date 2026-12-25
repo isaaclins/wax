@@ -91,8 +91,7 @@ final class PlaylistBrowserPaletteSearchBuilderTests: XCTestCase {
             currentUserID: nil
         )
         XCTAssertEqual(result.inPlaylistMatches.count, 1)
-        XCTAssertTrue(result.tracks.isEmpty)
-        XCTAssertTrue(result.myPlaylists.isEmpty)
+        XCTAssertTrue(http.requests.isEmpty)
     }
 
     func testAllCategoryMapsSpotifyCatalogHits() async throws {

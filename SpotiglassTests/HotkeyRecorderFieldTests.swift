@@ -141,41 +141,6 @@ final class ZHotkeyRecorderFieldTests: XCTestCase {
         return keyEvent(virtualKey: virtualKey, modifierFlags: shortcut.modifiers)
     }
 
-    func testCaptureConflictShortcutEndsRecording() throws {
-        var conflict: (CommandShortcut, String)?
-        let stolen = try CommandShortcut(keystroke: "ctrl-j")
-        let (field, keymap, view, _, _) = try makeHarness(
-            onCaptureConflict: { shortcut, otherID in conflict = (shortcut, otherID) }
-        )
-        try keymap.setBinding(
-            commandID: CommandPaletteCommandID.openPalette,
-            shortcut: stolen,
-            replaceConflicting: true
-        )
-
-        view.testing_beginKeyCapture()
-        view.updateLiveModifierChips([.command, .shift])
-        view.keyDown(with: try keyEvent(for: stolen))
-
-        XCTAssertEqual(conflict?.0, stolen)
-        XCTAssertEqual(conflict?.1, CommandPaletteCommandID.openPalette)
-        XCTAssertFalse(view.isRecording)
-        _ = field
-    }
-
-    func testApplyShortcutUpdatesKeymap() throws {
-        var applied = 0
-        let (_, keymap, view, _, _) = try makeHarness(onApplied: { applied += 1 })
-
-        view.testing_beginKeyCapture()
-        view.keyDown(with: keyEvent(virtualKey: 25, modifierFlags: [.control]))
-        waitForTheSave(of: view)
-
-        XCTAssertEqual(applied, 1)
-        XCTAssertNotNil(keymap.primaryShortcut(for: CommandPaletteCommandID.openSettings))
-        XCTAssertFalse(view.isRecording)
-    }
-
     /// Pressing a new chord showed it about 95 ms later (#815): saving it rewrote the settings file
     /// and refreshed the Keyboard page and the menu bar inside the frame that was to show it. The
     /// field now shows the chord in that frame, before anything is saved or published, and the

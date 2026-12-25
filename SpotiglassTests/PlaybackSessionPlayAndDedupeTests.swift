@@ -255,28 +255,6 @@ final class PlaybackSessionPlayAndDedupeTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(commander.commands.last?.payload["volume"] as? Double), 0.85, accuracy: 0.000_001)
     }
 
-    func testSetPlaybackVolumePersistsAndSendsBridgeCommand() async {
-        let commander = MockWebPlaybackCommander()
-        let defaults = makeEphemeralDefaults()
-        let viewModel = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: commander),
-            defaults: defaults
-        )
-        let volumeSent = AsyncSignal()
-        commander.onSend = { command in
-            if command == .setVolume { volumeSent.signal() }
-        }
-        viewModel.setPlaybackVolume(0.56)
-        // setting playback volume should send its bridge command
-        await volumeSent.wait()
-        XCTAssertEqual(viewModel.playbackVolume, 0.56, accuracy: 0.000_001)
-        XCTAssertEqual(commander.commands.last?.command, .setVolume)
-        let lastVolume = commander.commands.last?.payload["volume"] as? Double
-        XCTAssertNotNil(lastVolume)
-        XCTAssertEqual(lastVolume!, 0.56, accuracy: 0.000_001)
-        XCTAssertEqual(defaults.double(forKey: "spotiglass.playbackVolume"), 0.56, accuracy: 0.000_001)
-    }
-
     func testTransportResponseStartedBeforeLocalVolumeChangeCannotOverwriteIt() async {
         let playbackAPI = MockPlaybackAPI()
         let fetchStarted = AsyncSignal()

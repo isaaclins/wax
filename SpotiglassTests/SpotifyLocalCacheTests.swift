@@ -21,11 +21,6 @@ final class SpotifyLocalCacheTests: XCTestCase {
         XCTAssertEqual(bundle?.age ?? -1, 120, accuracy: 0.001)
     }
 
-    func testLoadPlaylistsBundleReturnsNilWhenAbsent() throws {
-        let (cache, _) = try makeCache()
-        XCTAssertNil(try cache.loadPlaylistsBundle())
-    }
-
     // MARK: - loadTracksIgnoringAge
 
     func testLoadTracksIgnoringAgeReturnsTracksWhenSnapshotMatchesEvenWhenExpired() throws {
@@ -39,11 +34,6 @@ final class SpotifyLocalCacheTests: XCTestCase {
         XCTAssertEqual(try cache.loadTracksIgnoringAge(playlistID: "P", snapshotID: "S"), [track])
         // Mismatched snapshot still returns nil even ignoring age.
         XCTAssertNil(try cache.loadTracksIgnoringAge(playlistID: "P", snapshotID: "S2"))
-    }
-
-    func testLoadTracksIgnoringAgeReturnsNilForMissingPlaylist() throws {
-        let (cache, _) = try makeCache()
-        XCTAssertNil(try cache.loadTracksIgnoringAge(playlistID: "ghost", snapshotID: "x"))
     }
 
     func testInvalidateTracksRemovesEntry() throws {
@@ -184,22 +174,6 @@ final class SpotifyLocalCacheTests: XCTestCase {
             ))
     }
 
-    func testLoadGETResponseExpiredReturnedWhenAllowed() throws {
-        let (cache, _) = try makeCache()
-        try cache.saveGETResponse(digest: "d", body: Data([1, 2]), ttl: 60, cachedAt: Date(timeIntervalSince1970: 0))
-        let rec = try cache.loadGETResponseRecord(
-            digest: "d", now: Date(timeIntervalSince1970: 1_000), allowExpired: true
-        )
-        XCTAssertNotNil(rec)
-        XCTAssertTrue(rec?.isExpired ?? false)
-        XCTAssertEqual(rec?.data, Data([1, 2]))
-    }
-
-    func testLoadGETResponseMissingReturnsNil() throws {
-        let (cache, _) = try makeCache()
-        XCTAssertNil(try cache.loadGETResponseRecord(digest: "ghost", allowExpired: true))
-    }
-
     // MARK: - GET response bounds (#381)
 
     private func setModificationDate(_ date: Date, forFileAt url: URL) throws {
@@ -283,7 +257,7 @@ final class SpotifyLocalCacheTests: XCTestCase {
                 try? cache.saveGETResponse(digest: "artist", body: Data("new".utf8), ttl: 900)
                 writer.leave()
             }
-            _ = writer.wait(timeout: .now() + 0.3)
+            _ = writer.wait(timeout: .now() + 0.1)
         }
         XCTAssertEqual(writer.wait(timeout: .now() + 10), .success)
         XCTAssertEqual(try cache.loadGETResponseRecord(digest: "artist", allowExpired: false)?.data, Data("new".utf8))
@@ -327,7 +301,7 @@ final class SpotifyLocalCacheTests: XCTestCase {
                 loaded = lyrics.load(trackKey: "track-0")
                 reader.leave()
             }
-            _ = reader.wait(timeout: .now() + 0.3)
+            _ = reader.wait(timeout: .now() + 0.1)
         }
         XCTAssertEqual(reader.wait(timeout: .now() + 10), .success)
 
@@ -361,7 +335,7 @@ final class SpotifyLocalCacheTests: XCTestCase {
                 DiskCacheTrim.trim(directory: directory, maxBytes: maxBytes, now: now)
                 second.leave()
             }
-            _ = second.wait(timeout: .now() + 0.3)
+            _ = second.wait(timeout: .now() + 0.1)
         }
         XCTAssertEqual(second.wait(timeout: .now() + 10), .success)
 

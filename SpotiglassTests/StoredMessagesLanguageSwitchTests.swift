@@ -167,28 +167,8 @@ final class StoredMessagesLanguageSwitchTests: XCTestCase {
             "The keymap error named its source in the old language")
     }
 
-    /// The note at the bottom of a list after adding, moving or removing tracks.
-    func testATrackEditNoteFollowsALanguageSwitch() async throws {
-        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
-        let browser = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
-        let track = MusicTrack(
-            id: "t", name: "Song", artists: ["A"], albumArtworkURL: nil, durationMilliseconds: 60_000,
-            isExplicit: false, isPlayable: true, linkedFromID: nil, uri: "spotify:track:t"
-        )
-        await browser.addRowsToPlaylist(
-            [TrackRowViewModel(topTrack: track, listPosition: 1)], playlistID: "p", playlistName: "Mix")
-        let english = try XCTUnwrap(browser.trackMutationToast?.text)
-
-        try switchToGerman()
-
-        XCTAssertNotEqual(browser.trackMutationToast?.text, english, "The note stayed in the old language")
-        XCTAssertEqual(
-            browser.trackMutationToast?.text,
-            String(format: inGerman("playlist.mutation.addedToPlaylist"), Int64(1), "Mix")
-        )
-    }
-
-    /// The note names a playlist without a name with the stand-in, in the language it is read in.
+    /// The note at the bottom of a list after adding, moving or removing tracks. It names a playlist
+    /// without a name with the stand-in, in the language it is read in.
     func testATrackEditNoteNamesANamelessPlaylistInTheNewLanguage() async throws {
         let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
         let browser = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())

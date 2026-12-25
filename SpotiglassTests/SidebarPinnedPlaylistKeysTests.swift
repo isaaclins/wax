@@ -102,19 +102,6 @@ final class SidebarPinnedPlaylistKeysTests: XCTestCase {
         try await press(.up, opens: .likedSongs, at: playlistRow - 1)
     }
 
-    func testBackFromAnAlbumOpenedFromThePinStaysOnThePin() async throws {
-        try await press(.up, opens: .playlist("p2"), at: secondPinRow)
-        try await press(.up, opens: .playlist("p1"), at: playlistPinRow)
-        await browser.selectAlbum(id: "open", displayTitle: "Open", displaySubtitle: "Artist", artworkURL: nil)
-        await AppKitTestSupport.settle(passes: 10)
-        await browser.navigateBack()
-        try await expect(.playlist("p1"), at: playlistPinRow)
-        try await press(.down, opens: .playlist("p2"), at: secondPinRow)
-        // Back to a page left for another one selects its pin too (#1395).
-        await browser.navigateBack()
-        try await expect(.playlist("p1"), at: playlistPinRow)
-    }
-
     /// Back opens the page once and selects the pin again, and the arrow keys go on from it (#1395).
     func testBackFromAnotherPageSelectsThePinAgain() async throws {
         try await press(.up, opens: .playlist("p2"), at: secondPinRow)

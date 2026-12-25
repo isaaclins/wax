@@ -34,6 +34,7 @@ final class SkippedVersionsReleaseNotesTests: XCTestCase {
         attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.textColor]
     )
 
+    /// Leaves out 0.8.9 too: it is older than 0.8.83 even though "9" sorts after "83" as text.
     func testUpdatingFrom0_8_83ListsEveryVersionUpTo0_8_88NewestFirst() throws {
         let text = try XCTUnwrap(
             SkippedVersionsReleaseNotes.text(for: embedded, installedVersion: "0.8.83", replacing: sparkleText)
@@ -62,12 +63,6 @@ final class SkippedVersionsReleaseNotesTests: XCTestCase {
         let body = try XCTUnwrap(text.attribute(.font, at: bodyStart, effectiveRange: nil) as? NSFont)
         XCTAssertFalse(body.fontDescriptor.symbolicTraits.contains(.bold))
         XCTAssertEqual(body.pointSize, 13)
-    }
-
-    /// 0.8.9 is older than 0.8.83 even though "9" sorts after "83" as text.
-    func testVersionsCompareNumerically() {
-        let shown = SkippedVersionsReleaseNotes.skipped(in: embedded, installedVersion: "0.8.10")
-        XCTAssertEqual(shown.map(\.version), ["0.8.88", "0.8.87", "0.8.86", "0.8.84", "0.8.83"])
     }
 
     func testOneVersionBehindLooksAsBefore() throws {

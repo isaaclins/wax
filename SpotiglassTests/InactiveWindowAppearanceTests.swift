@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import ViewInspector
 import XCTest
 
 @testable import Spotiglass
@@ -11,21 +10,7 @@ import XCTest
 /// pin down that decision rather than the rendering it feeds.
 @MainActor
 final class InactiveWindowAppearanceTests: XCTestCase {
-    override func tearDown() {
-        ViewTestHost.tearDownAll()
-        super.tearDown()
-    }
-
     // MARK: - The decision
-
-    func testAccentKeepsTheSystemAccentWhileTheWindowIsKey() {
-        XCTAssertEqual(SpotiglassDesign.accent(appearsActive: true), SpotiglassDesign.controlAccent)
-    }
-
-    func testAccentDiffersFromTheSystemAccentWhileTheWindowIsInactive() {
-        XCTAssertNotEqual(SpotiglassDesign.accent(appearsActive: false), SpotiglassDesign.controlAccent)
-        XCTAssertEqual(SpotiglassDesign.accent(appearsActive: false), SpotiglassDesign.inactiveAccent)
-    }
 
     func testInactiveAccentCarriesNoColor() throws {
         let resolved = try XCTUnwrap(
@@ -98,34 +83,5 @@ final class InactiveWindowAppearanceTests: XCTestCase {
 
         XCTAssertEqual(SpotiglassAccentStyle().resolve(in: environment), SpotiglassDesign.inactiveAccent)
         XCTAssertNotEqual(SpotiglassAccentStyle().resolve(in: environment), SpotiglassDesign.controlAccent)
-    }
-
-    // MARK: - Custom drawn surfaces still render either way
-
-    func testScrubberRendersInAnInactiveWindow() throws {
-        let view = ScrubberView(
-            progress: ScrubberProgress(
-                anchor: PlaybackProgressAnchor(
-                    positionMilliseconds: 96_000,
-                    anchorDate: Date(),
-                    durationMilliseconds: 240_000,
-                    isAdvancing: false
-                ),
-                durationMilliseconds: 240_000
-            ),
-            onSeek: { _ in },
-            onDragUpdate: { _ in }
-        )
-        .environment(\.appearsActive, false)
-
-        ViewTestHost.host(view, size: CGSize(width: 320, height: 24))
-        XCTAssertNoThrow(try view.inspect())
-    }
-
-    func testWaveformIconRendersInAnInactiveWindow() throws {
-        let view = PlayingWaveformIcon(isPlaying: true).environment(\.appearsActive, false)
-
-        ViewTestHost.host(view, size: CGSize(width: 24, height: 24))
-        XCTAssertNoThrow(try view.inspect())
     }
 }

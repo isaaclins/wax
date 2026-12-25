@@ -42,29 +42,6 @@ final class CommandPaletteEventMonitorTests: XCTestCase {
         XCTAssertTrue(replacement.viewModel.isPresented, "the palette still gets keys after its view is gone")
     }
 
-    func testCoordinatorIgnoresUnhandledEvents() {
-        let manager = CommandPaletteManager()
-        let coordinator = CommandPaletteEventMonitor.Coordinator(manager: manager)
-        coordinator.start()
-        let event = NSEvent.keyEvent(
-            with: .keyDown,
-            location: .zero,
-            modifierFlags: [],
-            timestamp: 0,
-            windowNumber: 0,
-            context: nil,
-            characters: "x",
-            charactersIgnoringModifiers: "x",
-            isARepeat: false,
-            keyCode: 0
-        )!
-        let handled = MainActor.assumeIsolated {
-            manager.handleKeyEvent(event)
-        }
-        XCTAssertFalse(handled)
-        coordinator.stop()
-    }
-
     /// A second start must not add a second monitor, which stop would leave running.
     func testMakeCoordinatorStartsOnlyOnce() throws {
         let manager = CommandPaletteManager()

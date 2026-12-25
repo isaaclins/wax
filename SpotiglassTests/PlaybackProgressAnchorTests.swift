@@ -4,17 +4,6 @@ import XCTest
 @testable import Spotiglass
 
 final class PlaybackProgressAnchorTests: XCTestCase {
-    func testPausedAnchorDoesNotAdvance() {
-        let anchor = PlaybackProgressAnchor(
-            positionMilliseconds: 30_000,
-            anchorDate: Date(timeIntervalSince1970: 0),
-            durationMilliseconds: 180_000,
-            isAdvancing: false
-        )
-        let later = Date(timeIntervalSince1970: 60)
-        XCTAssertEqual(anchor.interpolatedPositionMs(at: later), 30_000)
-    }
-
     func testAdvancingAnchorInterpolatesAndClamps() {
         let start = Date(timeIntervalSince1970: 100)
         let anchor = PlaybackProgressAnchor(

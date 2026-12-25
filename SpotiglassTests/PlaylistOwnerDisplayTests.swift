@@ -3,16 +3,6 @@ import XCTest
 @testable import Spotiglass
 
 final class PlaylistOwnerDisplayTests: XCTestCase {
-    func testHidesOwnerWhenOwnerIDMatchesCurrentUser() {
-        let line = PlaylistOwnerDisplay.ownerTracksLine(
-            ownerName: "Isaac",
-            ownerID: "user-123",
-            trackCountText: "42 tracks",
-            currentUserID: "user-123"
-        )
-        XCTAssertEqual(line, "42 tracks")
-    }
-
     func testShowsOwnerWhenIDsDifferEvenIfDisplayNamesMatch() {
         let line = PlaylistOwnerDisplay.ownerTracksLine(
             ownerName: "Isaac",

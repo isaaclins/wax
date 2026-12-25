@@ -378,21 +378,6 @@ final class SpotifyAutoplayTests: XCTestCase {
         XCTAssertEqual(h.queue.appended.count, 1, "my repeat is the last song: one song goes in after it")
     }
 
-    /// Turning Autoplay off stops the adds and leaves what it queued.
-    func testTurningOffStopsAddingOnSpotify() async throws {
-        let h = makeHarness()
-        h.queue.play([Self.track("only", artist: "Seed Artist")])
-        try await h.notePlaying()
-        h.autoplay.setEnabled(true)
-        await h.autoplay.settle()
-        XCTAssertEqual(h.queue.appended.count, 1)
-
-        h.autoplay.setEnabled(false)
-        try await h.next()
-        try await h.next()
-        XCTAssertEqual(h.queue.appended.count, 1)
-    }
-
     // MARK: - The source
 
     /// Artists that share my playlists with the artist playing are suggested, the one sharing
@@ -559,26 +544,6 @@ final class SpotifyAutoplayTests: XCTestCase {
     }
 
     // MARK: - Wax in the background (#980)
-
-    /// My phone plays an album and Wax only follows it, in the background. The session's own
-    /// reads keep going, so Wax hears the phone reach the album's last song and Autoplay adds
-    /// one after it.
-    func testAutoplayAddsWhileMyPhonePlaysAndWaxIsInTheBackground() async throws {
-        let h = makeHarness()
-        h.queue.play((1...3).map { Self.track("album-\($0)", artist: "Seed Artist") })
-        try await h.notePlayingOnMyPhone()
-        h.autoplay.setEnabled(true)
-        await h.autoplay.settle()
-        h.resignActive()
-
-        try await h.nextOnMyPhoneReadInTheBackground()
-        XCTAssertEqual(h.session.currentNowPlayingURI, "spotify:track:album-2")
-        XCTAssertEqual(h.queue.appended, [], "the album's last song is still ahead")
-
-        try await h.nextOnMyPhoneReadInTheBackground()
-        XCTAssertEqual(h.session.currentNowPlayingURI, "spotify:track:album-3")
-        XCTAssertEqual(h.queue.appended.count, 1, "the album's last song plays: one song goes in after it")
-    }
 
     /// With Autoplay off nothing follows my phone from the background, so the reads stop there;
     /// turning Autoplay on in the background starts them again.

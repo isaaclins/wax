@@ -68,41 +68,6 @@ final class QueuePanelTests: XCTestCase {
         XCTAssertEqual(item.artistTapTargets, [ArtistTapTarget(id: "artist-1", name: "Resolved Artist")])
     }
 
-    func testBridgeParsesNextTracksArray() throws {
-        let event = try SpotifyPlaybackBridgeParser.parse([
-            "name": "state_changed",
-            "payload": [
-                "paused": false,
-                "nextTracks": [
-                    [
-                        "name": "Next Track",
-                        "artists": ["Artist"],
-                        "albumArtURL": "https://example.com/a.png",
-                        "durationMilliseconds": 200_000,
-                        "positionMilliseconds": 0,
-                        "uri": "spotify:track:next",
-                    ]
-                ],
-                "track": [
-                    "name": "Current",
-                    "artists": ["Artist"],
-                    "durationMilliseconds": 180_000,
-                    "positionMilliseconds": 0,
-                    "uri": "spotify:track:current",
-                ],
-            ],
-        ])
-
-        guard case .stateChanged(let nowPlaying, let isPaused, let nextTracks, _) = event else {
-            return XCTFail("Expected state changed")
-        }
-        XCTAssertFalse(isPaused)
-        XCTAssertEqual(nowPlaying?.uri, "spotify:track:current")
-        XCTAssertEqual(nextTracks.count, 1)
-        XCTAssertEqual(nextTracks.first?.name, "Next Track")
-        XCTAssertEqual(nextTracks.first?.uri, "spotify:track:next")
-    }
-
     func testQueueDisconnectClearsFetchedQueueProjectionImmediately() async {
         let api = QueueTestPlaybackAPI()
         let playback = PlaybackSessionViewModel(
@@ -569,37 +534,6 @@ final class QueuePanelTests: XCTestCase {
         )
     }
 
-    func testQueueViewModelSyncFromPlaybackSessionAppliesRepeatOneWithoutQueueFetch() async throws {
-        let api = QueueTestPlaybackAPI()
-        let playback = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: StubWebPlaybackCommander()))
-        let queue = QueueViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: api), playbackSession: playback,
-            pollIntervalNanoseconds: 60_000_000_000)
-
-        playback.handle(.ready(deviceID: "device-1"))
-        playback.handle(
-            .stateChanged(
-                PlaybackNowPlaying(
-                    name: "Cur", artists: ["c"], albumName: nil, albumID: nil, albumArtURL: nil,
-                    durationMilliseconds: 120_000, positionMilliseconds: 0, uri: "spotify:track:cur"),
-                isPaused: false,
-                nextTracks: [
-                    PlaybackNowPlaying(
-                        name: "A", artists: ["a"], albumName: nil, albumID: nil, albumArtURL: nil,
-                        durationMilliseconds: 100_000, positionMilliseconds: 0, uri: "spotify:track:a")
-                ]
-            ))
-
-        try await api.setRepeat(mode: .track, deviceID: "device-1")
-        await playback.syncTransportFromSpotify()
-
-        queue.syncFromPlaybackSession()
-
-        XCTAssertTrue(queue.upcomingItems.isEmpty)
-        XCTAssertFalse(api.actions.contains("fetchQueue"))
-    }
-
     /// #1013: a read already in flight when repeat-one is set was taken before it. A sync asked
     /// for after the change must not return until the read queued behind it has applied it.
     func testSyncTransportWaitsForTheReadQueuedBehindAnInFlightRead() async throws {
@@ -957,53 +891,6 @@ final class QueuePanelTests: XCTestCase {
         XCTAssertEqual(queue.nowPlayingItem?.uri, "spotify:track:next")
         XCTAssertEqual(queue.upcomingItems.first?.uri, "spotify:track:third")
         XCTAssertFalse(queue.upcomingItems.contains(where: { $0.uri == "spotify:track:next" }))
-    }
-
-    func testQueueShuffleAppliesOptimisticOrderBeforeReconciliation() async {
-        let api = QueueTestPlaybackAPI()
-        let clock = ManualPlaybackClock()
-        let playback = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: StubWebPlaybackCommander()), clock: clock,
-            postShuffleSyncDelay: .seconds(10))
-        playback.handle(.ready(deviceID: "device-1"))
-        // Shuffle needs the transport state, which the initial read brings.
-        await playback.syncTransportFromSpotify()
-        XCTAssertTrue(playback.isTransportMutationReady)
-        let queue = QueueViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: api), playbackSession: playback,
-            pollIntervalNanoseconds: 60_000_000_000, clock: clock)
-
-        let one = MusicTrack(
-            id: "1", name: "One", artists: ["A"], albumArtworkURL: nil, durationMilliseconds: 100_000,
-            isExplicit: false, isPlayable: true, linkedFromID: nil, uri: "spotify:track:1")
-        let two = MusicTrack(
-            id: "2", name: "Two", artists: ["B"], albumArtworkURL: nil, durationMilliseconds: 100_000,
-            isExplicit: false, isPlayable: true, linkedFromID: nil, uri: "spotify:track:2")
-        let three = MusicTrack(
-            id: "3", name: "Three", artists: ["C"], albumArtworkURL: nil, durationMilliseconds: 100_000,
-            isExplicit: false, isPlayable: true, linkedFromID: nil, uri: "spotify:track:3")
-        api.queueResponse = MusicPlaybackQueue(queue: [.track(one), .track(two), .track(three)])
-        queue.isPanelVisible = true
-        await queue.refreshQueue()
-        let original = queue.upcomingItems.map(\.id)
-        XCTAssertGreaterThan(original.count, 1, "Test requires multiple upcoming items.")
-        let reconciliationFetch = MockCallHold()
-        api.fetchQueueHold = reconciliationFetch
-
-        let toggleTask = Task { await queue.toggleShuffle() }
-        let didStartShuffleFetch = await reconciliationFetch.entered.wait(timeout: .seconds(mustHappenTimeout))
-        XCTAssertTrue(
-            didStartShuffleFetch,
-            "shuffle should start queue reconciliation after applying its optimistic order"
-        )
-        await MainRunLoop.thisFrameCommitted()
-        XCTAssertNotEqual(
-            queue.upcomingItems.map(\.id),
-            original,
-            "Queue should reorder before slow Spotify reconciliation finishes."
-        )
-        reconciliationFetch.release()
-        await toggleTask.value
     }
 
     /// Up next's new order ran every view with the queue in it inside the frame that shows shuffle
@@ -1406,18 +1293,6 @@ final class QueuePanelTests: XCTestCase {
 
         XCTAssertTrue(api.actions.contains("transfer:device-1:false"))
         XCTAssertTrue(api.actions.contains("play:device-1:spotify:track:play-me"))
-    }
-
-    func testQueueViewModelAddToQueueWithoutDeviceShowsPlaybackUnavailable() async {
-        let api = QueueTestPlaybackAPI()
-        let playback = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: StubWebPlaybackCommander()))
-        let queue = QueueViewModel(provider: SpotifyPlaybackProvider(playbackAPI: api), playbackSession: playback)
-
-        await queue.addToQueue(uri: "spotify:track:x")
-
-        XCTAssertEqual(queue.lastError?.title, "Playback unavailable")
-        XCTAssertFalse(api.actions.contains(where: { $0.hasPrefix("addToQueue:") }))
     }
 
     /// Opening the lyrics reads the queue, which mostly comes back as it was. Each read still set

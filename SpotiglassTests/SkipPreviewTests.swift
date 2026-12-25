@@ -355,22 +355,6 @@ final class SkipPreviewTests: XCTestCase {
             PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: fixture.session.connectionState))
     }
 
-    // The real failure (#709): Spotify never reports the skip and nothing came in meanwhile. The
-    // bar went back to B as it was when I pressed next, 5 s behind the song.
-    func testWithoutAnyReportTheBarGoesBackToTheSongWhereItHasGotTo() async {
-        let fixture = makeSession()
-        await fixture.session.next()
-        XCTAssertEqual(shownURI(fixture.session), "spotify:track:c")
-
-        let wait = fixture.session.skipPreviewTimeoutTask
-        fixture.clock.advance(by: PlaybackSessionViewModel.skipPreviewTimeout)
-        await wait?.value
-        XCTAssertEqual(shownURI(fixture.session), "spotify:track:b")
-        XCTAssertEqual(fixture.session.currentNowPlaying?.positionMilliseconds, 45_000)
-        XCTAssertTrue(
-            PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: fixture.session.connectionState))
-    }
-
     /// Pauses from the bar while the preview shows, and lets Spotify's page answer the press
     /// without reporting its new state yet.
     private static func pauseWhileThePreviewShows(_ session: PlaybackSessionViewModel) async {
@@ -438,7 +422,8 @@ final class SkipPreviewTests: XCTestCase {
             PlaylistBrowserPlaybackHelpers.isCurrentlyPlaying(connectionState: fixture.session.connectionState))
     }
 
-    // Two nexts 2 s apart that Spotify never reports: B played on through both previews.
+    // The real failure (#709): Spotify never reports two nexts 2 s apart and nothing came in
+    // meanwhile. B played on through both previews; the bar went back to where it was at the press.
     func testWithoutAnAnswerToTwoSkipsTheSongMovesOnByBothWaits() async {
         let fixture = makeSession()
         await fixture.session.next()

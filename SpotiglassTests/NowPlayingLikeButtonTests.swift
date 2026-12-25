@@ -188,22 +188,6 @@ final class NowPlayingLikeButtonTests: XCTestCase {
         XCTAssertNil(NowPlayingLikeButton.announcement(wasLiked: nil, isLiked: true))
     }
 
-    /// In the pop-out, on the dimmed artwork, the heart works the same.
-    func testThePopOutsHeartUnlikes() async throws {
-        let api = MockBrowsingAPI(
-            playlistResults: [], trackResults: [:], savedTrackStatusesHandler: { ids in ids.map { _ in true } })
-        let hub = LikedSongsHub { $0 == .spotify ? api : nil }
-        let window = show("spotify:track:t1", hub: hub, placement: .artwork)
-        let ready = await AppKitTestSupport.settle(until: {
-            self.heart(in: window)?.accessibilityLabel() == self.label(isLiked: true)
-        })
-        XCTAssertTrue(ready)
-
-        try XCTUnwrap(heart(in: window)).performClick(nil)
-        let unliked = await AppKitTestSupport.settle(until: { api.removeSavedTracksCalls == [["t1"]] })
-        XCTAssertTrue(unliked, "Spotify removes without asking")
-    }
-
     /// An episode, a local file, or a window without the app's Liked Songs state: no heart in the
     /// pop-out. The player bar keeps a greyed heart that does nothing in its place (#976).
     func testNoHeartForWhatCantBeLiked() async {

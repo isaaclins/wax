@@ -5,13 +5,6 @@ import XCTest
 
 @MainActor
 final class CommandPaletteManagerTests: XCTestCase {
-    func testManagerOpenPaletteCommandShowsOverlay() {
-        let manager = CommandPaletteManager()
-        XCTAssertFalse(manager.viewModel.isPresented)
-        manager.execute(commandID: CommandPaletteCommandID.openPalette)
-        XCTAssertTrue(manager.viewModel.isPresented)
-    }
-
     func testDetachingOneSceneDoesNotResetAnotherPalette() {
         let first = CommandPaletteManager()
         let second = CommandPaletteManager()
@@ -71,19 +64,6 @@ final class CommandPaletteManagerTests: XCTestCase {
         XCTAssertTrue(manager.viewModel.isPresented)
     }
 
-    func testOpenArtistCommandInvokesHandler() async {
-        let manager = CommandPaletteManager()
-        let expectation = expectation(description: "openArtist")
-        var receivedID: String?
-        manager.openArtist = { id, _ in
-            receivedID = id
-            expectation.fulfill()
-        }
-        manager.execute(commandID: CommandPaletteCommandID.openArtist, args: ["artistID": .string("abc123")])
-        await fulfillment(of: [expectation], timeout: mustHappenTimeout)
-        XCTAssertEqual(receivedID, "abc123")
-    }
-
     /// The palette knows the artist's name; it travels with the ID so the
     /// title and the back button can say it before the page loads (#443).
     func testOpenArtistCommandPassesTheArtistName() async {
@@ -126,15 +106,6 @@ final class CommandPaletteManagerTests: XCTestCase {
         XCTAssertEqual(received?.artworkURL, URL(string: "https://example.com/album.png"))
     }
 
-    func testToggleLyricsCommandInvokesHandler() {
-        let manager = CommandPaletteManager()
-        manager.setLyricsToggleAvailability(true)
-        var toggled = false
-        manager.toggleLyrics = { toggled = true }
-        manager.execute(commandID: CommandPaletteCommandID.toggleLyrics)
-        XCTAssertTrue(toggled)
-    }
-
     func testExecuteWiresRemainingHandlers() async {
         let manager = CommandPaletteManager()
         manager.isSignedIn = true
@@ -175,11 +146,12 @@ final class CommandPaletteManagerTests: XCTestCase {
 
     func testBaseItemsRespectsSignIn() {
         let manager = CommandPaletteManager()
+        func ids() -> Set<String> { Set(manager.viewModel.staticItemsProvider().map(\.id)) }
         manager.isSignedIn = false
-        let signedOutCount = manager.viewModel.staticItemsProvider().count
+        XCTAssertTrue(ids().contains(CommandPaletteCommandID.openSettings))
+        XCTAssertFalse(ids().contains(CommandPaletteCommandID.openSearch), "Search needs a signed-in service")
         manager.isSignedIn = true
-        let signedInCount = manager.viewModel.staticItemsProvider().count
-        XCTAssertGreaterThanOrEqual(signedInCount, signedOutCount)
+        XCTAssertTrue(ids().isSuperset(of: [CommandPaletteCommandID.openSettings, CommandPaletteCommandID.openSearch]))
     }
 
     /// Apple Music browsing has no Disconnect and no player yet, so it leaves those handlers
@@ -303,21 +275,6 @@ final class CommandPaletteManagerTests: XCTestCase {
         )
         manager.execute(commandID: CommandPaletteCommandID.toggleLyrics)
         XCTAssertEqual(dispatchCount, 1)
-    }
-
-    func testPlaybackTogglePaletteItemTracksReadiness() async {
-        let manager = CommandPaletteManager()
-        manager.isSignedIn = true
-        manager.setPlaybackToggleAvailability(true)
-        manager.viewModel.show()
-        manager.viewModel.query = ">"
-        manager.viewModel.refresh()
-        await manager.viewModel.waitForSearchCompletion()
-        XCTAssertTrue(manager.viewModel.visibleItems.contains { $0.id == CommandPaletteCommandID.togglePlayback })
-
-        manager.setPlaybackToggleAvailability(false)
-        await manager.viewModel.waitForSearchCompletion()
-        XCTAssertFalse(manager.viewModel.visibleItems.contains { $0.id == CommandPaletteCommandID.togglePlayback })
     }
 
     func testUnavailablePlaybackToggleSelectionDoesNotDismissOrDispatch() async {

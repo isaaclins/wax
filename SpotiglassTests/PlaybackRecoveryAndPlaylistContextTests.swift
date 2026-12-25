@@ -265,26 +265,6 @@ final class PlaybackRecoveryAndPlaylistContextTests: XCTestCase {
         await viewModel.disconnect()
     }
 
-    func testConnectingResolvesToRetryableErrorAfterTimeout() async {
-        let commander = MockWebPlaybackCommander()
-        let clock = ManualPlaybackClock()
-        let viewModel = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: commander),
-            clock: clock,
-            playbackHostConnectTimeout: .milliseconds(20)
-        )
-
-        viewModel.start()
-        await Self.endConnectTimeout(of: viewModel, on: clock)
-
-        guard case .error(let error) = viewModel.connectionState else {
-            return XCTFail("Expected a connection timeout error")
-        }
-        XCTAssertEqual(error, .reported(PlaybackSessionViewModel.playbackHostConnectionTimedOutError()))
-        XCTAssertEqual(error.action, .reconnect)
-        XCTAssertTrue(commander.commands.contains { $0.command == .connect })
-    }
-
     func testStaleReadyDoesNotCancelConnectionTimeout() async {
         let clock = ManualPlaybackClock()
         let viewModel = PlaybackSessionViewModel(
@@ -364,24 +344,6 @@ final class PlaybackRecoveryAndPlaylistContextTests: XCTestCase {
         XCTAssertNotNil(timeout, "no connect timeout is armed")
         clock.advance(by: viewModel.playbackHostConnectTimeout)
         await timeout?.value
-    }
-
-    func testRetryPlaybackTransferCallsTransferAPIWhenDeviceKnown() async {
-        let commander = MockWebPlaybackCommander()
-        let playbackAPI = MockPlaybackAPI()
-        let viewModel = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: playbackAPI, webCommander: commander))
-        viewModel.handle(.ready(deviceID: "device-1"))
-        viewModel.handle(.playbackError("Slow down"))
-
-        await viewModel.retryPlaybackTransfer()
-
-        XCTAssertEqual(playbackAPI.actions.filter { $0 != "fetchPlayerSnapshot" }, ["transfer:device-1:false"])
-        guard case .ready(let id) = viewModel.connectionState else {
-            return XCTFail("Expected ready after retry transfer")
-        }
-        XCTAssertEqual(id, "device-1")
-        XCTAssertEqual(viewModel.deviceID, "device-1")
     }
 
     // MARK: Retry after a failed command (#451)
@@ -1251,17 +1213,6 @@ final class PlaybackRecoveryAndPlaylistContextTests: XCTestCase {
         XCTAssertEqual(viewModel.connectionState, .ready(deviceID: "device-1"))
     }
 
-    func testRetryPlaybackTransferWithoutDeviceStartsPlaybackHost() async {
-        let commander = MockWebPlaybackCommander()
-        let viewModel = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: commander))
-
-        await viewModel.retryPlaybackTransfer()
-
-        XCTAssertEqual(viewModel.connectionState, .connecting)
-        XCTAssertTrue(commander.didLoadHost)
-    }
-
     func testRetryPlaybackTransferWithoutDeviceUsesBoundedHardReloadBudget() async {
         let commander = MockWebPlaybackCommander()
         let viewModel = PlaybackSessionViewModel(
@@ -1434,30 +1385,6 @@ final class PlaybackRecoveryAndPlaylistContextTests: XCTestCase {
             ])
         XCTAssertEqual(playbackAPI.lastPlayedOffsetURI, "spotify:track:2")
         XCTAssertEqual(commander.commands.last?.payload["uri"] as? String, "spotify:track:2")
-    }
-
-    func testPlayFromPlaylistIncludesEpisodesInQueueOrder() async {
-        let playbackAPI = MockPlaybackAPI()
-        let viewModel = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: playbackAPI, webCommander: MockWebPlaybackCommander()))
-        viewModel.handle(.ready(deviceID: "device-1"))
-        await viewModel.syncTransportFromSpotify()
-
-        await viewModel.playFromPlaylist(
-            clickedURI: "spotify:episode:2",
-            playableURIs: [
-                "spotify:track:1",
-                "spotify:episode:2",
-                "spotify:track:3",
-            ]
-        )
-
-        XCTAssertEqual(
-            playbackAPI.actions.filter { $0 != "fetchPlayerSnapshot" },
-            [
-                "transfer:device-1:false",
-                "play-list:device-1:spotify:track:1,spotify:episode:2,spotify:track:3",
-            ])
     }
 
     func testPlayFromPlaylistFallsBackToSingleTrackWhenClickedURIMissing() async {

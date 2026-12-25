@@ -27,9 +27,10 @@ final class SpotifyGETResponseCacheTests: XCTestCase {
     }
 
     func testNormalizedCacheKeyNormalizesSearchAndSortsQueryItems() {
-        let search = URLRequest(url: URL(string: "https://api.spotify.com/v1/search?q=Hello%20World&type=track")!)
-        let searchKey = SpotifyGETResponseCachePolicy.normalizedCacheKey(for: search)
-        XCTAssertTrue(searchKey?.contains("q=hello%20world") == true || searchKey?.contains("q=hello world") == true)
+        let search = URLRequest(url: URL(string: "https://api.spotify.com/v1/search?type=track&q=Hello%20%20World")!)
+        XCTAssertEqual(
+            SpotifyGETResponseCachePolicy.normalizedCacheKey(for: search),
+            "https://api.spotify.com/v1/search?q=hello%20world&type=track")
     }
 
     func testMemoryLRUEvictsOldestEntry() {

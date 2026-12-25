@@ -25,16 +25,23 @@ final class ScrubberViewTests: XCTestCase {
     /// Before the fix the press switched the row from its ticking branch to its
     /// static branch, SwiftUI dropped the gesture with the old view, and the
     /// release never arrived, so no seek was sent.
-    func testSingleClickWhilePlayingSeeks() throws {
+    /// A second click seeks once too: the first one must not leave a drag
+    /// position behind that swallows or distorts it.
+    func testEveryClickWhilePlayingSeeksOnce() throws {
         var seeks: [Int] = []
         let window = hostGroup(isAdvancing: true) { seeks.append($0) }
 
         click(in: window, atFraction: 0.75)
 
         XCTAssertEqual(seeks.count, 1, "the first click while playing must seek")
-        let seek = try XCTUnwrap(seeks.first)
-        XCTAssertGreaterThan(seek, 90_000, "a click at three quarters seeks past the playing position")
-        XCTAssertLessThan(seek, 180_000)
+        let first = try XCTUnwrap(seeks.first)
+        XCTAssertGreaterThan(first, 90_000, "a click at three quarters seeks past the playing position")
+        XCTAssertLessThan(first, 180_000)
+
+        click(in: window, atFraction: 0.25)
+
+        XCTAssertEqual(seeks.count, 2)
+        XCTAssertLessThan(try XCTUnwrap(seeks.last), first)
     }
 
     /// The same click on a paused track already worked; it must keep working.
@@ -45,21 +52,6 @@ final class ScrubberViewTests: XCTestCase {
         click(in: window, atFraction: 0.75)
 
         XCTAssertEqual(seeks.count, 1)
-    }
-
-    /// Two clicks in a row each seek once: the first one must not leave a drag
-    /// position behind that swallows or distorts the second.
-    func testEveryClickWhilePlayingSeeksOnce() {
-        var seeks: [Int] = []
-        let window = hostGroup(isAdvancing: true) { seeks.append($0) }
-
-        click(in: window, atFraction: 0.75)
-        click(in: window, atFraction: 0.25)
-
-        XCTAssertEqual(seeks.count, 2)
-        if seeks.count == 2 {
-            XCTAssertGreaterThan(seeks[0], seeks[1])
-        }
     }
 
     // MARK: - Tick rate

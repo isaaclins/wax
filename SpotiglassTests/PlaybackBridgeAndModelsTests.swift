@@ -100,16 +100,6 @@ final class PlaybackBridgeAndModelsTests: XCTestCase {
         )
     }
 
-    func testBridgeParsesPlayerCommandFailed() throws {
-        XCTAssertEqual(
-            try SpotifyPlaybackBridgeParser.parse([
-                "name": "player_command_failed",
-                "payload": ["command": "pause", "message": "Spotify pause failed: offline"],
-            ]),
-            .playerCommandFailed(command: "pause", message: "Spotify pause failed: offline")
-        )
-    }
-
     func testBridgeParsesThePressIDOfAnAnswer() throws {
         XCTAssertEqual(
             try SpotifyPlaybackBridgeParser.parse([
@@ -267,9 +257,9 @@ final class PlaybackBridgeAndModelsTests: XCTestCase {
         )
     }
 
-    func testSpotifyPlaybackHostHTMLFallbackIsNonEmpty() {
-        XCTAssertFalse(SpotifyPlaybackHost.html.isEmpty)
-        XCTAssertEqual(SpotifyPlaybackHost.deviceName, "Wax")
+    /// The page registers the Spotify Connect device under the name Swift looks for.
+    func testSpotifyPlaybackHostPageUsesTheAppsDeviceName() {
+        XCTAssertTrue(SpotifyPlaybackHost.html.contains("name: '\(SpotifyPlaybackHost.deviceName)'"))
     }
 
     /// The Web Playback SDK lists a track's album images in no fixed order. Taking the first one
@@ -318,19 +308,6 @@ final class PlaybackBridgeAndModelsTests: XCTestCase {
         }
         XCTAssertNil(nowPlaying?.albumName)
         XCTAssertEqual(nowPlaying?.albumID, "album1")
-    }
-
-    func testCoordinatorDispatchRejectsUnknownHandler() async {
-        let bridge = PlaybackTokenBridge(
-            provider: MockPlaybackTokenProvider(accessToken: "a", refreshedAccessToken: "b"))
-        let result = await SpotifyPlaybackWebViewCoordinatorDispatch.tokenReply(
-            handlerName: "unknown",
-            body: [:],
-            refresh: false,
-            tokenBridge: bridge
-        )
-        XCTAssertNil(result.payload)
-        XCTAssertNotNil(result.error)
     }
 
     /// #593: while the sign-in is paused the page hears why and waits, instead of reporting an

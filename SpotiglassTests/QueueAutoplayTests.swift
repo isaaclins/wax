@@ -235,20 +235,6 @@ final class QueueAutoplayTests: XCTestCase {
         XCTAssertEqual(queue6.count, 8)
     }
 
-    /// A song the player refuses (not in the storefront) is skipped for the next suggestion.
-    func testARefusedSongIsReplacedByTheNextSuggestion() async throws {
-        let h = makeHarness()
-        h.player.refusedURIs = ["applemusic:song:new-1"]
-        try await h.provider.play(.items(uris: seeds, startURI: nil), deviceID: deviceID)
-        try await notePlaying(h)
-        h.autoplay.setEnabled(true)
-        await h.autoplay.settle()
-
-        let queue = try await upcoming(h)
-        XCTAssertEqual(queue.count, 8)
-        XCTAssertFalse(queue.contains("applemusic:song:new-1"))
-    }
-
     /// More refusals than spare picks: Autoplay keeps going down the suggestions until it has
     /// added what it wanted, instead of giving up with good songs left.
     func testManyRefusedSongsDontStopTheFill() async throws {

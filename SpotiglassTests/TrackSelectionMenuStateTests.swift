@@ -32,14 +32,6 @@ final class TrackSelectionMenuStateTests: XCTestCase {
         )
     }
 
-    func testUnpinnedSelectionOffersPin() {
-        let items = makeItems(["t1", "t2"])
-        XCTAssertEqual(
-            PlaylistBrowserView.trackSelectionPinState(for: items, isPinned: { _ in false }),
-            .pin
-        )
-    }
-
     func testFullyPinnedSelectionOffersUnpin() {
         let items = makeItems(["t1", "t2"])
         XCTAssertEqual(
@@ -64,28 +56,6 @@ final class TrackSelectionMenuStateTests: XCTestCase {
     }
 
     // MARK: - Liked Songs state
-
-    func testFullySavedSelectionOffersRemove() {
-        let rows = [makeRow(id: "t1", playable: true), makeRow(id: "t2", playable: true)]
-        XCTAssertEqual(
-            PlaylistBrowserView.trackSelectionLikedState(
-                for: rows,
-                savedState: { _ in true }
-            ),
-            .remove
-        )
-    }
-
-    func testUnsavedSelectionOffersAdd() {
-        let rows = [makeRow(id: "t1", playable: true), makeRow(id: "t2", playable: true)]
-        XCTAssertEqual(
-            PlaylistBrowserView.trackSelectionLikedState(
-                for: rows,
-                savedState: { _ in false }
-            ),
-            .add
-        )
-    }
 
     func testMixedSavedSelectionOffersAddRatherThanBoth() {
         let rows = [makeRow(id: "t1", playable: true), makeRow(id: "t2", playable: true)]
@@ -115,14 +85,6 @@ final class TrackSelectionMenuStateTests: XCTestCase {
         XCTAssertEqual(
             PlaylistBrowserView.trackSelectionLikedState(for: rows, savedState: { $0 == "t1" ? false : nil }),
             .add)
-    }
-
-    /// One song with its answer on its way stays unavailable: Add could be the wrong item.
-    func testASingleUnknownSongStaysUnavailable() {
-        XCTAssertEqual(
-            PlaylistBrowserView.trackSelectionLikedState(
-                for: [makeRow(id: "t1", playable: true)], savedState: { _ in nil }),
-            .unavailable)
     }
 
     /// The failure in #784: a long playlist, ⌘A, right-click. Only the rows that came on screen

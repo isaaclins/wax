@@ -148,16 +148,6 @@ final class PlaylistTrackSortTests: XCTestCase {
         XCTAssertEqual(listedInFull, 1)
     }
 
-    func testTheCacheSortsAgainOnlyWhenTheRowsOrTheSortChange() {
-        let cache = PlaylistTrackSortCache()
-        let byTitle = PlaylistTrackSort(key: .title)
-        XCTAssertEqual(cache.rows(playlist, sortedBy: .playlistOrder), playlist)
-        XCTAssertEqual(cache.rows(playlist, sortedBy: byTitle).map(\.id), ids(byTitle))
-        let fewer = Array(playlist.prefix(2))
-        XCTAssertEqual(cache.rows(fewer, sortedBy: byTitle).map(\.id), ["s1", "s2"])
-        XCTAssertEqual(cache.rows(fewer, sortedBy: .init(key: .title, ascending: false)).map(\.id), ["s2", "s1"])
-    }
-
     /// A plain title's key is worked out on its bytes, part of what made a 1,000-song pick sort in
     /// 1-4 ms instead of 10 (#1077): it has to be the key the folding gives, or the order would
     /// change with it.

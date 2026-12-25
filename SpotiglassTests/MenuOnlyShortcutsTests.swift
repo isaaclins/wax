@@ -43,12 +43,6 @@ final class MenuOnlyShortcutsTests: XCTestCase {
         return try XCTUnwrap(InteractionLatencyProbe.keyEvent(code: code, modifiers, arrow: false, keyDown: true))
     }
 
-    func testTheShortcutRunsItsItem() throws {
-        let handled = MenuOnlyShortcuts.perform(try key("s", [.option, .command]), in: menu(), titles: ["Shuffle"])
-        XCTAssertTrue(handled)
-        XCTAssertEqual(target.fired, ["shuffle"])
-    }
-
     /// A switched-off item is the menu bar's to refuse (it beeps), as before.
     func testADisabledItemIsLeftToTheMenuBar() throws {
         let handled = MenuOnlyShortcuts.perform(

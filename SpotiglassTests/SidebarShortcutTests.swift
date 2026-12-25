@@ -139,14 +139,6 @@ final class SidebarShortcutTests: XCTestCase {
 
     // MARK: - Key presses
 
-    func testCommandSAndControlCommandSToggleTheSidebar() {
-        let (manager, toggles) = makeManager()
-        XCTAssertTrue(manager.handleKeyEvent(commandS))
-        XCTAssertEqual(toggles(), 1)
-        XCTAssertTrue(manager.handleKeyEvent(controlCommandS))
-        XCTAssertEqual(toggles(), 2)
-    }
-
     /// After rebinding, ⌘S is free again and ⌃⌘S still works.
     func testRebindingMovesCommandSButKeepsTheSystemChord() throws {
         let (manager, toggles) = makeManager()

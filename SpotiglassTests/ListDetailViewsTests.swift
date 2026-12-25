@@ -15,13 +15,6 @@ final class ListDetailViewsTests: XCTestCase {
 
     // MARK: - Browser state chrome
 
-    func testEmptyStateView() throws {
-        let view = EmptyStateView(title: "No tracks", message: "This playlist is empty.")
-        ViewTestHost.host(view)
-        XCTAssertNoThrow(try view.inspect().find(text: "No tracks"))
-        XCTAssertNoThrow(try view.inspect().find(text: "This playlist is empty."))
-    }
-
     func testErrorStateView() throws {
         let error = DisplayError.reported(ErrorMessage(title: "Load failed", message: "Network error", canRetry: true))
         let view = ErrorPage(error: error)
@@ -233,6 +226,7 @@ final class ListDetailViewsTests: XCTestCase {
         let view = trackListRow(track: track, trackNumber: 1, isCurrent: false, isPlaying: false, store: store)
         ViewTestHost.host(view, size: CGSize(width: 640, height: 56))
         XCTAssertNoThrow(try view.inspect().find(text: "Midnight Run"))
+        XCTAssertNoThrow(try view.inspect().find(text: track.durationText))
     }
 
     func testTrackListRowExplicitBadge() throws {
@@ -241,14 +235,7 @@ final class ListDetailViewsTests: XCTestCase {
         let view = trackListRow(track: track, trackNumber: 2, isCurrent: false, isPlaying: false, store: store)
         ViewTestHost.host(view, size: CGSize(width: 640, height: 56))
         XCTAssertNoThrow(try view.inspect().find(text: "Explicit Song"))
-    }
-
-    func testTrackListRowCurrentPlayingState() throws {
-        let store = pinnedStore()
-        let track = trackRow(id: "t3", title: "Now Playing", explicit: false)
-        let view = trackListRow(track: track, trackNumber: 3, isCurrent: true, isPlaying: true, store: store)
-        ViewTestHost.host(view, size: CGSize(width: 640, height: 56))
-        XCTAssertNoThrow(try view.inspect().find(text: "Now Playing"))
+        XCTAssertNoThrow(try view.inspect().find(text: SpotiglassL10n.string("browser.trackBadge.explicit")))
     }
 
     func testTrackListRowSelectedCurrentStateRendersBothStateMarkers() throws {
@@ -262,8 +249,13 @@ final class ListDetailViewsTests: XCTestCase {
             store: store,
             isSelected: true
         )
+        ViewBodyTally.counts = [:]
+        defer { ViewBodyTally.counts = nil }
         ViewTestHost.host(view, size: CGSize(width: 640, height: 56))
         XCTAssertNoThrow(try view.inspect().find(text: "Selected Current"))
+        XCTAssertNoThrow(try view.inspect().find(PlayingWaveformIcon.self), "the playing row has no waveform")
+        XCTAssertNotNil(
+            ViewBodyTally.counts?["TrackRowSelectionLook:t3-selected:selected"], "the row doesn't look selected")
     }
 
     func testTrackListRowArtistRefButtons() throws {
@@ -1756,22 +1748,6 @@ final class ListDetailViewsTests: XCTestCase {
 
     // MARK: - Native track list
 
-    func testTrackListViewMountsRows() throws {
-        let store = pinnedStore()
-        let tracks = (1...24).map { index in
-            trackRow(id: "vt\(index)", title: "Track \(index)", explicit: false, listPosition: index)
-        }
-        var selection: Set<String> = []
-        let view = trackListView(
-            tracks: tracks,
-            selection: Binding(get: { selection }, set: { selection = $0 })
-        )
-        .frame(width: 640, height: 400)
-        .pinnedItemsStore(store)
-        ViewTestHost.host(view, size: CGSize(width: 640, height: 400))
-        XCTAssertNoThrow(try view.inspect().find(text: "Track 1"))
-    }
-
     /// The reason the hand written virtualizer existed: a long playlist must not
     /// instantiate every row. `List` is backed by `NSTableView`, so the stable
     /// contract to test is how many rows the table draws, not wall-clock time on
@@ -1962,18 +1938,6 @@ final class ListDetailViewsTests: XCTestCase {
     }
 
     // MARK: - Auth chrome
-
-    func testSpotifyClientIDAndActionsWelcomeLayout() throws {
-        let viewModel = AuthViewModel(
-            settings: SpotifyAuthSettings(defaults: makeEphemeralDefaults()),
-            refreshTokenStore: MemoryOnlyRefreshTokenStore(),
-            initialState: .signedOut
-        )
-        viewModel.clientID = "test-client-id"
-        let view = SpotifyClientIDAndActionsView(viewModel: viewModel, layout: .welcome)
-        ViewTestHost.host(view)
-        XCTAssertNoThrow(try view.inspect().find(text: "Connect Spotify"))
-    }
 
     func testSpotifyClientIDAndActionsSigningInShowsCancel() throws {
         let viewModel = AuthViewModel(

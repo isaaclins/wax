@@ -4,20 +4,6 @@ import XCTest
 
 @MainActor
 final class CommandPaletteViewModelSearchRefreshTests: XCTestCase {
-    func testSingleCharacterQueryDoesNotInvokeSearchProvider() async {
-        let viewModel = CommandPaletteViewModel()
-        var callCount = 0
-        viewModel.searchProvider = { _, _ in
-            callCount += 1
-            return CommandPaletteSearchResults()
-        }
-        viewModel.show()
-        viewModel.query = "a"
-        viewModel.refresh()
-        await viewModel.waitForSearchCompletion()
-        XCTAssertEqual(callCount, 0)
-    }
-
     func testDuplicateRefreshSkipsSearchProviderWhenKeyUnchanged() async {
         let viewModel = CommandPaletteViewModel()
         var callCount = 0
@@ -119,21 +105,7 @@ final class CommandPaletteViewModelSearchRefreshTests: XCTestCase {
         XCTAssertEqual(viewModel.error?.message, SpotifyAPIError.rateLimited(retryAfter: 3).userMessage)
     }
 
-    func testLegacyAtPrefixSongSearchCallsProviderOnceForNormalizedQuery() async {
-        let viewModel = CommandPaletteViewModel()
-        var invocations: [String] = []
-        viewModel.searchProvider = { query, _ in
-            invocations.append(query)
-            return CommandPaletteSearchResults()
-        }
-        viewModel.show()
-        viewModel.query = "@m83"
-        viewModel.refresh()
-        await viewModel.waitForSearchCompletion()
-        XCTAssertEqual(invocations, ["m83"])
-    }
-
-    func testLocalResultsRenderInstantlyBeforeCatalogProviderReturns() async {
+    func testLocalResultsRenderInstantlyBeforeCatalogProviderReturns() {
         let viewModel = CommandPaletteViewModel()
         defer { viewModel.hide() }
         viewModel.localResultsProvider = { _ in
@@ -151,10 +123,8 @@ final class CommandPaletteViewModelSearchRefreshTests: XCTestCase {
             )
         }
         var networkCalls = 0
-        let releaseNetworkCall = AsyncSignal()
         viewModel.searchProvider = { _, _ in
             networkCalls += 1
-            await releaseNetworkCall.wait()
             return CommandPaletteSearchResults()
         }
         viewModel.show()
@@ -165,8 +135,6 @@ final class CommandPaletteViewModelSearchRefreshTests: XCTestCase {
         // refresh() paints local matches synchronously — before the debounce/network fires.
         XCTAssertEqual(viewModel.visibleItems.map(\.id), ["playlist-local"])
         XCTAssertEqual(networkCalls, 0)
-        releaseNetworkCall.signal()
-        await viewModel.waitForSearchCompletion()
     }
 
     func testSwitchingCategoryAfterSearchFiltersFromCacheWithoutRefetch() async {
@@ -214,6 +182,7 @@ final class CommandPaletteViewModelSearchRefreshTests: XCTestCase {
 
         viewModel.selectCategory(.tracks)
         XCTAssertEqual(networkCalls, 1)
+        XCTAssertEqual(viewModel.sections.map(\.section), [.tracks])
         XCTAssertEqual(viewModel.visibleItems.map(\.id), ["track-1"])
     }
 

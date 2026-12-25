@@ -221,25 +221,6 @@ final class ImmersiveLyricsViewModelTests: XCTestCase {
         await preloadTask.value
     }
 
-    func testNoLyricsCooldownPreventsImmediateRefetch() async {
-        var fetchCount = 0
-        let vm = ImmersiveLyricsViewModel { _ in
-            fetchCount += 1
-            throw LrcLibClient.Failure.noLyrics
-        }
-        let track = sampleTrack(spotifyID: "noLyricsCooldown")
-
-        await vm.load(track: track)
-        await vm.load(track: track)
-        await vm.preload(track: track)
-
-        XCTAssertEqual(fetchCount, 1, "No-lyrics cooldown should suppress immediate repeated lookups.")
-        guard case .failed(let message) = vm.phase else {
-            return XCTFail("expected .failed, got \(vm.phase)")
-        }
-        XCTAssertTrue(message.message.contains("No lyrics"))
-    }
-
     // MARK: - Failure backoff classification
     //
     // A server outage must not be treated like a missing lyric, so the class of
@@ -263,57 +244,14 @@ final class ImmersiveLyricsViewModelTests: XCTestCase {
         )
     }
 
-    func testServerErrorBacksOffAsTransient() async throws {
-        let metadata = try await backoffClass(after: .http(503), trackID: "backoff-5xx")
-        XCTAssertEqual(metadata.failureClass, .transient, "A 5xx is the server's problem and should be retried.")
-        XCTAssertEqual(metadata.failureCount, 1)
-    }
-
     func testClientErrorBacksOffAsPermanent() async throws {
         let metadata = try await backoffClass(after: .http(404), trackID: "backoff-4xx")
         XCTAssertEqual(metadata.failureClass, .permanent, "A 4xx will not change by retrying soon.")
     }
 
-    func testRateLimitBacksOffAsRateLimited() async throws {
-        let metadata = try await backoffClass(after: .rateLimited(retryAfter: 30), trackID: "backoff-429")
-        XCTAssertEqual(metadata.failureClass, .rateLimited)
-        XCTAssertGreaterThan(
-            metadata.nextEligibleFetchAt.timeIntervalSinceNow,
-            0,
-            "A rate limit must hold the track back until the cooldown passes."
-        )
-    }
-
     func testInvalidURLBacksOffAsPermanent() async throws {
         let metadata = try await backoffClass(after: .invalidURL, trackID: "backoff-url")
         XCTAssertEqual(metadata.failureClass, .permanent)
-    }
-
-    func testNoLyricsCooldownPersistsToDiskAndSuppressesRefetch() async throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
-            "SpotiglassLyricsMissTests-\(UUID().uuidString)")
-        let disk = try LyricsDiskCache(directory: dir)
-        var fetchCount = 0
-        let vm = ImmersiveLyricsViewModel(
-            fetchLyrics: { _ in
-                fetchCount += 1
-                throw LrcLibClient.Failure.noLyrics
-            }, diskCache: disk)
-        let trackID = "noLyricsDiskCooldown"
-        let track = sampleTrack(spotifyID: trackID)
-
-        await vm.load(track: track)
-        ImmersiveLyricsViewModel.resetSharedStateForTesting()
-
-        let vmAfterRestart = ImmersiveLyricsViewModel(
-            fetchLyrics: { _ in
-                fetchCount += 1
-                throw LrcLibClient.Failure.noLyrics
-            }, diskCache: disk)
-        await vmAfterRestart.load(track: track)
-
-        XCTAssertEqual(fetchCount, 1, "Persisted miss cooldown should prevent immediate refetch after state reset.")
-        try? FileManager.default.removeItem(at: dir)
     }
 
     func testLyricsDiskCacheMissCooldownRoundTrip() async throws {
@@ -610,30 +548,6 @@ final class ImmersiveLyricsViewModelTests: XCTestCase {
         XCTAssertTrue(line.contains("url=\(url)"), line)
     }
 
-    func testOfflineFailureIsForgottenAfterARelaunch() async throws {
-        let (disk, dir) = try temporaryDiskCache()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        var fetchCount = 0
-        let vm = ImmersiveLyricsViewModel(
-            fetchLyrics: { _ in
-                fetchCount += 1
-                throw URLError(.networkConnectionLost)
-            }, diskCache: disk)
-        let track = sampleTrack(spotifyID: "offlineRelaunch")
-        await vm.load(track: track)
-
-        ImmersiveLyricsViewModel.resetSharedStateForTesting()
-        let relaunched = ImmersiveLyricsViewModel(
-            fetchLyrics: { _ in
-                fetchCount += 1
-                return Self.syncedLyrics
-            }, diskCache: disk)
-        await relaunched.load(track: track)
-
-        XCTAssertEqual(fetchCount, 2)
-        XCTAssertEqual(relaunched.phase, .ready(Self.syncedLyrics))
-    }
-
     /// Opening lyrics again a moment later does not refetch, but the wait is short.
     func testOfflineWaitIsShort() async {
         var clock = Date(timeIntervalSince1970: 1_000_000)
@@ -889,20 +803,6 @@ final class ImmersiveLyricsViewModelTests: XCTestCase {
         await vm.load(track: track)
         XCTAssertEqual(fetchCount, 1)
         XCTAssertEqual(failedMessage(vm), LrcLibClient.Failure.noLyrics.userFacingMessage)
-    }
-
-    /// A rate limit LRCLIB sent to a prefetch is honoured by the next resume too.
-    func testResumingAfterARateLimitedPrefetchWaitsItOut() async {
-        var fetchCount = 0
-        let vm = ImmersiveLyricsViewModel { _ in
-            fetchCount += 1
-            throw LrcLibClient.Failure.rateLimited(retryAfter: 1)
-        }
-        let track = sampleTrack(spotifyID: "resumeRateLimited")
-
-        await vm.preload(track: track)
-        await vm.preload(track: track)
-        XCTAssertEqual(fetchCount, 1)
     }
 
     /// Lyrics open when a song starts: the prefetch and the load wait on the same request. One

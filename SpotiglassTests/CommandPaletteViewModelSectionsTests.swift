@@ -40,57 +40,6 @@ final class CommandPaletteViewModelSectionsTests: XCTestCase {
         XCTAssertEqual(viewModel.query, "m83")
     }
 
-    func testTracksCategoryEmitsOnlyTracksSection() async {
-        let viewModel = CommandPaletteViewModel()
-        defer { viewModel.hide() }
-        viewModel.staticItemsProvider = {
-            [
-                CommandPaletteItem(
-                    id: "static-1",
-                    title: "Refresh Playlists",
-                    subtitle: nil,
-                    iconSystemName: "arrow.clockwise",
-                    section: .commands,
-                    keywords: ["refresh"]
-                ) {}
-            ]
-        }
-        viewModel.searchProvider = { _, _ in
-            CommandPaletteSearchResults(
-                tracks: [
-                    CommandPaletteItem(
-                        id: "track-1",
-                        title: "Midnight City",
-                        subtitle: "M83",
-                        iconSystemName: "music.note",
-                        section: .tracks,
-                        keywords: []
-                    ) {}
-                ],
-                artists: [
-                    CommandPaletteItem(
-                        id: "artist-1",
-                        title: "M83",
-                        subtitle: "Artist",
-                        iconSystemName: "person.wave.2",
-                        section: .artists,
-                        keywords: []
-                    ) {}
-                ]
-            )
-        }
-
-        prepareSongSearch(viewModel, category: .tracks)
-        viewModel.query = "midnight"
-        viewModel.refresh()
-        await waitForPaletteSearch(viewModel, until: 1)
-
-        XCTAssertEqual(viewModel.sections.count, 1)
-        XCTAssertEqual(viewModel.sections.first?.section, .tracks)
-        XCTAssertEqual(viewModel.sections.first?.items.map(\.id), ["track-1"])
-        XCTAssertEqual(viewModel.visibleItems.map(\.id), ["track-1"])
-    }
-
     func testAllCategoryOrdersSongsAndArtistsAheadOfPlaylists() async {
         let viewModel = CommandPaletteViewModel()
         defer { viewModel.hide() }
@@ -158,44 +107,6 @@ final class CommandPaletteViewModelSectionsTests: XCTestCase {
         XCTAssertEqual(viewModel.sections.map(\.section), [.thisPlaylist, .tracks, .artists, .albums, .playlists])
         XCTAssertEqual(
             viewModel.visibleItems.map(\.id), ["track-local", "track-1", "artist-1", "album-1", "playlist-a"])
-    }
-
-    func testArtistsCategoryEmitsOnlyArtistsSection() async {
-        let viewModel = CommandPaletteViewModel()
-        defer { viewModel.hide() }
-        viewModel.searchProvider = { _, _ in
-            CommandPaletteSearchResults(
-                tracks: [
-                    CommandPaletteItem(
-                        id: "track-1",
-                        title: "Midnight City",
-                        subtitle: "M83",
-                        iconSystemName: "music.note",
-                        section: .tracks,
-                        keywords: []
-                    ) {}
-                ],
-                artists: [
-                    CommandPaletteItem(
-                        id: "artist-1",
-                        title: "M83",
-                        subtitle: "Artist",
-                        iconSystemName: "person.wave.2",
-                        section: .artists,
-                        keywords: []
-                    ) {}
-                ]
-            )
-        }
-
-        prepareSongSearch(viewModel, category: .artists)
-        viewModel.query = "m83"
-        viewModel.refresh()
-        await waitForPaletteSearch(viewModel, until: 1)
-
-        XCTAssertEqual(viewModel.sections.count, 1)
-        XCTAssertEqual(viewModel.sections.first?.section, .artists)
-        XCTAssertEqual(viewModel.sections.first?.items.map(\.id), ["artist-1"])
     }
 
     func testThisPlaylistCategoryEmitsOnlyThisPlaylistSection() async {

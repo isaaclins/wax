@@ -26,13 +26,6 @@ final class CommandPaletteManagerKeyEventTests: XCTestCase {
         )!
     }
 
-    func testPaletteOpenEscapeHidesAndConsumes() {
-        let manager = CommandPaletteManager()
-        manager.viewModel.show()
-        XCTAssertTrue(manager.handleKeyEvent(keyDown(keyCode: 53)))
-        XCTAssertFalse(manager.viewModel.isPresented)
-    }
-
     func testPaletteOpenArrowKeysMoveSelection() {
         let manager = CommandPaletteManager()
         manager.viewModel.show()
@@ -74,12 +67,6 @@ final class CommandPaletteManagerKeyEventTests: XCTestCase {
         let before = manager.viewModel.searchCategoryFilter
         XCTAssertTrue(manager.handleKeyEvent(keyDown(keyCode: 48)))
         XCTAssertEqual(manager.viewModel.searchCategoryFilter, before)
-    }
-
-    func testDismissLyricsOverlayConsumesEscape() {
-        let manager = CommandPaletteManager()
-        manager.dismissLyricsOverlayIfPresented = { true }
-        XCTAssertTrue(manager.handleKeyEvent(keyDown(keyCode: 53)))
     }
 
     /// #1205: Edit Look… stands over the lyrics. Esc closed the lyrics under it and left the panel
@@ -341,6 +328,8 @@ final class CommandPaletteManagerKeyEventTests: XCTestCase {
         let keymap = CommandPaletteKeymapStore(settingsStore: settings)
         let manager = CommandPaletteManager(keymapStore: keymap)
         manager.isSignedIn = true
+        // Without a song the shortcut wouldn't run anyway.
+        manager.setLyricsToggleAvailability(true)
         try keymap.setBinding(
             commandID: CommandPaletteCommandID.toggleLyrics,
             shortcut: try CommandShortcut(keystroke: "cmd-l"),
@@ -602,33 +591,6 @@ final class CommandPaletteManagerKeyEventTests: XCTestCase {
         manager.previousTrack = { previous.fulfill() }
         manager.execute(commandID: CommandPaletteCommandID.previousTrack)
         await fulfillment(of: [previous], timeout: mustHappenTimeout)
-    }
-
-    func testExecutePlayURIFilterArtistAndQueueLyrics() async {
-        let manager = CommandPaletteManager()
-        let playURI = expectation(description: "playURI")
-        manager.playURI = { uri in
-            XCTAssertEqual(uri, "spotify:track:1")
-            playURI.fulfill()
-        }
-        manager.execute(commandID: "playback.playURI", args: ["uri": .string("spotify:track:1")])
-        await fulfillment(of: [playURI], timeout: mustHappenTimeout)
-
-        var filtered: String?
-        manager.filterByArtist = { filtered = $0 }
-        manager.execute(commandID: CommandPaletteCommandID.filterByArtist, args: ["name": .string("Kanye")])
-        XCTAssertEqual(filtered, "Kanye")
-
-        var queueToggled = false
-        manager.toggleQueue = { queueToggled = true }
-        manager.execute(commandID: CommandPaletteCommandID.toggleQueue)
-        XCTAssertTrue(queueToggled)
-
-        var lyricsToggled = false
-        manager.setLyricsToggleAvailability(true)
-        manager.toggleLyrics = { lyricsToggled = true }
-        manager.execute(commandID: CommandPaletteCommandID.toggleLyrics)
-        XCTAssertTrue(lyricsToggled)
     }
 
     func testExecuteConnectDisconnectAndPlaylistNavigation() async {

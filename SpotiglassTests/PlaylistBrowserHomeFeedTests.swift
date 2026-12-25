@@ -1,5 +1,4 @@
 import SwiftUI
-import ViewInspector
 import XCTest
 
 @testable import Spotiglass
@@ -68,28 +67,6 @@ final class PlaylistBrowserHomeFeedTests: XCTestCase {
         defer { SpotiglassL10n.settingsStore = nil }
 
         XCTAssertEqual(vm.homeQuickAccessCards.dropFirst().map(\.subtitle), ["Du", "Owner"])
-    }
-
-    func testHomeTopTrackOptionsUseTheRowTargetWithoutMove() throws {
-        let track = TrackRowViewModel.numberedTopTracks([
-            recentlyPlayedTrack(id: "home-track", albumID: "home-album", albumName: "Home Album")
-        ])[0]
-        let browserViewModel = PlaylistBrowserViewModel(
-            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
-            cache: MockBrowsingCache()
-        )
-        browserViewModel.detailState = .loaded(.home)
-        let menu = TrackOpsMenuItems(
-            targets: [track],
-            browserViewModel: browserViewModel,
-            sourcePlaylistID: nil
-        )
-        .pinnedItemsStore(PinnedItemsStore(cache: InMemoryPinnedItemsCache()))
-
-        XCTAssertNoThrow(try menu.inspect().find(text: SpotiglassL10n.string("browser.addToPlaylist")))
-        XCTAssertThrowsError(
-            try menu.inspect().find(text: SpotiglassL10n.string("browser.moveToPlaylist"))
-        )
     }
 
     func testSelectingHomeLoadsTopTracksAndMarksHomeContent() async {

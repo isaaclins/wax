@@ -47,39 +47,6 @@ final class PlaylistBrowserConcurrencyTests: XCTestCase {
             api.artistAlbumsPageCallCount, 2, "Concurrent same-artist opens should share one in-flight artist load.")
     }
 
-    func testSelectArtistWithinTTLUsesCachedSnapshotWithoutRefetch() async {
-        var now = Date(timeIntervalSince1970: 1_000)
-        let api = MockBrowsingAPI(
-            playlistResults: [.success([PlaylistBrowsingTestFixtures.playlist(id: "one", name: "One")])],
-            trackResults: ["one": [.success([PlaylistBrowsingTestFixtures.track(id: "track-one")])]],
-            artistAlbumsPageHandler: { _, _, _, offset, _ in
-                if offset == 0 {
-                    return MusicArtistAlbumsPage(
-                        items: [
-                            MusicArtistAlbum(
-                                id: "alb-1", name: "First", imageURL: nil, releaseYear: "2024", totalTracks: 1,
-                                group: .album, uri: "spotify:album:alb-1")
-                        ],
-                        next: nil
-                    )
-                }
-                return MusicArtistAlbumsPage(items: [], next: nil)
-            }
-        )
-        let viewModel = PlaylistBrowserViewModel(
-            api: api, cache: MockBrowsingCache(), now: { now }, artistDetailCacheTTL: 120)
-
-        await viewModel.load()
-        await viewModel.selectArtist(id: "artist-xyz")
-        let firstCount = api.artistAlbumsPageCallCount
-        now = now.addingTimeInterval(30)
-        await viewModel.selectArtist(id: "artist-xyz")
-
-        XCTAssertEqual(firstCount, 1)
-        XCTAssertEqual(
-            api.artistAlbumsPageCallCount, 1, "Reopening same artist within TTL should reuse cached snapshot.")
-    }
-
     func testLateArtistLoadMoreSuccessCannotReplaceNewerArtistDetail() async {
         let firstPageURL = URL(string: "https://api.spotify.com/v1/artists/artist-a/albums?offset=10&limit=10")!
         let aLoadMoreGate = TestDeferred<Void>()
@@ -330,23 +297,10 @@ final class PlaylistBrowserConcurrencyTests: XCTestCase {
         XCTAssertEqual(detail.albums.map(\.id), ["alb-1"])
     }
 
-    /// An album opened from Home that failed to load shows the same error view with Retry.
-    /// Home stays selected in the sidebar, and Retry must load the album again instead of
-    /// reloading Home (#465).
-    func testFailedAlbumPageRetriesTheSameAlbum() async {
-        await assertFailedAlbumFromHomeComesBack { await $0.retryFailedDetail() }
-    }
-
-    /// Refresh (toolbar, ⌘R) on that failed album does the same as Retry.
+    /// An album opened from Home that failed to load shows the error view, and Refresh (toolbar,
+    /// ⌘R), which runs what its Retry button does, loads the album again. Home stays selected in
+    /// the sidebar and must not be reloaded instead (#465).
     func testFailedAlbumPageRefreshesTheSameAlbum() async {
-        await assertFailedAlbumFromHomeComesBack { await $0.unifiedRefreshMainSurface() }
-    }
-
-    private func assertFailedAlbumFromHomeComesBack(
-        _ reload: (PlaylistBrowserViewModel) async -> Void,
-        file: StaticString = #filePath,
-        line: UInt = #line
-    ) async {
         var attempts = 0
         let albumTrack = MusicTrack(
             id: "alb-track-1",
@@ -370,21 +324,21 @@ final class PlaylistBrowserConcurrencyTests: XCTestCase {
         )
         let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
         await viewModel.load()
-        XCTAssertEqual(viewModel.sidebarSelection, .home, file: file, line: line)
+        XCTAssertEqual(viewModel.sidebarSelection, .home)
         await viewModel.selectAlbum(
             id: "album-123", displayTitle: "Sweet Boy", displaySubtitle: "Malcolm Todd", artworkURL: nil)
         guard case .error = viewModel.detailState else {
-            return XCTFail("Expected an error state, got \(viewModel.detailState)", file: file, line: line)
+            return XCTFail("Expected an error state, got \(viewModel.detailState)")
         }
 
-        await reload(viewModel)
+        await viewModel.unifiedRefreshMainSurface()
 
-        XCTAssertEqual(attempts, 2, file: file, line: line)
+        XCTAssertEqual(attempts, 2)
         guard case .loaded(.playlist(let detail)) = viewModel.detailState else {
-            return XCTFail("The album must load again, got \(viewModel.detailState)", file: file, line: line)
+            return XCTFail("The album must load again, got \(viewModel.detailState)")
         }
-        XCTAssertEqual(detail.playlist.id, "album-123", file: file, line: line)
-        XCTAssertEqual(detail.tracks.map(\.spotifyTrackID), ["alb-track-1"], file: file, line: line)
+        XCTAssertEqual(detail.playlist.id, "album-123")
+        XCTAssertEqual(detail.tracks.map(\.spotifyTrackID), ["alb-track-1"])
     }
 
     func testSignOutClearsBrowsingState() async {

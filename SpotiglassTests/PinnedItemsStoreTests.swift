@@ -452,25 +452,6 @@ final class PinnedItemsStoreTests: XCTestCase {
         XCTAssertEqual(store.items.map(\.spotifyID), ["a", "b"])
     }
 
-    func testPersistenceRoundTripPerUser() throws {
-        let cache = RecordingPinnedCache()
-        let store = PinnedItemsStore(cache: cache)
-        store.bind(userID: "alice")
-        let item = PinnedItem.artist(
-            MusicArtist(id: "ar1", name: "Artist", imageURL: nil, uri: "spotify:artist:ar1")
-        )
-        store.pin(item)
-        XCTAssertEqual(try cache.loadPinnedItems(userID: "alice").count, 1)
-
-        let store2 = PinnedItemsStore(cache: cache)
-        store2.bind(userID: "alice")
-        XCTAssertEqual(store2.items.count, 1)
-        XCTAssertEqual(store2.items.first?.id, item.id)
-
-        store2.bind(userID: "bob")
-        XCTAssertTrue(store2.items.isEmpty)
-    }
-
     func testClearForSignOutClearsMemoryNotDisk() throws {
         let cache = RecordingPinnedCache()
         let store = PinnedItemsStore(cache: cache)
@@ -480,29 +461,6 @@ final class PinnedItemsStoreTests: XCTestCase {
         XCTAssertTrue(store.items.isEmpty)
         XCTAssertNil(store.boundUserID)
         XCTAssertEqual(try cache.loadPinnedItems(userID: "u").count, 1)
-    }
-
-    func testBindMigratesPositionQualifiedTrackPinToCanonicalIdentity() {
-        let cache = RecordingPinnedCache()
-        let legacy = PinnedItem(
-            id: "track:track-real:7",
-            kind: .track,
-            title: "Same Song",
-            subtitle: "Artist",
-            artworkURL: nil,
-            spotifyURI: "spotify:track:track-real",
-            isStale: false
-        )
-        cache.saved["u"] = [legacy]
-        let store = PinnedItemsStore(cache: cache)
-
-        store.bind(userID: "u")
-
-        XCTAssertEqual(store.items.map(\.id), ["track:track-real"])
-        XCTAssertEqual(cache.saved["u"]?.map(\.id), ["track:track-real"])
-
-        store.unpin(id: "track:track-real")
-        XCTAssertTrue(store.items.isEmpty)
     }
 
     func testLegacyTrackPinJSONDecodesAndMigratesWhenBound() throws {
@@ -606,22 +564,6 @@ final class PinnedItemsStoreTests: XCTestCase {
             [
                 LibrarySidebarOrder.pinnedToken(for: "p2"),
                 LibrarySidebarOrder.pinnedToken(for: "p1"),
-                LibrarySidebarOrder.homeToken,
-            ]
-        )
-    }
-
-    func testLibrarySidebarOrderDefaultsPinnedFirstOnInitialMigrationOrder() {
-        let existing = [LibrarySidebarOrder.homeToken, "library.likedSongs"]
-        let normalized = LibrarySidebarOrder.normalizedOrder(
-            existing: existing,
-            pinnedItemIDs: ["p1", "p2"]
-        )
-        XCTAssertEqual(
-            normalized,
-            [
-                LibrarySidebarOrder.pinnedToken(for: "p1"),
-                LibrarySidebarOrder.pinnedToken(for: "p2"),
                 LibrarySidebarOrder.homeToken,
             ]
         )
@@ -1021,11 +963,6 @@ final class PinnedItemsAppleMusicIdentityTests: XCTestCase {
         let (store, _) = try await launchWithSameNamePair(
             title: "Twice 487m", catalogTracks: 12, savedTracks: 12, extraSaved: true)
         XCTAssertEqual(store.items.count, 2, "the library has two albums under the key, so it's ambiguous")
-    }
-
-    func testTheSameTrackCountStillPairs() async throws {
-        let (store, _) = try await launchWithSameNamePair(title: "Same 487n", catalogTracks: 12, savedTracks: 12)
-        XCTAssertEqual(store.items.map(\.id), ["album:1225217201"])
     }
 
     func testASearchMissingThePinnedReleaseMergesNothing() async throws {

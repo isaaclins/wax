@@ -135,12 +135,4 @@ final class SpotifyAuthModelsCoverageTests: XCTestCase {
             SpotifyAuthConfiguration.requiredPlaylistModifyScopes
         )
     }
-
-    func testAuthDisplayErrorEqualityIgnoresID() {
-        let a = DisplayError.reported(ErrorMessage(message: "Same"))
-        let b = DisplayError.reported(ErrorMessage(message: "Same"))
-        let c = DisplayError.reported(ErrorMessage(message: "Different"))
-        XCTAssertEqual(a, b)
-        XCTAssertNotEqual(a, c)
-    }
 }

@@ -60,24 +60,6 @@ final class SettingsWindowChromeTests: XCTestCase {
         AppKitTestSupport.closeWindowSafely(window)
     }
 
-    /// The probe applies the titlebar in a `DispatchQueue.main.async` block. A run-loop pump
-    /// can't run that block when the test itself runs inside one on the main queue (it did on
-    /// CI, #466); suspending lets the main queue go on. The main queue runs its blocks in order,
-    /// so once a block queued after the probe's has run, the probe's has too, however busy the
-    /// machine is (#535).
-    func testProbeViewConfiguresItsWindowOnceAttached() async throws {
-        let window = makeWindow()
-        window.contentView?.addSubview(UnifiedTitlebarProbeView())
-
-        await withCheckedContinuation { queuedAfterTheProbe in
-            DispatchQueue.main.async { queuedAfterTheProbe.resume() }
-        }
-
-        XCTAssertEqual(window.toolbar?.identifier, UnifiedTitlebarProbeView.toolbarIdentifier)
-        XCTAssertEqual(window.toolbarStyle, .unified)
-        AppKitTestSupport.closeWindowSafely(window)
-    }
-
     /// The sidebar's search field is AppKit's, which ignores SwiftUI's font: the probe sets the
     /// picked font on it, prompt included, and System gives back the font AppKit gave it (#1206).
     func testSearchFieldTakesThePickedFontAndSystemGivesItsOwnBack() {
@@ -113,10 +95,10 @@ final class SettingsWindowChromeTests: XCTestCase {
         AppKitTestSupport.closeWindowSafely(window)
     }
 
-    /// Same race as above, through SwiftUI (#714): the probe queues its work on the main queue
-    /// once SwiftUI attaches it, which can be a later layout pass on a busy machine, and the
-    /// synchronous settle can't run main-queue blocks when the test runs inside one. So this
-    /// waits for the toolbar itself, suspending between passes so the main queue goes on.
+    /// The probe applies the titlebar in a `DispatchQueue.main.async` block once SwiftUI attaches
+    /// it, which can be a later layout pass on a busy machine (#714). A run-loop pump can't run
+    /// that block when the test itself runs inside one on the main queue (it did on CI, #466). So
+    /// this waits for the toolbar itself, suspending between passes so the main queue goes on.
     func testChromeHostsInSettingsWindowAndAppliesUnifiedTitlebar() async throws {
         let controller = ViewTestHost.host(
             SettingsWindowChrome().frame(width: 0, height: 0),

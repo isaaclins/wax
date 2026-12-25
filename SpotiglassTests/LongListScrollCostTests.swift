@@ -57,6 +57,8 @@ final class LongListScrollCostTests: XCTestCase {
     /// off screen is built, and a list that builds them does so in the first flicks.
     private static let flickedSongs: CGFloat = checksTimes ? 1_000 : 200
     private static let slowlyScrolledSongs: CGFloat = checksTimes ? 300 : 40
+    /// Credit-only rows: a few screens of new rows show whether one builds a link by itself.
+    private static let flickedCreditOnlySongs: CGFloat = checksTimes ? 1_000 : 40
 
     func testScrollingABigPlaylistKeepsEveryFrameUnder50ms() async throws {
         let host = try await hostBigPlaylist()
@@ -133,7 +135,7 @@ final class LongListScrollCostTests: XCTestCase {
         let firstFrame = scrollFrame(host, by: 260)
         XCTAssertLessThan(rowBodies(), 50, "the first frame of a scroll built \(rowBodies()) rows")
         ViewBodyTally.counts = [:]
-        let flick = scrollToBottom(host, flick: true, stoppingAt: rowHeight * Self.flickedSongs)
+        let flick = scrollToBottom(host, flick: true, stoppingAt: rowHeight * Self.flickedCreditOnlySongs)
         XCTAssertNil(ViewBodyTally.counts?["TrackListRows"], "scrolling walked all the rows again")
         XCTAssertNil(
             ViewBodyTally.counts?["SpotiglassTextLink"],
@@ -207,7 +209,7 @@ final class LongListScrollCostTests: XCTestCase {
         let store = try ViewTestHost.makeSettingsStore()
         SpotiglassL10n.settingsStore = store
         try store.mutate { $0.appearance.language = .english }
-        let host = try await hostBigPlaylist(language: store)
+        let host = try await hostBigPlaylist(language: store, coverCount: 1)
         let visible = host.table.rows(in: host.table.visibleRect)
         XCTAssertGreaterThan(visible.length, 5)
 
@@ -228,7 +230,7 @@ final class LongListScrollCostTests: XCTestCase {
     /// already selected. Each of those worked out the menu bar's Add to Queue and Pin items again
     /// over all 2,000 songs (#698): only a write that changes the songs may.
     func testWritingTheSameSelectionDoesNotRefreshTheMenuBarItems() async throws {
-        let host = try await hostBigPlaylist()
+        let host = try await hostBigPlaylist(coverCount: 1)
         // The same binding the song table writes through (`DetailTrackSelectionReader`).
         let binding = ObservedObject(wrappedValue: host.browser.detailTrackSelection).projectedValue.ids
         binding.wrappedValue = [Self.songID(3), Self.songID(4)]
@@ -902,10 +904,10 @@ final class LongListScrollCostTests: XCTestCase {
     /// Covers the size Spotify sends (640 px), each its own picture so none decodes for free.
     /// They sit in the artwork store's disk cache under addresses no earlier run used, so every
     /// row loads and decodes its cover for real, off the network.
-    private func makeCovers() throws -> [URL] {
+    private func makeCovers(count: Int? = nil) throws -> [URL] {
         let run = UUID().uuidString
         var urls: [URL] = []
-        for index in 0..<Self.coverCount {
+        for index in 0..<(count ?? Self.coverCount) {
             let rep = try XCTUnwrap(
                 NSBitmapImageRep(
                     bitmapDataPlanes: nil, pixelsWide: 640, pixelsHigh: 640, bitsPerSample: 8, samplesPerPixel: 4,
@@ -975,11 +977,13 @@ final class LongListScrollCostTests: XCTestCase {
         )
     }
 
-    /// The real browser with a 2,000-song playlist open and its first rows drawn.
+    /// The real browser with a 2,000-song playlist open and its first rows drawn. `coverCount`: how
+    /// many different covers its songs share, for a test that doesn't time their loading.
     private func hostBigPlaylist(
-        language: SpotiglassSettingsStore? = nil, creditOnly: Bool = false, sharedCredits: [String] = []
+        language: SpotiglassSettingsStore? = nil, creditOnly: Bool = false, sharedCredits: [String] = [],
+        coverCount: Int? = nil
     ) async throws -> Host {
-        let covers = try makeCovers()
+        let covers = try makeCovers(count: coverCount)
         let tracks = (0..<Self.trackCount).map {
             track($0, covers: covers, creditOnly: creditOnly, sharedCredits: sharedCredits)
         }

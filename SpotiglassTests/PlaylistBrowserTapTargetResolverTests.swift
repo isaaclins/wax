@@ -4,32 +4,6 @@ import XCTest
 
 @MainActor
 final class PlaylistBrowserTapTargetResolverTests: XCTestCase {
-    func testResolveArtistIDExactMatch() async throws {
-        let results = MusicSearchResults(
-            tracks: [],
-            artists: [
-                MusicArtist(id: "a1", name: "Taylor Swift", imageURL: nil, uri: "spotify:artist:a1"),
-                MusicArtist(id: "a2", name: "Other", imageURL: nil, uri: "spotify:artist:a2"),
-            ],
-            albums: [],
-            playlists: []
-        )
-        let id = try await PlaylistBrowserTapTargetResolver.resolveArtistID(forName: "Taylor Swift") { _, _ in results }
-        XCTAssertEqual(id, "a1")
-    }
-
-    /// A search hit whose name is not the credit's is someone else: nothing opens (#637).
-    func testResolveArtistIDIgnoresAnInexactFirstResult() async throws {
-        let results = MusicSearchResults(
-            tracks: [],
-            artists: [MusicArtist(id: "a9", name: "Similar Name", imageURL: nil, uri: "spotify:artist:a9")],
-            albums: [],
-            playlists: []
-        )
-        let id = try await PlaylistBrowserTapTargetResolver.resolveArtistID(forName: "Taylor") { _, _ in results }
-        XCTAssertNil(id)
-    }
-
     // MARK: - #637: "Bad Bunny & RaiNao" opened Mora
 
     private static func artist(_ id: String, _ name: String) -> MusicArtist {
@@ -72,18 +46,6 @@ final class PlaylistBrowserTapTargetResolverTests: XCTestCase {
         XCTAssertEqual(queries, ["Bad Bunny & RaiNao"])
     }
 
-    /// "Tyler" alone is someone else: the credit's search lists the real artist with the comma.
-    func testANameWithACommaInACombinedCreditIsNotCutAtTheComma() async throws {
-        var queries: [String] = []
-        let id = try await PlaylistBrowserTapTargetResolver.resolveArtistID(forName: "Tyler, The Creator & Kali Uchis")
-        { query, _ in
-            queries.append(query)
-            return Self.catalogSearch(query)
-        }
-        XCTAssertEqual(id, "tyler-tc")
-        XCTAssertEqual(queries, ["Tyler, The Creator & Kali Uchis"])
-    }
-
     /// When the credit's search lists none of its artists, each name is searched on its own.
     func testEachNameIsSearchedWhenTheCreditsSearchListsNoneOfThem() async throws {
         var queries: [String] = []
@@ -102,6 +64,7 @@ final class PlaylistBrowserTapTargetResolverTests: XCTestCase {
         XCTAssertEqual(id, "sg")
     }
 
+    /// A search hit whose name is not the credit's is someone else: nothing opens (#637).
     func testACreditNoArtistMatchesOpensNothing() async throws {
         let id = try await PlaylistBrowserTapTargetResolver.resolveArtistID(forName: "Nobody & Noone") { query, _ in
             Self.catalogSearch(query)
@@ -354,18 +317,12 @@ final class PlaylistBrowserTapTargetResolverTests: XCTestCase {
 
     func testResolveAlbumIDWithoutArtistUsesAlbumOnlyQuery() async throws {
         var capturedQuery = ""
-        _ = try await PlaylistBrowserTapTargetResolver.resolveAlbumID(name: "Greatest Hits", artistHint: "") {
+        let id = try await PlaylistBrowserTapTargetResolver.resolveAlbumID(name: "Greatest Hits", artistHint: "") {
             query, _ in
             capturedQuery = query
             return MusicSearchResults(tracks: [], artists: [], albums: [], playlists: [])
         }
         XCTAssertEqual(capturedQuery, "album:\"Greatest Hits\"")
-    }
-
-    func testResolveAlbumIDNoResultsReturnsNil() async throws {
-        let id = try await PlaylistBrowserTapTargetResolver.resolveAlbumID(name: "Missing", artistHint: "") { _, _ in
-            MusicSearchResults(tracks: [], artists: [], albums: [], playlists: [])
-        }
         XCTAssertNil(id)
     }
 

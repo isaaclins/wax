@@ -13,64 +13,6 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         super.tearDown()
     }
 
-    func testArtistRowsUseSharedNativeSelectionAndFeedSelectionMenuState() throws {
-        let artist = MusicArtistDetail(
-            id: "artist-1",
-            name: "Artist",
-            imageURL: nil,
-            followersTotal: nil,
-            genres: [],
-            uri: "spotify:artist:artist-1"
-        )
-        let track = PlaylistBrowsingTestFixtures.fallbackTrack(
-            id: "artist-track",
-            name: "Artist Track",
-            artistId: artist.id
-        )
-        let detail = ArtistDetailViewModel(artist: artist, tracks: [track], albums: [])
-        let browserViewModel = PlaylistBrowserViewModel(
-            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]),
-            cache: MockBrowsingCache()
-        )
-        let view = ArtistDetailContent(
-            detail: detail,
-            browserViewModel: browserViewModel,
-            playTrack: { _ in },
-            openAlbum: { _ in },
-            playAlbumContext: { _ in },
-            playback: .nothingPlaying,
-            togglePlayPause: {},
-            hasPlaybackDevice: true,
-            addToQueue: { _ in },
-            openArtist: { _ in },
-            loadMoreAlbums: {}
-        )
-        .pinnedItemsStore(pinnedStore())
-
-        ViewTestHost.host(view, size: CGSize(width: 800, height: 700))
-        XCTAssertNoThrow(
-            try view.inspect().find(TrackListView<PlaybackValueReader<TrackRowPlaybackMark, TrackListRow>>.self))
-
-        browserViewModel.detailState = .loaded(.artist(detail))
-        browserViewModel.selectedDetailTrackIDs = [detail.tracks[0].id]
-        let selectedRows = browserViewModel.selectedTrackRows
-
-        XCTAssertEqual(selectedRows.map(\.id), [detail.tracks[0].id])
-        XCTAssertTrue(
-            PlaylistBrowserView.canEnqueueTrackSelection(
-                rows: selectedRows,
-                hasPlaybackDevice: true
-            )
-        )
-        XCTAssertEqual(
-            PlaylistBrowserView.trackSelectionPinState(
-                for: selectedRows.compactMap { $0.pinnedTrackItem() },
-                isPinned: { _ in false }
-            ),
-            .pin
-        )
-    }
-
     /// On an artist page the table handles the double-click and the song menu of its rows, with
     /// the page's own actions, and the "In your library" songs under the table keep their own
     /// menu: the table's doesn't reach them (#689, #658).

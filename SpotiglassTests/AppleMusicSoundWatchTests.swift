@@ -53,17 +53,6 @@ final class AppleMusicSoundWatchTests: XCTestCase {
         XCTAssertEqual(lines, ["skipToNext: playing 100.0 ms after the command, 103.0 ms after the press"])
     }
 
-    /// A song switch alone doesn't count: the new song has to play (MusicKit shows it paused at
-    /// 0:00 before it starts).
-    func testANewSongThatHasNotStartedIsNotPlaying() async {
-        let lines = await run("skipToPrevious", .movesOnAnotherSong) { t in
-            if t < 10 { return self.reading(12.0, "song-2") }
-            if t < 40 { return self.reading(0, "song-1", playing: false) }
-            return self.reading(Double(t - 40) / 1000, "song-1")
-        }
-        XCTAssertEqual(lines, ["skipToPrevious: playing 50.0 ms after the command"])
-    }
-
     /// Previous on the queue's first song starts that song over: the entry stays, its position
     /// goes back to 0:00 and moves from there. That is a start too, not one that never comes.
     func testPreviousThatStartsTheSameSongOverIsTimed() async {

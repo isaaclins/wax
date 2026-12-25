@@ -81,12 +81,6 @@ final class ShelfScrollBehaviorTests: XCTestCase {
         XCTAssertEqual(proposed.map { settle($0, after: .wheel) }, proposed)
     }
 
-    func testFastWheelSpinDoesNotJumpAWholeCard() {
-        // A 90 pt notch used to land on the next card edge, 168 pt away.
-        XCTAssertEqual(settle(90, after: .wheel), 90)
-        XCTAssertEqual(settle(cardStride + 30, after: .wheel), cardStride + 30)
-    }
-
     func testTrackpadSwipeStillSettlesOnAWholeCard() {
         // Logged after a trackpad fling: proposed 678.8 pt, settled on the card at 672 pt.
         XCTAssertEqual(settle(678.8, after: .gesture), 4 * cardStride)

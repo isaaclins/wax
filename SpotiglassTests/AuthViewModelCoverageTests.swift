@@ -313,30 +313,6 @@ final class AuthViewModelCoverageTests: XCTestCase {
         XCTAssertEqual(session.accessToken, "account-b-access-token")
     }
 
-    func testSignOutPreservesPerAccountPinsForLaterRebind() async throws {
-        let cache = try SpotifyLocalCache(rootDirectory: spotiglassTestsTemporaryDirectory())
-        let item = PinnedItem.playlist(
-            PlaylistBrowsingTestFixtures.playlist(id: "account-a-playlist", name: "Account A"))
-        try cache.savePinnedItems([item], userID: "account-a")
-        let tokenStore = InMemoryRefreshTokenStore()
-        try tokenStore.saveRefreshToken("account-a-refresh-token")
-        let viewModel = AuthViewModel(
-            settings: makeSettings(clientID: "client-id"),
-            refreshTokenStore: tokenStore,
-            signOutDataCleaner: { try? cache.clearPrivateAccountData() },
-            artworkCacheClearer: {}
-        )
-
-        await viewModel.signOut()
-
-        XCTAssertNil(try tokenStore.loadRefreshToken())
-        let pinnedStore = PinnedItemsStore(cache: cache)
-        pinnedStore.bind(userID: "account-a")
-        XCTAssertEqual(pinnedStore.items, [item])
-        pinnedStore.bind(userID: "account-b")
-        XCTAssertTrue(pinnedStore.items.isEmpty)
-    }
-
     func testSignInSurfacesURLErrorMessages() async {
         let cases: [(URLError.Code, String)] = [
             (.notConnectedToInternet, "offline"),

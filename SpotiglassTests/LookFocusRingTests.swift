@@ -215,16 +215,6 @@ final class LookFocusRingTests: XCTestCase {
             "Edit Look's own rings keep the system's ring color with the Wax look")
     }
 
-    func testTheRingIsAsSeeThroughAsTheSystemRing() {
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            NSAppearance(named: appearance)!.performAsCurrentDrawingAppearance {
-                let ring = SpotiglassDesign.focusRingNSColor(appearsActive: true, look: sunset).usingColorSpace(.sRGB)!
-                let system = NSColor.keyboardFocusIndicatorColor.usingColorSpace(.sRGB)!
-                XCTAssertEqual(ring.alphaComponent, system.alphaComponent, accuracy: 0.01)
-            }
-        }
-    }
-
     func testInABackgroundWindowEditLooksRingsAreTheGrayedAccent() {
         // Edit Look's rings gray out with the other accents while the window is in the background.
         let live = LookPaint.dynamicAccent(sunset)
@@ -361,22 +351,6 @@ final class LookFocusRingTests: XCTestCase {
         }
     }
 
-    func testASearchRowRingFollowsTheKeyboardAndTheWindowAtOnce() throws {
-        let model = Model()
-        model.look = sunset
-        model.focused = 1
-        let view = showRow(model, appearance: .darkAqua)
-        try waitUntil("the ring when the row has the keyboard") { !isBlack(try rowRingPixel(in: view)) }
-        model.focused = 0
-        try waitUntil("the ring gone when the row loses the keyboard") { isBlack(try rowRingPixel(in: view)) }
-        model.focused = 1
-        try waitUntil("the ring back when the row gets the keyboard again") { !isBlack(try rowRingPixel(in: view)) }
-        model.appearsActive = false
-        try waitUntil("the ring gone in the background") { isBlack(try rowRingPixel(in: view)) }
-        model.appearsActive = true
-        try waitUntil("the ring back in front") { !isBlack(try rowRingPixel(in: view)) }
-    }
-
     func testASearchRowDrawsNoRingOfItsOwnWithTheWaxLook() throws {
         let model = Model()
         model.look = sunset
@@ -385,23 +359,6 @@ final class LookFocusRingTests: XCTestCase {
         try waitUntil("our ring with a look") { !isBlack(try rowRingPixel(in: view)) }
         model.look = nil
         try waitUntil("our ring gone with the Wax look") { isBlack(try rowRingPixel(in: view)) }
-    }
-
-    func testASongRowInSearchResultsRingsInTheLooksAccent() throws {
-        // Search results' stack switches off its own ring around all the rows; that turned off the
-        // ring of the row with the keyboard too, so Tab through the results showed none (#1227).
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let model = Model()
-            model.look = sunset
-            model.focused = 1
-            model.reference = expectedRing(sunset)
-            let view = showRow(model, appearance: appearance, inResultsStack: true)
-            try waitUntil("a ring around the row in search results") { !isBlack(try rowRingPixel(in: view)) }
-            assertSame(
-                try rowRingPixel(in: view), try referencePixel(in: view),
-                "\(appearance.rawValue): row ring in search results in the look's accent")
-            window?.orderOut(nil)
-        }
     }
 
     func testASongRowRingInSearchResultsFollowsTheKeyboardAndTheWindowAtOnce() throws {
@@ -419,7 +376,8 @@ final class LookFocusRingTests: XCTestCase {
     }
 
     func testASongRowRingInSearchResultsKeepsItsSidesInTheScrollView() throws {
-        // The ring stands out of the row, and search results' scroll view is as wide as the row:
+        // Search results' stack switches off its own ring around all the rows, which must leave the
+        // row's on. The ring stands out of the row, and search results' scroll view is as wide as the row:
         // without room at its sides it cut the ring's left and right edges off (#1227).
         let model = Model()
         model.look = sunset

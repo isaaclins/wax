@@ -298,7 +298,11 @@ final class FullLogTests: XCTestCase {
                 ))
         }
         func written() -> [String] {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            // An input writes one line after the next frame: only a check for no line waits it out.
+            let deadline = Date().addingTimeInterval(0.05)
+            while lines.isEmpty, Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+            }
             defer { lines = [] }
             return lines
         }

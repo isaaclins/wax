@@ -367,17 +367,6 @@ final class SpotiglassSettingsStoreTests: XCTestCase {
         try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
-    func testUpdateAppearanceColorSchemePersistsAtomically() throws {
-        let url = makeTempFileURL()
-        let store = SpotiglassSettingsStore(fileURL: url)
-
-        try store.mutate { $0.appearance.colorScheme = .dark }
-
-        XCTAssertEqual(store.settings.appearance.colorScheme, .dark)
-        let onDisk = try JSONDecoder().decode(SpotiglassSettingsFile.self, from: try Data(contentsOf: url))
-        XCTAssertEqual(onDisk.appearance.colorScheme, .dark)
-    }
-
     func testEqualizerBypassStateReloadsWithoutFlatteningBands() throws {
         let url = makeTempFileURL()
         let store = SpotiglassSettingsStore(fileURL: url)
@@ -398,7 +387,7 @@ final class SpotiglassSettingsStoreTests: XCTestCase {
     func testUpdateKeybindsReplacesSliceOnly() throws {
         let url = makeTempFileURL()
         let store = SpotiglassSettingsStore(fileURL: url)
-        let originalAppearance = store.settings.appearance
+        try store.mutate { $0.appearance.colorScheme = .dark }
 
         let newKeybinds: [CommandPaletteKeyBinding] = [
             CommandPaletteKeyBinding(
@@ -411,7 +400,7 @@ final class SpotiglassSettingsStoreTests: XCTestCase {
         try store.updateKeybinds(newKeybinds)
 
         XCTAssertEqual(store.settings.keybinds, newKeybinds)
-        XCTAssertEqual(store.settings.appearance, originalAppearance)
+        XCTAssertEqual(store.settings.appearance.colorScheme, .dark)
     }
 
     // MARK: - Files the store can't fully read (#597)

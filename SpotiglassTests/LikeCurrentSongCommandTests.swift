@@ -39,7 +39,7 @@ final class LikeCurrentSongCommandTests: XCTestCase {
 
     /// The player bar's heart, in a window of its own, taking the window's Like requests.
     private func showBarHeart(
-        _ uri: String, service: MusicService = .spotify, hub: LikedSongsHub, requests: PassthroughSubject<Void, Never>
+        _ uri: String, hub: LikedSongsHub, requests: PassthroughSubject<Void, Never>
     ) -> NSWindow {
         AppKitTestSupport.activateAppIfNeeded()
         let window = KeyOffscreenTestWindow(
@@ -47,7 +47,7 @@ final class LikeCurrentSongCommandTests: XCTestCase {
             defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(
-            rootView: NowPlayingLikeButton(service: service, playing: song(uri), placement: .playerBar)
+            rootView: NowPlayingLikeButton(service: .spotify, playing: song(uri), placement: .playerBar)
                 .environment(\.likedSongsHub, hub)
                 .environment(\.nowPlayingLikeRequests, requests))
         window.orderFrontRegardless()
@@ -101,26 +101,6 @@ final class LikeCurrentSongCommandTests: XCTestCase {
         XCTAssertTrue(unliked, "the palette's item removes it again")
         XCTAssertEqual(hub.isLiked(key), false)
         XCTAssertNotNil(window.contentView)
-    }
-
-    /// #1268: unliking an Apple Music song only takes the love off, so from the menu or the key
-    /// it goes out at once, without a question.
-    func testRemovingAnAppleMusicSongFromTheMenuDoesNotAsk() async throws {
-        let api = MockBrowsingAPI(
-            playlistResults: [], trackResults: [:], savedTrackStatusesHandler: { ids in ids.map { _ in true } },
-            supportedLibraryEdits: [.confirmLibraryRemoval])
-        let hub = LikedSongsHub { _ in api }
-        let requests = PassthroughSubject<Void, Never>()
-        let window = showBarHeart("applemusic:song:1440", service: .appleMusic, hub: hub, requests: requests)
-        let key = LikedSongsHub.Key(service: .appleMusic, id: "1440")
-        let ready = await AppKitTestSupport.settle(until: { hub.isLiked(key) == true })
-        XCTAssertTrue(ready)
-
-        requests.send()
-        let removed = await AppKitTestSupport.settle(until: { api.removeSavedTracksCalls == [["1440"]] })
-        XCTAssertTrue(removed, "the menu's Remove unlikes")
-        XCTAssertNil(window.attachedSheet, "nothing asks")
-        XCTAssertEqual(hub.isLiked(key), false)
     }
 
     /// Like is off, in the menu, the palette and on ⌥⇧B, while there is nothing the heart could

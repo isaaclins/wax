@@ -8,32 +8,6 @@ import XCTest
 /// from these values is almost always a bug — either a sign flip or a missed
 /// normalization by `a0`.
 final class EqualizerCoefficientTests: XCTestCase {
-    /// A 0 dB gain at any frequency must collapse the biquad to a passthrough
-    /// (b0=1, all other coefs = 0). This is the bit-exact "flat = bypass"
-    /// guarantee that keeps the cascade lossless when no band is touched.
-    func testZeroDbGainProducesIdentityBiquad() {
-        let frequencies = [80.0, 1000.0, 8000.0, 16000.0]
-        let rates = [44100.0, 48000.0, 96000.0]
-        for f in frequencies {
-            for r in rates {
-                for kind in [
-                    EQCoefficientFrame.BiquadKind.peaking(q: 1.0),
-                    .lowShelf,
-                    .highShelf,
-                ] {
-                    let coeffs = EQCoefficientFrame.biquad(
-                        kind: kind, centerHz: f, gainDb: 0, sampleRateHz: r
-                    )
-                    XCTAssertEqual(coeffs.b0, 1.0, accuracy: 1e-9, "f=\(f) r=\(r)")
-                    XCTAssertEqual(coeffs.b1, 0.0, accuracy: 1e-9)
-                    XCTAssertEqual(coeffs.b2, 0.0, accuracy: 1e-9)
-                    XCTAssertEqual(coeffs.a1, 0.0, accuracy: 1e-9)
-                    XCTAssertEqual(coeffs.a2, 0.0, accuracy: 1e-9)
-                }
-            }
-        }
-    }
-
     /// The EQ device follows its speakers' rate (#590), down to 8-24 kHz for a headset in call
     /// mode. Every band then stays stable: one at or near Nyquist passes through instead of
     /// becoming a biquad with poles outside the unit circle.

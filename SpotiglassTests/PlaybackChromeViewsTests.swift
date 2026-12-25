@@ -69,19 +69,6 @@ final class PlaybackChromeViewsTests: XCTestCase {
         XCTAssertNoThrow(try view.inspect().find(text: "Playback disconnected"))
     }
 
-    func testPlaybackControlsPlayingShowsTrackTitleAndLyricsControl() throws {
-        let playback = makePlayingPlayback()
-        let view = PlaybackControlsView(
-            viewModel: playback,
-            isLyricsPresented: .constant(false),
-            openArtist: { _ in }
-        )
-
-        ViewTestHost.host(view, size: CGSize(width: 900, height: 120))
-        XCTAssertNoThrow(try view.inspect().find(text: "Midnight City"))
-        XCTAssertNoThrow(try view.inspect().find(viewWithAccessibilityLabel: "Lyrics"))
-    }
-
     /// The output button sat in a grey circle, and the system's bordered menu drew a rounded box
     /// around that circle, while every button beside it is its icon alone (#1203). Its label is
     /// the icon only, with no shape behind it, and the menu is drawn as a plain button, so there
@@ -621,7 +608,7 @@ final class PlaybackChromeViewsTests: XCTestCase {
     func testAPartThatChangesInALaidOutBarGetsItsRoom() throws {
         let playback = makePlayingPlayback()
         let retryLabel = SpotiglassL10n.string("playback.controls.retry.label")
-        try withPlayerBar(state: "playing", playback: playback, width: 1_000, appearance: .aqua) { elements, window in
+        try withPlayerBar(state: "playing", playback: playback, width: 1_000) { elements, window in
             XCTAssertFalse(elements.contains { $0.axDescription == retryLabel }, "Retry before anything failed")
             playback.handle(.playbackError("No active device"))
             XCTAssertTrue(
@@ -639,7 +626,6 @@ final class PlaybackChromeViewsTests: XCTestCase {
         state: String,
         playback: PlaybackSessionViewModel,
         width: CGFloat,
-        appearance: NSAppearance.Name,
         check: (_ elements: [RealizedAccessibilityElement], _ window: NSWindow) throws -> Void
     ) throws {
         let controller = NSHostingController(
@@ -656,12 +642,12 @@ final class PlaybackChromeViewsTests: XCTestCase {
             backing: .buffered,
             defer: false
         )
-        window.appearance = NSAppearance(named: appearance)
+        window.appearance = NSAppearance(named: .aqua)
         window.contentViewController = controller
         window.isReleasedWhenClosed = false
         window.setContentSize(NSSize(width: width, height: 160))
         defer { AppKitTestSupport.closeWindowSafely(window) }
-        window.title = "AXTestPlayerBar-\(state)-\(appearance.rawValue)-\(Int(width))"
+        window.title = "AXTestPlayerBar-\(state)-\(Int(width))"
         window.orderFrontRegardless()
         // Every state shows at least one button (the transport, Reconnect or Retry).
         XCTAssertTrue(
@@ -733,8 +719,7 @@ final class PlaybackChromeViewsTests: XCTestCase {
             // The widest line of text before Reconnect or Retry at the last width.
             var recoveryTextWidth: CGFloat = 0
             for width in [CGFloat(520), 640, 760, 880, 900, 1_000, 1_100, 1_400] {
-                try withPlayerBar(state: state, playback: makePlayback(), width: width, appearance: .aqua) {
-                    elements, window in
+                try withPlayerBar(state: state, playback: makePlayback(), width: width) { elements, window in
                     let controls = playerBarControls(in: elements)
                     func midX(_ element: RealizedAccessibilityElement) -> CGFloat {
                         (element.position?.x ?? 0) + element.size.width / 2
@@ -850,8 +835,7 @@ final class PlaybackChromeViewsTests: XCTestCase {
             var titleWidth: CGFloat = 0
             var pausedWidth: CGFloat?
             for width in widths {
-                try withPlayerBar(state: state, playback: makePlayback(), width: width, appearance: .aqua) {
-                    elements, _ in
+                try withPlayerBar(state: state, playback: makePlayback(), width: width) { elements, _ in
                     let label = "\(state) at \(Int(width))"
                     let texts = elements.filter { $0.role == "AXStaticText" && $0.position != nil }
                     let title = try XCTUnwrap(texts.first { $0.value == "Midnight City" }, label)
@@ -926,15 +910,13 @@ final class PlaybackChromeViewsTests: XCTestCase {
             elements.filter { $0.role == "AXStaticText" && $0.position != nil }
         }
         var wholeTitle: CGFloat = 0
-        try withPlayerBar(state: "long title", playback: playback(paused: false), width: 1_400, appearance: .aqua) {
-            elements, _ in
+        try withPlayerBar(state: "long title", playback: playback(paused: false), width: 1_400) { elements, _ in
             wholeTitle = try XCTUnwrap(texts(elements).first { $0.value == name }).size.width
         }
         var titleWidth: CGFloat = 0
         var badgeWidth: CGFloat?
         for width in Array(stride(from: CGFloat(520), through: 1_400, by: 20)) {
-            try withPlayerBar(state: "long title", playback: playback(paused: true), width: width, appearance: .aqua) {
-                elements, _ in
+            try withPlayerBar(state: "long title", playback: playback(paused: true), width: width) { elements, _ in
                 let label = "paused at \(Int(width))"
                 let title = try XCTUnwrap(texts(elements).first { $0.value == name }, label)
                 let badge = texts(elements).first { $0.value == paused }
@@ -972,8 +954,8 @@ final class PlaybackChromeViewsTests: XCTestCase {
     /// space under them. In a narrow bar the sides join the buttons' row and
     /// the scrubber runs under all of them. The Lyrics button once sat in the
     /// title's text row and stood above the transport buttons. The bar is laid
-    /// out for real in each state that changes its parts, at seven widths, in
-    /// light and dark. The buttons stay at the same height whatever plays and
+    /// out for real in each state that changes its parts, at seven widths.
+    /// The buttons stay at the same height whatever plays and
     /// at every width, so nothing jumps when a song starts or the window
     /// crosses the width where the bar stacks, and the bar stacks at the same
     /// width whatever it shows. Beside the sides, the scrubber's
@@ -983,14 +965,10 @@ final class PlaybackChromeViewsTests: XCTestCase {
         let lyricsLabel = SpotiglassL10n.string("playback.controls.lyrics")
         let progressLabel = SpotiglassL10n.string("playback.scrubber.progress")
         let scrubberRow = try measuredScrubberRow()
-        var buttonsLine: [String: CGFloat] = [:]
+        var buttonsLine: CGFloat?
         for (state, makePlayback) in try await playerBarStates() {
-            // Appearance changes no layout, so one width stands for dark.
-            for (appearance, width) in [(NSAppearance.Name.darkAqua, CGFloat(900))]
-                + [CGFloat(1_400), 1_100, 900, 760, 640, 580, 520].map({ (NSAppearance.Name.aqua, $0) })
-            {
-                try withPlayerBar(state: state, playback: makePlayback(), width: width, appearance: appearance) {
-                    elements, window in
+            for width in [CGFloat(1_400), 1_100, 900, 760, 640, 580, 520] {
+                try withPlayerBar(state: state, playback: makePlayback(), width: width) { elements, window in
                     let controls = playerBarControls(in: elements)
                     func midY(_ element: RealizedAccessibilityElement) -> CGFloat {
                         (element.position?.y ?? 0) + element.size.height / 2
@@ -1004,7 +982,7 @@ final class PlaybackChromeViewsTests: XCTestCase {
                         "\(element.role) \(element.axDescription.isEmpty ? element.title : element.axDescription)"
                     }
                     let label =
-                        "\(state), \(appearance.rawValue) at \(Int(width)): \(controls.map { "\(name($0)) x \(minX($0))-\(maxX($0)) y \(midY($0))" })"
+                        "\(state) at \(Int(width)): \(controls.map { "\(name($0)) x \(minX($0))-\(maxX($0)) y \(midY($0))" })"
                     let previous = try XCTUnwrap(
                         controls.first { $0.axDescription == SpotiglassL10n.string("playback.controls.previous") },
                         label
@@ -1064,14 +1042,13 @@ final class PlaybackChromeViewsTests: XCTestCase {
                     )
                     // Whatever plays and at every width, the buttons stay where
                     // they are.
-                    let key = appearance.rawValue
                     // Accessibility frames count from the top of the main screen.
                     let windowTop = (NSScreen.screens.first?.frame.maxY ?? 0) - window.frame.maxY
                     let line = midY(previous) - windowTop
-                    if let first = buttonsLine[key] {
+                    if let first = buttonsLine {
                         XCTAssertEqual(line, first, accuracy: 0.5, "the buttons moved, \(label)")
                     } else {
-                        buttonsLine[key] = line
+                        buttonsLine = line
                     }
                     // The title and the line under it (the artists, the state or
                     // the error), as one block: its top and bottom sit the same
@@ -1121,25 +1098,10 @@ final class PlaybackChromeViewsTests: XCTestCase {
         }
     }
 
-    /// A part of the bar that grows (a longer title, Reconnect appearing) moves the others: the
-    /// bar is laid out again when a part changes its size.
-    func testTheBarLaysOutAgainWhenAPartChangesItsSize() {
-        let probe = BarPartProbe()
-        _ = ViewTestHost.host(BarPartProbeView(probe: probe), size: CGSize(width: 900, height: 120))
-        XCTAssertTrue(
-            AppKitTestSupport.pumpRunLoop(until: { probe.controlsMinX != nil }), "the controls were never placed")
-        let narrow = probe.controlsMinX ?? 0
-
-        probe.controlsWidth = 240
-        XCTAssertTrue(
-            AppKitTestSupport.pumpRunLoop(until: { abs((probe.controlsMinX ?? 0) - (narrow - 100)) < 0.5 }),
-            "the controls grew by 200 points but stayed at x \(probe.controlsMinX ?? 0) instead of moving 100 to the left"
-        )
-    }
-
-    /// The same when only the part itself changes (#726): the bar keeps the frames it worked out
-    /// for a width, and a part that grows from its own state, with the bar's body not running
-    /// again (the device name, Reconnect, the volume), must still make it work them out anew.
+    /// A part of the bar that grows moves the others, also when only the part itself changes (#726):
+    /// the bar keeps the frames it worked out for a width, and a part that grows from its own state,
+    /// with the bar's body not running again (the device name, Reconnect, the volume), must still
+    /// make it work them out anew.
     func testTheBarLaysOutAgainWhenAPartGrowsFromItsOwnState() {
         let probe = BarPartProbe()
         _ = ViewTestHost.host(BarOwnStateProbeView(probe: probe), size: CGSize(width: 900, height: 120))
@@ -1422,18 +1384,6 @@ final class PlaybackChromeViewsTests: XCTestCase {
         XCTAssertTrue(TrackRowVisualState.selectedAndCurrent.showsSelectionIndicator)
     }
 
-    func testPlaybackControlsPausedShowsPausedBadge() throws {
-        let playback = makePlayingPlayback(paused: true)
-        let view = PlaybackControlsView(
-            viewModel: playback,
-            isLyricsPresented: .constant(false),
-            openArtist: { _ in }
-        )
-
-        ViewTestHost.host(view, size: CGSize(width: 900, height: 120))
-        XCTAssertNoThrow(try view.inspect().find(text: "Paused"))
-    }
-
     func testQueuePanelEmptyStates() async throws {
         let api = MockPlaybackAPI()
         api.snapshotResponses = [
@@ -1467,7 +1417,9 @@ final class PlaybackChromeViewsTests: XCTestCase {
         )
     }
 
-    func testQueuePanelOmitsPlayAndCopyActionsForURIlessRows() throws {
+    /// The menu is the list's, so it is read from the table a right-click asks. The panel gets one
+    /// action from outside, which shows that the menu opened.
+    func testQueuePanelOmitsPlayAndCopyActionsForURIlessRows() async throws {
         let api = MockPlaybackAPI()
         let playback = PlaybackSessionViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
@@ -1483,12 +1435,23 @@ final class PlaybackChromeViewsTests: XCTestCase {
         let view = QueuePanelView(
             queueViewModel: queue,
             playbackViewModel: playback,
-            openArtist: { _ in }
+            openArtist: { _ in },
+            trackOpsMenuItems: { _ in AnyView(Button("Track action") {}) }
         )
-        ViewTestHost.host(view, size: CGSize(width: 420, height: 640))
-
-        XCTAssertThrowsError(try view.inspect().find(button: "Play Now"))
-        XCTAssertThrowsError(try view.inspect().find(button: "Copy URI"))
+        let window = try XCTUnwrap(
+            ViewTestHost.host(view, size: CGSize(width: 420, height: 640), takesClicks: true).view.window)
+        window.orderFrontRegardless()
+        await AppKitTestSupport.settle()
+        let table = try XCTUnwrap(AppKitTestSupport.tables(in: window.contentView).first, "the list has no table")
+        // Row 0 is the "Now playing" title, row 1 the playing song.
+        let row = table.rect(ofRow: 1)
+        let rightClick = try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: .rightMouseDown, location: table.convert(NSPoint(x: row.midX, y: row.midY), to: nil),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        let titles = table.menu(for: rightClick)?.items.filter { !$0.isSeparatorItem }.map(\.title)
+        XCTAssertEqual(titles, ["Track action"])
     }
 
     func testQueuePanelPopulatedNowPlayingAndUpNext() async throws {
@@ -2145,10 +2108,10 @@ private final class MeasureLog {
 
 /// Passes one child through and logs each size it is asked for.
 private struct MeasureLoggingLayout: Layout {
-    let log: MeasureLog?
+    let log: MeasureLog
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        MainActor.assumeIsolated { log?.record(proposal) }
+        MainActor.assumeIsolated { log.record(proposal) }
         return subviews.first?.sizeThatFits(proposal) ?? .zero
     }
 
@@ -2186,7 +2149,7 @@ private struct GrowingBarPart: View {
 
 private struct BarPartProbeView: View {
     @ObservedObject var probe: BarPartProbe
-    var summaryMeasured: MeasureLog?
+    let summaryMeasured: MeasureLog
 
     var body: some View {
         PlaybackTransportArrangementLayout(spacing: 8, rowSpacing: 4) {

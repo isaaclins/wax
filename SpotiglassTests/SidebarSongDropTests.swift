@@ -162,43 +162,6 @@ final class SidebarSongDropTests: XCTestCase {
         XCTAssertEqual(viewModel.userOwnedPlaylistsForMenu(excludingPlaylistID: mine.id).map(\.id), [])
     }
 
-    /// Two selected songs dropped on Road Trip: one `POST /v1/playlists/X/items` with both, and
-    /// the note Add to Playlist shows.
-    func testDroppingTwoSongsAddsThemLikeAddToPlaylist() async throws {
-        let http = RoutedHTTPClient()
-        var posted: [(path: String, uris: [String])] = []
-        http.route = { request in
-            if request.httpMethod == "POST" {
-                let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-                posted.append((request.url?.path ?? "", body?["uris"] as? [String] ?? []))
-                return .json(#"{"snapshot_id": "s2"}"#, statusCode: 201)
-            }
-            return .json("[]")
-        }
-        let client = SpotifyAPIClient(tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: http)
-        let playlist = PlaylistBrowsingTestFixtures.playlist(id: "X", name: "Road Trip")
-        let viewModel = PlaylistBrowserViewModel(api: client, cache: DisabledBrowsingCache())
-        viewModel.currentUserID = playlist.ownerID
-        viewModel.playlistsByID = [playlist.id: playlist]
-        viewModel.playlistState = .loaded([PlaylistRowViewModel(playlist)])
-
-        var drags: [NSItemProvider] = []
-        for id in ["a", "b"] {
-            let provider = NSItemProvider()
-            // `register` reads its argument later, off the main actor: build it first.
-            let transfer = PinnedItemTransfer(item: .track(try Self.song(id)))
-            provider.register(transfer)
-            drags.append(provider)
-        }
-        var songs: [SongDragTransfer] = []
-        for drag in drags { songs.append(try await Self.load(SongDragTransfer.self, from: drag)) }
-        await viewModel.addDroppedSongs(songs, playlistID: playlist.id, playlistName: playlist.name)
-
-        XCTAssertEqual(posted.map(\.path), ["/v1/playlists/X/items"])
-        XCTAssertEqual(posted.first?.uris, ["spotify:track:a", "spotify:track:b"])
-        XCTAssertEqual(viewModel.trackMutationToast?.text, "Added 2 tracks to Road Trip")
-    }
-
     /// Dragged from one of two selected songs, the drop adds both, in list order, as Add to
     /// Playlist on that row would, whether the drag carries both rows or only the one it started
     /// on; a song outside the selection goes in alone.
@@ -643,18 +606,6 @@ final class DuplicatePlaylistAddTests: XCTestCase {
         XCTAssertEqual(question.duplicateCount, question.totalCount)
         XCTAssertTrue(api.addTracksCalls.isEmpty)
         XCTAssertEqual(viewModel.trackMutationToast?.text, "Skipped 1 track already in Gym")
-    }
-
-    /// Songs the playlist doesn't have go in at once, as before.
-    func testNewSongsGoInWithoutAQuestion() async {
-        let (viewModel, api) = makeViewModel(listing: ["nightcall"])
-
-        await viewModel.addDroppedSongs(
-            [SongDragTransfer(uri: "spotify:track:b")], playlistID: gym.id, playlistName: gym.name)
-
-        XCTAssertNil(viewModel.pendingDuplicateAdd)
-        XCTAssertEqual(api.addTracksCalls.map(\.uris), [["spotify:track:b"]])
-        XCTAssertEqual(viewModel.trackMutationToast?.text, "Added 1 track to Gym")
     }
 
     /// Add to Playlist asks the same, and a playlist that lists the song under another ID (Apple

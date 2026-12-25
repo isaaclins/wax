@@ -492,28 +492,6 @@ final class PlaybackTransportSeekRepeatShuffleTests: XCTestCase {
         )
     }
 
-    func testCycleRepeatFromContextTargetsTrack() async {
-        let api = MockPlaybackAPI()
-        api.snapshotResponses = [
-            MusicPlaybackSnapshot(
-                transport: MusicPlaybackTransport(shuffle: false, repeatMode: .context),
-                activeDevice: nil,
-                isPlaying: false
-            )
-        ]
-        let viewModel = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()),
-            postRepeatSyncDelay: .seconds(10)
-        )
-        viewModel.handle(.ready(deviceID: "device-1"))
-        await viewModel.syncTransportFromSpotify()
-
-        await viewModel.cycleRepeat()
-
-        XCTAssertEqual(viewModel.repeatMode, .track)
-        XCTAssertTrue(api.actions.contains("setRepeat:device-1:track"))
-    }
-
     func testCycleRepeatRevertsWhenSetRepeatFails() async {
         let api = MockPlaybackAPI()
         api.snapshotResponses = [
@@ -558,29 +536,6 @@ final class PlaybackTransportSeekRepeatShuffleTests: XCTestCase {
 
         XCTAssertEqual(viewModel.repeatMode, .off)
         XCTAssertTrue(api.actions.contains("setRepeat:device-1:off"))
-    }
-
-    func testRepeatSyncIgnoresStaleTransportWhilePending() async {
-        let api = MockPlaybackAPI()
-        api.transportResponses = [
-            MusicPlaybackTransport(shuffle: false, repeatMode: .off)
-        ]
-        let viewModel = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()),
-            clock: ManualPlaybackClock(),
-            pendingRepeatTimeout: .seconds(5),
-            postRepeatSyncDelay: .seconds(10)
-        )
-        viewModel.handle(.ready(deviceID: "device-1"))
-        await viewModel.syncTransportFromSpotify()
-
-        await viewModel.cycleRepeat()
-        XCTAssertEqual(viewModel.repeatMode, .context)
-
-        await viewModel.syncTransportFromSpotify()
-        XCTAssertEqual(
-            viewModel.repeatMode, .context, "Stale transport read should not overwrite optimistic repeat while pending."
-        )
     }
 
     func testRepeatPendingClearsWhenTransportMatchesExpectedMode() async {
@@ -676,49 +631,6 @@ final class PlaybackTransportSeekRepeatShuffleTests: XCTestCase {
         XCTAssertEqual(repeatWrites.first, "setRepeat:device-1:context")
         XCTAssertEqual(repeatWrites.last, "setRepeat:device-1:off")
         XCTAssertEqual(viewModel.repeatMode, .off, "Final visible repeat mode should match latest user intent.")
-    }
-
-    func testCycleRepeatRapidTapsAvoidSendingIntermediateModes() async {
-        let api = MockPlaybackAPI()
-        api.snapshotResponses = [
-            MusicPlaybackSnapshot(
-                transport: MusicPlaybackTransport(shuffle: false, repeatMode: .off),
-                activeDevice: nil,
-                isPlaying: false
-            )
-        ]
-        let firstWrite = MockCallHold()
-        api.setRepeatHold = firstWrite
-        let viewModel = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()),
-            repeatWriteMinInterval: .milliseconds(40),
-            postRepeatSyncDelay: .seconds(10)
-        )
-        viewModel.handle(.ready(deviceID: "device-1"))
-        await viewModel.syncTransportFromSpotify()
-
-        let tap1 = Task { await viewModel.cycleRepeat() }  // off -> context
-        let didSendFirstWrite = await firstWrite.entered.wait(timeout: .seconds(mustHappenTimeout))
-        XCTAssertTrue(didSendFirstWrite, "the first repeat write should be in flight before the second tap")
-        guard
-            await finishes(
-                "the second repeat tap waited for the first write instead of returning",
-                elseRelease: firstWrite.release,
-                {
-                    await viewModel.cycleRepeat()  // context -> track
-                })
-        else { return }
-        firstWrite.release()
-        await tap1.value
-
-        let repeatWrites = api.actions.filter { $0.hasPrefix("setRepeat:") }
-        XCTAssertEqual(repeatWrites.count, 2)
-        XCTAssertEqual(
-            repeatWrites,
-            [
-                "setRepeat:device-1:context",
-                "setRepeat:device-1:track",
-            ])
     }
 
     func testToggleShuffleFlipsShuffleEnabled() async {

@@ -182,19 +182,6 @@ final class MusicServiceStoreTests: XCTestCase {
         XCTAssertNil(store.active)
     }
 
-    /// A Spotify sign-in started in Settings while Apple Music is on screen adds Spotify to the
-    /// menu without moving the window.
-    func testSignInOutsideAnAdditionAddsWithoutSwitching() {
-        let store = MusicServiceStore(
-            storage: InMemoryMusicServiceSelectionStorage(services: [.appleMusic], active: .appleMusic)
-        )
-
-        store.completeAddition(of: .spotify)
-
-        XCTAssertEqual(store.active, .appleMusic)
-        XCTAssertEqual(store.switchTargets, [.spotify])
-    }
-
     func testAddingAnAddedServiceJustSwitches() {
         let store = MusicServiceStore(
             storage: InMemoryMusicServiceSelectionStorage(services: [.appleMusic, .spotify], active: .spotify)
@@ -266,16 +253,7 @@ final class MusicServiceStoreTests: XCTestCase {
         XCTAssertNil(store.active)
     }
 
-    // MARK: - Screenshot mode and names
-
-    func testCommandIDsMapBothWays() {
-        for service in MusicService.allCases {
-            XCTAssertEqual(MusicService(switchCommandID: service.switchCommandID), service)
-        }
-        XCTAssertNil(MusicService(switchCommandID: CommandPaletteCommandID.openSettings))
-        XCTAssertEqual(MusicService.spotify.displayName, "Spotify")
-        XCTAssertEqual(MusicService.appleMusic.displayName, "Apple Music")
-    }
+    // MARK: - Logos
 
     func testLogosAreBundledTemplateImages() throws {
         for service in MusicService.allCases {
@@ -465,6 +443,9 @@ final class MusicServiceStoreTests: XCTestCase {
         try buttons[1].tap()
         try buttons[0].tap()
         XCTAssertEqual(chosen, [.spotify, .appleMusic])
+        ViewTestHost.assertFindLocalizedText("welcome.service.message", in: view)
+        XCTAssertNoThrow(try view.inspect().find(text: "Apple Music"))
+        XCTAssertNoThrow(try view.inspect().find(text: "Spotify"))
         ViewTestHost.assertFindLocalizedText("welcome.service.appleMusic.detail", in: view)
         ViewTestHost.assertFindLocalizedText("welcome.service.spotify.detail", in: view)
     }
@@ -488,15 +469,6 @@ final class MusicServiceStoreTests: XCTestCase {
         XCTAssertNoThrow(try logo.inspect().find(ViewType.Image.self))
         XCTAssertEqual(MusicService.spotify.logoAssetName, "SpotifyIcon")
         XCTAssertEqual(MusicService.appleMusic.logoAssetName, "AppleMusicIcon")
-    }
-
-    func testWelcomeOffersEveryService() throws {
-        var chosen: [MusicService] = []
-        let view = MusicServiceWelcomeView(services: [.appleMusic, .spotify]) { chosen.append($0) }
-        ViewTestHost.host(view)
-        ViewTestHost.assertFindLocalizedText("welcome.service.message", in: view)
-        XCTAssertNoThrow(try view.inspect().find(text: "Apple Music"))
-        XCTAssertNoThrow(try view.inspect().find(text: "Spotify"))
     }
 
     func testSignInFooterCancelsAnAddition() throws {

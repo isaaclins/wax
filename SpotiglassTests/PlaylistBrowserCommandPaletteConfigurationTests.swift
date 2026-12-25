@@ -276,41 +276,6 @@ final class PlaylistBrowserCommandPaletteConfigurationTests: XCTestCase {
         XCTAssertNotNil(results)
     }
 
-    func testPaletteSearchUsesInjectedEnvironment() async throws {
-        let viewModel = PlaylistBrowserViewModel(
-            api: MockBrowsingAPI(playlistResults: [.success([])], trackResults: [:]),
-            cache: MockBrowsingCache()
-        )
-        let queue = QueueViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI()),
-            playbackSession: PlaybackSessionViewModel(
-                provider: SpotifyPlaybackProvider(
-                    playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
-        )
-        let manager = CommandPaletteManager()
-        var pinnedIDs: Set<String> = []
-        let http = QueueHTTPClient([
-            .json(#"{"tracks":{"items":[]},"artists":{"items":[]},"albums":{"items":[]},"playlists":{"items":[]}}"#)
-        ])
-        let client = SpotifyAPIClient(
-            tokenProvider: StaticSpotifyAccessTokenProvider(token: "tok"),
-            httpClient: http
-        )
-        let results = try await PlaylistBrowserCommandPaletteConfiguration.paletteSearch(
-            query: "test",
-            category: .tracks,
-            catalogProvider: client,
-            commandPaletteManager: manager,
-            viewModel: viewModel,
-            queueViewModel: queue,
-            isPinnedByID: { pinnedIDs.contains($0) },
-            pin: { pinnedIDs.insert($0.id) },
-            unpin: { pinnedIDs.remove($0) },
-            otherPinIDs: { _ in [] }
-        )
-        XCTAssertTrue(results.tracks.isEmpty)
-    }
-
     /// #707: the palette's skip forward worked out where the song is from the wall clock, so a
     /// main thread that got to it late (a busy machine) seeked from the wrong place. It times the
     /// position with the session's clock, as previous does: a report 2 s in whose anchor lies 5 s

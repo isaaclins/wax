@@ -757,28 +757,6 @@ final class CrossServicePlaybackTests: XCTestCase {
         XCTAssertTrue(appleMusic.isOtherServiceHeard, "Apple Music's own bar follows Spotify now")
     }
 
-    /// Playback › Repeat while the bar shows Apple Music playing and Spotify sits paused on
-    /// screen: Repeat sets Apple Music's repeat, like the bar's Repeat button, and the menu's
-    /// checkmark shows it. Spotify's repeat stays as it was.
-    func testPlaybackMenuRepeatSetsTheRepeatOfTheMusicYouHear() async throws {
-        let (spotify, _) = pausedSpotify()
-        let player = ScriptedAppleMusicPlayer()
-        let hosts = hosts(spotify: spotify, player: player)
-        let appleMusic = try await playingAppleMusic(in: hosts, player: player)
-        appleMusic.setTransportStateKnown(true)
-        let playback = spotify.playbackViewModel
-        let manager = wirePalette(to: playback)
-        manager.bindPlaybackReadiness(to: playback)
-
-        manager.requestRepeatMode(.track)
-        await waitUntil("Apple Music's repeat set", changes: player.changes) { player.readState().repeatMode == .track }
-
-        XCTAssertEqual(player.readState().repeatMode, .track, "Apple Music repeats the song you hear")
-        XCTAssertEqual(appleMusic.repeatMode, .track)
-        XCTAssertEqual(playback.repeatMode, .off, "Spotify's repeat is untouched")
-        XCTAssertEqual(manager.repeatMode, .track, "the menu's checkmark is the repeat you hear")
-    }
-
     /// Each page change binds the palette again (#675). While Apple Music plays on Spotify's
     /// screen with its own repeat, binding again set the menu's repeat to Spotify's and then back
     /// to Apple Music's: two re-renders of the window and two menu rebuilds for a page change,
@@ -823,31 +801,6 @@ final class CrossServicePlaybackTests: XCTestCase {
         XCTAssertTrue(appleMusic.audiblePlayer === spotify.playbackViewModel)
         XCTAssertTrue(manager.canMutateRepeat, "Repeat sets Spotify's repeat, like the bar")
         XCTAssertFalse(manager.canMutatePlaybackTransport, "Shuffle stays with Apple Music's empty queue")
-    }
-
-    /// The mirror case: on Apple Music while Spotify plays, Apple Music's bar follows Spotify.
-    func testAppleMusicsBarFollowsSpotifyWhileSpotifyPlays() async throws {
-        let (spotify, _) = pausedSpotify()
-        let hosts = hosts(spotify: spotify, player: ScriptedAppleMusicPlayer())
-        let appleMusic = hosts.appleMusic.playbackViewModel
-        appleMusic.handle(.ready(deviceID: AppleMusicPlaybackProvider.deviceID))
-        appleMusic.setConnectionState(.paused(Self.song("Piranguera", uri: "applemusic:song:piranguera")))
-
-        spotify.playbackViewModel.setConnectionState(.playing(Self.song("Midnight City", uri: "spotify:track:1")))
-
-        XCTAssertTrue(appleMusic.audiblePlayer === spotify.playbackViewModel)
-        XCTAssertEqual(appleMusic.audiblePlayer.service, .spotify)
-        XCTAssertTrue(
-            spotify.playbackViewModel.audiblePlayer === spotify.playbackViewModel, "Spotify plays: its own bar")
-    }
-
-    /// Nothing changes for one service alone: the bar is always its own player.
-    func testASingleServiceAlwaysControlsItsOwnPlayer() {
-        let (spotify, _) = pausedSpotify()
-        _ = hosts(spotify: spotify, player: ScriptedAppleMusicPlayer())
-        XCTAssertNil(spotify.playbackViewModel.otherServicePlayer, "Apple Music's player was never created")
-        XCTAssertTrue(spotify.playbackViewModel.audiblePlayer === spotify.playbackViewModel)
-        XCTAssertEqual(spotify.playbackViewModel.service, .spotify)
     }
 
     private func wirePalette(

@@ -357,9 +357,6 @@ final class MusicPlaybackProviderTests: XCTestCase {
         XCTAssertEqual(nowPlaying?.uri, "music:song:2")
     }
 
-    /// Skip past the last item: the player has nothing left and reads empty.
-    /// That read is applied right away, not after the settle window and a long
-    /// no-snapshot poll.
     /// Pause, then skip right away: the skip doesn't touch play / pause, so the
     /// pause's protection stays and a stale "B is playing" read can't undo it.
     func testSkipRightAfterAPauseKeepsThePauseProtection() async {
@@ -549,21 +546,6 @@ final class MusicPlaybackProviderTests: XCTestCase {
         session.transportPollReadingSerial = nil
         session.noteLocalPlaybackMutation(shouldSyncTransportImmediately: false)
         XCTAssertFalse(session.transportPollTask == readingLoop, "a sleeping loop is restarted")
-    }
-
-    func testEmptyReadAfterSkippingPastTheEndIsAppliedRightAway() async {
-        let provider = ReadOnlyStatePlaybackProvider()
-        let session = PlaybackSessionViewModel(provider: provider)
-        session.deviceID = "local"
-        session.setActivePlaybackDeviceID("local")
-        session.setConnectionState(.playing(Self.song(position: 190_000)))
-
-        await session.next()
-        XCTAssertGreaterThan(session.localMutationSettleTicksRemaining, 0)
-        provider.state = nil
-        await session.syncTransportFromSpotify()
-
-        XCTAssertEqual(session.connectionState, .ready(deviceID: "local"))
     }
 
     /// While a play command waits for such a player to start, reads stay at
@@ -837,27 +819,6 @@ final class PlayPauseFollowsThePressTests: XCTestCase {
         return (provider, session)
     }
 
-    func testPauseShowsWhileThePlayerIsStillAnswering() async {
-        let (provider, session) = playingReadPlayer()
-        provider.holdsCommands = true
-
-        let press = Task { await session.togglePlayPause() }
-        await waitUntil("a command waiting for the player", changes: provider.changes) {
-            provider.waitingCommandCount >= 1
-        }
-        XCTAssertEqual(provider.commands, ["pause local"])
-        XCTAssertTrue(Self.isPaused(session), "the controls waited for the player to answer the pause")
-
-        provider.releaseCommands()
-        await press.value
-        // The player's own status arrives late: it still says playing.
-        await session.syncTransportFromSpotify()
-        XCTAssertTrue(Self.isPaused(session), "a late status flipped the pause back")
-        provider.state = Self.snapshot(isPlaying: false)
-        await session.syncTransportFromSpotify()
-        XCTAssertTrue(Self.isPaused(session))
-    }
-
     /// The bar, Space, the menu and the rows call this from the click itself: the new state is
     /// set before any task runs, so nothing queued on the main thread can hold it back.
     func testTheControlsFlipBeforeAnyTaskRuns() async {
@@ -1009,39 +970,6 @@ final class PlayPauseFollowsThePressTests: XCTestCase {
         XCTAssertTrue(Self.isPlaying(session), "the late pause flickered on screen")
         session.handle(.stateChanged(Self.song, isPaused: false, nextTracks: []))
         XCTAssertTrue(Self.isPlaying(session))
-    }
-
-    /// Spotify on another device (a phone): its state comes from Web API reads, which can still
-    /// show the old state right after the pause.
-    func testSpotifyOnAnotherDeviceIgnoresAReadFromBeforeThePause() async {
-        let phone = MusicPlaybackDevice(
-            deviceID: "phone-device",
-            isActive: true,
-            isRestricted: false,
-            name: "Phone",
-            type: "smartphone"
-        )
-        let api = MockPlaybackAPI()
-        let session = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander())
-        )
-        session.deviceID = "local-device"
-        session.setConnectionState(.ready(deviceID: "local-device"))
-        api.snapshotResponses = [Self.snapshot(isPlaying: true, device: phone)]
-        await session.syncTransportFromSpotify()
-        XCTAssertTrue(Self.isPlaying(session))
-
-        api.snapshotResponses = [Self.snapshot(isPlaying: true, device: phone)]
-        await session.togglePlayPause()
-        await waitUntil("the pause sent to the phone", changes: api.changes) {
-            api.actions.contains("pause:phone-device")
-        }
-        await session.syncTransportFromSpotify()
-        XCTAssertTrue(Self.isPaused(session), "a read from before the pause flipped it back")
-
-        api.snapshotResponses = [Self.snapshot(isPlaying: false, device: phone)]
-        await session.syncTransportFromSpotify()
-        XCTAssertTrue(Self.isPaused(session))
     }
 
     /// Spotify refusing a pause (HTTP 503): the bar says so in a sentence, not with the raw

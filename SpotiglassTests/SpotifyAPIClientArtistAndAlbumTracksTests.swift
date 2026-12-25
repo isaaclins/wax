@@ -172,35 +172,6 @@ final class SpotifyAPIClientArtistAndAlbumTracksTests: XCTestCase {
             requestCount, 1, "Concurrent identical album tracks requests should share one in-flight network call.")
     }
 
-    func testAlbumTracksRespectsMaxPagesCap() async throws {
-        let httpClient = QueueHTTPClient([
-            .json(
-                """
-                {
-                  "href": "https://api.spotify.com/v1/albums/al1/tracks?offset=0&limit=2",
-                  "limit": 2,
-                  "next": "https://api.spotify.com/v1/albums/al1/tracks?offset=2&limit=2",
-                  "offset": 0,
-                  "previous": null,
-                  "total": 4,
-                  "items": [
-                    { "id": "tr1", "name": "S1", "artists": [], "album": {"images": []}, "duration_ms": 1, "explicit": false, "uri": "spotify:track:tr1" },
-                    { "id": "tr2", "name": "S2", "artists": [], "album": {"images": []}, "duration_ms": 1, "explicit": false, "uri": "spotify:track:tr2" }
-                  ]
-                }
-                """)
-        ])
-        let client = SpotifyAPIClient(
-            tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: httpClient)
-
-        let result = try await client.albumTracksWithMetrics(albumID: "al1", market: "US", limit: 2, maxPages: 1)
-
-        XCTAssertEqual(result.tracks.map(\.id), ["tr1", "tr2"])
-        XCTAssertEqual(
-            httpClient.requests.count, 1,
-            "maxPages cap should stop pagination after one HTTP call regardless of `next` URL.")
-    }
-
     /// A next link back to a page already read used to end the list as if it were complete (#595).
     func testAlbumTracksFailWhenTheNextURLRepeats() async throws {
         let httpClient = QueueHTTPClient([

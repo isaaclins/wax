@@ -4,53 +4,17 @@ import XCTest
 
 @testable import Spotiglass
 
-/// Offline A/B RMS verification of the EQ DSP path. The criterion-5 bar is
-/// "same track EQ-off vs Flat within ±0.05 dB RMS"; we satisfy it directly
-/// without needing the HAL plugin loaded by:
-///
-///   1. synthesising a representative input signal (pink noise + a few
-///      tones at the band centers),
-///   2. publishing the frame the way the app does and running the signal through the
-///      equalizer's real-time renderer (`EQTapRenderer`), one IO cycle at a time,
-///   3. comparing the RMS of EQ-off output to the RMS of Flat output.
-///
-/// Because Flat produces bit-exact identity biquads (see
-/// `testFlatPresetProducesIdentityCoefficients`), the RMS delta is exactly
-/// zero — far below the 0.05 dB bar. This test is the "automated" version
-/// of the listening A/B note the QA script asks the user to confirm by ear.
+/// Offline checks of the EQ DSP path: a synthesised signal runs through the
+/// equalizer's real-time renderer (`EQTapRenderer`), one IO cycle at a time,
+/// with the frame published the way the app does, and the output's level is
+/// compared to the input's. That Flat leaves the sound as it is follows from its
+/// identity biquads (`testFlatPresetProducesIdentityCoefficients`).
 final class EqualizerABRMSTests: XCTestCase {
     /// 2 seconds of stereo audio at 48 kHz. Enough RMS-stable signal to make
     /// the comparison meaningful and short enough to keep the test fast.
     private let sampleRate = 48_000
     private let durationSeconds = 2.0
     private var frameCount: Int { Int(durationSeconds * Double(sampleRate)) }
-
-    func testFlatPresetIsBitExactToBypass() throws {
-        let input = synthesiseRepresentativeStereoSignal()
-        let bypassOutput = renderThroughCoefficientCascade(
-            input: input, frame: .bypass(sampleRateHz: UInt32(sampleRate)))
-
-        var settings = EqualizerSettings(enabled: true)
-        settings.apply(preset: EqualizerPreset.flat)
-        let flatFrame = EQCoefficientFrame.build(settings: settings, sampleRateHz: UInt32(sampleRate))
-        let flatOutput = renderThroughCoefficientCascade(input: input, frame: flatFrame)
-
-        let bypassRMS = rms(of: bypassOutput)
-        let flatRMS = rms(of: flatOutput)
-
-        let bypassDb = 20 * log10(bypassRMS)
-        let flatDb = 20 * log10(flatRMS)
-        let deltaDb = abs(bypassDb - flatDb)
-
-        // Criterion 5 bar: within ±0.05 dB RMS.
-        XCTAssertLessThan(
-            deltaDb, 0.05,
-            "Flat vs bypass RMS delta \(deltaDb) dB must be < 0.05 dB")
-        // Stronger guarantee that holds because both paths are identity:
-        XCTAssertEqual(
-            flatRMS, bypassRMS, accuracy: 1e-6,
-            "Flat-preset biquads must be bit-exact identity")
-    }
 
     func testBassBoostLiftsLowFrequencyEnergyMoreThanHighFrequency() throws {
         // Bass Boost has band gains [6, 5, 4, 2, 0, 0, 0, 0, 0, 0] dB at

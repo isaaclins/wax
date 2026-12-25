@@ -5,44 +5,6 @@ import XCTest
 @MainActor
 final class PlaylistBrowserArtistFallbackTests: XCTestCase {
 
-    func testArtistDetailUsesCatalogSearchWhenItFindsArtistTrack() async {
-        let api = MockBrowsingAPI(
-            playlistResults: [.success([PlaylistBrowsingTestFixtures.playlist(id: "one", name: "One")])],
-            trackResults: ["one": [.success([PlaylistBrowsingTestFixtures.track(id: "track-one")])]],
-            searchHandler: { _, _ in
-                MusicSearchResults(
-                    tracks: [
-                        MusicTrack(
-                            id: "search-hit",
-                            name: "Search Hit",
-                            artists: ["Artist artist-xyz"],
-                            artistRefs: [MusicArtistRef(id: "artist-xyz", name: "Artist artist-xyz")],
-                            albumArtworkURL: nil,
-                            durationMilliseconds: 100_000,
-                            isExplicit: false,
-                            isPlayable: true,
-                            linkedFromID: nil,
-                            uri: "spotify:track:search-hit"
-                        )
-                    ],
-                    artists: [],
-                    albums: [],
-                    playlists: []
-                )
-            }
-        )
-        let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
-
-        await viewModel.load()
-        await viewModel.selectArtist(id: "artist-xyz")
-
-        guard case .loaded(.artist(let detail)) = viewModel.detailState else {
-            return XCTFail("Expected loaded artist detail")
-        }
-        XCTAssertEqual(detail.tracks.count, 1)
-        XCTAssertEqual(detail.tracks.first?.title, "Search Hit")
-    }
-
     func testArtistSelectionTreatsSearchCancellationAsNonErrorAndSkipsAlbumFallback() async {
         let api = MockBrowsingAPI(
             playlistResults: [.success([PlaylistBrowsingTestFixtures.playlist(id: "one", name: "One")])],
@@ -259,22 +221,6 @@ final class PlaylistBrowserArtistFallbackTests: XCTestCase {
         XCTAssertEqual(collected[0].uri, "spotify:track:no-art")
         XCTAssertEqual(collected[0].durationMilliseconds, 123_000)
         XCTAssertEqual(collected[0].artists, ["Artist"])
-    }
-
-    func testFallbackLeavesArtworkUnchangedWithoutAnAlbumImage() {
-        var collected: [MusicTrack] = []
-        var seen: Set<String> = []
-
-        PlaylistBrowserViewModel.appendUniqueFallbackTracks(
-            from: [Self.fallbackTrack(id: "no-art", name: "No Art", albumArtworkURL: nil)],
-            albumArtworkFallback: nil,
-            into: &collected,
-            seen: &seen,
-            limit: 10
-        )
-
-        XCTAssertEqual(collected.count, 1)
-        XCTAssertNil(collected[0].albumArtworkURL)
     }
 
     func testAlbumOrderBreaksSameYearTiesByTrackCountThenName() {

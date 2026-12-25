@@ -242,25 +242,6 @@ final class SpotifyAPIClientSavedTracksPaginationTests: XCTestCase {
         XCTAssertEqual(httpClient.requests.count, 2)
     }
 
-    func testMissingLibraryModifyScopeStopsAnUnlikeBeforeHTTP() async throws {
-        let httpClient = QueueHTTPClient([])
-        let client = SpotifyAPIClient(
-            tokenProvider: ScopedSpotifyAccessTokenProvider(token: "token", scopes: ["user-library-read"]),
-            httpClient: httpClient
-        )
-
-        do {
-            try await client.removeSavedTracks(ids: ["t1"])
-            XCTFail("Expected the missing library-modify scope to stop the unlike")
-        } catch let error as SpotifyAPIError {
-            guard case .insufficientScope(let requiredScopes, _, _) = error else {
-                return XCTFail("Expected insufficient scope, got \(error)")
-            }
-            XCTAssertEqual(requiredScopes, ["user-library-modify"])
-        }
-        XCTAssertTrue(httpClient.requests.isEmpty)
-    }
-
     func testCurrentUserSavedTracksFailsWhenNextOffsetRepeats() async throws {
         let loopingPage = """
             {

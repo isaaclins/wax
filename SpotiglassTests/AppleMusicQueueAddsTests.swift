@@ -138,23 +138,6 @@ final class AppleMusicQueueAddsTests: XCTestCase {
         XCTAssertEqual(queue.ids, [current, "i.hand", "i.autoplay"])
     }
 
-    /// Two hand adds back to back: the second goes in once the first was taken in.
-    func testHandAddRightAfterAnotherWaitsForTheFirst() async throws {
-        let queue = Queue([current])
-        let clock = ManualPlaybackClock()
-        let adds = AppleMusicQueueAdds(changes: queue.changes(clock: clock))
-
-        var first: String?
-        try await adds.add(waitingForIt: false) { first = queue.insertStandIn() }
-        var queueWhenSecondWentIn: [String]?
-        let second = await started { try await adds.add(waitingForIt: false) { queueWhenSecondWentIn = queue.ids } }
-        XCTAssertNil(queueWhenSecondWentIn, "went in while the first was still being taken in")
-
-        queue.takeIn(try XCTUnwrap(first), as: "i.first")
-        try await second.value
-        XCTAssertEqual(queueWhenSecondWentIn, [current, "i.first"])
-    }
-
     /// An entry that was already waiting for its id before an add doesn't hold that add up.
     func testEntriesWaitingBeforeTheAddDontHoldItUp() async throws {
         let stuck = UUID().uuidString

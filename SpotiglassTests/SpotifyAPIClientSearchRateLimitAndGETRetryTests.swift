@@ -166,44 +166,6 @@ final class SpotifyAPIClientSearchRateLimitAndGETRetryTests: XCTestCase {
         XCTAssertEqual(QueueAutoplayRanking.ordered(candidates, excluded: []), [])
     }
 
-    func testSearchSecondCallUsesGETResponseCacheSingleHTTPRequest() async throws {
-        let searchJSON = """
-            {
-              "tracks": {
-                "items": [
-                  {
-                    "type": "track",
-                    "id": "track-1",
-                    "name": "Midnight City",
-                    "artists": [{ "name": "M83" }],
-                    "album": { "images": [] },
-                    "duration_ms": 240000,
-                    "explicit": false,
-                    "uri": "spotify:track:track-1"
-                  }
-                ]
-              },
-              "artists": { "items": [] },
-              "albums": { "items": [] },
-              "playlists": { "items": [] }
-            }
-            """
-        let cache = SpotifyGETResponseCache(diskCache: nil)
-        let httpClient = QueueHTTPClient([.json(searchJSON)])
-        let client = SpotifyAPIClient(
-            tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"),
-            httpClient: httpClient,
-            getResponseCache: cache
-        )
-
-        _ = try await client.search(query: "Midnight", limit: 4)
-        let second = try await client.search(query: "Midnight", limit: 4)
-
-        XCTAssertEqual(
-            httpClient.requests.count, 1, "GET response cache should avoid a second HTTP request for the same search.")
-        XCTAssertEqual(second.tracks.map(\.id), ["track-1"])
-    }
-
     func testSearchBypassCacheMakesSecondHTTPRequest() async throws {
         let searchJSON = """
             {
@@ -338,6 +300,7 @@ final class SpotifyAPIClientSearchRateLimitAndGETRetryTests: XCTestCase {
             XCTAssertGreaterThan(s, 24 * 3600)
             XCTAssertLessThan(s, 72 * 3600)
         }
+        XCTAssertEqual(httpClient.requests.count, 1, "a GET with a long cooldown must not be sent again")
     }
 
     func testRateLimitRetryEventuallySucceedsForGETRequests() async throws {

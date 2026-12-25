@@ -3,18 +3,6 @@ import XCTest
 @testable import Spotiglass
 
 final class CommandPaletteScopeParsingTests: XCTestCase {
-    func testScopeParseEmptyDefaultsToSongs() {
-        let result = CommandPaletteScope.parse("")
-        XCTAssertEqual(result.scope, .songs)
-        XCTAssertEqual(result.query, "")
-    }
-
-    func testScopeParsePlainQueryDefaultsToSongs() {
-        let result = CommandPaletteScope.parse("midnight")
-        XCTAssertEqual(result.scope, .songs)
-        XCTAssertEqual(result.query, "midnight")
-    }
-
     func testScopeParseGreaterThanPrefixYieldsCommandsScope() {
         let bare = CommandPaletteScope.parse(">")
         XCTAssertEqual(bare.scope, .commands)

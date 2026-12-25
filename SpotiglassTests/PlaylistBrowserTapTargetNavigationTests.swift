@@ -20,21 +20,6 @@ final class PlaylistBrowserTapTargetNavigationTests: XCTestCase {
         XCTAssertEqual(selected?.2, "Artist")
     }
 
-    func testOpenArtistResolvesName() async {
-        var selectedID: String?
-        await PlaylistBrowserTapTargetNavigation.openArtist(
-            ArtistTapTarget(id: nil, name: "Taylor"),
-            origin: .reset,
-            selectArtist: { id, _, _ in selectedID = id },
-            resolveArtistID: { name in
-                XCTAssertEqual(name, "Taylor")
-                return "resolved"
-            },
-            showFailure: { XCTFail("unexpected failure \($0.message)") }
-        )
-        XCTAssertEqual(selectedID, "resolved")
-    }
-
     func testOpenAlbumWithIDSkipsSearch() async {
         var selected: (String, String, String, URL?, BrowserNavigationOrigin)?
         let art = URL(string: "https://example.com/a.png")

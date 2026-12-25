@@ -524,16 +524,16 @@ final class RootViewTests: XCTestCase {
             return editor.delegate !== pageField
         }
         let keyboard = { String(describing: window.firstResponder) }
+        XCTAssertTrue(palette.handleKeyEvent(commandK), "⌘K should open the palette")
+        guard AppKitTestSupport.pumpRunLoop(until: paletteFieldHasFocus) else {
+            return XCTFail("⌘K left the keyboard on \(keyboard()) behind the open palette")
+        }
+        XCTAssertTrue(palette.handleKeyEvent(Self.esc(in: window)), "esc should close the palette")
+        guard AppKitTestSupport.pumpRunLoop(until: { self.isEditing(pageField, in: window) }) else {
+            return XCTFail("esc left the keyboard on \(keyboard()), not on the page's field")
+        }
+        // Every round ends on the esc the next one stalls after.
         for busyMilliseconds in stride(from: 20, through: 100, by: 4) {
-            XCTAssertTrue(palette.handleKeyEvent(commandK), "⌘K should open the palette")
-            guard AppKitTestSupport.pumpRunLoop(until: paletteFieldHasFocus) else {
-                return XCTFail("⌘K left the keyboard on \(keyboard()) behind the open palette")
-            }
-            XCTAssertTrue(palette.handleKeyEvent(Self.esc(in: window)), "esc should close the palette")
-            guard AppKitTestSupport.pumpRunLoop(until: { self.isEditing(pageField, in: window) }) else {
-                return XCTFail("esc left the keyboard on \(keyboard()), not on the page's field")
-            }
-
             Thread.sleep(forTimeInterval: Double(busyMilliseconds) / 1000)
             XCTAssertTrue(palette.handleKeyEvent(commandK), "⌘K should open the palette again")
             guard AppKitTestSupport.pumpRunLoop(until: paletteFieldHasFocus) else {
@@ -688,26 +688,15 @@ final class RootViewPinsAfterAddingTests: XCTestCase {
         await AppKitTestSupport.settle()
     }
 
-    func testAddingAppleMusicShowsItsPins() async throws {
-        let services = MusicServiceStore(
-            storage: InMemoryMusicServiceSelectionStorage(services: [.spotify], active: .spotify))
-        let pinned = try await hostRoot(services: services)
-
-        services.beginAddition(of: .appleMusic)
-        try await settle(until: { pinned.boundUserID != nil })
-
-        XCTAssertTrue(services.isAdded(.appleMusic))
-        XCTAssertNil(services.pendingAddition)
-        XCTAssertEqual(pinned.boundUserID, AppleMusicBrowsingProvider.libraryUserID)
-        XCTAssertEqual(pinned.items.map(\.id), ["album:l.saved"])
-    }
-
     func testPinMadeRightAfterAddingAppleMusicIsKept() async throws {
         let services = MusicServiceStore(
             storage: InMemoryMusicServiceSelectionStorage(services: [.spotify], active: .spotify))
         let pinned = try await hostRoot(services: services)
         services.beginAddition(of: .appleMusic)
         try await settle(until: { pinned.boundUserID != nil })
+        XCTAssertNil(services.pendingAddition)
+        XCTAssertEqual(pinned.boundUserID, AppleMusicBrowsingProvider.libraryUserID)
+        XCTAssertEqual(pinned.items.map(\.id), ["album:l.saved"])
 
         pinned.pin(
             PinnedItem(

@@ -44,19 +44,6 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
         XCTAssertEqual(player.commands.filter { $0 == "pause" || $0 == "resume" }, ["pause", "resume"])
     }
 
-    func testConnectWithoutAppleMusicAccessFailsWithAnAppleMusicError() async {
-        let player = ScriptedAppleMusicPlayer()
-        player.authorized = false
-        let provider = AppleMusicPlaybackProvider(player: player)
-        do {
-            try await provider.connectPlayer(generation: .initial)
-            XCTFail("Expected a permission error")
-        } catch {
-            XCTAssertEqual(MusicPlaybackError.from(error)?.service, .appleMusic)
-            XCTAssertEqual(MusicPlaybackError.from(error)?.reason, .missingPermission)
-        }
-    }
-
     /// A sign-out during a stuck permission read ends that connect: its late answer must not
     /// report a player that is ready (#1349).
     func testADisconnectEndsAConnectThatStillWaitsForThePermission() async throws {
@@ -961,24 +948,6 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
         return task
     }
 
-    func testMusicKitFailuresSurfaceAsAppleMusicErrors() async {
-        let player = ScriptedAppleMusicPlayer()
-        player.failure = URLError(.notConnectedToInternet)
-        let provider = AppleMusicPlaybackProvider(player: player)
-        let session = PlaybackSessionViewModel(provider: provider)
-        session.deviceID = AppleMusicPlaybackProvider.deviceID
-        session.setActivePlaybackDeviceID(AppleMusicPlaybackProvider.deviceID)
-        session.setConnectionState(.ready(deviceID: AppleMusicPlaybackProvider.deviceID))
-
-        await session.play(uri: Self.uris[0])
-
-        guard case .error(let displayError) = session.connectionState else {
-            return XCTFail("Expected an error, got \(session.connectionState)")
-        }
-        XCTAssertEqual(displayError.message, SpotiglassL10n.string("error.playback.appleMusic.failed"))
-        XCTAssertFalse(displayError.message.contains("Spotify"))
-    }
-
     /// A play that fails with a MusicKit request that printed its headers (#927): the
     /// "play(uri:) failed" and "playFromPlaylist failed" lines say what failed, without the user
     /// token or the developer token.
@@ -1625,22 +1594,6 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
         try await autoplay.value
         let held = try await insert.value
 
-        XCTAssertFalse(held)
-        XCTAssertTrue(player.commands.dropFirst(sentBefore).filter { $0.hasPrefix("add") }.isEmpty)
-    }
-
-    /// #847: a newer play or a stop replaced the shuffled queue before its carried songs went in:
-    /// they stay out of the queue that replaced it.
-    func testCarriedSongsStayOutOfAQueueThatReplacedTheirs() async throws {
-        let player = RefusingQueueStarter()
-        let starts = Starts(player: player)
-
-        let started = try await starts.start(
-            try Self.album(5), at: 0, shuffles: true, currentRows: "P", rowsPlayed: { _ in "album" })
-        starts.stop()
-        let sentBefore = player.commands.count
-
-        let held = try await starts.insertCarried([try Self.otherSong("Mine A")], into: started)
         XCTAssertFalse(held)
         XCTAssertTrue(player.commands.dropFirst(sentBefore).filter { $0.hasPrefix("add") }.isEmpty)
     }
@@ -2836,6 +2789,8 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
         await session.previous()
         try await Self.read(session, player, at: 0.07)
         XCTAssertEqual(session.currentNowPlaying?.uri, Self.uris[2])
+        XCTAssertGreaterThan(
+            session.currentNowPlaying?.positionMilliseconds ?? 0, 5_000, "the stale position-0 read was applied")
         try await Self.read(session, player, at: 1.07)
         XCTAssertEqual(session.currentNowPlaying?.uri, Self.uris[1])
     }

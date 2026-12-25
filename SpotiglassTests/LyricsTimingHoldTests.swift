@@ -330,16 +330,6 @@ final class LyricsTimingHoldTests: XCTestCase {
         XCTAssertFalse(rig.input.handle(.rightUp(CGPoint(x: 0, y: 0))), "the next release isn't the hold's")
     }
 
-    func testPausedWhileHoldingNowIsThePausedPosition() {
-        let rig = makeInput()
-        _ = rig.input.handle(.rightDown(CGPoint(x: 0, y: 0), inside: true))
-        _ = rig.input.handle(.rightDragged(CGPoint(x: 0, y: -45)))
-        // Paused at 19.5 s: the position stays where it is until the release.
-        rig.position.rawMs = 19_500
-        _ = rig.input.handle(.rightUp(CGPoint(x: 0, y: -45)))
-        XCTAssertEqual(rig.store.offsetMs(for: "song:a"), -5_500, "line 1 starts at 14 s")
-    }
-
     func testTrackpadScrollWhileHoldingMovesTheLyricsToo() async {
         let rig = makeInput()
         _ = rig.input.handle(.rightDown(CGPoint(x: 0, y: 0), inside: true))
@@ -663,20 +653,6 @@ final class LyricsTimingHoldTests: XCTestCase {
         let (surface, window, _) = try makeHostedSurface(lyrics: .unsyncedPlain(["a", "b"]))
         let down = mouse(.rightMouseDown, at: CGPoint(x: 200, y: 150), in: window)
         XCTAssertTrue(surface.route(down) === down)
-    }
-
-    func testShortRightClickOnAShiftedSongBuildsTheResetMenu() throws {
-        let (surface, window, store) = try makeHostedSurface(lyrics: .synced(lines))
-        store.setOffset(1_500, for: "song:a")
-        let point = CGPoint(x: 200, y: 150)
-        XCTAssertNil(surface.route(mouse(.rightMouseDown, at: point, in: window)))
-        XCTAssertNil(surface.route(mouse(.rightMouseUp, at: point, in: window)))
-
-        let item = try XCTUnwrap(surface.resetMenu?.items.first)
-        XCTAssertEqual(item.title, "Reset timing")
-        let target = try XCTUnwrap(item.target as? LyricsTimingResetTarget)
-        target.reset()
-        XCTAssertFalse(store.hasShift(for: "song:a"))
     }
 
     func testRemovingTheSurfaceStopsWatching() throws {

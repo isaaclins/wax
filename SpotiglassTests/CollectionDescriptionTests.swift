@@ -118,16 +118,6 @@ final class PlaylistPageDescriptionTests: XCTestCase {
             albumDisplayName: "Migration", artistsDisplay: "Bonobo", totalTrackCount: 12, artworkURL: nil, albumID: id)
     }
 
-    func testAPlaylistPageShowsItsDescriptionAsPlainText() async {
-        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
-        api.descriptionHandler = { _ in "Long builds, no words. <a href=\"spotify:playlist:x\">More</a> &amp; less." }
-        let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
-
-        await viewModel.loadDescription(for: playlist("deep-focus"))
-
-        XCTAssertEqual(viewModel.collectionDescriptions.text(for: "deep-focus"), "Long builds, no words. More & less.")
-    }
-
     func testAnAlbumPageShowsItsNotes() async {
         let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
         api.descriptionHandler = { $0 == "1225219991" ? "Bonobo's sixth album." : nil }

@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 
 @testable import Spotiglass
@@ -14,19 +15,17 @@ final class CommandPaletteViewModelActionsTests: XCTestCase {
 
     func testQueryDidChangeFromTextFieldSkipsWhenLegacyPrefixNormalized() async {
         let viewModel = CommandPaletteViewModel()
-        var callCount = 0
-        viewModel.searchProvider = { _, _ in
-            callCount += 1
-            return CommandPaletteSearchResults()
-        }
         viewModel.show()
         viewModel.query = "@artist"
         viewModel.refresh()
         await viewModel.waitForSearchCompletion()
-        let afterLegacy = callCount
+        // A second refresh would find the same query answered and not search again, but it redraws the panel.
+        var panelRuns = 0
+        let panel = viewModel.objectWillChange.sink { panelRuns += 1 }
+        defer { panel.cancel() }
         viewModel.queryDidChangeFromTextField()
         await viewModel.waitForSearchCompletion()
-        XCTAssertEqual(callCount, afterLegacy, "Suppress flag should skip duplicate refresh after @ normalization")
+        XCTAssertEqual(panelRuns, 0, "Suppress flag should skip duplicate refresh after @ normalization")
     }
 
     func testMoveSelectionClampsAndNoOpsOnEmpty() {
@@ -51,26 +50,6 @@ final class CommandPaletteViewModelActionsTests: XCTestCase {
         XCTAssertEqual(viewModel.selectedIndex, 0)
     }
 
-    func testExecuteSelectionDoesNotDismissForUnavailableItem() async {
-        let viewModel = CommandPaletteViewModel()
-        viewModel.show()
-        var didExecute = false
-        let unavailable = CommandPaletteItem(
-            id: "unavailable",
-            title: "Play/Pause",
-            subtitle: nil,
-            iconSystemName: "playpause",
-            section: .commands,
-            keywords: [],
-            canExecute: { false },
-            action: { didExecute = true }
-        )
-        viewModel.testingReplaceSections([(.commands, [unavailable])])
-        await viewModel.executeSelection()
-        XCTAssertTrue(viewModel.isPresented)
-        XCTAssertFalse(didExecute)
-    }
-
     func testExecuteSelectionHidesThePalette() async {
         let viewModel = CommandPaletteViewModel()
         viewModel.show()
@@ -87,30 +66,6 @@ final class CommandPaletteViewModelActionsTests: XCTestCase {
         viewModel.selectedIndex = 0
         await viewModel.executeSelection()
         XCTAssertFalse(viewModel.isPresented)
-    }
-
-    func testExecuteSelectionUnpinAndEnqueue() async {
-        let viewModel = CommandPaletteViewModel()
-        var didUnpin = false
-        var didEnqueue = false
-        let item = CommandPaletteItem(
-            id: "track",
-            title: "Track",
-            subtitle: nil,
-            iconSystemName: "music.note",
-            section: .tracks,
-            keywords: [],
-            unpinAction: { didUnpin = true },
-            queueAction: { didEnqueue = true },
-            action: {}
-        )
-        viewModel.testingReplaceSections([(.tracks, [item])])
-        viewModel.selectedIndex = 0
-        await viewModel.executeSelectionUnpinning()
-        await viewModel.executeSelectionEnqueue()
-        XCTAssertTrue(didUnpin)
-        XCTAssertTrue(didEnqueue)
-        XCTAssertTrue(viewModel.canEnqueueSelectedItem)
     }
 
     func testSetAvailableSearchCategoriesInvalidatesFilterAndRefreshes() async {

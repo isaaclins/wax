@@ -572,26 +572,6 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
         XCTAssertTrue(try reduced.inspect().findAll(ImmersiveBlurredArtwork.self).isEmpty)
     }
 
-    func testBackgroundLayerBuildsAllTransparencyAndArtworkBranches() {
-        let url = URL(string: "https://example.com/cover.png")!
-
-        _ =
-            ImmersiveLyricsBackgroundLayer(
-                reduceTransparency: true,
-                albumArtURL: nil
-            ).body
-        _ =
-            ImmersiveLyricsBackgroundLayer(
-                reduceTransparency: false,
-                albumArtURL: nil
-            ).body
-        _ =
-            ImmersiveLyricsBackgroundLayer(
-                reduceTransparency: false,
-                albumArtURL: url
-            ).body
-    }
-
     func testBlurredArtworkSizingAndDownscalingBranches() {
         XCTAssertEqual(
             ImmersiveBlurredArtwork.coverScaleForBlurredBackdrop(
@@ -843,31 +823,6 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
         ViewTestHost.host(pill, size: CGSize(width: 280, height: 56))
         try pill.inspect().find(button: "Return to current line").tap()
         XCTAssertTrue(tapped)
-    }
-
-    func testTimedLyricsScrollViewRendersLines() throws {
-        let lines = [
-            SyncedLyricLine(id: 0, startTimeMs: 0, words: "First"),
-            SyncedLyricLine(id: 1, startTimeMs: 4_000, words: "Second"),
-        ]
-        let renderModel = LyricsScrollRenderModel.timed(lines: lines, positionMs: 2_000)
-        let view = ImmersiveLyricsTimedLyricsScrollView(
-            renderModel: renderModel,
-            maxHeight: 320,
-            reduceMotion: true,
-            usesLyricsScrollEdgeFade: false,
-            lyricsTextSize: .medium
-        )
-        .frame(width: 400, height: 360)
-        ViewTestHost.host(view, size: CGSize(width: 400, height: 360))
-
-        // Assert the semantic rows consumed by the view, not ViewInspector's
-        // OS-dependent ScrollView/LazyVStack representation.
-        XCTAssertEqual(renderModel.activeID, 0)
-        XCTAssertEqual(renderModel.lines.map(\.text), ["First", "Second"])
-        XCTAssertEqual(renderModel.lines.map(\.distance), [0, 1])
-        XCTAssertEqual(renderModel.lines.map(\.isActive), [true, false])
-        XCTAssertEqual(renderModel.lines.map(\.seekPositionMs), [0, 4_000])
     }
 
     func testTappableLyricLineSeeksWhenTapped() throws {

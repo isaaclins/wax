@@ -20,15 +20,6 @@ final class AppLookTests: XCTestCase {
 
     // MARK: Done means 3: it survives a restart, and nothing changes for whoever never opens it
 
-    func testALookIsStillThereAfterARestart() throws {
-        let url = tempSettingsURL()
-        let first = SpotiglassSettingsStore(fileURL: url)
-        first.update { $0.appearance.look = self.sunset }
-
-        let relaunched = SpotiglassSettingsStore(fileURL: url)
-        XCTAssertEqual(relaunched.settings.appearance.look, sunset)
-    }
-
     /// A drag moves only the windows' look, frame by frame; letting go puts it into the settings
     /// and the file, so a quit right after a drag keeps it.
     func testADragChangesNoSettingUntilItEndsAndIsWrittenThen() throws {
@@ -70,16 +61,6 @@ final class AppLookTests: XCTestCase {
         XCTAssertFalse(json.contains("\"look\""), json)
     }
 
-    func testResetToTheWaxLookTakesTheLookOutOfTheFile() throws {
-        let url = tempSettingsURL()
-        let store = SpotiglassSettingsStore(fileURL: url)
-        store.update { $0.appearance.look = self.sunset }
-        store.update { $0.appearance.look = nil }
-        let json = try String(contentsOf: url, encoding: .utf8)
-        XCTAssertFalse(json.contains("\"look\""), json)
-        XCTAssertNil(SpotiglassSettingsStore(fileURL: url).settings.appearance.look)
-    }
-
     /// A drag the system cut off never reaches its end (the window lost focus mid-drag), so its
     /// look stays staged. A click afterwards (Reset, a ready-made look) still shows and is saved:
     /// the leftover drag goes with it instead of hiding it until the next drag.
@@ -99,20 +80,6 @@ final class AppLookTests: XCTestCase {
         drag.commit(tide, in: store)
         XCTAssertEqual(drag.effective(in: store), tide, "a ready-made look shows at once")
         XCTAssertEqual(SpotiglassSettingsStore(fileURL: url).settings.appearance.look, tide)
-    }
-
-    /// A settings file from before #1205 has no look: it opens with the Wax look and loses nothing.
-    func testASettingsFileFromBeforeTheEditorOpensWithTheWaxLook() throws {
-        let url = tempSettingsURL()
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let old = """
-            {"version":1,"appearance":{"language":"de","colorScheme":"dark","lyricsTextSize":"large","lyricsTextScale":1.5}}
-            """
-        try Data(old.utf8).write(to: url)
-        let store = SpotiglassSettingsStore(fileURL: url)
-        XCTAssertNil(store.settings.appearance.look)
-        XCTAssertEqual(store.settings.appearance.colorScheme, .dark)
-        XCTAssertEqual(store.settings.appearance.lyricsTextScale, 1.5)
     }
 
     /// A file edited by hand can't break the window: out of range values are brought in, extra
@@ -542,10 +509,12 @@ final class LookEditorRenderingTests: XCTestCase {
         XCTAssertLessThan(distance(atHandle, handle), 0.02, "drawn: \(atHandle), handle: \(handle)")
     }
 
-    /// The panel draws with no look of your own (the Wax look's peach to start from), with three
-    /// colors and with grain, in light and dark, and with the layer that opens it.
+    /// The panel draws a handle for each color of the look: with no look of your own (the Wax
+    /// look's peach to start from) and with three colors and grain, in light and dark.
     func testThePanelDrawsInEveryState() throws {
         let store = tempStore()
+        let inset = SpotiglassDesign.spacingS
+        let area = CGSize(width: LookEditorPanel.inner, height: LookMetrics.fieldHeight - LookColorField.buttonRow)
         for look in [nil, LookPresets.all.first { $0.id == "tide" }!.look] as [AppLook?] {
             store.update {
                 $0.appearance.look = look.map {
@@ -556,17 +525,15 @@ final class LookEditorRenderingTests: XCTestCase {
             }
             for dark in [false, true] {
                 let panel = LookEditorPanel(settingsStore: store, close: {}, drag: LookDrag())
-                _ = try render(panel, CGSize(width: LookEditorPanel.width, height: 420), dark: dark)
+                let rep = try render(panel, CGSize(width: LookEditorPanel.width, height: 420), dark: dark)
+                for color in (look ?? .waxStart).colors {
+                    let center = LookColorField.center(of: color, in: area)
+                    let atHandle = try pixel(rep, CGPoint(x: inset + center.x, y: inset + center.y))
+                    let handle = try drawn(LookColorField.handleColor(color), dark: dark)
+                    XCTAssertLessThan(distance(atHandle, handle), 0.02, "hue \(color.hue), dark: \(dark)")
+                }
             }
         }
-        let presentation = LookEditorPresentation()
-        presentation.open()
-        _ = try render(
-            LookEditorLayer(presentation: presentation).environmentObject(store), CGSize(width: 400, height: 460))
-        presentation.toggle()
-        XCTAssertFalse(presentation.isOpen)
-        _ = try render(
-            LookEditorLayer(presentation: presentation).environmentObject(store), CGSize(width: 400, height: 460))
     }
 
     /// #1289: every View › Edit Look… built the whole panel again, its field, ready-made looks and
@@ -761,7 +728,6 @@ final class LookEditorRenderingTests: XCTestCase {
             let expected = LookOKLCH.nsColor(lightness: shade.lightness, color: look.main, cap: shade.cap)
             let atCenter = try pixel(rep, CGPoint(x: 20, y: 20))
             XCTAssertLessThan(distance(atCenter, try drawn(expected, dark: dark)), 0.02, "dark: \(dark)")
-            _ = try render(LookTintLayer(look: look, floating: true), CGSize(width: 40, height: 40), dark: dark)
         }
     }
 

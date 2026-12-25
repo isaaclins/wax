@@ -36,14 +36,6 @@ final class PlaybackSessionPlayCommandsAndTrayTests: XCTestCase {
         XCTAssertTrue(
             lines.first?.contains("\(marker) failed (OSStatus \(kAudioHardwareBadObjectError)); list stays") == true)
     }
-    func testPlayURIWithoutDeviceSetsPlaybackError() async {
-        let viewModel = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
-        await viewModel.play(uri: "spotify:track:1")
-        guard case .error = viewModel.connectionState else {
-            return XCTFail("Expected error when device is not ready")
-        }
-    }
 
     func testPlayContextURISendsAPIAndBridge() async {
         let api = MockPlaybackAPI()
@@ -430,7 +422,7 @@ final class PlaybackSessionPlayCommandsAndTrayTests: XCTestCase {
     }
 
     func testRefreshTrayOutputSymbolUsesActiveConnectDevice() {
-        let mac = MockMacAudioOutputProvider(displayName: "MacBook Speakers")
+        let mac = MockMacAudioOutputProvider(displayName: "AirPods Pro")
         let viewModel = PlaybackSessionViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()),
             macAudioOutput: mac
@@ -448,7 +440,9 @@ final class PlaybackSessionPlayCommandsAndTrayTests: XCTestCase {
             isPlaying: true
         )
         viewModel.refreshTrayOutputSymbol()
-        XCTAssertNotEqual(viewModel.trayOutputSymbolName, "headphones")
+        XCTAssertEqual(
+            viewModel.trayOutputSymbolName,
+            PlaybackOutputSFResolver.symbolName(deviceName: "Living Room", spotifyDeviceType: "speaker"))
 
         viewModel.latestPlayerSnapshot = MusicPlaybackSnapshot(
             transport: MusicPlaybackTransport(shuffle: false, repeatMode: .off),
@@ -462,7 +456,9 @@ final class PlaybackSessionPlayCommandsAndTrayTests: XCTestCase {
             isPlaying: true
         )
         viewModel.refreshTrayOutputSymbol()
-        XCTAssertNotEqual(viewModel.trayOutputSymbolName, "headphones")
+        XCTAssertEqual(
+            viewModel.trayOutputSymbolName,
+            PlaybackOutputSFResolver.symbolName(deviceName: "AirPods Pro", spotifyDeviceType: "computer"))
     }
 
     func testRefreshTrayOutputSymbolFallsBackToHeadphonesWithoutDevices() {

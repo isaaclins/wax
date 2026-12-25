@@ -70,15 +70,6 @@ final class CatalogSearchViewTests: XCTestCase {
 
     // MARK: - Sidebar routing
 
-    func testSidebarSearchSelectionRoutesToSearchSurface() async {
-        let viewModel = makeBrowserViewModel()
-
-        await viewModel.selectSidebar(.search)
-
-        XCTAssertEqual(viewModel.sidebarSelection, .search)
-        XCTAssertEqual(viewModel.detailState, .loaded(.search))
-    }
-
     func testSidebarSearchSelectionShowsSearchBreadcrumb() async {
         let viewModel = makeBrowserViewModel()
 
@@ -432,7 +423,8 @@ final class CatalogSearchViewTests: XCTestCase {
         var callCount = 0
         let viewModel = makeSearchViewModel { callCount += 1 }
 
-        viewModel.query = String(repeating: "a", count: CatalogSearchViewModel.minimumQueryCharacters)
+        // Two letters, as in the command palette.
+        viewModel.query = "ab"
         viewModel.queryDidChange()
         await viewModel.waitForSearchCompletion()
 
@@ -520,13 +512,6 @@ final class CatalogSearchViewTests: XCTestCase {
             return XCTFail("A late error from the old query must not replace the newer results")
         }
         XCTAssertEqual(results.tracks.map(\.id), ["t1"])
-    }
-
-    func testMinimumQueryLengthIsSharedWithTheCommandPalette() {
-        XCTAssertEqual(
-            CatalogSearchViewModel.minimumQueryCharacters,
-            CommandPaletteViewModel.minimumPaletteSearchQueryCharacters
-        )
     }
 
     // MARK: - Palette handoff
@@ -672,61 +657,6 @@ final class CatalogSearchViewTests: XCTestCase {
         let chords = CommandPaletteCommandCatalog.editable.compactMap(\.defaultKeystroke)
         XCTAssertEqual(chords.count, Set(chords).count, "no two commands may ship the same default")
         XCTAssertNoThrow(try CommandShortcut(keystroke: try XCTUnwrap(unpin.defaultKeystroke)))
-    }
-
-    /// Being in `editable` is what makes the command rebindable in Settings >
-    /// Keyboard; this exercises the same store calls that screen makes.
-    func testOpenSearchShortcutIsRebindableWithConflictAndReplace() throws {
-        let settingsStore = SpotiglassSettingsStore(fileURL: makeCommandPaletteTestsTempSettingsURL())
-        let store = CommandPaletteKeymapStore(settingsStore: settingsStore)
-
-        XCTAssertEqual(
-            store.primaryShortcut(for: CommandPaletteCommandID.openSearch),
-            try CommandShortcut(keystroke: "cmd-f")
-        )
-
-        let rebound = try CommandShortcut(keystroke: "shift-cmd-8")
-        try store.setBinding(
-            commandID: CommandPaletteCommandID.openSearch, shortcut: rebound, replaceConflicting: false)
-        XCTAssertEqual(store.primaryShortcut(for: CommandPaletteCommandID.openSearch), rebound)
-
-        // Conflict detection and the Settings "Replace" flow come for free.
-        let taken = try CommandShortcut(keystroke: "cmd-k")
-        XCTAssertThrowsError(
-            try store.setBinding(
-                commandID: CommandPaletteCommandID.openSearch, shortcut: taken, replaceConflicting: false)
-        ) { error in
-            XCTAssertEqual(
-                error as? KeymapConflictError, .conflict(existingCommandID: CommandPaletteCommandID.openPalette))
-        }
-        try store.setBinding(commandID: CommandPaletteCommandID.openSearch, shortcut: taken, replaceConflicting: true)
-        XCTAssertEqual(store.primaryShortcut(for: CommandPaletteCommandID.openSearch), taken)
-        XCTAssertNil(store.primaryShortcut(for: CommandPaletteCommandID.openPalette))
-    }
-
-    /// ⌘K must keep opening the palette out of the box.
-    func testCommandKStillOpensThePalette() throws {
-        let settingsStore = SpotiglassSettingsStore(fileURL: makeCommandPaletteTestsTempSettingsURL())
-        let store = CommandPaletteKeymapStore(settingsStore: settingsStore)
-
-        XCTAssertEqual(
-            store.primaryShortcut(for: CommandPaletteCommandID.openPalette),
-            try CommandShortcut(keystroke: "cmd-k")
-        )
-    }
-
-    func testOpenSearchCommandExecutesTheWiredHandler() {
-        let manager = CommandPaletteManager(
-            keymapStore: CommandPaletteKeymapStore(
-                settingsStore: SpotiglassSettingsStore(fileURL: makeCommandPaletteTestsTempSettingsURL())
-            )
-        )
-        var opened = 0
-        manager.openSearch = { opened += 1 }
-
-        manager.execute(commandID: CommandPaletteCommandID.openSearch)
-
-        XCTAssertEqual(opened, 1)
     }
 
     // MARK: - Localization

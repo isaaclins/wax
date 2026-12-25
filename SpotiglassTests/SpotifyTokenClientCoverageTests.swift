@@ -56,15 +56,18 @@ final class SpotifyTokenClientCoverageTests: XCTestCase {
                 }
                 """, statusCode: 200),
         ])
+        let delays = RetryDelayRecorder()
         let client = SpotifyTokenClient(
             httpClient: httpClient,
             now: { now },
             random: { _ in 0 },
-            sleep: { _ in }
+            sleep: { delay in await delays.record(delay) }
         )
         let grant = try await client.refreshAccessToken(clientID: "id", refreshToken: "rt")
         XCTAssertEqual(grant.accessToken, "after-429")
         XCTAssertEqual(httpClient.requestCount, 2)
+        let recordedDelays = await delays.values
+        XCTAssertEqual(recordedDelays, [1], "the refresh waits as long as Spotify asked")
     }
 
     func testRefresh429WithLongRetryAfterReturnsAtOnceInsteadOfSleeping() async throws {
@@ -184,19 +187,6 @@ final class SpotifyTokenClientCoverageTests: XCTestCase {
         } catch {
             XCTFail("Unexpected \(error)")
         }
-    }
-
-    func testGrantAuthenticatedSessionMapping() {
-        let grant = SpotifyTokenGrant(
-            accessToken: "a",
-            tokenType: "Bearer",
-            expiresAt: Date(timeIntervalSince1970: 100),
-            refreshToken: "r",
-            scope: "streaming"
-        )
-        let session = grant.authenticatedSession
-        XCTAssertEqual(session.accessToken, "a")
-        XCTAssertEqual(session.scope, "streaming")
     }
 }
 

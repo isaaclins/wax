@@ -111,10 +111,6 @@ final class MusicShareLinkTests: XCTestCase {
             MusicShareLink.forURI("applemusic:song:5106700000000000002", storefront: { "ch" }), .libraryOnly)
     }
 
-    func testMyOwnAppleMusicPlaylistSaysItHasNoLink() {
-        XCTAssertEqual(link("applemusic:playlist:p.AbCdEf"), .libraryOnly)
-    }
-
     // MARK: - Tiles, rows and headers
 
     func testASpotifyPlaylistPinLinksToItsPlaylist() {

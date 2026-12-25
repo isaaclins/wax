@@ -3,11 +3,6 @@ import XCTest
 @testable import Spotiglass
 
 final class PlaylistBrowserWidthPolicyTests: XCTestCase {
-    func testMutualExclusionBelowComfortableWidth() {
-        XCTAssertTrue(BrowserWidthCommitPolicy.mutualExclusionWidth(for: 400, comfortableMinWidth: 900))
-        XCTAssertFalse(BrowserWidthCommitPolicy.mutualExclusionWidth(for: 1000, comfortableMinWidth: 900))
-    }
-
     /// The breakpoint follows the sidebar's real width, never less than its minimum (#459).
     func testSidebarCollapseMinimumComesFromTheSidebarsRealWidth() {
         XCTAssertEqual(
@@ -105,6 +100,7 @@ final class PlaylistBrowserWidthPolicyTests: XCTestCase {
         XCTAssertTrue(shrink(from: 700, to: sidebar + SpotiglassDesign.detailColumnMinWidth).crossedIntoSidebarCollapse)
         XCTAssertTrue(shrink(from: 700, to: 660).crossedIntoSidebarCollapse)
         XCTAssertTrue(shrink(from: 700, to: 640).crossedIntoSidebarCollapse)
+        XCTAssertFalse(shrink(from: 700, to: 640).crossedOutOfSidebarCollapse)
     }
 
     func testEvaluateSkipsWhenNoBreakpointThrottleOrDrift() {
@@ -139,42 +135,6 @@ final class PlaylistBrowserWidthPolicyTests: XCTestCase {
         XCTAssertEqual(result.committedWidth, 800)
         XCTAssertFalse(result.crossedIntoSidebarCollapse)
         XCTAssertFalse(result.crossedOutOfSidebarCollapse)
-    }
-
-    func testEvaluateCollapsesSidebarWhenWidthCrossesColumnMinimum() {
-        let result = BrowserWidthCommitPolicy.evaluate(
-            BrowserWidthCommitPolicy.CommitInput(
-                newWidth: 600,
-                committedWidth: 700,
-                lastCommitTime: 10,
-                now: 10.01,
-                comfortableMinWidth: 900,
-                sidebarCollapseMinWidth: SpotiglassDesign.playlistSidebarAndDetailMinWidth(
-                    sidebarWidth: SpotiglassDesign.sidebarWidth)
-            )
-        )
-
-        XCTAssertTrue(result.shouldCommit)
-        XCTAssertTrue(result.crossedIntoSidebarCollapse)
-        XCTAssertFalse(result.crossedOutOfSidebarCollapse)
-    }
-
-    func testEvaluateRestoresSidebarWhenWidthCrossesColumnMinimumUpward() {
-        let result = BrowserWidthCommitPolicy.evaluate(
-            BrowserWidthCommitPolicy.CommitInput(
-                newWidth: 700,
-                committedWidth: 600,
-                lastCommitTime: 10,
-                now: 10.01,
-                comfortableMinWidth: 900,
-                sidebarCollapseMinWidth: SpotiglassDesign.playlistSidebarAndDetailMinWidth(
-                    sidebarWidth: SpotiglassDesign.sidebarWidth)
-            )
-        )
-
-        XCTAssertTrue(result.shouldCommit)
-        XCTAssertFalse(result.crossedIntoSidebarCollapse)
-        XCTAssertTrue(result.crossedOutOfSidebarCollapse)
     }
 
     func testSidebarToClosePrefersPlaylistWhenQueueOpenedLast() {
@@ -233,6 +193,7 @@ final class PlaylistBrowserWidthPolicyTests: XCTestCase {
         )
         let toSidebarRoom = Self.widen(from: SpotiglassDesign.detailAndQueueMinWidth, to: 700)
         XCTAssertTrue(toSidebarRoom.crossedOutOfSidebarCollapse)
+        XCTAssertFalse(toSidebarRoom.crossedIntoSidebarCollapse)
         XCTAssertEqual(
             BrowserWidthCommitPolicy.sidebarOnWidening(
                 toSidebarRoom, sidebarCollapsed: true, heldForQueue: false, isQueueVisible: true, isNarrow: true

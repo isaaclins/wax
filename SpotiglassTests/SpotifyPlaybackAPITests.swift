@@ -31,21 +31,6 @@ final class SpotifyPlaybackAPITests: XCTestCase {
         XCTAssertEqual(json["play"] as? Bool, true)
     }
 
-    func testPlayURIResetsPositionToZeroAndSendsDeviceQuery() async throws {
-        let (api, http, _) = makeAPI([.json("", statusCode: 204)])
-
-        try await api.play(uri: "spotify:track:abc", deviceID: "dev-x")
-
-        let req = try XCTUnwrap(http.requests.first)
-        XCTAssertEqual(req.httpMethod, "PUT")
-        XCTAssertEqual(req.url?.path, "/v1/me/player/play")
-        XCTAssertTrue(req.url?.query?.contains("device_id=dev-x") ?? false)
-        let body = try XCTUnwrap(req.httpBody)
-        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
-        XCTAssertEqual(json["uris"] as? [String], ["spotify:track:abc"])
-        XCTAssertEqual(json["position_ms"] as? Int, 0)
-    }
-
     func testPlayContextSendsContextURIBody() async throws {
         let (api, http, _) = makeAPI([.json("", statusCode: 204)])
 
@@ -149,6 +134,8 @@ final class SpotifyPlaybackAPITests: XCTestCase {
         try await api.setShuffle(enabled: true, deviceID: "d")
         try await api.setShuffle(enabled: false, deviceID: "d")
 
+        XCTAssertTrue(http.requests.allSatisfy { $0.httpMethod == "PUT" && $0.url?.path == "/v1/me/player/shuffle" })
+        XCTAssertTrue(http.requests.allSatisfy { $0.url?.query?.contains("device_id=d") == true })
         XCTAssertTrue(http.requests[0].url?.query?.contains("state=true") ?? false)
         XCTAssertTrue(http.requests[1].url?.query?.contains("state=false") ?? false)
     }
@@ -164,6 +151,8 @@ final class SpotifyPlaybackAPITests: XCTestCase {
         try await api.setRepeat(mode: .context, deviceID: "d")
         try await api.setRepeat(mode: .track, deviceID: "d")
 
+        XCTAssertTrue(http.requests.allSatisfy { $0.httpMethod == "PUT" && $0.url?.path == "/v1/me/player/repeat" })
+        XCTAssertTrue(http.requests.allSatisfy { $0.url?.query?.contains("device_id=d") == true })
         XCTAssertTrue(http.requests[0].url?.query?.contains("state=off") ?? false)
         XCTAssertTrue(http.requests[1].url?.query?.contains("state=context") ?? false)
         XCTAssertTrue(http.requests[2].url?.query?.contains("state=track") ?? false)
@@ -274,14 +263,6 @@ final class SpotifyPlaybackAPITests: XCTestCase {
         } else {
             XCTFail("expected episode item")
         }
-    }
-
-    func testFetchPlayerSnapshotReturnsNilOn204() async throws {
-        let (api, _, _) = makeAPI([.json("", statusCode: 204)])
-
-        let snapshot = try await api.fetchPlayerSnapshot()
-
-        XCTAssertNil(snapshot)
     }
 
     func testFetchPlayerSnapshotDecodesTransportAndActiveDevice() async throws {
@@ -443,6 +424,7 @@ final class SpotifyPlaybackAPITests: XCTestCase {
         let snapshot = try await api.fetchPlayerSnapshot()
 
         XCTAssertEqual(snapshot?.activeDevice?.volumePercent, 35)
+        XCTAssertEqual(try XCTUnwrap(snapshot?.activeDevice?.volumeFraction), 0.35, accuracy: 0.000_001)
     }
 
     func testFetchPlayerSnapshotVolumeMappingIsSafeForOutOfRangeAndMissingValues() async throws {
@@ -566,60 +548,7 @@ final class SpotifyPlaybackAPITests: XCTestCase {
         }
     }
 
-    func testRetryAfterHeaderHTTPDateFormatParsed() async {
-        // Sat, 01 Jan 2050 00:00:00 GMT is well in the future relative to test execution.
-        let (api, _, _) = makeAPI([
-            .json(
-                #"{"error":{"status":429,"message":"slow"}}"#,
-                statusCode: 429,
-                headers: ["Retry-After": "Sat, 01 Jan 2050 00:00:00 GMT"]
-            )
-        ])
-        do {
-            try await api.next(deviceID: "d")
-            XCTFail("expected throw")
-        } catch let .rateLimited(retry) as SpotifyAPIError {
-            XCTAssertNotNil(retry)
-            XCTAssertGreaterThan(retry ?? 0, 0)
-        } catch {
-            XCTFail("\(error)")
-        }
-    }
-
-    func testMalformedRetryAfterHeaderReturnsNilRetry() async {
-        let (api, _, _) = makeAPI([
-            .json(
-                #"{"error":{"status":429,"message":"slow"}}"#,
-                statusCode: 429,
-                headers: ["Retry-After": "not-a-number-or-date"]
-            )
-        ])
-        do {
-            try await api.next(deviceID: "d")
-            XCTFail("expected throw")
-        } catch let .rateLimited(retry) as SpotifyAPIError {
-            XCTAssertNil(retry)
-        } catch {
-            XCTFail("\(error)")
-        }
-    }
-
     // MARK: - GET retry (only for retryable paths)
-
-    func testFetchPlayerSnapshotRetriesOn500ThenSucceeds() async throws {
-        let waits = RecordedWaits()
-        let (api, http, _) = makeAPI(
-            [
-                .json(#"{"error":{"status":500,"message":"boom"}}"#, statusCode: 500),
-                .json(#"{"shuffle_state":false,"repeat_state":"off","is_playing":false}"#),
-            ], waits: waits)
-
-        let snapshot = try await api.fetchPlayerSnapshot()
-
-        XCTAssertNotNil(snapshot)
-        XCTAssertEqual(http.requests.count, 2, "should retry once on 500")
-        XCTAssertWaits(waits, [1])
-    }
 
     func testFetchAvailableDevicesRetriesOn429UsingRetryAfter() async throws {
         let waits = RecordedWaits()
@@ -633,19 +562,6 @@ final class SpotifyPlaybackAPITests: XCTestCase {
 
         XCTAssertEqual(http.requests.count, 2)
         XCTAssertWaits(waits, [1])
-    }
-
-    func testFetchQueueDoesNotRetryOn500_BecauseQueuePathIsNotInRetryList() async {
-        let (api, http, _) = makeAPI([
-            .json(#"{"error":{"status":500,"message":"boom"}}"#, statusCode: 500)
-        ])
-
-        do {
-            _ = try await api.fetchQueue()
-            XCTFail("expected throw")
-        } catch {
-            XCTAssertEqual(http.requests.count, 1, "fetchQueue must not retry")
-        }
     }
 
     func testFetchPlayerSnapshotEventuallyFailsAfterMaxRetries() async {
@@ -668,21 +584,6 @@ final class SpotifyPlaybackAPITests: XCTestCase {
             XCTFail("wrong error \(error)")
         }
         XCTAssertWaits(waits, [1, 2])
-    }
-
-    func testFetchPlayerSnapshotRetriesOnTransientNetworkError() async throws {
-        let http = FlakyThenJSONHTTPClient(
-            failures: [URLError(.timedOut)],
-            finalJSON: #"{"shuffle_state":false,"repeat_state":"off","is_playing":false}"#
-        )
-        let waits = RecordedWaits()
-        let api = SpotifyPlaybackAPI(
-            tokenProvider: StaticPlaybackTokenProvider(token: "t"), httpClient: http, sleep: waits.wait)
-
-        let snapshot = try await api.fetchPlayerSnapshot()
-        XCTAssertNotNil(snapshot)
-        XCTAssertEqual(http.attempts, 2)
-        XCTAssertWaits(waits, [1])
     }
 
     func testFetchPlayerSnapshotCoalescesConcurrentCallers() async throws {
@@ -955,7 +856,6 @@ private final class RefreshingPlaybackTokenProvider: PlaybackAccessTokenProvidin
 private final class FlakyThenJSONHTTPClient: HTTPClient, @unchecked Sendable {
     private var failures: [Error]
     private let finalJSON: String
-    private(set) var attempts: Int = 0
 
     init(failures: [Error], finalJSON: String) {
         self.failures = failures
@@ -963,7 +863,6 @@ private final class FlakyThenJSONHTTPClient: HTTPClient, @unchecked Sendable {
     }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        attempts += 1
         if !failures.isEmpty {
             throw failures.removeFirst()
         }

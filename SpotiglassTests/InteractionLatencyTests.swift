@@ -216,20 +216,9 @@ final class InteractionLatencyTests: XCTestCase {
             library: library, player: player)
     }
 
-    /// #1229: on a Mac with a load around 37 the launch hit its limit while it was still moving.
-    /// Each stage that gets ready starts the limit over, so a launch that takes longer than the
-    /// limit in all but never sits still gets through; it isn't one bigger limit.
-    func testALaunchThatKeepsMovingGetsEachStageItsOwnLimit() {
-        var clock = InteractionLatency.LaunchClock(limit: 90, now: 0)
-        XCTAssertFalse(clock.ranOut(launch(window: false, library: "loading", player: "idle"), now: 0))
-        XCTAssertFalse(clock.ranOut(launch(window: true, library: "loading", player: "idle"), now: 80))
-        XCTAssertFalse(clock.ranOut(launch(window: true, library: nil, player: "idle"), now: 160))
-        XCTAssertFalse(clock.ranOut(launch(window: true, library: nil, player: "idle"), now: 249))
-        XCTAssertTrue(clock.ranOut(launch(window: true, library: nil, player: "idle"), now: 250))
-    }
-
-    /// The limit still ends a launch that sits on one stage, and a stage that was ready and went
-    /// again (the window closed and came back) doesn't start it over.
+    /// #1229: each stage that gets ready starts the launch's limit over, so a launch on a busy Mac
+    /// that keeps moving gets through. The limit still ends a launch that sits on one stage, and a
+    /// stage that was ready and went again (the window closed and came back) doesn't start it over.
     func testALaunchThatGoesBackAndForthStillRunsOut() {
         var clock = InteractionLatency.LaunchClock(limit: 90, now: 0)
         XCTAssertFalse(clock.ranOut(launch(window: true, library: nil, player: "idle"), now: 0))
@@ -350,30 +339,6 @@ final class InteractionLatencyTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(InteractionLatency.Report.self, from: old).launch)
     }
 
-    /// The probe is ready once the model has the library, which can be before the frame that shows
-    /// it (#1236). That frame still counts for the launch: frames count until the probe presses its
-    /// first key, and after that nothing moves. Stopping at "ready" would leave the library's time
-    /// out of the report.
-    func testTheLibrarysFrameAfterTheProbeIsReadyStillCounts() {
-        var watch = InteractionLatency.LaunchWatch()
-        watch.frameCommitted(afterMilliseconds: 840, windowOrderedIn: true, libraryShown: false)
-        // The model has the library now and the probe is ready; the frame showing it comes next.
-        XCTAssertTrue(watch.isWatching)
-        watch.frameCommitted(afterMilliseconds: 1_120, windowOrderedIn: true, libraryShown: true)
-        XCTAssertEqual(watch.launch.firstWindowMilliseconds, 840)
-        XCTAssertEqual(watch.launch.libraryMilliseconds, 1_120)
-        XCTAssertFalse(watch.isWatching, "both times are in")
-
-        // No window at launch: nothing counts once the probe starts pressing keys.
-        var windowless = InteractionLatency.LaunchWatch()
-        windowless.frameCommitted(afterMilliseconds: 900, windowOrderedIn: false, libraryShown: true)
-        windowless.probeStartsPressing()
-        windowless.frameCommitted(afterMilliseconds: 9_000, windowOrderedIn: true, libraryShown: true)
-        XCTAssertFalse(windowless.isWatching)
-        XCTAssertNil(windowless.launch.firstWindowMilliseconds)
-        XCTAssertNil(windowless.launch.libraryMilliseconds)
-    }
-
     /// Wax launched behind another app's window that covered it for 5 s (#1276): the window was
     /// ordered in at 354 ms and the library in it at 667 ms, as in a launch in front, while macOS
     /// called it visible only at 5398 ms. The launch keeps the times from when it was ordered in.
@@ -406,9 +371,10 @@ final class InteractionLatencyTests: XCTestCase {
         override var occlusionState: NSWindow.OcclusionState { covered ? [] : .visible }
     }
 
-    /// The same through the probe's observer on the main run loop (#1236): nothing about the probe
-    /// being ready stops it, so the library's frame after "ready" counts; with both times in it
-    /// looks at no frame again, and once the probe presses its first key nothing counts.
+    /// The probe is ready once the model has the library, which can be before the frame that shows it
+    /// (#1236). Nothing about being ready stops the observer on the main run loop, so that frame still
+    /// counts; with both times in it looks at no frame again, and once the probe presses its first key
+    /// nothing counts.
     @MainActor
     func testTheLaunchObserverCountsTheLibrarysFrameAfterReadyThenStopsLooking() {
         var now = 0.0

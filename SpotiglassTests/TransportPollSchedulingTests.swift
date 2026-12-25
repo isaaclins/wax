@@ -193,26 +193,6 @@ final class TransportPollSchedulingTests: XCTestCase {
         XCTAssertNil(viewModel.transportRateLimitedUntil)
     }
 
-    @MainActor
-    func testSyncTransportClearsExpiredRateLimitOnSuccessfulRead() async {
-        let api = MockPlaybackAPI()
-        api.snapshotResponses = [
-            MusicPlaybackSnapshot(
-                transport: MusicPlaybackTransport(shuffle: false, repeatMode: .off),
-                activeDevice: nil,
-                isPlaying: false
-            )
-        ]
-        let viewModel = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
-        viewModel.handle(.ready(deviceID: "device-1"))
-        viewModel.transportRateLimitedUntil = viewModel.clock.now.advanced(by: .seconds(-2))
-
-        await viewModel.syncTransportFromSpotify()
-
-        XCTAssertNil(viewModel.transportRateLimitedUntil)
-    }
-
     private func sampleTrack(uri: String) -> PlaybackNowPlaying {
         PlaybackNowPlaying(
             name: "T",

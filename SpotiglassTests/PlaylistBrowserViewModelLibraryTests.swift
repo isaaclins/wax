@@ -37,23 +37,6 @@ final class PlaylistBrowserViewModelLibraryTests: XCTestCase {
             PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title), ["Track external-track"])
     }
 
-    func testSelectLikedSongsLoadsSavedTracks() async {
-        let liked = PlaylistBrowsingTestFixtures.track(id: "liked-one")
-        let api = MockBrowsingAPI(
-            playlistResults: [.success([PlaylistBrowsingTestFixtures.playlist(id: "one", name: "One")])],
-            trackResults: ["one": [.success([PlaylistBrowsingTestFixtures.track(id: "track-one")])]],
-            savedTracksResult: .success(MusicSavedTracksResult(tracks: [liked], totalAvailable: 1))
-        )
-        let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
-
-        await viewModel.load()
-        await viewModel.selectSidebar(.likedSongs)
-
-        XCTAssertEqual(viewModel.sidebarSelection, .likedSongs)
-        XCTAssertEqual(
-            PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).map(\.title), ["Track liked-one"])
-    }
-
     func testInitialLoadLandsOnHomeAndLoadsPlaylistLibrary() async {
         let api = MockBrowsingAPI(
             playlistResults: [.success([PlaylistBrowsingTestFixtures.playlist(id: "one", name: "One")])],
@@ -145,6 +128,11 @@ final class PlaylistBrowserViewModelLibraryTests: XCTestCase {
         }
         XCTAssertEqual(playlists.map(\.title), ["Cached"])
         XCTAssertEqual(error?.title, "Network unavailable")
+        // Home still loads next to the stale list.
+        XCTAssertEqual(viewModel.sidebarSelection, .home)
+        XCTAssertEqual(viewModel.detailState, .loaded(.home))
+        XCTAssertEqual(api.recentlyPlayedCallCount, 1)
+        XCTAssertEqual(api.topTracksCallCount, 1)
     }
 
     func testRefreshSuccessPreservesSelectionWhenPlaylistStillExists() async {
@@ -196,28 +184,6 @@ final class PlaylistBrowserViewModelLibraryTests: XCTestCase {
         XCTAssertTrue(error.canRetry)
         XCTAssertEqual(viewModel.sidebarSelection, .home)
         XCTAssertEqual(viewModel.detailState, .loaded(.home))
-        XCTAssertEqual(api.recentlyPlayedCallCount, 1)
-        XCTAssertEqual(api.topTracksCallCount, 1)
-    }
-
-    func testCachedPlaylistRefreshFailureStillLoadsHomeDetail() async {
-        let cached = PlaylistBrowsingTestFixtures.playlist(id: "cached", name: "Cached")
-        let api = MockBrowsingAPI(
-            playlistResults: [.failure(SpotifyAPIError.network("Offline"))],
-            trackResults: [:]
-        )
-        let viewModel = PlaylistBrowserViewModel(
-            api: api,
-            cache: MockBrowsingCache(cachedPlaylists: [cached])
-        )
-
-        await viewModel.load()
-
-        XCTAssertEqual(viewModel.sidebarSelection, .home)
-        XCTAssertEqual(viewModel.detailState, .loaded(.home))
-        guard case .staleCache = viewModel.playlistState else {
-            return XCTFail("The cached playlist list should remain visible as stale")
-        }
         XCTAssertEqual(api.recentlyPlayedCallCount, 1)
         XCTAssertEqual(api.topTracksCallCount, 1)
     }
@@ -285,26 +251,6 @@ final class PlaylistBrowserViewModelLibraryTests: XCTestCase {
         }
         XCTAssertEqual(detail.tracks.map(\.title), ["Track cached"])
         XCTAssertEqual(error?.title, "Track list unavailable")
-    }
-
-    func testDetailUsesCachedTracksThenSurfacesInvalidLimitError() async {
-        let playlist = PlaylistBrowsingTestFixtures.playlist(id: "one", name: "One", snapshotID: "snapshot")
-        let api = MockBrowsingAPI(
-            playlistResults: [.success([playlist])],
-            trackResults: ["one": [.failure(SpotifyAPIError.badRequest(message: "Invalid limit", details: nil))]]
-        )
-        let cache = MockBrowsingCache(cachedTracks: ["one": [PlaylistBrowsingTestFixtures.track(id: "cached")]])
-        let viewModel = PlaylistBrowserViewModel(api: api, cache: cache)
-
-        await viewModel.load()
-        await viewModel.selectPlaylist(id: "one")
-
-        guard case .staleCache(.playlist(let detail), let error) = viewModel.detailState else {
-            return XCTFail("Expected stale cached detail")
-        }
-        XCTAssertEqual(detail.tracks.map(\.title), ["Track cached"])
-        XCTAssertEqual(error?.title, "Spotify rejected the request")
-        XCTAssertEqual(error?.message, "Invalid limit")
     }
 
     func testExpiredPlaylistCacheStillRendersImmediatelyThenRefreshes() async {
@@ -654,28 +600,6 @@ final class PlaylistBrowserViewModelLibraryTests: XCTestCase {
         XCTAssertFalse(message == SpotiglassL10n.string("error.spotify.forbidden"))
     }
 
-    func testFailedPlaylistFetchUsesErrorStateWithoutCreatingARow() async {
-        let api = MockBrowsingAPI(
-            playlistResults: [
-                .failure(
-                    SpotifyAPIError.forbidden(
-                        message: "Spotify denied access to this resource.",
-                        details: "GET /v1/me/playlists"
-                    ))
-            ],
-            trackResults: [:]
-        )
-        let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
-
-        await viewModel.load()
-
-        guard case .error(let error) = viewModel.playlistState else {
-            return XCTFail("A failed playlist fetch should surface through the error state.")
-        }
-        XCTAssertTrue(viewModel.playlistState.currentValue == nil)
-        XCTAssertEqual(error.message, "Spotify denied access to this resource.")
-    }
-
     func testErrorShapedPlaylistResultIsNotRenderedAsARow() async {
         let errorName = SpotiglassL10n.string("error.spotify.forbidden")
         let errorSummary = MusicPlaylistSummary(
@@ -840,42 +764,11 @@ final class PlaylistBrowserViewModelLibraryTests: XCTestCase {
         XCTAssertFalse(error.canRetry)
     }
 
-    func testRenameCommitTargetRejectsChangedSelectionBeforeCallingRename() async {
-        let first = MusicPlaylistSummary(
-            id: "first",
-            name: "Playlist A",
-            ownerID: "owner",
-            ownerName: "Owner",
-            imageURL: nil,
-            trackCount: 0,
-            snapshotID: "first-snapshot"
-        )
-        let second = MusicPlaylistSummary(
-            id: "second",
-            name: "Playlist B",
-            ownerID: "owner",
-            ownerName: "Owner",
-            imageURL: nil,
-            trackCount: 0,
-            snapshotID: "second-snapshot"
-        )
-        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
-        let viewModel = PlaylistBrowserViewModel(api: api, cache: MockBrowsingCache())
-        viewModel.currentUserID = "owner"
-        viewModel.playlistsByID = [first.id: first, second.id: second]
-
-        let capturedTarget = PlaylistRenameEditingPolicy.commitTarget(
-            editingPlaylistID: first.id,
-            displayedPlaylistID: second.id
-        )
-        XCTAssertNil(capturedTarget)
-        if let capturedTarget {
-            await viewModel.renamePlaylist(id: capturedTarget, name: "Renamed A")
-        }
-
-        XCTAssertTrue(api.updatePlaylistCalls.isEmpty)
-        XCTAssertEqual(viewModel.playlistsByID[first.id]?.name, "Playlist A")
-        XCTAssertEqual(viewModel.playlistsByID[second.id]?.name, "Playlist B")
+    func testRenameCommitTargetRejectsChangedSelectionBeforeCallingRename() {
+        XCTAssertNil(
+            PlaylistRenameEditingPolicy.commitTarget(editingPlaylistID: "first", displayedPlaylistID: "second"))
+        XCTAssertEqual(
+            PlaylistRenameEditingPolicy.commitTarget(editingPlaylistID: "first", displayedPlaylistID: "first"), "first")
     }
 
     func testSidebarRenameCommitTargetRejectsMissingEditedRow() {

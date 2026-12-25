@@ -118,7 +118,7 @@ final class QueueViewModelCoreTests: XCTestCase {
             durationMilliseconds: 125_000,
             uri: "spotify:track:1"
         )
-        XCTAssertFalse(item.durationLabel.isEmpty)
+        XCTAssertEqual(item.durationLabel, TrackDuration.text(seconds: 125))
     }
 }
 

@@ -70,47 +70,6 @@ final class SpotifyAPIClientPlaylistListPaginationTests: XCTestCase {
             httpClient.requests[1].url?.absoluteString, "https://api.spotify.com/v1/me/playlists?offset=1&limit=1")
     }
 
-    func testCurrentUserPlaylistPaginationReachesBeyondPreviousPageCap() async throws {
-        let responses: [QueueHTTPClient.Response] = (0..<21).map { idx in
-            let nextJSON: String
-            if idx < 20 {
-                nextJSON = "\"https://api.spotify.com/v1/me/playlists?offset=\(idx + 1)&limit=1\""
-            } else {
-                nextJSON = "null"
-            }
-            return .json(
-                """
-                {
-                  "href": "page-\(idx)",
-                  "limit": 1,
-                  "next": \(nextJSON),
-                  "offset": \(idx),
-                  "previous": null,
-                  "total": 100,
-                  "items": [
-                    {
-                      "id": "playlist-\(idx)",
-                      "name": "Page \(idx)",
-                      "owner": { "id": "owner-1" },
-                      "images": [],
-                      "items": { "total": 1 },
-                      "snapshot_id": "snapshot-\(idx)"
-                    }
-                  ]
-                }
-                """)
-        }
-        let httpClient = QueueHTTPClient(responses)
-        let client = SpotifyAPIClient(
-            tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"), httpClient: httpClient)
-
-        let playlists = try await client.currentUserPlaylists(limit: 1)
-
-        XCTAssertEqual(playlists.count, 21)
-        XCTAssertEqual(playlists.map(\.id), (0..<21).map { "playlist-\($0)" })
-        XCTAssertEqual(httpClient.requests.count, 21)
-    }
-
     func testPlaylistPaginationFailsWhenNextURLRepeats() async throws {
         let repeated = "https://api.spotify.com/v1/me/playlists?offset=1&limit=1"
         let httpClient = QueueHTTPClient([

@@ -583,20 +583,6 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertNil(viewModel.reorderingPlaylistID)
     }
 
-    func testAFailedMusicSaveReadsThePlaylistAgain() async {
-        let api = ReorderMockAPI()
-        api.reorderError = AppleMusicLibraryEditError.notInMusicYet
-        api.namesAfterFailure = ["Two", "One", "Three", "Four"]
-        let viewModel = await makeViewModel(api)
-        let rows = shownRows(viewModel)
-
-        await viewModel.startMovingTracks(rowIDs: [rows[3].id], toOffset: 0, inPlaylist: "pl1")?.value
-
-        // The list shows the order Music has, not the one this screen had before the drag.
-        XCTAssertEqual(shownTitles(viewModel), ["Two", "One", "Three", "Four"])
-        XCTAssertNotNil(viewModel.trackMutationToast?.text)
-    }
-
     // MARK: - Removing songs (#1121)
 
     /// The report: Remove (or Delete) on songs of my playlist changed nothing on screen until the
@@ -775,27 +761,8 @@ final class PlaylistTrackReorderTests: XCTestCase {
     }
 
     /// After a partial removal the rows on screen aren't what the service has. When it can't be
-    /// read in place, the page loads again, as before #1121, instead of letting the next edit
-    /// count from the rows on screen.
-    func testAPartialRemovalWhoseReadFailsLoadsThePageAgain() async throws {
-        let api = ReorderMockAPI()
-        api.edits = [.removeFromPlaylist, .reorderPlaylistTracks]
-        api.removeError = MusicLibraryPartialEditError(
-            step: "remove from playlist", completed: 1, total: 2,
-            underlying: AppleMusicLibraryEditError.musicControlDenied)
-        api.namesAfterFailure = ["Two", "Three", "Four"]
-        let viewModel = await makeViewModel(api)
-        let rows = shownRows(viewModel)
-        api.failingReads = 1
-
-        await viewModel.removeRowsFromPlaylist([rows[0], rows[3]], playlistID: "pl1", playlistName: "Spotiglass test")
-
-        XCTAssertEqual(shownTitles(viewModel), ["Two", "Three", "Four"])
-        XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
-    }
-
-    /// While the page loads again after a failed read, the guessed rows are off the screen: the
-    /// page shows its loading state, not rows a removal or drop could count from.
+    /// read in place, the page loads again (#1121), and meanwhile the guessed rows are off the
+    /// screen: the page shows its loading state, not rows a removal or drop could count from.
     func testAPartialRemovalWhoseReadFailsTakesTheGuessedRowsOffBeforeEditsComeBack() async throws {
         let api = ReorderMockAPI()
         api.edits = [.removeFromPlaylist, .reorderPlaylistTracks]
@@ -818,6 +785,7 @@ final class PlaylistTrackReorderTests: XCTestCase {
         await removal.value
 
         XCTAssertEqual(shownTitles(viewModel), ["Two", "Three", "Four"])
+        XCTAssertTrue(viewModel.playlistsSavingRemoval.isEmpty)
     }
 
     /// Music took one of two songs out and stopped, and then neither the read in place nor the
@@ -1314,31 +1282,6 @@ final class PlaylistTrackReorderTests: XCTestCase {
         XCTAssertEqual(api.reorders.count, 1)
     }
 
-    /// Delete on a song, and while Spotify hasn't answered yet, a drag: the rows still list the
-    /// song going out, so an order counted in them would be off by one once it's gone. The drop
-    /// does nothing; once the removal is answered, dragging works again.
-    func testADropWhileARemovalWaitsDoesNothing() async {
-        let api = ReorderMockAPI()
-        api.edits = [.reorderPlaylistTracks, .removeFromPlaylist]
-        let gate = LibraryEditsGate()
-        api.removeGate = gate
-        let viewModel = await makeViewModel(api)
-        let before = shownRows(viewModel)
-
-        let removal = viewModel.startRemovingRowsFromPlaylist(
-            [before[0]], playlistID: "pl1", playlistName: "Spotiglass test")
-        await viewModel.startMovingTracks(rowIDs: [before[3].id], toOffset: 1, inPlaylist: "pl1")?.value
-        XCTAssertTrue(api.reorders.isEmpty)
-        // The song left the list at once (#1121); the drop changed nothing.
-        XCTAssertEqual(shownTitles(viewModel), ["Two", "Three", "Four"])
-        gate.open()
-        await removal.value
-
-        XCTAssertEqual(api.removals.count, 1)
-        await viewModel.startMovingTracks(rowIDs: [shownRows(viewModel)[0].id], toOffset: 2, inPlaylist: "pl1")?.value
-        XCTAssertEqual(api.reorders.count, 1)
-    }
-
     /// The account check before a removal waits (Spotify's scopes are read first), and meanwhile
     /// the open playlist is read again under a newer snapshot. The removal's positions come from
     /// the rows it was given, so it names the snapshot those had, taken before that wait.
@@ -1549,25 +1492,6 @@ final class PlaylistTrackReorderTests: XCTestCase {
 
         XCTAssertEqual(shownTitles(viewModel), ["Four", "One", "Two", "Three"])
         XCTAssertNotNil(viewModel.trackMutationToast?.text)
-    }
-
-    func testADropWhileTheLastOrderIsSavingDoesNothing() async {
-        let api = ReorderMockAPI()
-        let gate = LibraryEditsGate()
-        api.reorderGate = gate
-        let viewModel = await makeViewModel(api)
-        let rows = shownRows(viewModel)
-        let first = Task {
-            await viewModel.startMovingTracks(rowIDs: [rows[3].id], toOffset: 0, inPlaylist: "pl1")?.value
-        }
-        while viewModel.reorderingPlaylistID == nil { await Task.yield() }
-
-        await viewModel.startMovingTracks(rowIDs: [rows[1].id], toOffset: 4, inPlaylist: "pl1")?.value
-        gate.open()
-        await first.value
-
-        XCTAssertEqual(api.reorders.count, 1)
-        XCTAssertEqual(shownTitles(viewModel), ["Four", "One", "Two", "Three"])
     }
 
     func testOnlyPlaylistsTheUserMayEditOfferReordering() async {

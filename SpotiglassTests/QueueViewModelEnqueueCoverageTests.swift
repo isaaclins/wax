@@ -4,19 +4,6 @@ import XCTest
 
 @MainActor
 final class QueueViewModelEnqueueCoverageTests: XCTestCase {
-    func testAddToQueueWithoutDeviceSetsPlaybackUnavailableError() async {
-        let api = MockPlaybackAPI()
-        let playback = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
-        let queue = QueueViewModel(provider: SpotifyPlaybackProvider(playbackAPI: api), playbackSession: playback)
-
-        await queue.addToQueue(uri: "spotify:track:x")
-
-        XCTAssertNil(playback.deviceID)
-        XCTAssertEqual(queue.lastError?.title, SpotiglassL10n.string("error.queue.playbackUnavailable.title"))
-        XCTAssertFalse(api.actions.contains(where: { $0.hasPrefix("addToQueue:") }))
-    }
-
     func testRateLimitedEnqueueSetsRateLimitBanner() async {
         let api = MockPlaybackAPI()
         api.addToQueueErrors = [SpotifyAPIError.rateLimited(retryAfter: 2)]
@@ -66,7 +53,9 @@ final class QueueViewModelEnqueueCoverageTests: XCTestCase {
             provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()))
         let queue = QueueViewModel(provider: SpotifyPlaybackProvider(playbackAPI: api), playbackSession: playback)
         await queue.addToQueue(uri: "spotify:track:x")
-        XCTAssertNotNil(queue.lastError)
+        XCTAssertNil(playback.deviceID)
+        XCTAssertEqual(queue.lastError?.title, SpotiglassL10n.string("error.queue.playbackUnavailable.title"))
+        XCTAssertFalse(api.actions.contains(where: { $0.hasPrefix("addToQueue:") }))
 
         queue.clearError()
         XCTAssertNil(queue.lastError)
@@ -90,27 +79,6 @@ final class QueueViewModelEnqueueCoverageTests: XCTestCase {
             )
             await queue.playItem(item)
         }
-
-        XCTAssertTrue(commander.commands.isEmpty)
-        XCTAssertFalse(api.actions.contains(where: { $0.hasPrefix("play:") }))
-    }
-
-    func testPlayItemWithoutURINoOps() async {
-        let api = MockPlaybackAPI()
-        let commander = MockWebPlaybackCommander()
-        let playback = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: commander))
-        playback.handle(.ready(deviceID: "device-1"))
-        let queue = QueueViewModel(provider: SpotifyPlaybackProvider(playbackAPI: api), playbackSession: playback)
-        let item = QueueItem(
-            name: "Local",
-            subtitle: "",
-            albumArtURL: nil,
-            durationMilliseconds: 0,
-            uri: nil
-        )
-
-        await queue.playItem(item)
 
         XCTAssertTrue(commander.commands.isEmpty)
         XCTAssertFalse(api.actions.contains(where: { $0.hasPrefix("play:") }))

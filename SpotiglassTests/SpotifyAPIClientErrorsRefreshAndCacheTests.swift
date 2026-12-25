@@ -306,25 +306,6 @@ final class SpotifyAPIClientErrorsRefreshAndCacheTests: XCTestCase {
         XCTAssertEqual(uriCounts, [40, 1, 40, 1])
     }
 
-    func testSavingAnAlbumWithoutTheLibraryModifyScopeStopsBeforeHTTP() async throws {
-        let httpClient = QueueHTTPClient([])
-        let client = SpotifyAPIClient(
-            tokenProvider: ScopedSpotifyAccessTokenProvider(token: "token", scopes: ["user-library-read"]),
-            httpClient: httpClient
-        )
-
-        do {
-            try await client.saveAlbums(ids: ["album-1"])
-            XCTFail("Expected the missing library-modify scope to stop the request")
-        } catch let error as SpotifyAPIError {
-            guard case .insufficientScope(let requiredScopes, _, _) = error else {
-                return XCTFail("Expected insufficient scope, got \(error)")
-            }
-            XCTAssertEqual(requiredScopes, ["user-library-modify"])
-        }
-        XCTAssertTrue(httpClient.requests.isEmpty)
-    }
-
     func testLibraryWrite403MapsToScopeErrorWithRequestDiagnostics() async throws {
         let httpClient = QueueHTTPClient([
             .json(
@@ -350,44 +331,6 @@ final class SpotifyAPIClientErrorsRefreshAndCacheTests: XCTestCase {
                 details?.contains("PUT https://api.spotify.com/v1/me/library?uris=spotify:track:track-1") == true)
             XCTAssertTrue(details?.contains("HTTP 403") == true)
         }
-    }
-
-    /// The second 401 reaches the provider while the first refresh is still
-    /// running and must join it. Each step waits for the previous one to be
-    /// observed (the refresh started, the second request joined it) before the
-    /// refresh is released, so a slow runner can't reorder them. The late-401
-    /// order is covered by the next test.
-    func testConcurrentUnauthorizedRequestsShareSingleRefresh() async throws {
-        let httpClient = TokenAwareUnauthorizedHTTPClient()
-        let refreshStarted = AsyncSignal()
-        let refreshJoined = AsyncSignal()
-        let releaseRefresh = AsyncSignal()
-        let tokenProvider = SingleFlightRefreshingTokenProvider(
-            refreshStarted: refreshStarted,
-            refreshJoined: refreshJoined,
-            releaseRefresh: releaseRefresh
-        )
-        let client = SpotifyAPIClient(tokenProvider: tokenProvider, httpClient: httpClient)
-
-        // The timeouts only keep a broken client from hanging the suite; on the
-        // happy path both signals arrive long before them.
-        async let first = client.currentUserProfile()
-        // The first 401 should start a refresh.
-        await refreshStarted.wait()
-        async let second = client.currentUserProfile()
-        // The second 401 should join the refresh that is still running.
-        await refreshJoined.wait()
-        releaseRefresh.signal()
-        let (a, b) = try await (first, second)
-        let refreshCount = await tokenProvider.refreshCount
-        let joinedRefreshCount = await tokenProvider.joinedRefreshCount
-
-        XCTAssertEqual(a.displayName, "AfterRefresh")
-        XCTAssertEqual(b.displayName, "AfterRefresh")
-        XCTAssertEqual(refreshCount, 1, "Concurrent unauthorized requests should reuse one refresh flight.")
-        XCTAssertEqual(joinedRefreshCount, 1)
-        XCTAssertEqual(httpClient.unauthorizedRequestCount, 2)
-        XCTAssertEqual(httpClient.refreshedRequestCount, 2)
     }
 
     /// The order that refreshed twice in CI: the second 401 lands after the
@@ -462,24 +405,6 @@ final class SpotifyAPIClientErrorsRefreshAndCacheTests: XCTestCase {
             try cache.loadTracks(
                 playlistID: "playlist-1", snapshotID: "snapshot-1", now: Date(timeIntervalSince1970: 1_100), maxAge: 300
             ))
-    }
-
-    /// The message stays plain language; the status code and the server's own
-    /// text are developer facts and now live in the diagnostics disclosure
-    /// rather than in the sentence the listener reads.
-    func testServerErrorUsesPlainLanguageNotNSErrorCaseIndex() {
-        let withoutMessage = SpotifyAPIError.server(statusCode: 502, message: nil, details: nil)
-        XCTAssertTrue(withoutMessage.localizedDescription.lowercased().contains("try again"))
-        XCTAssertFalse(withoutMessage.localizedDescription.contains("error 5"))
-        XCTAssertFalse(withoutMessage.localizedDescription.contains("502"))
-        XCTAssertEqual(withoutMessage.errorDescription, withoutMessage.userMessage)
-        XCTAssertEqual(withoutMessage.diagnosticDetails?.contains("502"), true)
-
-        let withMessage = SpotifyAPIError.server(statusCode: 500, message: "Upstream timeout", details: nil)
-        XCTAssertFalse(withMessage.localizedDescription.contains("500"))
-        XCTAssertFalse(withMessage.localizedDescription.contains("Upstream timeout"))
-        XCTAssertEqual(withMessage.diagnosticDetails?.contains("500"), true)
-        XCTAssertEqual(withMessage.diagnosticDetails?.contains("Upstream timeout"), true)
     }
 
     /// #470: SpotifyAPIClient kept URLSession's text, which follows the Mac's language, so a

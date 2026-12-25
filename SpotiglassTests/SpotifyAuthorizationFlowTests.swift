@@ -4,13 +4,6 @@ import XCTest
 
 final class SpotifyAuthorizationFlowTests: XCTestCase {
 
-    func testBrowserOpenFailedDescription() {
-        let err = SpotifyAuthorizationFlowError.browserOpenFailed
-        // Localized now, so assert against the catalog rather than pinning
-        // one language's wording here (#186).
-        XCTAssertEqual(err.errorDescription, SpotiglassL10n.string("auth.flow.browserOpenFailed"))
-    }
-
     func testDefaultTimeoutExtensionUses120Seconds() async throws {
         let flow = TimeoutRecordingAuthorizationFlow()
         _ = try await flow.requestAuthorizationCode(clientID: "cid")

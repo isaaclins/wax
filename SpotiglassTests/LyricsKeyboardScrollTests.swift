@@ -46,7 +46,7 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         let gaveBack = await AppKitTestSupport.settle(until: { !lyrics.container.hasKeyboardFocus })
         XCTAssertTrue(gaveBack, "the closing lyrics kept the keyboard")
         lyrics.show(true)
-        try await assertTheKeysScroll(lyrics)
+        try await assertUpScrollsOnceReady(lyrics)
     }
 
     func testTheKeysScrollLyricsOpenedAgainOnceTheyFadedOut() async throws {
@@ -59,7 +59,7 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         lyrics.show(true)
         let opened = await AppKitTestSupport.settle(until: { LyricsScrollTrace.events?.contains("opened") == true })
         XCTAssertTrue(opened, "the list never took in the open")
-        try await assertTheKeysScroll(lyrics)
+        try await assertUpScrollsOnceReady(lyrics)
     }
 
     /// A held key goes on from where the last press is heading, not from wherever the glide is.
@@ -212,16 +212,6 @@ final class LyricsKeyboardScrollTests: XCTestCase {
             let event = try XCTUnwrap(
                 InteractionLatencyProbe.keyEvent(code: Key.up.rawValue, modifier, arrow: true, keyDown: true))
             XCTAssertNil(LyricsScrollKey(event))
-        }
-    }
-
-    /// ↑ and ↓ move by a line of the lyrics' text size.
-    func testTheStepIsOneLineOfTheTextSize() {
-        let scroll = LyricsKeyScroll()
-        scroll.geometry = .init(offset: 1_000, visibleHeight: 500, contentHeight: 5_000)
-        for size in [LyricsTextMetrics.small, .medium, .large, LyricsTextSize.large.metrics(scale: 3)] {
-            XCTAssertEqual(scroll.offset(after: .lineUp, line: size.timedLinePitch), 1_000 - size.timedLinePitch)
-            XCTAssertEqual(scroll.offset(after: .lineDown, line: size.plainLinePitch), 1_000 + size.plainLinePitch)
         }
     }
 
@@ -378,21 +368,31 @@ final class LyricsKeyboardScrollTests: XCTestCase {
     private func assertTheKeysScroll(
         _ lyrics: HostedLyrics, file: StaticString = #filePath, line: UInt = #line
     ) async throws {
-        let ready = await AppKitTestSupport.settle(until: { lyrics.top > 0 && lyrics.container.hasKeyboardFocus })
-        XCTAssertTrue(ready, "the keyboard isn't in the lyrics", file: file, line: line)
-        await AppKitTestSupport.settle(passes: 5)
+        await waitForTheKeyboard(lyrics, file: file, line: line)
         try await assertEachKeyScrolls(lyrics, file: file, line: line)
     }
 
-    private func assertEachKeyScrolls(
-        _ lyrics: some KeyScrolledLyrics, file: StaticString = #filePath, line: UInt = #line
+    /// Whether the keys arrive at all: what each of them does is the same however the lyrics opened.
+    private func assertUpScrollsOnceReady(
+        _ lyrics: HostedLyrics, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        await waitForTheKeyboard(lyrics, file: file, line: line)
+        try await assertUpScrolls(lyrics, file: file, line: line)
+    }
+
+    private func waitForTheKeyboard(_ lyrics: HostedLyrics, file: StaticString, line: UInt) async {
+        let ready = await AppKitTestSupport.settle(until: { lyrics.top > 0 && lyrics.container.hasKeyboardFocus })
+        XCTAssertTrue(ready, "the keyboard isn't in the lyrics", file: file, line: line)
+        await AppKitTestSupport.settle(passes: 5)
+    }
+
+    private func assertUpScrolls(
+        _ lyrics: some KeyScrolledLyrics, file: StaticString, line: UInt
     ) async throws {
         LyricsScrollTrace.events = []
-        let step = Self.line
-
-        var start = lyrics.top
+        let start = lyrics.top
         try lyrics.press(.up)
-        await assertScrolls(lyrics, "↑", file: file, line: line) { abs($0 - (start - step)) < 1 }
+        await assertScrolls(lyrics, "↑", file: file, line: line) { abs($0 - (start - Self.line)) < 1 }
         XCTAssertEqual(
             LyricsScrollTrace.events?.contains("left where scrolled"), true,
             "the lyrics still follow the song after ↑", file: file, line: line)
@@ -400,8 +400,15 @@ final class LyricsKeyboardScrollTests: XCTestCase {
             LyricsScrollTrace.events?.contains("offers the way back") == true
         })
         XCTAssertTrue(offersReturn, "\"Return to current line\" didn't show after ↑", file: file, line: line)
+    }
 
-        start = lyrics.top
+    private func assertEachKeyScrolls(
+        _ lyrics: some KeyScrolledLyrics, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        let step = Self.line
+        try await assertUpScrolls(lyrics, file: file, line: line)
+
+        var start = lyrics.top
         try lyrics.press(.down)
         await assertScrolls(lyrics, "↓", file: file, line: line) { abs($0 - (start + step)) < 1 }
         start = lyrics.top

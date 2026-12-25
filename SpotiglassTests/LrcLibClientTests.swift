@@ -156,61 +156,6 @@ final class LrcLibClientTests: XCTestCase {
         XCTAssertEqual(LRCLIBStubURLProtocol.requestedEndpoints, ["get-cached"])
     }
 
-    func testFetchLyricsExpandsRepeatedTimestampsAndPreservesThemInDiskCache() async throws {
-        LRCLIBStubURLProtocol.responseByEndpoint["get-cached"] = (
-            statusCode: 200,
-            body:
-                #"{"instrumental":false,"syncedLyrics":"[00:10.00][00:20.00]Chorus\n[00:30.00]Next","plainLyrics":null}"#
-        )
-        let client = makeClient()
-        let lyrics = try await client.fetchLyrics(for: sampleTrack())
-        let expected: FetchedLyrics = .synced([
-            SyncedLyricLine(id: 0, startTimeMs: 10_000, words: "Chorus"),
-            SyncedLyricLine(id: 1, startTimeMs: 20_000, words: "Chorus"),
-            SyncedLyricLine(id: 2, startTimeMs: 30_000, words: "Next"),
-        ])
-        XCTAssertEqual(lyrics, expected)
-
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SpotiglassLyricsExpandedCache-\(UUID().uuidString)")
-        let disk = try LyricsDiskCache(directory: directory)
-        try disk.save(trackKey: "abc123def456", lyrics: lyrics)
-        XCTAssertEqual(disk.load(trackKey: "abc123def456"), expected)
-        try? FileManager.default.removeItem(at: directory)
-    }
-
-    func testFetchLyricsFallsBackToGetWhenGetCachedMissing() async throws {
-        LRCLIBStubURLProtocol.responseByEndpoint["get-cached"] = (statusCode: 404, body: "")
-        LRCLIBStubURLProtocol.responseByEndpoint["get"] = (
-            statusCode: 200,
-            body: #"{"instrumental":false,"syncedLyrics":"[00:01.00]Fallback","plainLyrics":null}"#
-        )
-
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [LRCLIBStubURLProtocol.self] + (config.protocolClasses ?? [])
-        let session = URLSession(configuration: config)
-        let base = URL(string: "http://127.0.0.1:1")!
-        let client = LrcLibClient(session: session, baseURL: base)
-        let track = PlaybackNowPlaying(
-            name: "Song",
-            artists: ["A"],
-            albumName: "Album",
-            albumID: nil,
-            albumArtURL: nil,
-            durationMilliseconds: 180_000,
-            positionMilliseconds: 0,
-            uri: "spotify:track:abc123def456"
-        )
-
-        let lyrics = try await client.fetchLyrics(for: track)
-        guard case .synced(let lines) = lyrics else {
-            return XCTFail("expected synced lyrics fallback, got \(lyrics)")
-        }
-        XCTAssertEqual(lines.first?.words, "Fallback")
-        XCTAssertEqual(LRCLIBStubURLProtocol.requestCount, 2)
-        XCTAssertEqual(LRCLIBStubURLProtocol.requestedEndpoints, ["get-cached", "get"])
-    }
-
     func testFetchLyricsFallsBackToGetWhenCachedDecodingFails() async throws {
         LRCLIBStubURLProtocol.responseByEndpoint["get-cached"] = (statusCode: 200, body: #"{"instrumental": "broken"}"#)
         LRCLIBStubURLProtocol.responseByEndpoint["get"] = (

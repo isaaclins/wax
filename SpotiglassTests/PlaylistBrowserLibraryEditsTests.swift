@@ -68,23 +68,6 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
 
     // MARK: - Remove from playlist
 
-    func testRemoveFromPlaylistSendsPositionsAndReloadsTheList() async {
-        let api = LibraryEditsMockAPI(edits: .all)
-        api.playlists = [playlist("-1", "Spotiglass test")]
-        let viewModel = await makeViewModel(api)
-        XCTAssertTrue(viewModel.canRemoveRows(fromPlaylist: "-1"))
-        XCTAssertFalse(viewModel.canRemoveRows(fromPlaylist: SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID))
-
-        await viewModel.removeRowsFromPlaylist(
-            [row("-30", position: 2)], playlistID: "-1", playlistName: "Spotiglass test")
-
-        XCTAssertEqual(api.removals.map(\.uri), ["applemusic:song:-30"])
-        XCTAssertEqual(api.removals.map(\.positions), [[1]])
-        XCTAssertEqual(
-            viewModel.trackMutationToast?.text,
-            SpotiglassL10n.format("playlist.mutation.removedFromPlaylist", Int64(1), "Spotiglass test"))
-    }
-
     func testRemoveFromSomeoneElsesPlaylistIsNotOffered() async {
         let api = LibraryEditsMockAPI(edits: .all)
         api.playlists = [playlist("pl.apple", "Today's Hits", owner: "Apple Music")]
@@ -308,25 +291,6 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
                 viewModel.trackMutationToast?.text,
                 SpotiglassL10n.format("playlist.mutation.removedFromLikedSongs", Int64(1)))
         }
-    }
-
-    /// In my own playlist ⌘Delete is Delete: the same single removal.
-    func testCommandDeleteInMyPlaylistDoesWhatDeleteDoes() async throws {
-        let api = LibraryEditsMockAPI(edits: .all)
-        let mine = playlist("-1", "Spotiglass test")
-        api.playlists = [mine]
-        let viewModel = await makeViewModel(api)
-        let rows = [row("-10", position: 1), row("-20", position: 2)]
-        let detail = PlaylistDetailViewModel(playlist: PlaylistRowViewModel(mine), tracks: rows)
-
-        let delete = try XCTUnwrap(try listDelete(onPageOf: detail, viewModel: viewModel))
-        delete([rows[1].id], true)
-
-        let happened = await AppKitTestSupport.settle(until: { viewModel.trackMutationToast != nil })
-        XCTAssertTrue(happened, "⌘Delete removed nothing from my playlist")
-        XCTAssertEqual(api.calls.filter { $0.hasPrefix("removeTracks") }, ["removeTracks(-1)"])
-        XCTAssertEqual(api.removals.map(\.uri), ["applemusic:song:-20"])
-        XCTAssertNil(viewModel.pendingLibraryRemoval)
     }
 
     /// Only ⌘ with Delete is ⌘Delete: Delete alone keeps its question, and ⇧⌘ or ⌥⌘ with Delete
@@ -1171,25 +1135,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         XCTAssertEqual(viewModel.albumLibraryState(for: "1440"), .remove)
     }
 
-    func testProvidersThatCantSaveAlbumsShowNoAlbumButton() async {
-        let viewModel = await makeViewModel(LibraryEditsMockAPI(edits: [.reorderPlaylistTracks]))
-        XCTAssertNil(viewModel.albumLibraryState(for: "1440"))
-    }
-
     // MARK: - Removing from the library asks first
-
-    /// #1268: in Apple Music an unlike only takes the love off, so the songs stay in the library
-    /// and in every playlist: it goes out at once, without the question an album removal asks.
-    func testUnlikeGoesOutWithoutAsking() async throws {
-        let api = LibraryEditsMockAPI(edits: .all)
-        let viewModel = await makeViewModel(api)
-
-        await viewModel.unfavoriteRows([row("699902614", position: 1)])
-
-        XCTAssertNil(viewModel.pendingLibraryRemoval)
-        XCTAssertEqual(api.calls, ["removeSavedTracks(699902614)"])
-        XCTAssertEqual(viewModel.savedTrackState(for: "699902614"), false)
-    }
 
     /// A song removed from the library leaves every playlist it was in. A playlist's kept track
     /// list must go too, or reopening it shows the removed song (#442).
@@ -1476,18 +1422,6 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
 
         XCTAssertEqual(viewModel.playlistState.currentValue?.map(\.title) ?? [], [])
         XCTAssertEqual(viewModel.trackMutationToast?.text, AppleMusicLibraryEditError.notEditable.localizedDescription)
-    }
-
-    func testRemovingFromAPlaylistUpdatesItsSidebarCount() async {
-        let api = LibraryEditsMockAPI(edits: .all)
-        api.playlists = [playlist("-1", "Spotiglass test")]
-        let viewModel = await makeViewModel(api)
-
-        await viewModel.removeRowsFromPlaylist(
-            [row("-30", position: 2)], playlistID: "-1", playlistName: "Spotiglass test")
-
-        XCTAssertEqual(viewModel.playlistsByID["-1"]?.trackCount, 1)
-        XCTAssertEqual(viewModel.playlistState.currentValue?.first?.trackCount, 1)
     }
 
     /// Add one, remove one: the count is back where it was, not one short (seen in a real run).

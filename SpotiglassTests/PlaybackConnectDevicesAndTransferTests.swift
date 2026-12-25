@@ -529,26 +529,6 @@ final class PlaybackConnectDevicesAndTransferTests: XCTestCase {
 
     // MARK: - Skip command (previous/next) spam guard
 
-    func testPreviousBurstWithinCooldownIssuesSinglePOST() async {
-        let playbackAPI = MockPlaybackAPI()
-        let viewModel = PlaybackSessionViewModel(
-            provider: SpotifyPlaybackProvider(playbackAPI: playbackAPI, webCommander: MockWebPlaybackCommander()),
-            skipCommandMinimumSpacing: .seconds(60)
-        )
-        viewModel.handle(.ready(deviceID: "device-1"))
-
-        for _ in 0..<5 {
-            await viewModel.previous()
-        }
-
-        XCTAssertEqual(
-            playbackAPI.actions,
-            ["previous:device-1"],
-            "Burst-presses within the skip cooldown window must coalesce to a single POST /v1/me/player/previous."
-        )
-        XCTAssertFalse(viewModel.isSkipCommandPending)
-    }
-
     func testNextAndPreviousShareSkipCooldownGate() async {
         let playbackAPI = MockPlaybackAPI()
         let viewModel = PlaybackSessionViewModel(

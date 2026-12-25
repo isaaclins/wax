@@ -472,25 +472,27 @@ final class LyricsPopOutTests: XCTestCase {
         let main = makeWindow()
         defer { AppKitTestSupport.closeWindowSafely(main) }
 
+        let (playback, _, _, lyrics) = playingWithLyrics()
+        let window = try hostPopOut(
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
+            size: LyricsPopOutSize.lyrics.glassSize
+        )
+        // Accessibility lists only windows that are on screen, as the real pop-out is.
+        window.orderFront(nil)
+        XCTAssertTrue(
+            windowSwitcherLists(subrole: try subroleAsOtherAppsSeeIt(main)), "the main window must stay listed")
+
         for size in LyricsPopOutSize.allCases {
-            let (playback, _, _, lyrics) = playingWithLyrics()
-            let window = try hostPopOut(
-                LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics }),
-                size: size.glassSize
-            )
-            // Accessibility lists only windows that are on screen, as the real pop-out is.
-            window.orderFront(nil)
+            LyricsPopOutSizeStore.shared.size = size
+            AppKitTestSupport.settle()
             for isPinned in [true, false] {
                 LyricsPopOutWindow.apply(isPinned: isPinned, to: window)
                 let subrole = try subroleAsOtherAppsSeeIt(window)
                 XCTAssertFalse(
                     windowSwitcherLists(subrole: subrole),
                     "listed at \(size), pinned: \(isPinned) as \(subrole ?? "no subrole")")
-                XCTAssertTrue(
-                    windowSwitcherLists(subrole: try subroleAsOtherAppsSeeIt(main)), "the main window must stay listed")
                 XCTAssertTrue(window.isExcludedFromWindowsMenu, "\(size), pinned: \(isPinned)")
             }
-            ViewTestHost.tearDownAll()
         }
     }
 
@@ -916,7 +918,8 @@ final class LyricsPopOutTests: XCTestCase {
         // Longer than any move runs: the glass never leaves its place.
         // Within half a point: the parts of a step and back cancel to floating-point rounding.
         let moved = AppKitTestSupport.pumpRunLoop(
-            until: { abs(glass().minY - before.minY) > 0.5 || glass().size != before.size }, timeout: 1)
+            until: { abs(glass().minY - before.minY) > 0.5 || glass().size != before.size },
+            timeout: LyricsPopOutSize.resizeDuration * 1.5)
         XCTAssertFalse(moved, "the glass moved: \(glass()), was \(before)")
     }
 
@@ -1985,29 +1988,6 @@ final class LyricsPopOutTests: XCTestCase {
         XCTAssertEqual(LyricsPopOutStripText.subtitle(track: song, lyric: nil, notice: nil), "M83")
     }
 
-    /// The window never creates Apple Music's player: with Apple Music on screen and its player
-    /// not made yet, it has nothing to follow.
-    func testTheWindowNeverCreatesTheAppleMusicPlayer() throws {
-        let (_, keymap) = makeManager()
-        let (spotify, _) = playingSpotify()
-        var created = 0
-        let hosts = SpotiglassPlaybackHosts(spotify: spotify) {
-            created += 1
-            return SpotiglassPlaybackHost(provider: AppleMusicPlaybackProvider(player: ScriptedAppleMusicPlayer()))
-        }
-        let services = MusicServiceStore(
-            storage: InMemoryMusicServiceSelectionStorage(services: [.spotify, .appleMusic], active: .appleMusic)
-        )
-        defer { ViewTestHost.tearDownAll() }
-        _ = try hostPopOut(
-            LyricsPopOutRoot(playbackHosts: hosts, serviceStore: services, keymapStore: keymap),
-            size: LyricsPopOutWindow.defaultSize
-        )
-        AppKitTestSupport.settle()
-        XCTAssertEqual(created, 0)
-        XCTAssertNil(hosts.appleMusicIfCreated)
-    }
-
     /// Hosted with an episode playing, the window never looks lyrics up for it.
     func testTheWindowLooksUpNoLyricsForAnEpisode() throws {
         let (_, keymap) = makeManager()
@@ -2240,7 +2220,8 @@ final class LyricsPopOutTests: XCTestCase {
         XCTAssertEqual(target.opened, 1, "a launch with a main window opens no second one")
     }
 
-    /// Apple Music's player made by a main window after the pop-out opened: the window picks it up.
+    /// The window never creates Apple Music's player: with Apple Music on screen and its player not
+    /// made yet, it has nothing to follow. Made by a main window later, the window picks it up.
     func testTheWindowPicksUpAnAppleMusicPlayerMadeLater() throws {
         let (_, keymap) = makeManager()
         let (spotify, _) = playingSpotify()
@@ -2264,6 +2245,7 @@ final class LyricsPopOutTests: XCTestCase {
             ),
             size: LyricsPopOutWindow.defaultSize
         )
+        XCTAssertNil(hosts.appleMusicIfCreated, "the window made Apple Music's player")
         XCTAssertEqual(made, 0, "no player yet, nothing to follow")
 
         _ = hosts.appleMusic

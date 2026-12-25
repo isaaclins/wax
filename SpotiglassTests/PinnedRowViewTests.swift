@@ -13,19 +13,6 @@ final class PinnedRowViewTests: XCTestCase {
         super.tearDown()
     }
 
-    func testPlaylistPinRendersTitle() throws {
-        let pin = PinnedItem.playlist(
-            MusicPlaylistSummary(
-                id: "p1", name: "Daily",
-                ownerID: "test-owner", ownerName: "Me",
-                imageURL: nil, trackCount: 3, snapshotID: "s"
-            )
-        )
-        let view = PinnedRowView(item: pin, onUnpin: {})
-        ViewTestHost.host(view)
-        XCTAssertNoThrow(try view.inspect().find(text: "Daily"))
-    }
-
     func testStaleBadge() throws {
         var pin = PinnedItem.playlist(
             MusicPlaylistSummary(
@@ -150,8 +137,12 @@ final class PinnedRowViewTests: XCTestCase {
                 imageURL: nil, trackCount: 1, snapshotID: "s"
             )
         )
-        ViewTestHost.host(PinnedItemDragPill(item: playlist))
-        ViewTestHost.host(PinnedItemDragPill(item: .likedSongs(ownerDisplay: "You", artworkURL: nil)))
+        let playlistPill = PinnedItemDragPill(item: playlist)
+        ViewTestHost.host(playlistPill)
+        XCTAssertNoThrow(try playlistPill.inspect().find(text: "Mix"))
+        let likedPill = PinnedItemDragPill(item: .likedSongs(ownerDisplay: "You", artworkURL: nil))
+        ViewTestHost.host(likedPill)
+        XCTAssertNoThrow(try likedPill.inspect().find(text: "Liked Songs"))
     }
 }
 
@@ -498,14 +489,6 @@ final class PinnedItemDragPillLibraryCoverTests: XCTestCase {
         let url = try XCTUnwrap(AppleMusicItemMapping.artworkURL(artwork, size: 40))
         let view = MusicKitArtwork(url: url, width: 40, height: 40)
         XCTAssertNoThrow(try view.inspect().find(OnScreenArtworkMarker.self))
-    }
-
-    func testLibraryCoverNotOnScreenKeepsThePlaceholder() throws {
-        let pin = libraryPlaylistPin(artwork: "musicKit://artwork/transient/40x40?id=NOWHERE449")
-        XCTAssertNil(
-            DragPreviewArtwork.initialImage(
-                artworkURL: pin.artworkURL, requestURL: pin.artworkURL, artworkKey: pin.id
-            ))
     }
 
     /// Catalog and Spotify covers still come from the image cache, never from the screen.

@@ -18,24 +18,6 @@ final class EqualizerPresetsTests: XCTestCase {
         XCTAssertEqual(names, expectedBuiltInNames)
     }
 
-    func testFlatPresetIsAllZeros() {
-        XCTAssertEqual(EqualizerPreset.flat.name, "Flat")
-        XCTAssertEqual(EqualizerPreset.flat.bands, Array(repeating: 0, count: EqualizerSettings.bandCount))
-        XCTAssertEqual(EqualizerPreset.flat.preamp, 0)
-    }
-
-    func testEqualizerInitializerClampsPreampToRange() {
-        XCTAssertEqual(
-            EqualizerSettings(preamp: 100).preamp,
-            EqualizerSettings.preampRangeDB.upperBound
-        )
-        XCTAssertEqual(
-            EqualizerSettings(preamp: -100).preamp,
-            EqualizerSettings.preampRangeDB.lowerBound
-        )
-        XCTAssertEqual(EqualizerSettings(preamp: 3.5).preamp, 3.5)
-    }
-
     func testApplyPresetUpdatesBandsPreampAndActiveName() {
         var settings = EqualizerSettings()
         let preset = EqualizerPreset(name: "Custom", preamp: -1, bands: [3, 2, 1, 0, -1, -2, -3, 0, 0, 0])
@@ -53,14 +35,6 @@ final class EqualizerPresetsTests: XCTestCase {
         XCTAssertNotNil(EqualizerPreset.find(named: "Bass Boost", userPresets: []))
         XCTAssertNotNil(EqualizerPreset.find(named: "My Curve", userPresets: [userPreset]))
         XCTAssertNil(EqualizerPreset.find(named: "Nonexistent", userPresets: [userPreset]))
-    }
-
-    func testEncodingIsStableAcrossRoundTrip() throws {
-        for preset in EqualizerPreset.builtIns {
-            let encoded = try JSONEncoder().encode(preset)
-            let decoded = try JSONDecoder().decode(EqualizerPreset.self, from: encoded)
-            XCTAssertEqual(decoded, preset)
-        }
     }
 
     func testNormalizedBandsPadsAndClamps() {

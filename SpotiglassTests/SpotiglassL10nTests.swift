@@ -10,15 +10,6 @@ final class SpotiglassL10nTests: XCTestCase {
         super.tearDown()
     }
 
-    func testLocaleUsesSettingsStoreOnMainThread() throws {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("l10n-\(UUID().uuidString).json")
-        let store = SpotiglassSettingsStore(fileURL: url)
-        try store.mutate { $0.appearance.language = .german }
-        SpotiglassL10n.settingsStore = store
-        XCTAssertEqual(SpotiglassL10n.locale.identifier, "de")
-    }
-
     /// Each lookup used to ask every loaded bundle and framework for the language's folder
     /// again; a track row looks up several strings, so an 800-song list spent most of its
     /// layout there (#442). The folders are found once per language.

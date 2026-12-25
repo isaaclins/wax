@@ -107,8 +107,6 @@ final class AppearanceSettingsViewTests: XCTestCase {
     func testAllFontsListsTheFamiliesTicksThePickAndAClickPicks() throws {
         var picked: [String] = []
         let view = AllFontsList(selectedFamily: "Helvetica") { picked.append($0) }
-        ViewTestHost.host(view, size: CGSize(width: 280, height: 360))
-
         XCTAssertEqual(try view.inspect().findAll(ViewType.Image.self).count, 1, "only the font in use has a tick")
         try view.inspect().find(button: "Georgia").tap()
         XCTAssertEqual(picked, ["Georgia"])

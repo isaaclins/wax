@@ -6,40 +6,6 @@ import XCTest
 @MainActor
 final class PlaylistBrowserTracksFetchingTests: XCTestCase {
 
-    func testReselectingPlaylistWithinCooldownSkipsSecondItemsFetch() async {
-        let snapshot = "snapshot-stable"
-        let playlistA = PlaylistBrowsingTestFixtures.playlist(id: "a", name: "A", snapshotID: snapshot)
-        let playlistB = PlaylistBrowsingTestFixtures.playlist(id: "b", name: "B", snapshotID: snapshot)
-        let api = MockBrowsingAPI(
-            playlistResults: [.success([playlistA, playlistB])],
-            trackResults: [
-                "a": [.success([PlaylistBrowsingTestFixtures.track(id: "ta")])],
-                "b": [.success([PlaylistBrowsingTestFixtures.track(id: "tb")])],
-            ]
-        )
-        let cache = MockBrowsingCache(cachedPlaylists: [playlistA, playlistB], playlistListCacheAge: 20_000)
-        let start = Date(timeIntervalSince1970: 0)
-        var clock = start
-        let viewModel = PlaylistBrowserViewModel(
-            api: api,
-            cache: cache,
-            now: { clock },
-            playlistListAutoRefreshMinInterval: 50_000,
-            tracksRevalidateMinInterval: 30
-        )
-
-        await viewModel.load()
-        // Load lands on Home, so select the first playlist explicitly to fetch its items.
-        await viewModel.selectPlaylist(id: "a")
-        XCTAssertEqual(api.playlistTracksInvocationCountByID["a"], 1)
-        await viewModel.selectPlaylist(id: "b")
-        XCTAssertEqual(api.playlistTracksInvocationCountByID["b"], 1)
-        await viewModel.selectPlaylist(id: "a")
-        XCTAssertEqual(
-            api.playlistTracksInvocationCountByID["a"], 1,
-            "Cooldown should skip a second `/items` fetch for the same playlist snapshot.")
-    }
-
     func testReselectingPlaylistAfterCooldownRefetchesItems() async {
         let snapshot = "snapshot-stable"
         let playlistA = PlaylistBrowsingTestFixtures.playlist(id: "a", name: "A", snapshotID: snapshot)

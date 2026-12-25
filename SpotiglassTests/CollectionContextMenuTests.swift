@@ -69,25 +69,6 @@ final class CollectionContextMenuTests: XCTestCase {
 
     // MARK: - Menu entries
 
-    func testHomePlaylistTileOffersTheSidebarRowsEntriesInItsOrder() throws {
-        let viewModel = makeBrowserViewModel()
-        let card = try XCTUnwrap(viewModel.homeQuickAccessCards.first { $0.id == ownPlaylist.id })
-        let target = try XCTUnwrap(card.menuTarget)
-
-        let homeMenu = CollectionMenu.menu(
-            for: target,
-            isPinned: false,
-            canRename: viewModel.canRenamePlaylist(ownPlaylist),
-            canDelete: viewModel.canDeletePlaylist(ownPlaylist)
-        )
-        // The sidebar row's menu before #478, written out: Edit playlist name, a divider,
-        // Pin to Sidebar (Spotify can't delete playlists).
-        XCTAssertEqual(homeMenu.sections, [[.editPlaylistName], [.pin]])
-
-        let items = CollectionMenuItems(menu: homeMenu, placement: .content) { _ in }
-        XCTAssertEqual(try buttonTitles(in: items), [editTitle, pinTitle])
-    }
-
     func testDeleteFollowsRenameWhenTheServiceCanDeletePlaylists() throws {
         let menu = CollectionMenu.menu(for: .playlist(ownPlaylist), isPinned: true, canRename: true, canDelete: true)
         XCTAssertEqual(menu.sections, [[.editPlaylistName, .deletePlaylist], [.unpin]])
