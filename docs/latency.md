@@ -394,7 +394,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `lyrics.holdRelease` | Let go of the held lyrics (the hold ends, the timing is saved) | 41-43 | 42-45 | |
 | `popOut.toggle.click` | Click Play/Pause in the pop-out (in front, as after a first click on it) | 35-43 → 40-51 → 37-47 → 32-33 | 36-47 → 43-58 → 40-52 → 33-42 | #977; fixed in #1289 |
 | `popOut.resize` | A two-finger swipe grows or shrinks the pop-out, until the glass starts to move | 25-33 | 29-35 | #977 |
-| `popOut.resize.frames` | The slowest frame of that resize, every step both ways since #993 (held to 16.7 ms) | 9-19 → 15-18 | 19-28 → 22-26 | #977, listed for #993 ‡ |
+| `popOut.resize.frames` | The slowest frame of that resize, every step both ways since #993 (held to 16.7 ms) | 9-19 → 15-18 → 10-12 | 19-28 → 22-26 → 11-14 | #977; fixed in #993 ‡ |
 | `popOut.widen` | Drag the glass's right edge 160 pt wider or narrower over 0.4 s, a move every 8 ms (the glass's width changes) | 36 → 39-45 | 50 → 45-52 | new in #1131, listed for #1148 (Release runs, load 4-9) |
 | `popOut.widen.frames` | The slowest frame of that drag (held to 16.7 ms) | 29 → 18-20 | 21-28 | #1131, listed for #1148 ‡ |
 | `popOut.holdLine` | The same drag in the pop-out | 40-43 | 44-52 | #879 |
@@ -478,10 +478,14 @@ either way, so the pop-out applies that rule to the glass's top instead and the 
 under it, #1045). The probe now steps through every size both ways (lyrics, medium,
 slim, medium, lyrics). Release runs on 2026-12-09 at a load average of 4-10, the first two taking
 turns with main: medians 15.6, 15.2, 17.6 and 15.4 ms, checked 23.9, 25.3, 26.4 and 22.4 (main,
-lyrics and medium only: medians 25.0 and 23.9, checked 26.7 and 24.8). Most frames of a resize now take 7-12 ms; what is
-left over one refresh is single frames, mostly the first one of a step into or out of the size
-with lyrics (the lyrics starting or stopping to follow the song, and the new size's layout), so it
-stays listed under `known` for #993. The glass's width (#1131) works the same way: the window keeps
+lyrics and medium only: medians 25.0 and 23.9, checked 26.7 and 24.8). Most frames of a resize then took 7-12 ms,
+with single tries over one refresh. Those tries weren't doing more work: every frame of them took a
+whole refresh, about 5 ms of it on the processor and the rest waiting. The playing waveform and, on
+the way to slim, the times beside the progress bar were drawn again on every frame, twice a refresh.
+Each drawing takes one of SwiftUI's few drawing buffers, and once they had run out, each frame waited
+for the display to give one back. Now the waveform holds still while the glass changes size, and the
+controls fade as one picture, so nothing is drawn again: Release runs on 2026-12-25, medians
+10.1-12.2 ms, checked 11.4-13.5 (main the same day: medians 10.6-14.3, checked 12.7-20.8). The glass's width (#1131) works the same way: the window keeps
 room for the widest glass and only the glass gets wider or narrower inside it. While the window
 itself followed the pointer, the drag's slowest frames took 25-30 ms. What a drag's frame still
 costs is laying the pop-out out at the new width, which the lyrics need to wrap to it, so
