@@ -484,7 +484,8 @@ whole refresh, about 5 ms of it on the processor and the rest waiting. The playi
 the way to slim, the times beside the progress bar were drawn again on every frame, twice a refresh.
 Each drawing takes one of SwiftUI's few drawing buffers, and once they had run out, each frame waited
 for the display to give one back. Now the waveform holds still while the glass changes size, and the
-controls fade as one picture, so nothing is drawn again: Release runs on 2026-12-25, medians
+controls fade as one picture, so nothing is drawn again (since #1415 the waveform moves without being
+drawn at all, through Core Animation, so it no longer has to hold still): Release runs on 2026-12-25, medians
 10.1-12.2 ms, checked 11.4-13.5 (main the same day: medians 10.6-14.3, checked 12.7-20.8). The glass's width (#1131) works the same way: the window keeps
 room for the widest glass and only the glass gets wider or narrower inside it. While the window
 itself followed the pointer, the drag's slowest frames took 25-30 ms. What a drag's frame still

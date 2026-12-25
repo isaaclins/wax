@@ -776,9 +776,6 @@ private struct LyricsPopOutBlur: NSViewRepresentable {
 }
 
 /// The waveform in the corner of the bigger sizes: it moves while music plays.
-/// It holds still while the glass changes size (#993): the effect draws it again on every frame, and with
-/// the resize's own frames that used up SwiftUI's drawing buffers, so each frame then waited for the
-/// display to give one back, a whole refresh.
 private struct LyricsPopOutPlayingGlyph: View {
     @ObservedObject var playbackViewModel: PlaybackSessionViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -788,46 +785,8 @@ private struct LyricsPopOutPlayingGlyph: View {
         return false
     }
 
-    /// Whether the glass changes size. It does as this view appears too: growing from slim adds it.
-    @State private var isResizing = true
-    /// Counts the resizes, so the end of one doesn't move the waveform in the middle of the next.
-    @State private var resizes = 0
-
-    /// Still, it is an image of its own: the effect turned off plays on to its end first. It looks
-    /// as the effect does between two rounds, every bar dim, so holding it doesn't flash.
-    @ViewBuilder
-    private var waveform: some View {
-        let moves = isPlaying && !reduceMotion
-        if isResizing, moves {
-            Image(systemName: "waveform", variableValue: 0)
-                .font(.body.weight(.medium))
-                .transition(.identity)
-        } else {
-            Image(systemName: "waveform")
-                .font(.body.weight(.medium))
-                .symbolEffect(.variableColor.iterative, isActive: moves)
-                .transition(.identity)
-        }
-    }
-
-    private func holdStill() {
-        isResizing = true
-        resizes += 1
-        let resize = resizes
-        Task {
-            // try?: a wait cut short only moves the waveform again sooner.
-            try? await Task.sleep(for: .seconds(LyricsPopOutSize.resizeDuration))
-            if resize == resizes { isResizing = false }
-        }
-    }
-
     var body: some View {
-        waveform
-            .foregroundStyle(.white.opacity(0.8))
-            .onAppear { holdStill() }
-            // Asked of the store, not handed in: shrinking to slim takes this view out, and it
-            // still hears of that while it fades.
-            .onReceive(LyricsPopOutSizeStore.shared.willChange) { _ in holdStill() }
+        LyricsPopOutWaveform(isMoving: isPlaying && !reduceMotion)
             // In the corner, level with the title rather than the middle of the cover.
             .frame(
                 width: SpotiglassDesign.Layout.iconButtonSize,
