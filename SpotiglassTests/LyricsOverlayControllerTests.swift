@@ -546,6 +546,68 @@ final class LyricsOverlayControllerTests: XCTestCase {
             seen.lineRuns.filter { $0 > 1 }, [], "a step ran the lines again: \(seen.lineRuns)")
     }
 
+    /// #1411: a line that started while the lyrics faded changed the look of every line and slid the
+    /// list, 18 ms in one refresh. They stay at one position for the fade, in both directions, and
+    /// follow the song again after it.
+    func testThePositionStandsStillWhileTheLyricsFade() {
+        let playback = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
+        playback.handle(.ready(deviceID: "device-1"))
+        playback.handle(
+            .stateChanged(
+                PlaybackNowPlaying(
+                    name: "Song", artists: ["Artist"], albumName: "Album", albumID: nil, albumArtURL: nil,
+                    durationMilliseconds: 600_000, positionMilliseconds: 12_000, uri: "spotify:track:fade"),
+                isPaused: false, nextTracks: []))
+        let seen = LyricsFadePositions()
+        let host = NSHostingView(
+            rootView: LyricsFadePositionProbe(isShowing: false, playback: playback, seen: seen))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless], backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        window.orderFrontRegardless()
+        func pump(_ message: String, until done: () -> Bool) {
+            XCTAssertTrue(
+                AppKitTestSupport.pumpRunLoop(until: {
+                    host.layoutSubtreeIfNeeded()
+                    return done()
+                }), "\(message): \(seen.stages)")
+        }
+        func toggle(_ isShowing: Bool) {
+            host.rootView = LyricsFadePositionProbe(isShowing: isShowing, playback: playback, seen: seen)
+            host.layoutSubtreeIfNeeded()
+        }
+        func followsTheSong() -> Bool { seen.positions(in: seen.stages.count - 1).count > 5 }
+
+        toggle(true)
+        pump("the opened lyrics never followed the song") { seen.stages.last?.fades == false && followsTheSong() }
+        let opening = seen.stages.count - 2
+        XCTAssertTrue(seen.stages[opening].fades, "the opening lyrics never stood still: \(seen.stages)")
+        // One is where the song is as they stop.
+        XCTAssertLessThanOrEqual(seen.positions(in: opening).count, 1, "they followed the song while they faded in")
+
+        toggle(false)
+        pump("the closing lyrics never stood still") { seen.stages.last?.fades == true }
+        let closing = seen.stages.count - 1
+        pump("the closed lyrics never stopped") { seen.stages.last?.fades == false }
+        XCTAssertLessThanOrEqual(seen.positions(in: closing).count, 1, "they followed the song while they faded out")
+
+        // Opened again before they have faded out, they follow it once that fade has played.
+        toggle(true)
+        pump("the lyrics opened again never followed the song") {
+            seen.stages.last?.fades == false && followsTheSong()
+        }
+        toggle(false)
+        pump("the closing lyrics never stood still") { seen.stages.last?.fades == true }
+        toggle(true)
+        pump("reopened mid-fade, the lyrics never followed the song") {
+            seen.stages.last?.fades == false && followsTheSong()
+        }
+    }
+
     /// Closing and opening again before the fade has played starts the wait over: the toolbar and
     /// the menus follow the lyrics as they end up, once, and never mid-fade.
     func testAToggleDuringTheFadeWaitsForItsOwnFade() {
@@ -1590,6 +1652,49 @@ private struct LyricsHoldProbe: View {
         var body: some View {
             if let hold = catchingUp?.hold, seen.holds.last != hold { seen.holds.append(hold) }
             return Color.clear
+        }
+    }
+}
+
+/// The song positions the lyrics were drawn at, for each stretch in or out of a fade.
+@MainActor
+private final class LyricsFadePositions {
+    struct Stage {
+        let fades: Bool
+        var positions: Set<Int> = []
+    }
+
+    private(set) var stages = [Stage(fades: false)]
+
+    func note(fades: Bool) {
+        if stages.last?.fades != fades { stages.append(Stage(fades: fades)) }
+    }
+
+    func note(position: Int) { stages[stages.count - 1].positions.insert(position) }
+    func positions(in stage: Int) -> Set<Int> { stages[stage].positions }
+}
+
+private struct LyricsFadePositionProbe: View {
+    let isShowing: Bool
+    let playback: PlaybackSessionViewModel
+    let seen: LyricsFadePositions
+
+    var body: some View {
+        Reader(playback: playback, seen: seen)
+            .modifier(LyricsFollowSongOnceShown(isShowing: isShowing))
+    }
+
+    private struct Reader: View {
+        let playback: PlaybackSessionViewModel
+        let seen: LyricsFadePositions
+        @Environment(\.lyricsCatchingUp) private var catchingUp
+
+        var body: some View {
+            let _ = seen.note(fades: catchingUp?.holdsPosition == true)
+            LyricsPositionReader(playbackViewModel: playback, songID: "spotify:track:fade") { positionMs in
+                let _ = seen.note(position: positionMs)
+                Color.clear
+            }
         }
     }
 }
