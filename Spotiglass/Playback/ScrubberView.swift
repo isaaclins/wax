@@ -171,8 +171,8 @@ private struct ScrubberTimeCanvas: NSViewRepresentable {
         view.drawing = ScrubberTimeCanvasView.Drawing(
             progress: progress,
             time: time,
-            font: font.ctFont,
-            color: Color.secondary.resolve(in: environment).cgColor
+            font: font.ctFont as NSFont,
+            color: NSColor(cgColor: Color.secondary.resolve(in: environment).cgColor) ?? .secondaryLabelColor
         )
     }
 }
@@ -184,11 +184,11 @@ final class ScrubberTimeCanvasView: ScrubberTickingView {
         case elapsed, remaining
     }
 
-    struct Drawing {
+    struct Drawing: Equatable {
         var progress: ScrubberProgress
         var time: Time
-        var font: CTFont
-        var color: CGColor
+        var font: NSFont
+        var color: NSColor
 
         /// The time's text changes right after the position passes this, mod 1000.
         var boundaryMilliseconds: Int { time == .elapsed ? 0 : progress.remainingBoundaryMilliseconds }
@@ -207,6 +207,7 @@ final class ScrubberTimeCanvasView: ScrubberTickingView {
 
     var drawing: Drawing? {
         didSet {
+            guard drawing != oldValue else { return }
             needsDisplay = true
             if drawing?.progress != oldValue?.progress { restartTicks() }
         }
@@ -222,9 +223,7 @@ final class ScrubberTimeCanvasView: ScrubberTickingView {
         guard let drawing else { return }
         let text = NSAttributedString(
             string: drawing.text(at: now()),
-            attributes: [
-                .font: drawing.font, .foregroundColor: NSColor(cgColor: drawing.color) ?? .secondaryLabelColor,
-            ]
+            attributes: [.font: drawing.font, .foregroundColor: drawing.color]
         )
         let size = text.size()
         // Whole pixels: on a 1x display a half-pixel origin blurs the one-pixel minus of the

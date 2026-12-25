@@ -287,7 +287,7 @@ final class ScrubberTickCostTests: XCTestCase {
                     isAdvancing: isAdvancing)
                 return .init(
                     progress: ScrubberProgress(anchor: anchor, durationMilliseconds: 240_773), time: time,
-                    font: NSFont.systemFont(ofSize: 10), color: NSColor.black.cgColor)
+                    font: NSFont.systemFont(ofSize: 10), color: .black)
             }
             let view = ScrubberTimeCanvasView(frame: CGRect(x: 0, y: 0, width: 40, height: 18))
             view.now = { clock }
