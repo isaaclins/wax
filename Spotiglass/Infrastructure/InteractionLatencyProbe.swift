@@ -3257,16 +3257,19 @@ final class InteractionLatencyProbe {
         return await waitUntil(
             timeout: 15,
             { probe in
-                let now = probe.lyricsList(place)?.contentView.bounds.minY
-                if now != top { stillSince = CACurrentMediaTime() }
-                top = now
-                guard CACurrentMediaTime() - stillSince > 0.6,
+                guard
                     let lyrics = Self.lyricsHoldSurface(
                         at: place, in: place == .popOut ? probe.popOutWindow : probe.window)?.input.context()
                 else { return false }
-                return !InteractionLatency.lineStarts(
+                let lineIsNear = InteractionLatency.lineStarts(
                     within: Self.settleSeconds + 0.25, of: lyrics.rawPositionMs() + lyrics.savedOffsetMs,
                     in: lyrics.lines)
+                let now = probe.lyricsList(place)?.contentView.bounds.minY
+                // A line about to start counts as movement: right after its start the list hasn't
+                // moved yet, and would pass for one that stands still.
+                if now != top || lineIsNear { stillSince = CACurrentMediaTime() }
+                top = now
+                return CACurrentMediaTime() - stillSince > 0.6
             })
     }
 
