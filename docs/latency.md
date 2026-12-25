@@ -639,6 +639,11 @@ track (#409), and a new second redraws only its own pixels. Three Release runs i
 2026-12-25, taking turns with main, load 12-39: Next checked 39.9, 34.8 and 34.5 ms (main 31.4, 41.1
 and 36.3), Previous 37.8, 35.4 and 33.2 (main 36.7, 39.2 and 33.7), ⌥⌘L 36.3, 34.8 and 34.1 (main
 35.4, 37.7 and 37.2). Three more just before, load 3-9: Next 30.0, 36.6 and 36.0.
+`lyrics.toggle.frames` was over its 16.7 ms in some of these full runs, on main too (26.5, 20.7 and
+14.3; with the change 22.1, 19.1 and 14.0, and 57.8, 53.7 and 50.4 in the three just before): #1411.
+Timed with only `lyrics.toggle,playback.next`, four runs each taking turns with main, the change
+doesn't touch it: medians 5.2-6.8 ms (main 5.1-6.9), checked 20.2, 7.0, 6.5 and 6.1 (main 8.2, 6.5,
+6.2 and 8.7). Next checked 34.9, 34.5, 40.7 and 35.4 in those runs (main 37.6, 41.0, 43.3 and 46.6).
 The last twelve rows (#680) are from three full runs on 2026-12-01, Release 0.8.104, on the same
 Mac mini while it was busy (load 8-46); the other rows ran a few ms slower than above in those runs
 too. A menu counts until it starts showing (see above). The language step checks a word every page
