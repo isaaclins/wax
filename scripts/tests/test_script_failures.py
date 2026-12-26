@@ -107,7 +107,8 @@ class ScreenshotMode(Scratch):
         write_tool(self.bin, 'make', f'touch "{self.made}"; exit 1')
 
     def run_script(self, *args, **extra):
-        env = self.env(**{'HOME': str(self.home), 'SPOTIGLASS_MOCK_PORT': '43979', 'TMPDIR': str(self.tmpdir), **extra})
+        env = self.env(**{'HOME': str(self.home), 'SPOTIGLASS_MOCK_PORT': '43979', 'TMPDIR': str(self.tmpdir),
+                          'LSREGISTER': '/usr/bin/true', **extra})   # keeps the copy out of this Mac's list of apps
         env.pop('LOCAL_SIGN_IDENTITY', None)
         return subprocess.run([str(self.checkout / 'scripts/screenshots.sh'), *args],
                               capture_output=True, text=True, env=env)

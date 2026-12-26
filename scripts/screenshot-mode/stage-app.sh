@@ -42,6 +42,27 @@ if [ "$check_only" = 1 ]; then
     exit 0
 fi
 
+# When an app appears that macOS hasn't seen, or goes away, Shortcuts reads all apps again and hands
+# Spotlight its whole list of actions, about 240 items to index. Every copy under the screenshot id
+# did both, because `stop` deletes it: about 40 times an hour on a busy day. So one small app that is
+# never started stays beside the copy and keeps the checkout's id known to macOS until the checkout
+# is deleted. macOS goes by the highest version it knows, so later copies no longer change the list.
+keep_bundle_id() {
+    local app; app="$(dirname "$dest")/Placeholder.app"
+    local lsregister="${LSREGISTER:-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister}"
+    # Chained: `set -e` is off in here, as the caller asks for the result.
+    grep -qsF "<string>$bundle_id</string>" "$app/Contents/Info.plist" || {
+        mkdir -p "$app/Contents/MacOS" \
+            && printf '#!/bin/sh\n# Holds the bundle id of the screenshot copies, see scripts/screenshot-mode/stage-app.sh.\n' \
+                >"$app/Contents/MacOS/placeholder" \
+            && chmod +x "$app/Contents/MacOS/placeholder" \
+            && printf '{"CFBundleIdentifier":"%s","CFBundleName":"Wax screenshots","CFBundleExecutable":"placeholder","CFBundlePackageType":"APPL","CFBundleVersion":"999999","CFBundleShortVersionString":"999999"}' \
+                "$bundle_id" | plutil -convert xml1 -o "$app/Contents/Info.plist" -
+    } && "$lsregister" "$app"   # does nothing when macOS knows it already
+}
+[ "$bundle_id" = "$real_bundle_id" ] || keep_bundle_id \
+    || echo "screenshots: could not keep $bundle_id registered; macOS will index this copy as a new app" >&2
+
 rm -rf "$dest"
 cp -R "$src" "$dest"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle_id" "$dest/Contents/Info.plist"

@@ -167,3 +167,8 @@ doesn't make macOS ask the app for access to a removable volume). Settings, cach
 therefore land in that folder and preferences in their own domain, never in your real Wax data.
 `stop` deletes both. The client ID is passed as a launch argument
 (`-spotify.clientID screenshot-mode`) and is not saved.
+
+One thing stays: `build/screenshot-mode/Placeholder.app`, a few hundred bytes that are never started.
+It keeps the checkout's screenshot bundle id known to macOS, so a copy isn't a new app each time,
+which made Shortcuts and Spotlight index every app's actions again. It goes away with the checkout.
+Deleting it is safe; the next run puts it back.
