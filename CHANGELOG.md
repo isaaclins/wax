@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.324] - 2026-12-26
+
+### Fixed
+
+- While music played, the small waveform in the pop-out's header was redrawn on every screen refresh, using about 14% of a processor core for as long as the pop-out was open. It could also stall a key press or click for a moment. The waveform now moves with light changes handled outside the app's drawing work, so it uses about 2% of a core and looks the same. ([#1415](https://github.com/isaaclins/wax/issues/1415), [#1423](https://github.com/isaaclins/wax/pull/1423))
+
 ## [0.8.323] - 2026-12-26
 
 ### Fixed
