@@ -70,6 +70,54 @@ final class PlaylistBrowserViewModelLibraryTests: XCTestCase {
         XCTAssertEqual(viewModel.playlistState.currentValue?.map(\.title), ["One"])
     }
 
+    /// Spotify pages by offset: a playlist added while the pages are read pushes the last one of
+    /// the first page onto the second page too, and the repeat stopped the app (#1427).
+    func testPlaylistOnTwoPagesShowsOnceAfterARefresh() async throws {
+        func page(_ ids: [String], next: String) -> QueueHTTPClient.Response {
+            let items = ids.map {
+                """
+                {"id": "\($0)", "name": "Name \($0)", "owner": {"id": "u"}, "images": [],
+                 "items": {"total": 1}, "snapshot_id": "s-\($0)"}
+                """
+            }
+            return .json(
+                """
+                {"href": "page", "limit": 2, "next": \(next), "offset": 0, "previous": null, "total": 4,
+                 "items": [\(items.joined(separator: ","))]}
+                """)
+        }
+        let client = SpotifyAPIClient(
+            tokenProvider: StaticSpotifyAccessTokenProvider(token: "token"),
+            httpClient: QueueHTTPClient([
+                page(["one", "two"], next: "\"https://api.spotify.com/v1/me/playlists?offset=2&limit=2\""),
+                page(["two", "three"], next: "null"),
+            ]))
+        let listed = try await client.currentUserPlaylists(limit: 2)
+        let cache = MockBrowsingCache()
+        let viewModel = PlaylistBrowserViewModel(
+            api: MockBrowsingAPI(playlistResults: [.success(listed)], trackResults: [:]), cache: cache)
+
+        await viewModel.refreshPlaylists()
+
+        XCTAssertEqual(viewModel.playlistState.currentValue?.map(\.id), ["one", "two", "three"])
+        XCTAssertEqual(cache.savedPlaylists?.map(\.id), ["one", "two", "three"], "the repeat isn't saved either")
+    }
+
+    /// The list was saved before the app stopped, so every launch loaded the repeat again (#1427).
+    func testSavedListWithTheSamePlaylistTwiceLoadsAtLaunch() async throws {
+        let cache = try SpotifyLocalCache(rootDirectory: spotiglassTestsTemporaryDirectory())
+        let one = PlaylistBrowsingTestFixtures.playlist(id: "one", name: "One")
+        let two = PlaylistBrowsingTestFixtures.playlist(id: "two", name: "Two")
+        try cache.savePlaylists([one, two, one], cachedAt: Date())
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
+        let viewModel = PlaylistBrowserViewModel(api: api, cache: cache)
+
+        await viewModel.load()
+
+        XCTAssertEqual(api.currentUserPlaylistsCallCount, 0, "the rows come from the saved list")
+        XCTAssertEqual(viewModel.playlistState.currentValue?.map(\.id), ["one", "two"])
+    }
+
     /// A language switch rebuilds the window, and the new browser loads its playlists from the
     /// fresh disk cache. That path skipped the profile request, so the browser no longer knew
     /// the current user: own playlists showed their owner and lost "Edit playlist name" (#400).

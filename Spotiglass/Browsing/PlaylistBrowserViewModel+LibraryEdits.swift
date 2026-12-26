@@ -367,7 +367,8 @@ extension PlaylistBrowserViewModel {
         /// doesn't have yet, or the same songs again (#1066). A Move out of this playlist still
         /// waiting for its songs to leave: the rows still list them, so positions counted here
         /// would point at other songs once they're gone (#1123). After an edit the service took
-        /// only part of, the rows may be guessed until a read replaces them (#1132).
+        /// only part of, the rows may be guessed until a read replaces them (#1132). Only the first
+        /// page of the songs on screen (``showsOnlyFirstPage(of:)``).
         case editsHeld
     }
 
@@ -473,9 +474,13 @@ extension PlaylistBrowserViewModel {
 
     /// Whether `playlistID` takes no removal, drop or Move now: an edit of it is still saving
     /// (``isSavingEdit(of:)``), or an edit the service took only part of left rows on screen that
-    /// no read from the service has replaced yet (#1132).
+    /// no read from the service has replaced yet (#1132), or its page shows only the first page of
+    /// its songs: a drop's order would leave out the rest, and a song's other copies may be
+    /// further down. Liked Songs has no order to save, and its songs go by their IDs.
     func holdsEdits(of playlistID: String) -> Bool {
         isSavingEdit(of: playlistID) || playlistsAwaitingServiceRead.contains(playlistID)
+            || (playlistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID
+                && showsOnlyFirstPage(of: playlistID))
     }
 
     /// Holds edits of `playlistID` until a read replaces its rows (#1132). When its page is open, the
@@ -765,6 +770,7 @@ extension PlaylistBrowserViewModel {
         guard shownPlaylistTracks(playlistID) == shown else { return .shown }
         // The service's songs replace the rows on screen (or its empty playlist does, below).
         playlistsAwaitingServiceRead.remove(playlistID)
+        if showsOnlyFirstPage(of: playlistID) { firstPageOnScreen = nil }
         guard !items.isEmpty else { return .empty }
         invalidateTracksCache(playlistID: playlistID)
         let rows = TrackRowViewModel.numberedPlaylistRows(items)

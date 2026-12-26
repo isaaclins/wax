@@ -8,6 +8,8 @@ import Foundation
 actor ArtworkImageStore {
     /// Writes a failure line; the app's log by default, a test's own list in tests.
     typealias FailureLog = @Sendable (String) -> Void
+    /// Trims a folder to a number of bytes and returns what is left in it.
+    typealias DiskTrim = @Sendable (URL, Int64) -> Int64?
 
     static let shared = ArtworkImageStore()
 
@@ -23,7 +25,12 @@ actor ArtworkImageStore {
     private var urlSession: URLSession
     private let makeURLSession: () -> URLSession
     private let responseURLCache: URLCache
-    private let maxDiskBytes: Int64 = 50 * 1024 * 1024
+    private let maxDiskBytes: Int64
+    private let trimDisk: DiskTrim
+    /// What the cover folder weighs, counted up with every cover written; `nil` until the folder
+    /// was looked through once. Files macOS or a rewrite took away only make it too high, which
+    /// looks through the folder early, never late.
+    private var diskBytes: Int64?
     private let logFailure: FailureLog
 
     private init() {
@@ -57,8 +64,12 @@ actor ArtworkImageStore {
         urlSession: URLSession,
         responseURLCache: URLCache,
         urlSessionFactory: @escaping () -> URLSession,
+        maxDiskBytes: Int64 = 50 * 1024 * 1024,
+        trimDisk: @escaping DiskTrim = { DiskCacheTrim.trim(directory: $0, maxBytes: $1) },
         logFailure: @escaping FailureLog = { SpotiglassLog.error(.artwork, $0) }
     ) {
+        self.maxDiskBytes = maxDiskBytes
+        self.trimDisk = trimDisk
         self.logFailure = logFailure
         self.diskDirectory = diskDirectory
         self.urlSession = urlSession
@@ -155,7 +166,7 @@ actor ArtworkImageStore {
                 .artwork,
                 "cover \(key) loaded (not cached on disk) in \(took()), \(Self.pixels(image)), \(data.count) bytes")
             DiskCacheTrim.write { try? data.write(to: fileURL, options: [.atomic]) }
-            await trimDiskCacheIfNeeded()
+            trimDiskCacheIfNeeded(added: Int64(data.count))
             return image
         } catch {
             guard generation == cacheGeneration, !(error is CancellationError), (error as? URLError)?.code != .cancelled
@@ -179,8 +190,14 @@ actor ArtworkImageStore {
         return "\(width)x\(height) px"
     }
 
-    private func trimDiskCacheIfNeeded() async {
-        DiskCacheTrim.trim(directory: diskDirectory, maxBytes: maxDiskBytes)
+    /// Looks through the cover folder only when it can be over its limit. Doing that after every
+    /// cover held up all the others: thousands of small Apple Music covers fit in the folder.
+    private func trimDiskCacheIfNeeded(added: Int64) {
+        if let known = diskBytes, known + added <= maxDiskBytes {
+            diskBytes = known + added
+        } else {
+            diskBytes = trimDisk(diskDirectory, maxDiskBytes)
+        }
     }
 
     private nonisolated static func sha256Hex(_ string: String) -> String {
@@ -200,6 +217,7 @@ actor ArtworkImageStore {
         urlSession.invalidateAndCancel()
         urlSession = makeURLSession()
         try? FileManager.default.removeItem(at: diskDirectory)
+        diskBytes = nil
         try? FileManager.default.createDirectory(at: diskDirectory, withIntermediateDirectories: true)
     }
 }

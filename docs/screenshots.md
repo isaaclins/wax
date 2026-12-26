@@ -45,13 +45,19 @@ again.
 scripts/screenshots.sh start                     # dark appearance, "Midnight City" playing
 scripts/screenshots.sh shot home                 # largest window -> build/screenshot-mode/shots/home.png
 scripts/screenshots.sh key 40 cmd                # ⌘K opens the command palette
-cliclick t:night                                 # type a query (brew install cliclick)
 scripts/screenshots.sh shot palette
 scripts/screenshots.sh key 53                    # esc
 scripts/screenshots.sh key 43 cmd                # ⌘, opens Settings (Equalizer pane)
 scripts/screenshots.sh shot equalizer Settings   # capture the window whose title contains "Settings"
 scripts/screenshots.sh stop                      # quit, stop the mock, remove all state
 ```
+
+The app opens behind your other windows and stays there. `shot` captures a window by its id and `key`
+goes to this checkout's app only, so you can keep working, and several checkouts can run side by side:
+each has its own bundle id, and its stand-in gets a free port (`SPOTIGLASS_MOCK_PORT` picks one). A window
+behind others is drawn as inactive, with grey window buttons and controls. For the active look, or
+to type with a tool like `cliclick`, bring it forward first: `open -a "$PWD/build/screenshot-mode/Wax.app"`.
+The commands `drags`, `restore` and `appearance` do need the Mac for themselves.
 
 `stop` ends the process in `build/screenshot-mode/mock.pid` only when it is this checkout's mock: if
 the mock ended by itself, macOS may have given its number to another program (#1327).
@@ -153,7 +159,7 @@ terminal you run the script from.
 ## Where the run's data goes
 
 The script builds the Debug app, copies it to `build/screenshot-mode/Wax.app` with the
-bundle id `com.isaaclins.spotiglass.screenshots`, signs the copy with your local signing identity
+bundle id `com.isaaclins.spotiglass.screenshots.<id of the checkout>`, signs the copy with your local signing identity
 (ad hoc only without one, so macOS remembers what you allowed it from run to run; see
 [building-and-testing.md](building-and-testing.md)), and launches it with `CFFIXED_USER_HOME` set
 to a folder of its own in `$TMPDIR` (on the startup disk, so a checkout on an external drive
@@ -161,3 +167,8 @@ doesn't make macOS ask the app for access to a removable volume). Settings, cach
 therefore land in that folder and preferences in their own domain, never in your real Wax data.
 `stop` deletes both. The client ID is passed as a launch argument
 (`-spotify.clientID screenshot-mode`) and is not saved.
+
+One thing stays: `build/screenshot-mode/Placeholder.app`, a few hundred bytes that are never started.
+It keeps the checkout's screenshot bundle id known to macOS, so a copy isn't a new app each time,
+which made Shortcuts and Spotlight index every app's actions again. It goes away with the checkout.
+Deleting it is safe; the next run puts it back.

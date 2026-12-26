@@ -395,6 +395,41 @@ final class PublishingInsideUpdatesTests: XCTestCase {
         try await checkARowPickedDuringTheLoadStays(.artist)
     }
 
+    /// An artist's load selects no row, and the sidebar reports that a moment later. A row picked
+    /// in between is the later choice: the report used to deselect it, and the pin came back at the
+    /// end of the load (#1434).
+    func testARowPickedBeforeTheArtistsEmptySelectionIsReportedStays() async throws {
+        let mayEnd = AsyncSignal()
+        let browser = try await browserWithPins(
+            MockBrowsingAPI(
+                playlistResults: [.success([])], trackResults: [:],
+                artistAlbumsPageHandler: { _, _, _, _, _ in
+                    await mayEnd.wait()
+                    return MusicArtistAlbumsPage(items: [], next: nil)
+                }))
+        selectWithoutOpening(.pinnedItem(Self.pins[0].id), in: browser)
+        // Only yields: the load starts, but no view updates, so the sidebar hasn't seen its row go.
+        for _ in 0..<1_000 where browser.currentNavigationTarget != .artist("artist") { await Task.yield() }
+        XCTAssertEqual(browser.currentNavigationTarget, .artist("artist"))
+        XCTAssertNil(browser.sidebarSelection)
+
+        pickBeforeTheReport(.search, in: browser)
+        XCTAssertNil(browser.sidebarSelection, "the pick is still on its way")
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(browser.sidebarSelection, .search)
+        mayEnd.signal()
+        await AppKitTestSupport.settle(passes: 10)
+        XCTAssertEqual(browser.sidebarSelection, .search)
+        XCTAssertEqual(browser.currentNavigationTarget, .sidebar(.search))
+    }
+
+    /// Picks the row, then lets the sidebar report the selection from before it. Both wait for the
+    /// main queue, which doesn't run before the test suspends, and the pick is first in it.
+    private func pickBeforeTheReport(_ row: SidebarSelection, in browser: PlaylistBrowserViewModel) {
+        browser.navigation.sidebar.listSelection = row
+        AppKitTestSupport.settle()
+    }
+
     func testARowPickedWhileAPinnedAlbumLoadsStays() async throws {
         try await checkARowPickedDuringTheLoadStays(.album)
     }

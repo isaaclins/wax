@@ -444,7 +444,7 @@ extension PlaylistBrowserViewModel {
     /// Add to Queue and Pin never saw a top track that was selected (#173).
     var selectableDetailTracks: [TrackRowViewModel]? {
         if case .home = detailState.currentValue { return homeTopTracks.value }
-        return loadedContextTracksForPalette
+        return loadedContextTracks
     }
 
     /// Called when the detail surface changes. The `List` binding owns every

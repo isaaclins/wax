@@ -47,8 +47,8 @@ final class PlaylistBrowserPaletteSearchBuilderTests: XCTestCase {
             environment: env
         )
         XCTAssertEqual(matches.count, 1)
-        XCTAssertEqual(matches.first?.title, "Alpha Song")
-        XCTAssertNotNil(matches.first?.queueAction)
+        XCTAssertEqual(matches.items().first?.title, "Alpha Song")
+        XCTAssertNotNil(matches.items().first?.queueAction)
     }
 
     func testLocalLibraryPlaylistMatches() {

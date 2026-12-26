@@ -83,6 +83,12 @@ final class InteractionLatencyProbe {
     /// which neither the probe nor its frame observer run, so the menu ends its try itself.
     private var menuOpenedAt: CFTimeInterval?
 
+    /// What of another app was in the way since the current try began (`inTheWay`), and what stayed
+    /// there for so long that the probe no longer waits for it.
+    private var blockedBy: String?
+    private var menusCount = false
+    private var staysInTheWay: String?
+
     /// Takes the launch's times (#1236) while they count.
     private var launchObserver: InteractionLatency.LaunchObserver?
     /// Tries in this run whose result showed, and what last kept a try from getting through: both
@@ -164,6 +170,9 @@ final class InteractionLatencyProbe {
         /// Timed on one try only: for the first time something happens after launch, which the
         /// tries after it can't show again (#862).
         var once = false
+        /// Whether another app's open menu or Spotlight takes this interaction's clicks. Set only
+        /// where that was seen: a try they are the excuse for is done again.
+        var losesClicksToMenus = false
         /// Whether the app offers the interaction at all: one it doesn't is left out of the run.
         var available: (InteractionLatencyProbe) -> Bool = { _ in true }
     }
@@ -402,6 +411,7 @@ final class InteractionLatencyProbe {
             Step(
                 id: "lyrics.toggle",
                 title: "⌥⌘L opens or closes the lyrics",
+                prepare: { await $0.leaveRoomInTheSong() },
                 start: { probe in
                     let lyrics = probe.scene.lyricsOverlayController
                     let was = lyrics.isPresented
@@ -846,7 +856,8 @@ final class InteractionLatencyProbe {
                         guard let now = probe.playback.progressAnchor else { return false }
                         return abs(now.interpolatedPositionMs(at: Date()) - point.target) < point.duration / 10
                     }
-                }
+                },
+                losesClicksToMenus: true
             ),
             Step(
                 id: "player.volume",
@@ -1092,6 +1103,32 @@ final class InteractionLatencyProbe {
     /// too, so a resize that skips frames fails.
     private static var popOutSteps: [Step] {
         [
+            // Opening it again (#1418): it keeps its views when it closes. First its window, then the
+            // lyrics in it, which can come frames later.
+            Step(
+                id: "popOut.open",
+                title: "Pop Out Lyrics opens the pop-out again (its window is there)",
+                prepare: { await $0.closePopOutWithLyrics() },
+                start: { probe in
+                    probe.openPopOut()
+                    return { probe.popOutWindow != nil }
+                },
+                done: { await $0.closePopOut() }
+            ),
+            Step(
+                id: "popOut.open.lyrics",
+                title: "Pop Out Lyrics opens the pop-out again (its lyrics are on the current line)",
+                prepare: { await $0.closePopOutWithLyrics() },
+                start: { probe in
+                    guard let onLine = probe.popOutLyricsTop else { return nil }
+                    probe.openPopOut()
+                    return {
+                        guard let list = probe.lyricsList(.popOut) else { return false }
+                        return abs(list.contentView.bounds.minY - onLine) < 1
+                    }
+                },
+                done: { await $0.closePopOut() }
+            ),
             Step(
                 id: "popOut.toggle.click",
                 title: "Click Play/Pause in the pop-out",
@@ -1464,10 +1501,13 @@ final class InteractionLatencyProbe {
         var setupFailure: String?
 
         let launch = await waitForLaunch(stageLimit: 90)
-        if launch.isReady {
+        if !launch.isReady {
+            setupFailure = launch.failure
+        } else if let problem = await windowSizing.run() {
+            setupFailure = problem
+        } else {
             // Keys reach the window and the menu bar only while the app is active. Launched from a
             // script it may start behind another app, and a polite activate() is turned down (#1240).
-            ensureWindowSize()
             await takeKeyboardBack()
             // The launch script places the window and the library finishes loading its artwork.
             try? await Task.sleep(for: .seconds(6))  // try?: only cancelled when the app quits
@@ -1479,8 +1519,6 @@ final class InteractionLatencyProbe {
                 measurements += InteractionLatency.reported(
                     await measure(step, frameMilliseconds: frame), inRun)
             }
-        } else {
-            setupFailure = launch.failure
         }
 
         let report = InteractionLatency.Report(
@@ -1503,19 +1541,77 @@ final class InteractionLatencyProbe {
         NSApp.terminate(nil)
     }
 
-    /// The window as `scripts/screenshots.sh` places it, 1320 by 860 points. The script sizes it
-    /// through System Events, which can be refused (a run over ssh); a smaller window lays the
-    /// player bar out differently (the volume turns into a button), so the probe makes sure.
-    private func ensureWindowSize() {
-        guard let window else { return }
-        let wanted = NSSize(width: 1320, height: 860)
-        guard window.frame.width < wanted.width || window.frame.height < wanted.height else { return }
-        var frame = window.frame
-        frame.size = NSSize(width: max(frame.width, wanted.width), height: max(frame.height, wanted.height))
-        if let visible = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
-            frame.origin = NSPoint(x: visible.minX + 120, y: visible.maxY - 80 - frame.height)
+    private var windowSizing: WindowSizing {
+        WindowSizing(
+            window: { [self] in window },
+            visibleFrame: { ($0.screen ?? NSScreen.main)?.visibleFrame },
+            // try?: only cancelled when the app quits
+            wait: { seconds in try? await Task.sleep(for: .seconds(seconds)) }
+        )
+    }
+
+    /// Keeps the window at least as big as `scripts/screenshots.sh` places it, 1320 by 860 points.
+    /// The script sizes it through System Events, which can be refused (a run over ssh). A smaller
+    /// window lays the app out differently: the volume turns into a button, and only three songs
+    /// of a list are where a click reaches them. The probe used to size it once, right after the
+    /// launch, and a run whose window was 900 by 450 after that reported seven steps that never
+    /// showed (#1450). So it looks before every try, and says so when the window won't take the size.
+    struct WindowSizing {
+        static let wanted = NSSize(width: 1320, height: 860)
+        /// How often the size is set, and how long the window gets each time to lay itself out.
+        static let attempts = 5
+        static let settleSeconds = 0.5
+
+        /// The main window now: it can appear late, or be another one than before.
+        var window: @MainActor () -> NSWindow?
+        /// The part of the window's screen that windows can use.
+        var visibleFrame: @MainActor (NSWindow) -> NSRect?
+        var wait: @MainActor (_ seconds: Double) async -> Void
+
+        /// macOS never makes a window taller than its screen, and GitHub's runner has a screen lower
+        /// than 860 points: there it is as tall as the screen allows. Its width has no such limit.
+        @MainActor
+        private func wanted(for window: NSWindow) -> NSSize {
+            let room = visibleFrame(window)?.height.rounded(.down) ?? Self.wanted.height
+            return NSSize(width: Self.wanted.width, height: min(Self.wanted.height, room))
         }
-        window.setFrame(frame, display: true)
+
+        /// What is wrong with the window's size now, if anything.
+        @MainActor
+        var problem: String? {
+            guard let window = window() else { return "the app had no main window" }
+            let size = window.frame.size
+            let wanted = wanted(for: window)
+            guard size.width < wanted.width || size.height < wanted.height else { return nil }
+            return "the window was \(Int(size.width))×\(Int(size.height)) "
+                + "instead of \(Int(wanted.width))×\(Int(wanted.height))"
+        }
+
+        /// Makes the window big enough when it isn't, untimed. Returns what is still wrong with it
+        /// after the last attempt.
+        @MainActor
+        func run() async -> String? {
+            for _ in 0..<Self.attempts {
+                guard problem != nil else { return nil }
+                if let window = window() { enlarge(window) }
+                // The size holds only if it is still there once the window has laid itself out.
+                await wait(Self.settleSeconds)
+            }
+            return problem
+        }
+
+        @MainActor
+        private func enlarge(_ window: NSWindow) {
+            var frame = window.frame
+            let wanted = wanted(for: window)
+            frame.size = NSSize(width: max(frame.width, wanted.width), height: max(frame.height, wanted.height))
+            if let visible = visibleFrame(window) {
+                // On a low screen there is no room above it, and the player bar has to stay on the screen.
+                frame.origin = NSPoint(
+                    x: visible.minX + 120, y: max(visible.minY, visible.maxY - 80 - frame.height))
+            }
+            window.setFrame(frame, display: true)
+        }
     }
 
     /// Writes the step about to run next to the report. `scripts/latency-test.sh` waits for the
@@ -1601,6 +1697,31 @@ final class InteractionLatencyProbe {
         }
     }
 
+    /// What of another app takes this one's clicks and keys right now, if anything (0.3 ms).
+    private var inTheWay: String? {
+        let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+        // The probe's own clicks never press the real button.
+        let isHeld = CGEventSource.buttonState(.combinedSessionState, button: .left)
+        return InteractionLatency.inTheWay(
+            windows: windows, ownPID: Int(ProcessInfo.processInfo.processIdentifier), menusCount: menusCount,
+            heldAt: isHeld ? CGEvent(source: nil)?.location : nil)
+    }
+
+    private func lookAround() { blockedBy = blockedBy ?? inTheWay }
+
+    /// Untimed: waits until the other app's menu is closed, its Spotlight gone, its drag dropped, and
+    /// returns what it waited for. What is still there after 30 s isn't waited for again until it
+    /// was gone once: the tries go on, and as many lost to it as the step has fail it as `SETUP`.
+    private func waitUntilNothingIsInTheWay() async -> String? {
+        guard let found = inTheWay else {
+            staysInTheWay = nil
+            return nil
+        }
+        guard found != staysInTheWay else { return nil }
+        staysInTheWay = await waitUntil(timeout: 30, { $0.inTheWay == nil }) ? nil : inTheWay
+        return found
+    }
+
     private func measure(_ step: Step, frameMilliseconds: Double) async -> [InteractionLatency.Measurement] {
         if step.followUp != nil, let window { refreshClock.start(on: window) }
         defer { refreshClock.stop() }
@@ -1609,17 +1730,21 @@ final class InteractionLatencyProbe {
         var frameProblems: [String] = []
         var missed = InteractionLatency.MissedTries(wanted: step.once ? 1 : Self.tries)
         var setupProblem: String?
+        menusCount = step.losesClicksToMenus
         // Every try that didn't get through goes to `missed`, which does it again when the app
-        // had no key window for it (#1195, #1309).
+        // had no key window for it (#1195, #1309), another app was in the way, or the window had
+        // become too small (#1450).
         func miss(_ problem: String) {
+            lookAround()
             noteProblem(
-                missed.miss(problem, hadKeyWindow: NSApp.keyWindow != nil, state: stateDescription), of: step.id)
+                missed.miss(
+                    problem, hadKeyWindow: NSApp.keyWindow != nil, inTheWay: blockedBy,
+                    windowProblem: windowSizing.problem, state: stateDescription),
+                of: step.id)
         }
         while times.count + missed.problems.count < missed.wanted {
             guard missed.mayRedo else {
-                setupProblem =
-                    "the app had no key window in \(missed.redone) tries: another app kept the keyboard "
-                    + "(\(stateDescription))"
+                setupProblem = "\(missed.setupProblem) (\(stateDescription))"
                 break
             }
             // Before the pause ahead of the input, so the write never lands in a timed frame.
@@ -1630,30 +1755,56 @@ final class InteractionLatencyProbe {
                 miss("no key window")
                 continue
             }
-            guard await step.prepare(self) else {
+            if let problem = await windowSizing.run() {
+                noteProblem(problem, of: step.id)
+                setupProblem = "\(problem) (\(stateDescription))"
+                break
+            }
+            _ = await waitUntilNothingIsInTheWay()
+            blockedBy = nil
+            // Getting ready is clicks and keys too, and isn't timed.
+            let watch = Task {
+                while !Task.isCancelled {
+                    lookAround()
+                    try? await Task.sleep(for: .milliseconds(100))  // try?: cancelled below
+                }
+            }
+            let isReady = await step.prepare(self)
+            watch.cancel()
+            guard isReady else {
                 miss("couldn't get ready")
                 continue
             }
             try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
+            let waitedFor = await waitUntilNothingIsInTheWay()
             inputSentAt = nil
             menuOpenedAt = nil
             // The window can go in the pause above too: then there is nothing to press (#1309).
             guard let shown = step.start(self), let started = inputSentAt else {
+                // What was ready before a wait can be gone after it (the next song, say).
+                blockedBy = blockedBy ?? waitedFor
                 miss("nothing to press")
                 continue
             }
             let followUp = step.followUp?(self)
-            if let committed = await nextFrame(where: shown, recordingFramesFor: followUp?.seconds) {
+            let committed = await nextFrame(where: shown, recordingFramesFor: followUp?.seconds)
+            if committed != nil, let followUp {
+                // The frames that start while the animation runs, up to the first one after it,
+                // however long the last of them stalls.
+                // try?: only cancelled when the app quits
+                try? await Task.sleep(for: .seconds(followUp.seconds))
+                await waitUntil { $0.followingFramesEnded }
+            }
+            if committed != nil, windowSizing.problem != nil {
+                // Shown, but in a window laid out differently: that time isn't this step's (#1450).
+                followingFrames = nil
+                miss("shown in a window too small")
+            } else if let committed {
                 // A menu reaches the screen in its own loop, so its try ends where it opened.
                 let end = menuOpenedAt.map { min($0, committed) } ?? committed
                 times.append((end - started) * 1000 + frameMilliseconds)
                 triesThrough += 1
                 if let followUp {
-                    // The frames that start while the animation runs, up to the first one after it,
-                    // however long the last of them stalls.
-                    // try?: only cancelled when the app quits
-                    try? await Task.sleep(for: .seconds(followUp.seconds))
-                    await waitUntil { $0.followingFramesEnded }
                     let frames = followingFrames?.all ?? []
                     followingFrames = nil
                     if followUp.settled(), let slowest = frames.max() {
@@ -1978,6 +2129,13 @@ final class InteractionLatencyProbe {
             let id = nextPendingID
             pending = PendingFrame(
                 id: id, shown: shown, recordsFramesFor: seconds, resume: resume)
+            // Not shown long after it should have: maybe the input never arrived. Looked at now, as
+            // what took it can be gone by the timeout.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                MainActor.assumeIsolated {
+                    if self?.pending?.id == id { self?.lookAround() }
+                }
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.timeoutSeconds) { [weak self] in
                 MainActor.assumeIsolated {
                     // A try that showed in time leaves this timer running: it may only end its own
@@ -1993,7 +2151,7 @@ final class InteractionLatencyProbe {
 
     enum Key {
         case space, escape, delete, `return`, rightArrow, leftArrow, upArrow, downArrow, comma, a, b, k, m, s, q, l, f,
-            r, one, two
+            r, w, one, two
 
         var code: UInt16 {
             switch self {
@@ -2015,6 +2173,7 @@ final class InteractionLatencyProbe {
             case .l: 37
             case .f: 3
             case .r: 15
+            case .w: 13
             case .one: 18
             case .two: 19
             }
@@ -2040,6 +2199,7 @@ final class InteractionLatencyProbe {
             case .l: "l"
             case .f: "f"
             case .r: "r"
+            case .w: "w"
             case .one: "1"
             case .two: "2"
             }
@@ -2256,6 +2416,24 @@ final class InteractionLatencyProbe {
             queue.append(contentsOf: view.subviews)
         }
         return nil
+    }
+
+    /// Untimed: goes back to a quarter into the song when less than 30 s of it are left. The steps before
+    /// ⌥⌘L take the sample song near its end. In a slow run it ended between two of its tries, and one fade
+    /// was timed with everything the next song changes in the lyrics (#1411).
+    private func leaveRoomInTheSong() async -> Bool {
+        func left(_ probe: InteractionLatencyProbe) -> Int? {
+            guard let duration = probe.playback.currentNowPlaying?.durationMilliseconds,
+                let anchor = probe.playback.progressAnchor
+            else { return nil }
+            return duration - anchor.interpolatedPositionMs(at: Date())
+        }
+        guard let remaining = left(self), let duration = playback.currentNowPlaying?.durationMilliseconds else {
+            return false
+        }
+        guard remaining < 30_000, duration > 60_000 else { return true }
+        await playback.seek(to: duration / 4)
+        return await waitUntil { left($0).map { $0 >= 30_000 } ?? false }
     }
 
     /// Where a scrubber try clicks: a quarter or three quarters into the song, whichever is further
@@ -3119,6 +3297,28 @@ final class InteractionLatencyProbe {
         popOutWidthBeforeSteps = popOutWidthBeforeSteps ?? sizes.width
         if let size { sizes.size = size }
         return await waitUntil { $0.popOutWindow?.frame.height == LyricsPopOutWindow.roomSize.height }
+    }
+
+    /// Where the pop-out's lyrics stood on the current line before the probe closed it.
+    private var popOutLyricsTop: CGFloat?
+
+    /// Untimed: opens the pop-out with its lyrics, notes where they stand on the current line and closes
+    /// it with ⌘W, early enough before the next line that the song is still on this one when it opens again.
+    private func closePopOutWithLyrics() async -> Bool {
+        popOutLyricsTop = nil
+        guard await openLyricsForKeys(.popOut), let list = lyricsList(.popOut) else { return false }
+        popOutLyricsTop = list.contentView.bounds.minY
+        // Without the keyboard, ⌘W would close the main window.
+        if popOutWindow?.isKeyWindow == true { press(.w, [.command]) } else { popOutWindow?.close() }
+        guard await waitUntil({ $0.popOutWindow == nil }) else { return false }
+        window?.makeKeyAndOrderFront(nil)
+        return true
+    }
+
+    /// Timed: the command the palette, the View menu and its shortcut run.
+    private func openPopOut() {
+        inputSentAt = CACurrentMediaTime()
+        scene.commandPaletteManager.execute(commandID: CommandPaletteCommandID.popOutLyrics)
     }
 
     /// How long the edge drag's pointer moves: as long as a quick drag by hand.

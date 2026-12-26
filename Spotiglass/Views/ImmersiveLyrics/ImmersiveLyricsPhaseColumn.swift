@@ -84,7 +84,7 @@ struct ImmersiveLyricsReadyContentView: View {
         guard let session = timingHold?.session else { return nil }
         return LyricsScrollRenderModel.Hold(
             lineID: session.lines[session.heldIndex].id,
-            // Read on every frame the lyrics draw, so the label follows the music.
+            // Read each time the held lyrics draw, so the label follows the music.
             rawPositionMs: timingHold?.rawPositionMs() ?? positionMs
         )
     }

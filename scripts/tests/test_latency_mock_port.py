@@ -68,12 +68,35 @@ class LatencyMockPortTests(unittest.TestCase):
         home.mkdir()
         run_tmp = tmp / 'tmp'
         run_tmp.mkdir()
-        self.env = dict(os.environ, HOME=str(home), TMPDIR=str(run_tmp))
+        self.env = dict(os.environ, HOME=str(home), TMPDIR=str(run_tmp),
+                        WAX_LATENCY_LOCK=str(run_tmp / 'wax-latency.lock'))
         self.env.pop('SPOTIGLASS_MOCK_PORT', None)
 
     def run_latency_test(self, *args, **env):
         return subprocess.run([str(self.checkout / 'scripts' / 'latency-test.sh'), *args],
                               capture_output=True, text=True, env=dict(self.env, **env), timeout=60)
+
+    @unittest.skipUnless(shutil.which('lockf'), "needs macOS's lockf")
+    def test_a_second_timing_run_on_this_mac_stops_before_it_starts_anything(self):
+        # Two at once take the keyboard from each other and lose checks. The other run is any checkout's.
+        other = self.start_process('bash', '-c', 'exec 9>>"$0"; lockf -s -t 0 9 && echo up; exec sleep 60',
+                                   self.env['WAX_LATENCY_LOCK'])
+        self.assertEqual(other.stdout.readline(), 'up\n')
+        result = self.run_latency_test()
+        self.assertEqual(result.returncode, 75, result.stderr)
+        self.assertIn('another timing run', result.stderr)
+        self.assertFalse(self.port_file.exists())
+        # With --ci it waits its turn instead of stopping.
+        waiting = subprocess.Popen([str(self.checkout / 'scripts' / 'latency-test.sh'), '--ci'], env=self.env,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(waiting.wait)
+        self.addCleanup(waiting.kill)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            waiting.wait(timeout=2)
+        self.assertFalse(self.port_file.exists())
+        other.kill()
+        waiting.wait(timeout=30)
+        self.assertTrue(self.port_file.exists())
 
     def start_process(self, *command):
         process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
@@ -144,7 +167,7 @@ class LatencyMockPortTests(unittest.TestCase):
 
     def test_this_checkouts_screenshot_app_running_without_its_mock_is_refused_and_left_running(self):
         # The session's app, found the way screenshots.sh finds it: by its path in this checkout.
-        app = self.checkout / 'build' / 'screenshot-mode' / 'Wax.app' / 'Contents' / 'MacOS' / 'Wax'
+        app = self.checkout.resolve() / 'build' / 'screenshot-mode' / 'Wax.app' / 'Contents' / 'MacOS' / 'Wax'
         app.parent.mkdir(parents=True)
         # A script, not a copy of sleep: on Linux sleep is coreutils' multi-call program, which
         # exits at once under any other name.

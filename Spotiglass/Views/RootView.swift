@@ -495,7 +495,7 @@ struct RootView: View {
             if LyricsPopOutWindow.popOutClosesLyricsView(keyWindow: NSApp.keyWindow) {
                 lyricsOverlay.dismiss()
             }
-            openWindow(id: LyricsPopOutWindow.sceneID)
+            if !LyricsPopOutWindow.reopen() { openWindow(id: LyricsPopOutWindow.sceneID) }
         }
     }
 

@@ -36,10 +36,6 @@ struct ImmersiveLyricsView: View {
         settingsStore.settings.appearance.lyricsTextMetrics
     }
 
-    private var loadedLyrics: FetchedLyrics? {
-        if case .ready(let lyrics) = lyricsModel.phase { lyrics } else { nil }
-    }
-
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.black
@@ -61,7 +57,7 @@ struct ImmersiveLyricsView: View {
         .lyricsTimingHold(
             playbackViewModel: playbackViewModel,
             songID: currentTrack?.uri,
-            lyrics: loadedLyrics,
+            lyrics: lyricsModel.lyrics,
             textSize: lyricsTextSize,
             store: timingStore
         )

@@ -129,3 +129,21 @@ enum LrcLineParser {
         }
     }
 }
+
+extension FetchedLyrics {
+    /// The positions in the song at which another line is the current one, in order. Between two of
+    /// them the lyrics look the same.
+    func lineChangesMs(trackDurationMs: Int?) -> [Int] {
+        switch self {
+        case .instrumental:
+            return []
+        case .synced(let lines):
+            return lines.map(\.startTimeMs)
+        case .unsyncedPlain(let lines):
+            guard lines.count > 1 else { return [] }
+            // As ``LrcLineParser/activePlainLineIndex(positionMs:durationMs:lineCount:)`` spreads them.
+            let duration = max(trackDurationMs ?? 1, 1)
+            return (1..<lines.count).map { ($0 * duration + lines.count - 1) / lines.count }
+        }
+    }
+}

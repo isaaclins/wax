@@ -71,6 +71,9 @@ struct TrackListView<Row: View>: View {
     /// Whether a song can be dragged out of the list: onto a sidebar playlist to add it (#1058), or
     /// onto the sidebar to pin it (#1081). See ``TrackListRowDrag``.
     var draggableRows = false
+    /// `false` while `tracks` is only the start of the list: ⌘A then selects nothing, as "all" would
+    /// leave out the songs still to come.
+    var tracksAreComplete = true
 
     init(
         tracks: [TrackRowViewModel],
@@ -85,7 +88,8 @@ struct TrackListView<Row: View>: View {
         footerContent: AnyView? = nil,
         trailingSection: TrackListTrailingSection<Row>? = nil,
         reveal: TrackListReveal? = nil,
-        draggableRows: Bool = false
+        draggableRows: Bool = false,
+        tracksAreComplete: Bool = true
     ) {
         self.tracks = tracks
         self.selection = selection.wrappedValue
@@ -101,6 +105,7 @@ struct TrackListView<Row: View>: View {
         self.trailingSection = trailingSection
         self.reveal = reveal
         self.draggableRows = draggableRows
+        self.tracksAreComplete = tracksAreComplete
     }
 
     /// A reference type rather than state: the counter moves on as the body runs, and the rows
@@ -226,6 +231,7 @@ struct TrackListView<Row: View>: View {
         .background(
             TrackListSelectionShortcuts(
                 tracks: tracks,
+                tracksAreComplete: tracksAreComplete,
                 liveSelection: liveSelection,
                 shownSelection: selection,
                 selectionFeed: selectionFeed,
@@ -791,12 +797,6 @@ final class TrackListSelectionFeed {
         ids = selection
     }
 
-    /// Shows `ids` in the rows before the page has them (#1405).
-    func show(_ ids: Set<String>) {
-        store(ids)
-        announce()
-    }
-
     /// Tells the rows built earlier that the selection changed.
     func announce() {
         changes.send(ids)
@@ -1123,6 +1123,8 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
     }
 
     let tracks: [TrackRowViewModel]
+    /// ``TrackListView/tracksAreComplete``.
+    let tracksAreComplete: Bool
     /// The page's selection binding, kept in a closure like ``TrackListView``'s so it doesn't
     /// bring #751 back.
     let liveSelection: () -> Binding<Set<String>>
@@ -1269,30 +1271,42 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
                 // The page changed its selection or songs itself meanwhile (another page opened):
                 // what it has stays.
                 show(current, in: shown.table)
+                shortcuts.selectionFeed.announce()
             }
         }
 
         /// Draws the songs with `ids` as selected in the rows the table has, and no others.
         private func show(_ ids: Set<String>, in table: NSTableView) {
             func isSelected(_ row: Int) -> Bool { trackID(atRow: row, of: table).map(ids.contains) ?? false }
+            var allDrawnBlue = true
             table.enumerateAvailableRowViews { view, row in
                 let selected = isSelected(row)
                 if view.isSelected != selected { view.isSelected = selected }
+                if selected, view.interiorBackgroundStyle != .emphasized { allDrawnBlue = false }
                 // Selected rows next to each other are drawn as one block, with lines between them.
                 let above = isSelected(row - 1)
                 if view.isPreviousRowSelected != above { view.isPreviousRowSelected = above }
                 let below = isSelected(row + 1)
                 if view.isNextRowSelected != below { view.isNextRowSelected = below }
             }
-            shortcuts?.selectionFeed.show(ids)
+            guard let feed = shortcuts?.selectionFeed else { return }
+            let deselects = !feed.ids.isSubset(of: ids)
+            feed.store(ids)
+            // A row that turns blue, or stops being blue, runs its ``TrackRowSelectionLook`` for that
+            // and reads the feed again there. Telling every row as well is work this frame can do
+            // without (#1417); the page's own change tells them after it. Rows drawn grey, in a list
+            // without the keyboard, only know from the feed, and so does one that was grey until now
+            // and leaves the selection.
+            if deselects || !allDrawnBlue { feed.announce() }
         }
 
         /// Selects every song, when `table` is this list's and takes input. `false` leaves it to
-        /// the table.
+        /// the table. Selects nothing while more songs are on their way.
         func selectAll(in table: NSTableView) -> Bool {
             guard isEnabled, let shortcuts, shortcuts.rowsAboveTracks != nil,
                 let window = marker?.window, table.window === window, isOurs(table)
             else { return false }
+            guard shortcuts.tracksAreComplete else { return true }
             select(Set(shortcuts.tracks.map(\.id)), in: table)
             shiftClick.selectedAll(tracks: shortcuts.tracks)
             return true

@@ -47,12 +47,97 @@ enum LyricsPopOutWindow {
         return candidate === window
     }
 
+    /// Closed, the window only hides and keeps its content (#1418). SwiftUI takes the content out of a
+    /// window that closes, and putting it back took about 18 ms on each opening, with the lyrics a frame
+    /// or two behind. The tests close their windows for real; a test of this turns it on.
+    static var hidesWhenClosed = !AppMetadata.isRunningUnitTests
+
+    /// Hides `window`, the pop-out, in place of closing it. A new lyrics list is built right after, so
+    /// the next opening doesn't wait for it.
+    private static func hide(_ window: NSWindow) {
+        window.orderOut(nil)
+        guard LyricsPopOutOpening.shared.isOpen else { return }
+        LyricsPopOutOpening.shared.isOpen = false
+        MainRunLoop.afterThisFrame { [weak window] in
+            // Nothing lays out a window that is off the screen.
+            window?.contentView?.layoutSubtreeIfNeeded()
+        }
+    }
+
+    /// Shows the pop-out again if it is closed and still there; `false` when there is none to show.
+    static func reopen() -> Bool {
+        guard let window, !LyricsPopOutOpening.shared.isOpen else { return false }
+        // First, so the lyrics are on the current line in the window's first frame.
+        LyricsPopOutOpening.shared.isOpen = true
+        window.orderFront(nil)
+        // The keyboard comes right after that frame: taking it from the main window draws that whole
+        // window again as an inactive one, 30-50 ms that held up the pop-out's first frame.
+        MainRunLoop.afterThisFrame { [weak window] in
+            if LyricsPopOutOpening.shared.isOpen { window?.makeKey() }
+        }
+        return true
+    }
+
+    /// Follows the window onto the screen: the Window menu's own Lyrics item is SwiftUI's and shows the
+    /// window without ``reopen()``.
+    private static var shown: NSKeyValueObservation?
+
+    private static func followShowing(of window: NSWindow) {
+        shown = window.observe(\.isVisible) { window, _ in
+            guard Thread.isMainThread else { return }
+            MainActor.assumeIsolated {
+                guard window.isVisible, isPopOut(window), !LyricsPopOutOpening.shared.isOpen else { return }
+                LyricsPopOutOpening.shared.isOpen = true
+            }
+        }
+    }
+
+    static func close() {
+        window?.close()
+    }
+
+    /// Every way to close the pop-out (⌘W, its menu, the app itself) ends in the window's `close()`.
+    /// The window is SwiftUI's, so that is replaced once for its class; every other window closes as
+    /// before.
+    private enum HidesWhenClosed {
+        typealias Close = @convention(c) (NSWindow, Selector) -> Void
+        static var installedFor: Set<ObjectIdentifier> = []
+
+        static func install(for window: NSWindow) {
+            let selector = #selector(NSWindow.close)
+            // Not `object_getClass`, which can be the stand-in key-value observing puts in.
+            let windowClass: AnyClass = window.classForCoder
+            guard let method = class_getInstanceMethod(windowClass, selector),
+                installedFor.insert(ObjectIdentifier(windowClass)).inserted
+            else { return }
+            let original = unsafeBitCast(method_getImplementation(method), to: Close.self)
+            let replacement: @convention(block) (NSWindow) -> Void = { window in
+                let hides =
+                    Thread.isMainThread
+                    && MainActor.assumeIsolated {
+                        guard LyricsPopOutWindow.hidesWhenClosed, LyricsPopOutWindow.isPopOut(window) else {
+                            return false
+                        }
+                        LyricsPopOutWindow.hide(window)
+                        return true
+                    }
+                if !hides { original(window, selector) }
+            }
+            // On the window's class alone: `NSWindow`'s own stays as it is.
+            class_replaceMethod(
+                windowClass, selector, imp_implementationWithBlock(replacement), method_getTypeEncoding(method))
+        }
+    }
+
     /// Called once the content is in its window: names it for frame saving and restores the
     /// saved frame before it first shows.
     static func adopt(_ newWindow: NSWindow) {
         guard window !== newWindow else { return }
         let previous = window
         window = newWindow
+        if !LyricsPopOutOpening.shared.isOpen { LyricsPopOutOpening.shared.isOpen = true }
+        HidesWhenClosed.install(for: newWindow)
+        followShowing(of: newWindow)
         GlassUnderMenuBar.install
         newWindow.isMovableByWindowBackground = true
         styleAsWidget(newWindow)
@@ -323,6 +408,14 @@ enum LyricsPopOutWindow {
             window.collectionBehavior.remove(pinnedCollectionBehavior)
         }
     }
+}
+
+/// Whether the pop-out is open. Closed it keeps its views (#1418), and nothing in them runs meanwhile:
+/// the lyrics follow no song and load nothing, and the waveform stands still.
+@MainActor
+final class LyricsPopOutOpening: ObservableObject {
+    static let shared = LyricsPopOutOpening()
+    @Published fileprivate(set) var isOpen = true
 }
 
 /// The pop-out's three sizes (#977), switched with a two-finger swipe (down grows it, up shrinks

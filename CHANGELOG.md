@@ -2,6 +2,123 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.337] - 2026-12-26
+
+### Fixed
+
+- In light mode, when Wax was in a background window, the playing bars in track lists and the sidebar turned white and were nearly invisible on the light background. The played part of the progress bar had the same problem, especially with the default blue accent. In a background window the bars and the played progress stay a grey that is easy to see in light mode, and the bars on the queue's cover sit on a dark chip so they stay light. ([#1453](https://github.com/isaaclins/wax/issues/1453), [#1465](https://github.com/isaaclins/wax/pull/1465))
+
+### Behind the scenes
+
+- The latency test sometimes measured in a 900×450 window instead of 1320×860, so seven steps reported that they never showed up. The window was sized only once, right after launch, and never checked again. The probe checks the window size before every try, fixes it when needed, and reports a setup failure when the window won't take the size. ([#1450](https://github.com/isaaclins/wax/issues/1450), [#1463](https://github.com/isaaclins/wax/pull/1463))
+- The CI job for main was slow because the Interaction latency job timed every interaction and then built the Release test bundle on the same Mac, one after the other. The test bundle builds in its own job next to the timing run, so the slowest part of CI on main drops from about 28 minutes to about 16 minutes. ([#1448](https://github.com/isaaclins/wax/pull/1448))
+
+## [0.8.336] - 2026-12-26
+
+### Fixed
+
+- While a song played, the open lyrics were worked out again up to 60 times a second, even though they only change when the next line starts. Between two lines the app used 16 to 18 percent of a core, and the pop-out about 8 percent. The lyrics are only updated when the next line starts, so between two lines the app uses about 0.5 percent of a core and the pop-out under 1 percent. ([#1460](https://github.com/isaaclins/wax/pull/1460))
+
+## [0.8.335] - 2026-12-26
+
+### Improved
+
+- Selecting every song with ⌘A in a long playlist could take just over 50 ms to show when the Mac had other work, so the rows could visibly lag behind the keypress. Each row does less work when ⌘A selects the whole list, though the speed-up is small and hard to measure. ([#1417](https://github.com/isaaclins/wax/issues/1417), [#1444](https://github.com/isaaclins/wax/pull/1444))
+
+### Behind the scenes
+
+- The frame-by-frame test only covered ⌘A, so nothing checked that a shift-click's first frame shows just the selected range. Two latency notes also still quoted old numbers and an unused setting. Shift-click now has its own frame test, and the latency docs and test script quote the current numbers. ([#1417](https://github.com/isaaclins/wax/issues/1417), [#1444](https://github.com/isaaclins/wax/pull/1444))
+
+## [0.8.334] - 2026-12-26
+
+### Fixed
+
+- While the lyrics were scrolled away from the line being sung, the Return to current line pill's icon kept pulsing. The app redrew it about 60 times a second on the main thread, competing with scrolling. The icon holds still, and the pill looks and animates in and out the same as before. ([#1446](https://github.com/isaaclins/wax/issues/1446), [#1452](https://github.com/isaaclins/wax/pull/1452))
+
+## [0.8.333] - 2026-12-26
+
+### Fixed
+
+- Opening a long Spotify playlist or Liked Songs that Wax had no saved copy of showed only the loading spinner until every page was read. A 5,000-song playlist took about 11 seconds before anything appeared. The first 50 songs appear as soon as they arrive, and the rest of the list fills in below them. ([#1432](https://github.com/isaaclins/wax/pull/1432))
+
+## [0.8.332] - 2026-12-26
+
+### Fixed
+
+- Typing in ⌘K over a long playlist lagged. Every letter rebuilt and rescored every song on the main thread, which took about a quarter of a second per letter with 10,000 songs. Each letter searches names that were prepared once in the background, and only the songs shown are built, so results keep up with typing. ([#1449](https://github.com/isaaclins/wax/pull/1449))
+
+## [0.8.331] - 2026-12-26
+
+### Fixed
+
+- In a big library, More from your library froze the whole app for about 3 seconds, and up to 8 seconds when top songs and artists were included. The section was loaded and ranked on the main thread, one playlist file after another. The section loads in the background, so the window keeps responding while it fills in. ([#1451](https://github.com/isaaclins/wax/pull/1451))
+
+### Behind the scenes
+
+- Two tests failed on every run of main on GitHub's Macs, which have Reduce Motion turned on and scroll bars always shown. The checks on main stayed red because of that. Both tests pass with those settings on, and the testing guide now names the scroll bar setting next to Reduce Motion. ([#1445](https://github.com/isaaclins/wax/pull/1445))
+
+## [0.8.330] - 2026-12-26
+
+### Fixed
+
+- With many covers saved, new covers loaded one after another. After each download the app re-read the whole cover folder to check its size, so with 5,000 covers saved, loading 60 new ones took several seconds. The app checks the folder size once and then keeps a running count, so new covers load in a fraction of the time no matter how many are saved. ([#1439](https://github.com/isaaclins/wax/pull/1439))
+
+### Behind the scenes
+
+- The dead-code scan compiled the whole app a second time into its own folder, even though the build from the previous step already had everything it needed. A first scan took about a minute and a half of processor time and about 570 MB of disk. The scan reuses the build left by the build or test step, so it finishes in about 11 seconds and no longer adds a second build folder. Its findings are unchanged. ([#1424](https://github.com/isaaclins/wax/pull/1424))
+- Every screenshot or timing run installed a fresh copy of the app that macOS treated as a new app. Each copy made Shortcuts re-list about 240 actions for Spotlight to index in the background, which kept macOS's media analysis service busy for hours. The first run in a checkout registers a small placeholder app with a high version number, so later test copies no longer make macOS re-index the list. The placeholder goes away with the checkout. ([#1422](https://github.com/isaaclins/wax/pull/1422))
+- The timing run reported the scrubber as slow when another app's open menu, pop-up or Spotlight had actually swallowed its clicks. Those runs were counted as slow results, which made the numbers unreliable. The run waits until nothing else is in the way before each input and redoes any click that was lost to another app. If another app keeps interfering, the run stops and names that app instead of reporting a slow result. ([#1456](https://github.com/isaaclins/wax/pull/1456))
+
+## [0.8.329] - 2026-12-26
+
+### Fixed
+
+- Opening the lyrics pop-out again (⌘K, Pop Out Lyrics) took over 50 ms before its window appeared. The lyrics then showed at the top of the song and jumped to the current line a frame or two later. The pop-out opens in about half the time, with the lyrics already on the current line. ([#1418](https://github.com/isaaclins/wax/issues/1418), [#1438](https://github.com/isaaclins/wax/pull/1438))
+
+### Behind the scenes
+
+- The latency check had no step for opening the lyrics pop-out, so a slowdown there would go unnoticed. The latency check now times opening the pop-out, both the window and the lyrics on the current line. ([#1418](https://github.com/isaaclins/wax/issues/1418), [#1438](https://github.com/isaaclins/wax/pull/1438))
+
+## [0.8.328] - 2026-12-26
+
+### Fixed
+
+- In a long Spotify playlist or Liked Songs, clicking a song past the 100th did not start that song. The list sent to Spotify left the clicked song out, so it could not start as asked. Wax now sends the 100 songs around the one you clicked, so that song starts and the songs after it follow. ([#1428](https://github.com/isaaclins/wax/issues/1428), [#1436](https://github.com/isaaclins/wax/pull/1436))
+
+## [0.8.327] - 2026-12-26
+
+### Fixed
+
+- If you picked another row right after opening a pinned artist, the pick could be lost and the sidebar jumped back to the pinned artist. The album page didn't do this. A row you pick while a pinned artist is still loading stays selected. ([#1434](https://github.com/isaaclins/wax/issues/1434), [#1435](https://github.com/isaaclins/wax/pull/1435))
+
+### Behind the scenes
+
+- Screenshot runs from different checkouts could not happen at once, because they shared one bundle id and port, came to the front, and sent keys to whatever window was in front. The stop step could press ⌘Q in another app. Each checkout runs its own app in the background with its own bundle id and Spotify stand-in port, keys go only to its own window, and stop quits only its own app. ([#1426](https://github.com/isaaclins/wax/pull/1426))
+- When a checkout was opened through a symlink, the screenshot script could not find its own app, so start reported no window and stop left the app running. The screenshot script finds its own app through symlinks. ([#1426](https://github.com/isaaclins/wax/pull/1426))
+- Timing runs measure real key presses in a window brought to the front, so two running at once took the keyboard from each other and lost checks. While one timing run is going on a Mac, a second one stops at once and says why. ([#1426](https://github.com/isaaclins/wax/pull/1426))
+
+## [0.8.326] - 2026-12-26
+
+### Fixed
+
+- Opening or closing the lyrics with ⌥⌘L could stutter, and a line that started during the fade made the list jump. On a busy Mac the fade sometimes took several display refreshes instead of one. The lyrics keep their line in place while they fade and follow the song again once the fade is done. ([#1411](https://github.com/isaaclins/wax/issues/1411), [#1431](https://github.com/isaaclins/wax/pull/1431))
+
+### Behind the scenes
+
+- The lyrics toggle timing check could run out of song before its tries finished, so a slow run measured the song ending instead of the toggle. The check moves back into the song when less than 30 seconds are left, so every try times the toggle itself. ([#1411](https://github.com/isaaclins/wax/issues/1411), [#1431](https://github.com/isaaclins/wax/pull/1431))
+- The format check job pulled the whole Swift image on every run, which took 26 to 43 seconds of a job that took about 47 seconds. The formatter and its libraries come from a cache, so the job takes about 18 seconds once the cache is filled. ([#1421](https://github.com/isaaclins/wax/pull/1421))
+
+## [0.8.325] - 2026-12-26
+
+### Fixed
+
+- With more than 50 Spotify playlists, Wax could crash while loading the list. If Spotify listed one playlist twice, the crash happened again at every launch because the broken list had already been saved. A playlist that Spotify lists twice shows once, and the app no longer crashes on it, either during a refresh or at launch. ([#1427](https://github.com/isaaclins/wax/issues/1427), [#1429](https://github.com/isaaclins/wax/pull/1429))
+
+### Behind the scenes
+
+- Make format and make lint ran swift-format over all 528 files every time, even when only one file had changed, so each run was slow for the people working on Wax. Make format and make lint skip files that already passed unchanged and only check the ones that changed, so runs take a second or two instead of several seconds. ([#1420](https://github.com/isaaclins/wax/pull/1420))
+- The script tests in the CI Static audits check ran one after another, so that job took about 95 seconds and slowed every pull request. The script tests run in eight processes at once, and the job takes about 38 seconds. ([#1419](https://github.com/isaaclins/wax/pull/1419))
+
 ## [0.8.324] - 2026-12-26
 
 ### Fixed

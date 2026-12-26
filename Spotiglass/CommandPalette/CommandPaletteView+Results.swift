@@ -86,9 +86,8 @@ struct CommandPaletteResultsBodyView: View {
         let hasUserQuery = !viewModel.query.isEmpty
         let onlyPrefix = (viewModel.query == ">" || viewModel.query == "@")
 
-        if viewModel.isLoading && allEmpty {
-            CommandPaletteSearchingPlaceholderView(accessibilityReduceMotion: accessibilityReduceMotion)
-        } else if sections.isEmpty || allEmpty {
+        // Signed in, a search that loads always has a row: "Show all results" (#1430).
+        if sections.isEmpty || allEmpty {
             // A failed search says so in the line above; "No results" under it would claim
             // there is nothing to find (#595).
             if hasUserQuery, !onlyPrefix, !trimmed.isEmpty, !viewModel.isLoading, viewModel.error == nil {
@@ -105,34 +104,5 @@ struct CommandPaletteResultsBodyView: View {
                 accessibilityReduceMotion: accessibilityReduceMotion
             )
         }
-    }
-}
-
-struct CommandPaletteSearchingPlaceholderView: View {
-    let accessibilityReduceMotion: Bool
-
-    var body: some View {
-        VStack {
-            Group {
-                if accessibilityReduceMotion {
-                    Image(systemName: "sparkles")
-                        .font(SpotiglassDesign.Typography.commandPaletteEmptyState)
-                        .foregroundStyle(.secondary)
-                        .symbolRenderingMode(.hierarchical)
-                        .accessibilityLabel(
-                            SpotiglassL10n.format("palette.searching", MusicServiceSelection.current.displayName))
-                } else {
-                    Image(systemName: "sparkles")
-                        .font(SpotiglassDesign.Typography.commandPaletteEmptyState)
-                        .foregroundStyle(.secondary)
-                        .symbolRenderingMode(.hierarchical)
-                        .symbolEffect(.variableColor.iterative.reversing, options: .repeating)
-                        .accessibilityLabel(
-                            SpotiglassL10n.format("palette.searching", MusicServiceSelection.current.displayName))
-                }
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, SpotiglassDesign.spacingXL)
     }
 }

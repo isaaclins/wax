@@ -11,6 +11,7 @@ import XCTest
 @MainActor
 final class LyricsKeyboardScrollTests: XCTestCase {
     override func tearDown() {
+        LyricsPopOutWindow.hidesWhenClosed = false
         LyricsScrollTrace.events = nil
         LyricsScrollTrace.clock = nil
         ViewTestHost.tearDownAll()
@@ -174,8 +175,8 @@ final class LyricsKeyboardScrollTests: XCTestCase {
     /// and the next key waited behind it instead of moving them in its own frame (#1409). SwiftUI only
     /// does it sometimes, so this also checks what rules it out: each opening has a new list.
     func testThePopOutOpensOnTheCurrentLineAfterClosingDuringAGlide() async throws {
+        LyricsPopOutWindow.hidesWhenClosed = true
         let popOut = try await openPopOut()
-        let start = popOut.top
         for round in 1...3 {
             LyricsScrollTrace.events = []
             try popOut.press(.up)
@@ -187,9 +188,7 @@ final class LyricsKeyboardScrollTests: XCTestCase {
             let closed = try XCTUnwrap(popOut.list)
             await popOut.closeAndOpen()
             XCTAssertFalse(popOut.list === closed, "round \(round) shows the list that was gliding again")
-            let onLine = await AppKitTestSupport.settle(until: { abs(popOut.top - start) < 1 }, timeout: 3)
-            XCTAssertTrue(
-                onLine, "round \(round) opened at \(popOut.top), not \(start): \(LyricsScrollTrace.events ?? [])")
+            await assertLineThirty(popOut, isBelowTheMiddleBy: 0, "round \(round), opened")
             await AppKitTestSupport.settle(passes: 5)
 
             func oneFrame() { AppKitTestSupport.settle(passes: 1) }
@@ -200,11 +199,60 @@ final class LyricsKeyboardScrollTests: XCTestCase {
             XCTAssertLessThan(
                 popOut.top, before, "round \(round): ↑ waited for a glide: \(LyricsScrollTrace.events ?? [])")
             await assertScrolls(popOut, "↑") { abs($0 - (before - Self.line)) < 1 }
+            await assertLineThirty(popOut, isBelowTheMiddleBy: Self.line, "round \(round), after ↑")
             let rests = await AppKitTestSupport.settle(until: {
                 LyricsScrollTrace.events?.contains("at rest") == true
             })
             XCTAssertTrue(rests, "round \(round): the glide never ended")
         }
+    }
+
+    /// Opening the pop-out again built its lyrics list in the frames after the window showed, so the lyrics
+    /// were first drawn at the top of the song and only then on the current line (#1418). The list is
+    /// built when the window closes, and the opening's first frame has it on the line the song got to.
+    func testThePopOutsLyricsAreOnTheCurrentLineInTheFirstFrameThatOpensIt() async throws {
+        LyricsPopOutWindow.hidesWhenClosed = true
+        let popOut = try await openPopOut()
+        let content = popOut.window.contentView
+        let lineThirty = popOut.top
+        await popOut.close()
+        XCTAssertFalse(popOut.window.isVisible)
+        XCTAssertTrue(popOut.window.contentView === content, "closing took the views out of the window")
+        let built = try XCTUnwrap(popOut.list, "no lyrics are ready for the next opening")
+
+        // The song goes on while the window is closed; its lyrics don't follow.
+        LyricsScrollTrace.events = []
+        popOut.play(line: 32)
+        await AppKitTestSupport.settle(passes: 5)
+        XCTAssertEqual(LyricsScrollTrace.events?.filter { $0.contains("scroll animating") }, [])
+
+        XCTAssertTrue(LyricsPopOutWindow.reopen())
+        func oneFrame() { AppKitTestSupport.settle(passes: 1) }
+        oneFrame()
+        XCTAssertTrue(popOut.window.isVisible)
+        XCTAssertTrue(popOut.list === built, "opening built the lyrics again")
+        XCTAssertGreaterThan(
+            popOut.top, lineThirty + Self.line, "opened on an old line: \(LyricsScrollTrace.events ?? [])")
+        let first = popOut.top
+        await AppKitTestSupport.settle(passes: 10)
+        XCTAssertEqual(popOut.top, first, accuracy: 1, "the lyrics moved after the first frame")
+        XCTAssertFalse(LyricsPopOutWindow.reopen(), "an open pop-out only comes forward")
+    }
+
+    /// The Window menu's own Lyrics item is SwiftUI's: it orders the closed window in by itself. The
+    /// lyrics follow the song again then too (#1418).
+    func testThePopOutRunsAgainWhenSomethingElseShowsItsWindow() async throws {
+        LyricsPopOutWindow.hidesWhenClosed = true
+        let popOut = try await openPopOut()
+        let lineThirty = popOut.top
+        await popOut.close()
+        XCTAssertFalse(LyricsPopOutOpening.shared.isOpen)
+        popOut.play(line: 32)
+        await AppKitTestSupport.settle(passes: 5)
+        popOut.window.orderFront(nil)
+        XCTAssertTrue(LyricsPopOutOpening.shared.isOpen, "the window shows with its views still standing still")
+        let onLine = await AppKitTestSupport.settle(until: { popOut.top > lineThirty + Self.line }, timeout: 3)
+        XCTAssertTrue(onLine, "opened on an old line: \(LyricsScrollTrace.events ?? [])")
     }
 
     /// The strip and the medium size show no list: the keys leave the hidden one alone.
@@ -470,6 +518,25 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         XCTAssertLessThan(abs(lyrics.top), 1, "Home didn't stay at the top", file: file, line: line)
     }
 
+    /// Where the current line is in the list, not how far the list is scrolled: that also counts the
+    /// lines above, whose height a lazy list only guesses until it has drawn them. With the line exactly
+    /// in the middle, two openings of the same window were 18 pt apart.
+    private func assertLineThirty(
+        _ lyrics: some KeyScrolledLyrics, isBelowTheMiddleBy distance: CGFloat, _ when: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) async {
+        var measured: CGFloat?
+        let isThere = await AppKitTestSupport.settle(
+            until: {
+                measured = lyrics.distanceBelowTheMiddle(of: "Line 30")
+                return measured.map { abs($0 - distance) < 1 } ?? false
+            }, timeout: 3)
+        XCTAssertTrue(
+            isThere,
+            "\(when): line 30 is \(measured.map { "\($0)" } ?? "not") below the middle, not \(distance): "
+                + "\(LyricsScrollTrace.events ?? [])", file: file, line: line)
+    }
+
     private func assertScrolls(
         _ lyrics: some KeyScrolledLyrics, _ key: String, file: StaticString = #filePath, line: UInt = #line,
         to arrived: (CGFloat) -> Bool
@@ -557,15 +624,18 @@ private final class HostedLyrics: KeyScrolledLyrics {
     }
 }
 
-/// The pop-out with the same lyrics, in its real size.
+/// The pop-out with the same lyrics, in its real size. They glide whatever Reduce Motion says, too.
 @MainActor
 private final class HostedPopOut: KeyScrolledLyrics {
     let window: NSWindow
+    private let playback: PlaybackSessionViewModel
+    private let trackURI = "spotify:track:keys-\(UUID().uuidString)"
 
     init(keymap: CommandPaletteKeymapStore?) throws {
         let playback = PlaybackSessionViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
-        Self.pause(playback)
+        self.playback = playback
+        Self.pause(playback, uri: trackURI)
         let model = Self.lyrics()
         LyricsPopOutSizeStore.shared.size = .lyrics
         let settings = try ViewTestHost.makeSettingsStore()
@@ -576,7 +646,8 @@ private final class HostedPopOut: KeyScrolledLyrics {
                 keymapStore: keymap ?? CommandPaletteKeymapStore(settingsStore: settings),
                 makeLyricsModel: { model }
             )
-            .environmentObject(settings),
+            .environmentObject(settings)
+            .environment(\._accessibilityReduceMotion, false),
             size: room, takesClicks: true)
         window = try XCTUnwrap(controller.view.window)
         controller.sizingOptions = []
@@ -585,15 +656,21 @@ private final class HostedPopOut: KeyScrolledLyrics {
 
     var root: NSView? { window.contentView }
 
-    /// SwiftUI takes the views of a closed window off it and keeps their state for the next time.
+    /// As ⌘W or its menu closes it: the window hides and keeps its views (#1418).
+    func close() async {
+        window.close()
+        await AppKitTestSupport.settle(passes: 5)
+    }
+
     func closeAndOpen() async {
-        let content = window.contentView
-        window.contentView = NSView()
-        window.orderOut(nil)
+        await close()
+        XCTAssertTrue(LyricsPopOutWindow.reopen(), "there was no closed pop-out to open")
         await AppKitTestSupport.settle(passes: 5)
-        window.contentView = content
-        window.orderFront(nil)
-        await AppKitTestSupport.settle(passes: 5)
+    }
+
+    /// The song goes to `line`.
+    func play(line: Int) {
+        playback.handle(.stateChanged(Self.track(uri: trackURI, onLine: line), isPaused: true, nextTracks: []))
     }
 
     /// Through the app, where the pop-out's key monitor listens.
@@ -643,6 +720,14 @@ extension KeyScrolledLyrics {
     }
 
     fileprivate var top: CGFloat { list?.contentView.bounds.minY ?? 0 }
+    /// How far below the middle of the list the middle of `text` shows, or `nil` while it isn't drawn.
+    fileprivate func distanceBelowTheMiddle(of text: String) -> CGFloat? {
+        guard let list, let primary = NSScreen.screens.first,
+            let frame = AppKitTestSupport.accessibilityFrame(of: text, in: window)
+        else { return nil }
+        // AppKit counts from the bottom of the first screen, accessibility from its top.
+        return frame.midY - (primary.frame.maxY - window.convertToScreen(list.convert(list.bounds, to: nil)).midY)
+    }
     /// How far Page Up and Page Down go.
     fileprivate var pageStep: CGFloat {
         (list?.contentView.bounds.height ?? 0) * ImmersiveLyricsLayout.keyScrollPageShare

@@ -3,12 +3,51 @@
     <channel>
         <title>Wax</title>
         <item>
-            <title>0.8.324</title>
-            <pubDate>Sat, 26 Dec 2026 01:43:10 +0100</pubDate>
-            <sparkle:version>335</sparkle:version>
-            <sparkle:shortVersionString>0.8.324</sparkle:shortVersionString>
+            <title>0.8.337</title>
+            <pubDate>Sat, 26 Dec 2026 13:25:45 +0100</pubDate>
+            <sparkle:version>348</sparkle:version>
+            <sparkle:shortVersionString>0.8.337</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="plain-text"><![CDATA[0.8.324
+            <description sparkle:format="plain-text"><![CDATA[0.8.337
+• The playing bars stay easy to see in light mode when Wax is in the background.
+
+0.8.336
+• Open lyrics and the lyrics pop-out use much less processor power while a song plays.
+
+0.8.335
+• ⌘A in a long playlist does less work when it selects every row.
+
+0.8.334
+• The Return to current line pill no longer pulses while it's on screen.
+
+0.8.333
+• Long Spotify playlists and Liked Songs show their first songs right away.
+
+0.8.332
+• Typing in ⌘K over long playlists no longer lags.
+
+0.8.331
+• The app no longer freezes while More from your library loads in a big library.
+
+0.8.330
+• New album covers load much faster, even when thousands are saved.
+
+0.8.329
+• The lyrics pop-out opens faster and shows the current line right away.
+
+0.8.328
+• Clicking a song past the 100th in a long Spotify playlist or Liked Songs now starts that song.
+
+0.8.327
+• Picking a row right after opening a pinned artist no longer jumps back to the artist.
+
+0.8.326
+• Lyrics fade in and out smoothly, even on a busy Mac.
+
+0.8.325
+• Playlists that Spotify lists twice no longer crash Wax, and the crash at every launch is gone.
+
+0.8.324
 • The pop-out's waveform uses far less processor time while music plays.
 
 0.8.323
@@ -655,60 +694,9 @@
 • When Sync Library is off, the sidebar and Liked Songs say so and tell you where to turn it on, instead of loading for minutes.
 • Sidebar messages about playlists and Sync Library now wrap in full instead of being cut to one line.
 
-0.8.137
-• Adding songs to the Apple Music queue no longer stops what is playing.
-• Add to Queue responds right away, even just after a new album starts on Apple Music.
-• You can fix lyrics timing from the compact lyrics strip in the pop-out window, and reset it there too.
-
-0.8.136
-• Settings respond faster, and switching language or appearance shows up sooner.
-• Light, Dark and System switch every window at once.
-• The pop-out lyrics window follows Wax's Light or Dark setting.
-
-0.8.135
-• Saving or removing a song on an Apple Music album page updates its check right away.
-• Adding or removing an Apple Music album from your library updates the checks on that album page at once.
-
-0.8.134
-• Moving the selection in long playlists is quick again, including going from a range of songs back to one.
-
-0.8.133
-• If Spotify refuses your saved volume when it starts, the failure is now written to the log.
-
-0.8.132
-• Switching back to Wax from other apps no longer makes it check your Apple Music sign-in with Apple each time.
-
-0.8.131
-• Lyrics open with the line being sung in the middle, right away.
-
-0.8.130
-• Wax keeps the older part of its log file when it cannot move the full file aside.
-
-0.8.129
-• Pinning a result in the command palette with ⌘↩ now shows up much sooner.
-
-0.8.128
-• Moving the volume slider no longer redraws the rest of the player bar.
-
-0.8.127
-• The pins notice in the sidebar no longer comes back on every launch for the same file.
-• A settings.json link to a folder that doesn't exist yet stays a link.
-• The pins notice in the sidebar can be dismissed, and it has a Reveal in Finder button.
-• Settings › Keyboard lists every shortcut that is turned off.
-• The pins notice explains plainly that changes to your pins won't be saved.
-
-0.8.126
-• Recording a new shortcut in Settings now shows the keys right away.
-
-0.8.125
-• Adding and removing songs waits out Spotify's rate limit and no longer crashes on a bad wait time.
-• Library and playlist pages only load from Spotify's and Apple Music's own servers.
-• Very long Spotify lists stop loading at 100,000 items instead of growing without limit.
-• Apple Music lists stop loading when they reach their page limit instead of looping on repeated items.
-
 Notes for older versions: https://github.com/isaaclins/wax/releases
 ]]></description>
-            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.324/Wax-0.8.324.zip" length="24098608" type="application/octet-stream" sparkle:edSignature="L8fYJ5NtQTMtRYteQcPx0RcfOQLrOP8Qd2zXwaEGc+xbhFlF9sJqh51g5RE29LJeUTOnEaWHRXsXVLyEVvkiAg=="/>
+            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.337/Wax-0.8.337.zip" length="24319054" type="application/octet-stream" sparkle:edSignature="Nk/n7WAoiqyBtu0kZ0f+XdqR2cHzrVAszf986qGOpwbLl+INO4KZxUIk/uRY1Z34v+Kcbnsi3otHgTsw1mYVBA=="/>
         </item>
     </channel>
 </rss>

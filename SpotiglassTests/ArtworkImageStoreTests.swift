@@ -464,6 +464,83 @@ final class ArtworkFailureLogTests: XCTestCase {
     }
 }
 
+// MARK: - The cover folder's limit
+
+final class ArtworkDiskLimitTests: XCTestCase {
+    private final class Trims: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored = 0
+        func count() { lock.withLock { stored += 1 } }
+        var total: Int { lock.withLock { stored } }
+    }
+
+    private func store(_ directory: URL, maxDiskBytes: Int64, trims: Trims) -> ArtworkImageStore {
+        StubArtworkURLProtocol.answer = .body(validArtworkPNGData(), type: "image/png")
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubArtworkURLProtocol.self]
+        return ArtworkImageStore(
+            diskDirectory: directory,
+            urlSession: URLSession(configuration: configuration),
+            responseURLCache: URLCache(memoryCapacity: 0, diskCapacity: 0),
+            urlSessionFactory: { URLSession(configuration: configuration) },
+            maxDiskBytes: maxDiskBytes,
+            trimDisk: {
+                trims.count()
+                return DiskCacheTrim.trim(directory: $0, maxBytes: $1)
+            }
+        )
+    }
+
+    private func loadCovers(_ numbers: Range<Int>, from store: ArtworkImageStore) async {
+        for number in numbers {
+            let image = await store.image(for: URL(string: "https://i.scdn.co/image/\(number)")!)
+            XCTAssertNotNil(image)
+        }
+    }
+
+    private func bytes(in directory: URL) throws -> Int64 {
+        try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.fileSizeKey])
+            .reduce(0) { try $0 + Int64($1.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) }
+    }
+
+    /// The first cover finds out what is there; the ones after it only add to that.
+    func testNewCoversDoNotLookThroughTheFolderEachTime() async {
+        let trims = Trims()
+        let store = store(spotiglassTestsTemporaryDirectory(), maxDiskBytes: 1_024 * 1_024, trims: trims)
+        await loadCovers(0..<60, from: store)
+        XCTAssertEqual(trims.total, 1)
+    }
+
+    /// Covers from earlier starts count too, and the folder is never left over its limit.
+    func testTheFolderStaysInsideItsLimit() async throws {
+        let cover = Int64(validArtworkPNGData().count)
+        let directory = spotiglassTestsTemporaryDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for number in 0..<30 {
+            try Data(count: Int(cover)).write(to: directory.appendingPathComponent("earlier-\(number).img"))
+        }
+        let trims = Trims()
+        let store = store(directory, maxDiskBytes: cover * 20, trims: trims)
+        for number in 0..<60 {
+            await loadCovers(number..<(number + 1), from: store)
+            XCTAssertLessThanOrEqual(try bytes(in: directory), cover * 20)
+        }
+        // Each trim makes room for five more covers.
+        XCTAssertLessThanOrEqual(trims.total, 11)
+    }
+
+    /// Disconnecting empties the folder, so the count starts again with what is really there.
+    func testClearingStartsTheCountAgain() async throws {
+        let cover = Int64(validArtworkPNGData().count)
+        let trims = Trims()
+        let store = store(spotiglassTestsTemporaryDirectory(), maxDiskBytes: cover * 20, trims: trims)
+        await loadCovers(0..<10, from: store)
+        await store.clearAllCachedImages()
+        await loadCovers(10..<20, from: store)
+        XCTAssertEqual(trims.total, 2)
+    }
+}
+
 private final class StubArtworkURLProtocol: URLProtocol {
     enum Answer {
         case status(Int)

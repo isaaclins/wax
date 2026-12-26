@@ -107,8 +107,9 @@ private struct NowPlayingLikeHeartImage: View {
     private func style(liked: Bool) -> AnyShapeStyle {
         switch placement {
         case .playerBar:
-            // The filled heart in the accent color, grey in a background window: the accent
-            // drained of its color there is near white, and a white heart vanished on the light glass.
+            // The filled heart in the accent color, the secondary grey in a background
+            // window: the accent drained of its color is near white in dark mode, as bright as the
+            // outline of a heart that isn't liked.
             guard liked else { return AnyShapeStyle(.primary) }
             return appearsActive ? AnyShapeStyle(SpotiglassAccentStyle()) : AnyShapeStyle(.secondary)
         case .artwork:

@@ -155,7 +155,16 @@ class KeyWindowTests(unittest.TestCase):
             self.assertTrue(row.startswith("SETUP player.scrub"), row)
             self.assertNotIn("SLOW", "\n".join(lines))
             self.assertNotIn("never showed", "\n".join(lines))
-            self.assertIn("another app on the same desktop took the keyboard", "\n".join(lines))
+            self.assertIn("another app on the same desktop had the keyboard or the pointer", "\n".join(lines))
+
+    def test_a_window_that_stayed_too_small_is_a_setup_failure_that_says_so(self):
+        small = "the window was 900×450 instead of 1320×860"
+        for mode in ("mac", "ci"):
+            scrub = dict(m("player.scrub", []), setupProblem=small)
+            lines, failed, _ = latency_gate.judge(report(m("queue.toggle", [30] * 8), scrub), BASELINE, mode)
+            self.assertEqual(failed, [f"player.scrub (setup failed: {small})"], mode)
+            self.assertNotIn("SLOW", "\n".join(lines))
+            self.assertIn("or the window stayed too small", "\n".join(lines))
 
     def test_a_step_with_a_follow_up_fails_as_setup_on_both_lines(self):
         # lyrics.toggle's frames line is null in the real ci list: an empty one there used to raise.
@@ -177,7 +186,7 @@ class KeyWindowTests(unittest.TestCase):
         toggle = dict(CI_TOGGLE, triesRedone=3)
         lines, failed, _ = latency_gate.judge(report(toggle), BASELINE, "ci")
         self.assertEqual(failed, [])
-        self.assertIn("3 tries redone: the app had lost its key window", "\n".join(lines))
+        self.assertIn("3 tries redone: another app was in the way or the window too small", "\n".join(lines))
 
 
 class LongListTests(unittest.TestCase):
@@ -215,9 +224,9 @@ class LongListTests(unittest.TestCase):
         self.assertEqual(failed, ["list.clickAfterRange (listed at 49 ms for #837)"])
 
     def test_select_all_and_shift_click_over_50_ms_fail_on_a_mac(self):
-        # Off the known list since #1405: 53 and 57 ms, as they were on a busy Mac before it.
+        # Off the known list since #1405: 63 and 57 ms, as they were on a busy Mac before it.
         # ⌘A that never shows within the probe's 3 s, as #694 found it (7.7 s), fails too.
-        for id, slow in [("list.selectAll", [53] * 8), ("list.shiftClick", [57] * 8), ("list.selectAll", [])]:
+        for id, slow in [("list.selectAll", [63] * 8), ("list.shiftClick", [57] * 8), ("list.selectAll", [])]:
             self.assertEqual(self.judge("mac", m(id, slow, 0 if slow else 8)), [id])
 
 

@@ -16,11 +16,16 @@ scripts/latency-test.sh --only palette.open,list.scroll # just these
 scripts/latency-test.sh --look '{"colors":[{"hue":0.05,"reach":0.8}],"grain":0.45}' # with a look of my own saved
 ```
 
+Only one timing run goes at a time on a Mac: each brings its window to the front to measure real key
+presses, so two would take the keyboard from each other. A second one stops at once and says so (with
+`--ci` it waits). Checkouts taking screenshots next to it are fine.
+
 The script builds the Release app and starts it in [screenshot mode](screenshots.md) on the sample
 library, with a 1000-song playlist added for scrolling. No account and no sound are involved. The
 window is 1320 by 860 points; when the script can't place it (System Events refused, as over ssh),
-the probe makes it that size, since a smaller window lays the player bar out differently. The app
-then runs its own probe
+the probe makes it that size, since a smaller window lays the app out differently (the volume turns
+into a button, and only a few songs are in reach of a click). It looks again before every try, as the
+window can go back to a smaller size after the launch (#1450). The app then runs its own probe
 ([`InteractionLatencyProbe`](../Spotiglass/Infrastructure/InteractionLatencyProbe.swift)): it
 presses each shortcut and clicks each control 8 times. Keys and clicks are real events posted to
 its own event queue, so they go through the same key monitors, menu shortcuts and hit testing as a
@@ -74,7 +79,7 @@ macOS would hold the app's writes there until someone allowed access to a remova
 There's no limit for the whole run, so more steps never turn a slow run into "no report".
 
 The run's sample-library mock takes a free port of its own unless `SPOTIGLASS_MOCK_PORT` gives
-one, so screenshot mode open in another checkout on 43900 doesn't stop it (#1274). With screenshot
+one, so screenshot mode open in another checkout doesn't stop it (#1274). With screenshot
 mode open in this checkout, the run refuses to start: its cleanup would stop that session.
 
 `menu.firstShortcut` runs before every other step and has one try: the first menu bar shortcut
@@ -143,7 +148,7 @@ after (`MainRunLoop.afterThisFrame`):
   lyrics now fade as one layer over the page, which stays as it is under them. Everything else follows
   two display refreshes apart: the lines' look around the current line, the scroll to it, the loading,
   the keyboard. The lines jump to the current one instead of gliding there through the whole fade, and
-  closing lyrics go on with the song until they have faded out. While a song plays the lines now run
+  closing lyrics keep their look until they have faded out. While a song plays the lines now run
   again only when the current line changes, not 60 times a second with the whole lyrics page (about
   6 ms a refresh).
 - **⌥⌘P after a click.** The song's own row shows the pin. The sidebar's list, which measures and sets
@@ -153,6 +158,9 @@ after (`MainRunLoop.afterThisFrame`):
   come right after. That is 5.9 ms of work instead of 10.4. What is left is mostly macOS handling the
   key (about 7 ms, part of it waiting for the window server to hide the pointer) and the wait for the
   display's next tick, which a real key has too (#1359, below).
+- **A letter in the palette over a long playlist.** The songs' names are prepared once, away from the
+  main thread as the palette opens, and each letter searches that text (`PaletteSearchText`) and builds
+  only the rows it shows. It prepared, scored and built every song again for each letter before.
 
 `--only` still runs `menu.firstShortcut` first, as a full run does, and leaves it out of the report
 unless it is one of the ids or didn't get through (no key window, or it never showed). Without it,
@@ -168,14 +176,29 @@ A try it had no key window for, before or when it timed out, is done again, sinc
 to the other app. When that happens as often as there are tries (at least three times), the check
 fails as `SETUP` ("the app had no key window"), never as `SLOW` (#1195).
 
+Three things of another app take clicks or keys while Wax stays active with its key window: an open
+menu and Spotlight (both only the scrubber's clicks), and the mouse button held for a drag (every
+step). Before each input the app waits until they are gone, at most 30 s; then it goes on. A step that
+doesn't lose its input to a menu (`losesClicksToMenus`) doesn't look for one, so its own misses count.
+A try that one of them took is done again, and the report counts it. When that happens as often as
+there are tries (at least three times), the step fails as `SETUP` and names the app. A sheet or a
+permission prompt of another app doesn't take clicks this way. Neither does the pointer leaving the
+scrubber before or during a click there (#1455; `ScrubberViewTests` covers the events, not the hover).
+
+A try whose window became smaller than 1320 by 860 points on the way is done again too, whether it
+showed or not. When the window won't take that size, five tries at setting it half a second apart, the
+run ends as `setup failed` right after the launch, or the step fails as `SETUP` later on; both name the
+size it had (#1450). macOS never makes a window taller than its screen, so on a screen lower than 860
+points, like the one GitHub's runner has, the window is as tall as the screen allows.
+
 Interactions that are over 50 ms on a Mac today (a `.frames` one: over one display refresh), or so
 close that a busy Mac takes them over (#1271), are listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json), with the issue that fixes
 each one and its time when it was listed. They're reported but don't fail the run, unless one gets
-more than twice as slow as that time or stops showing. One listed while still within 50 ms has a
-ceiling of its own instead (`failsAboveMs`):
-twice 49 ms would let a real slowdown through, and a quick run under 40 ms doesn't call it fixed: it
-was within 50 when listed. Anything else over 50 ms fails it. When a fix lands, its entry goes.
+more than twice as slow as that time or stops showing. One listed while still within 50 ms can have
+a ceiling of its own instead (`failsAboveMs`; no entry has one now): twice its time would let a real
+slowdown through, and a quick run under 40 ms doesn't call it fixed: it was within 50 when listed.
+Anything else over 50 ms fails it. When a fix lands, its entry goes.
 
 ### Waiting for the display
 
@@ -291,12 +314,24 @@ page the selection right after that frame (`TrackListSelectionShortcuts.Coordina
 runs on 2026-12-25 (Release, Mac mini M4, load 6-7) ⌘A took 37-38 ms median and 38-39 checked, the
 shift-click 34-35 and 34-43, so both are off the list. In three more with the load between 4 and 11,
 ⌘A took 38-39 median and 40, 45 and 50 checked, the shift-click 35 and 36-37. Since then both steps
-end when the rows on screen are drawn selected, not when the page has the selection. What is left of
-⌘A is every row on screen turning selected; a shift-click changes about half of them. The menu bar's
-Pin and Add to Queue items now
-follow a selection after the frame that shows it. Edit > Select All sends the table `selectAll:`
-instead of a key and still built every row, 5.6 s for 2,000 songs; the list now takes it over too
-(`TrackListSelectAllCommand`), 22-24 ms in the long-list test.
+end when the rows on screen are drawn selected, not when the page has the selection.
+
+What is left of ⌘A is every row on screen turning selected; a shift-click changes about half of them.
+#1417 made that a tenth less work: 80 million instructions instead of 89 up to the frame, the app
+counting its own in the probe, 10-13 tries each. A row's accent rail and tint are one view instead of
+two, and follow the blue the table gives the row instead of a second message from the list. The
+clock hardly shows it. Time Profiler runs have the main thread on an efficiency core for the first
+17-20 ms of most tries (see [How it's measured](#how-its-measured)), so a tenth of the work is about
+1 ms, less than two runs differ by. In four runs at a load of 4-12 ⌘A took 37-42 ms median and 39,
+42, 42 and 47 checked; main without the change took 39-43 and 40 and 43 in two runs at 8 and 14. The
+rest is SwiftUI bringing each row's texts up to date for the blue, about 6 million instructions a
+row: simpler stacks, fixed column widths and plain texts in the row changed that by 3% at most.
+
+The menu bar's Pin and Add to Queue items now follow a selection after the frame that shows it.
+Edit > Select All sends the table `selectAll:` instead of a key and still built every row, 5.6 s for
+2,000 songs; the list now takes it over too (`TrackListSelectAllCommand`), 22-24 ms in the long-list
+test.
+
 Going from a range back to one song, with ↓ or a
 click, took 52-71 ms and shift-↓ up to 58 ms: each row the selection left or reached was built
 again, and its track number, a string literal, was looked up as a key in the app's language, which
@@ -354,7 +389,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `look.color` | A color moved on Edit Look's field with the panel open: the whole app takes it, frame by frame while dragging (a drag changes no setting until it ends) | 51 → 45 (load 26, panel closed); 45 (load 8-11, panel open); 48-54, the same with a look of my own saved (six runs, after merging main) | 53 → 45; 47; 50-70 | new in #1205, listed for #1244 |
 | `look.grain` | Edit Look's grain slider moved with the panel open: the grain changes on the whole app | 52 → 44 (load 26, panel closed); 44 (load 8-11, panel open); 48-56, the same with a look of my own saved (six runs, after merging main) | 55 → 45; 46; 50-66 | new in #1205, listed for #1244 |
 | `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 → 39-47 → 28-35 | 40 → 38 → 44-53 → 32-43 | fixed in #674 (was 114 / 123)‡, #870, #1289; over 40 once in three runs with eight cores busy |
-| `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 → 14-17 → 8-9 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 → 16-20 → 10-12 per refresh | #752‖, #933, #987; fixed in #1363 |
+| `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 → 14-17 → 8-9 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 → 16-20 → 10-12 → 10-15 per refresh | #752‖, #933, #987, #1363; fixed in #1411 |
 | `page.search` | ⌘F opens Search | 86 → 25-27 | 89 → 28-30 | fixed in #701 and #799° |
 | `page.back` | ⌘[ goes back a page | 41-62 → 35-38 → 24-28 → 26-27 | 45-63 → 38-48 → 30-42 → 26-40 (44 once) | #730, #799°, #675 (was never) |
 | `page.currentSong` | ⌘L goes to the song that's playing: the sample song plays from no list in Wax, so its album page opens. Every try starts on Home's page, not only with Home's row selected: before #1316 tries 2-8 started on the album and timed one frame | 17 → 66 → 24-30 | 17 → 80 → 28-38 | new in #1062, timed for real in #1316, fixed in #1325 (see below) |
@@ -389,9 +424,11 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `settings.font.everywhere` | Click another font in Settings (every window draws from it) | 74-85 | 91-106 | #796¶, new in #1206 |
 | `settings.shortcut` | Press a new shortcut in Settings' Keyboard page (the field shows it) | 94-96 → 21-29 | 102 → 36 | fixed in #815 |
 | `lyrics.scrollKey` | ↑ in the open lyrics, the first press since they opened (the list has moved) | 35-41 | 42 | new in #1365 |
-| `popOut.scrollKey` | The same key in the pop-out. Each try closes it while the key still glides, and that glide used to come back with the window and hold up the next key; since #1409 each opening has a new list, and the check no longer presses while the song moves to its next line (ten runs, load 22-50). Opening the window isn't timed yet (#1418) | 33-34 → 34-57 → 35-41 | 35-49 → 37-124 → 36-47 | new in #1370, fixed in #1409 |
+| `popOut.scrollKey` | The same key in the pop-out. Each try closes it while the key still glides, and that glide used to come back with the window and hold up the next key; since #1409 each opening has a new list, and the check no longer presses while the song moves to its next line (ten runs, load 22-50). | 33-34 → 34-57 → 35-41 | 35-49 → 37-124 → 36-47 | new in #1370, fixed in #1409 |
 | `lyrics.holdLine` | Holding the lyrics, drag one line further (the next line is held) | 42-44 | 45-47 | |
 | `lyrics.holdRelease` | Let go of the held lyrics (the hold ends, the timing is saved) | 41-43 | 42-45 | |
+| `popOut.open` | Pop Out Lyrics opens the pop-out again after ⌘W (its window is there) | 55-60 → 26-28 | 58-61 → 27-29 | new in #1418 ⌂ |
+| `popOut.open.lyrics` | The same, until its lyrics are on the current line | 77-86 → 27-28 | 88-95 → 27-29 | new in #1418 ⌂ |
 | `popOut.toggle.click` | Click Play/Pause in the pop-out (in front, as after a first click on it) | 35-43 → 40-51 → 37-47 → 32-33 | 36-47 → 43-58 → 40-52 → 33-42 | #977; fixed in #1289 |
 | `popOut.resize` | A two-finger swipe grows or shrinks the pop-out, until the glass starts to move | 25-33 | 29-35 | #977 |
 | `popOut.resize.frames` | The slowest frame of that resize, every step both ways since #993 (held to 16.7 ms) | 9-19 → 15-18 → 10-12 | 19-28 → 22-26 → 11-14 | #977; fixed in #993 ‡ |
@@ -403,6 +440,20 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `popOut.strip.holdRelease` | Letting go in the strip | 39-49 → 32-34 | 52-62 → 36-38 | fixed in #867 ¶ |
 | `dock.toggle` | Choose Play/Pause in the Dock menu, timed from building the menu (the Dock asks for it when it opens) to the bar showing the change | 24 | 24 | #1057 ◊ |
 | `dock.next` | Choose Next Track in the Dock menu (the bar names another song) | 32 | 35 | #1057 ◊ |
+
+⌂ SwiftUI takes the views out of a window that closes. Putting them back took 18 ms before the window
+was even ordered in, and the lyrics, a new list for each opening since #1409, were first drawn at the
+top of the song and reached the current line a frame or two later. Now closing the pop-out only hides
+its window: the views stay in it, the next opening's list is built right after it closes, and nothing
+in it follows the song until it opens again. The window and the lyrics come in one frame.
+
+That alone still took 56-59 ms: the pop-out took the keyboard from the main window in the same frame,
+and the main window was drawn again as an inactive one before it. Now the pop-out shows first and takes
+the keyboard right after that frame. Taking turns within two runs, 8 tries of each kind a step: 22-34 ms
+this way, 59-89 ms with the keyboard at once. While another app has the keyboard there is nothing to
+draw again, and the slow way looks fast too (28 ms), so these steps only count on a desktop nothing
+else is using. Release runs on the Mac mini on 2026-12-25 and 26: two before (load 19-25), five after
+(load 9-24). The first opening after launch still builds the window and isn't timed.
 
 ※ Three Release runs each of 0.8.270 and of the fix, on the Mac mini on 2026-12-20 (load 4-11
 before, 12-23 after), with only these two steps. A Time Profiler trace of them showed what a selection
@@ -636,6 +687,22 @@ pointer, the wheel and the keyboard back as the lyrics start to close (before it
 Five Release runs of only `lyrics.toggle` on 2026-12-23, three at a load average of 9-25 and two at
 84-130: `lyrics.toggle.frames` medians 7.9-8.6 ms, checked 9.6, 11.6, 10.9, 11.0 and 9.6 ms;
 `lyrics.toggle` checked 35.0-39.5 ms.
+
+Some runs on 2026-12-25 still checked 18-58 ms (#1411). Logs of every pass with a Time Profiler trace showed
+two causes, and both depend on where the song is:
+
+- **A line of the song started during the fade.** Every line changed its look and the list slid to the new
+  one, 18 ms in one refresh and about 9 in each after it, more when macOS keeps the main thread on an
+  efficiency core. The lyrics now stay at one position while they fade, once they have caught up with the
+  song (`LyricsCatchingUp.holdsPosition`), so a line that starts in those 0.22 s shows right after them. They
+  also no longer run in every refresh of the fade.
+- **The song ended between two tries.** The next song's title, cover and lyrics cost 21-25 ms in one refresh.
+  Together with the first open of a song that made two slow tries of eight. That isn't ⌥⌘L's work, so the
+  probe goes back in the song first when less than 30 s are left. A song that ends in the middle of a fade
+  still costs that.
+
+Three Release runs in a row with every interaction, load 8-73: `lyrics.toggle.frames` medians 7.4, 6.6 and
+4.7 ms, checked 10.2, 15.3 and 10.1 ms; `lyrics.toggle` checked 41.4, 38.9 and 34.0 ms.
 ¶ At the full window size the closed lyrics followed every skip: their cover, the song's details
 and Next in Queue were updated in the skip's own frame. That share is measured, not traced: with
 the lyrics not built at all, skips took 33-36 ms median, about what they take now. Now a song or play-state
@@ -661,7 +728,7 @@ track (#409), and a new second redraws only its own pixels. Three Release runs i
 and 36.3), Previous 37.8, 35.4 and 33.2 (main 36.7, 39.2 and 33.7), ⌥⌘L 36.3, 34.8 and 34.1 (main
 35.4, 37.7 and 37.2). Three more just before, load 3-9: Next 30.0, 36.6 and 36.0.
 `lyrics.toggle.frames` was over its 16.7 ms in some of these full runs, on main too (26.5, 20.7 and
-14.3; with the change 22.1, 19.1 and 14.0, and 57.8, 53.7 and 50.4 in the three just before): #1411.
+14.3; with the change 22.1, 19.1 and 14.0, and 57.8, 53.7 and 50.4 in the three just before): #1411, fixed since.
 Timed with only `lyrics.toggle,playback.next`, four runs each taking turns with main, the change
 doesn't touch it: medians 5.2-6.8 ms (main 5.1-6.9), checked 20.2, 7.0, 6.5 and 6.1 (main 8.2, 6.5,
 6.2 and 8.7). Next checked 34.9, 34.5, 40.7 and 35.4 in those runs (main 37.6, 41.0, 43.3 and 46.6).

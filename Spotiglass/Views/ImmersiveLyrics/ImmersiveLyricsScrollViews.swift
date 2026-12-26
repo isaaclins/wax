@@ -183,12 +183,16 @@ enum LyricsFollowHold: Int, Comparable {
 @Observable
 final class LyricsCatchingUp {
     var hold = LyricsFollowHold.scrollAndLoading
+    /// While the lyrics fade, they stay at the song's position from its start (opening, the one they
+    /// caught up with). Following it ran them every refresh, and a line starting in those 0.22 s
+    /// changed the look of every line and slid the list, 18 ms in one refresh (#1411).
+    var holdsPosition = false
 }
 
 extension EnvironmentValues {
     /// `nil` where the lyrics are there from the start (the pop-out): they hold back nothing.
     @Entry var lyricsCatchingUp: LyricsCatchingUp?
-    /// `false` from the moment the lyrics start to close. They follow the song until they have faded
+    /// `false` from the moment the lyrics start to close. They stop following the song once they have faded
     /// out (``lyricsAreShowing``), but the pointer and the keyboard are the page's again at once (#1289).
     @Entry var lyricsTakeInput = true
 }
@@ -731,8 +735,8 @@ private struct LyricsReturnToCurrentLine: View {
 
 // MARK: - Timed lyrics
 
-/// Compared by what it shows (#1289): a new position comes 60 times a second and changes the lines only
-/// when the next one starts, or the hold's label. Every line ran again for each, about 6 ms a refresh.
+/// Compared by what it shows (#1289): while the lyrics are held, a new position comes 30 times a second
+/// and changes only the hold's label. Every line ran again for each, about 6 ms a refresh.
 struct ImmersiveLyricsTimedLyricsScrollView: View, Equatable {
     let renderModel: LyricsScrollRenderModel
     let maxHeight: CGFloat
@@ -1104,30 +1108,17 @@ private struct TappableLyricButtonStyle: ButtonStyle {
 struct LyricsReturnToCurrentLinePill: View {
     let action: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var iconPulse = false
-
     var body: some View {
         Button(action: action) {
-            if LyricsMotion.shouldAnimate(reduceMotion: reduceMotion) {
-                Label(SpotiglassL10n.string("lyrics.returnToLine"), systemImage: "scope")
-                    .labelStyle(.titleAndIcon)
-                    .symbolEffect(.pulse, options: .repeating, value: iconPulse)
-                    .foregroundStyle(.white)
-            } else {
-                Label(SpotiglassL10n.string("lyrics.returnToLine"), systemImage: "scope")
-                    .labelStyle(.titleAndIcon)
-                    .foregroundStyle(.white)
-            }
+            // The symbol holds still: a repeating symbol effect is drawn again on every refresh of the
+            // display, on the main thread, just while the lyrics are being scrolled (#1446).
+            Label(SpotiglassL10n.string("lyrics.returnToLine"), systemImage: "scope")
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(.white)
         }
         .buttonStyle(.spotiglassGlass)
         // Dark glass under the white title: the lyrics sit on darkened artwork in either appearance (#1202).
         .environment(\.colorScheme, .dark)
-        .onAppear {
-            if LyricsMotion.shouldAnimate(reduceMotion: reduceMotion) {
-                iconPulse.toggle()
-            }
-        }
         .accessibilityLabel(SpotiglassL10n.string("lyrics.returnToLine"))
     }
 }

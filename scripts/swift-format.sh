@@ -28,5 +28,32 @@ if [ -z "$swift_format" ]; then
   exit 1
 fi
 
-find Spotiglass SpotiglassTests -name '*.swift' -print0 \
+# Only files that haven't passed before are looked at. A verdict depends on nothing but the file,
+# .swift-format and the tool, so a clean `lint --strict` leaves a hash of all three behind, shared by every
+# checkout on this Mac; looking at the whole tree each time took 13 s of CPU. Failures are never
+# remembered, so they are reported on every run. Delete the file to look at everything again.
+clean="${TMPDIR:-/tmp}"
+clean="${clean%/}/wax-swift-format-clean"
+list="$(mktemp)"
+trap 'rm -f "$list" "$list".*' EXIT
+find Spotiglass SpotiglassTests -name '*.swift' -print0 >"$list"
+if command -v shasum >/dev/null 2>&1; then sha=(shasum -a 256); else sha=(sha256sum); fi
+# First line: the tool and the configuration. Then "<hash>  <file>" for every file.
+fingerprint() {
+  { "$swift_format" --version; ls -lL "$swift_format"; cat .swift-format; } 2>&1 | "${sha[@]}" | cut -d' ' -f1
+  xargs -0 "${sha[@]}" <"$list"
+}
+fingerprint >"$list.now"
+if [ -f "$clean" ] && [ "$(sed -n 1p "$clean")" = "$(sed -n 1p "$list.now")" ]; then
+  # Exact lines only: a renamed or changed file has none, so it is checked.
+  sed 1d "$list.now" | grep -vxFf <(sed 1d "$clean") >"$list.todo" || true
+else
+  sed 1d "$list.now" >"$list.todo"
+fi
+[ -s "$list.todo" ] || exit 0
+cut -c67- "$list.todo" | tr '\n' '\0' \
   | xargs -0 "$swift_format" "${args[@]}" --parallel --configuration .swift-format
+# Formatting isn't a lint verdict (lint has rules format can't fix), so only a clean lint is remembered.
+if [ "$mode" = lint ]; then
+  cp "$list.now" "$clean.$$" && mv -f "$clean.$$" "$clean"
+fi

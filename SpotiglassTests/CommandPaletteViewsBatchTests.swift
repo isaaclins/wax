@@ -437,19 +437,41 @@ final class CommandPaletteViewsBatchTests: XCTestCase {
         ViewTestHost.host(empty, size: CGSize(width: 700, height: 400))
         XCTAssertNoThrow(try empty.inspect().find(text: "No results for \"zzz\""))
 
-        let loading = CommandPaletteSearchingPlaceholderView(accessibilityReduceMotion: true)
-        ViewTestHost.host(loading, size: CGSize(width: 400, height: 200))
-        XCTAssertNoThrow(try loading.inspect())
-
         vm.testingReplaceSections([])
         vm.query = ">"
         let prefixOnly = CommandPaletteResultsBodyView(viewModel: vm, accessibilityReduceMotion: true)
         ViewTestHost.host(prefixOnly, size: CGSize(width: 700, height: 400))
         XCTAssertNoThrow(try prefixOnly.inspect())
+    }
 
-        let animatedSearch = CommandPaletteSearchingPlaceholderView(accessibilityReduceMotion: false)
-        ViewTestHost.host(animatedSearch, size: CGSize(width: 400, height: 200))
-        XCTAssertNoThrow(try animatedSearch.inspect())
+    /// #1430: while a search loads, set up as the app does it, the palette lists "Show all results" and
+    /// nothing in it is drawn again and again, just while someone types. A searching icon that moved on
+    /// every refresh of the display used to stand here.
+    func testNothingIsDrawnAgainWhileASearchLoads() throws {
+        let vm = CommandPaletteViewModel()
+        // A search that never answers.
+        vm.searchProvider = { _, _ in
+            try await Task.sleep(for: .seconds(3600))
+            throw CancellationError()
+        }
+        vm.showAllResults = { _, _ in }
+        vm.show()
+        defer { vm.hide() }
+        vm.query = "radioh"
+        vm.refresh()
+        let body = CommandPaletteResultsBodyView(viewModel: vm, accessibilityReduceMotion: false)
+            .environment(\._accessibilityReduceMotion, false)
+        let window = try XCTUnwrap(ViewTestHost.host(body, size: CGSize(width: 700, height: 400)).view.window)
+        try DrawingLayerCounter.assertItSeesSomethingThatMoves()
+
+        let drawing = try DrawingLayerCounter(window: window)
+        defer { drawing.stop() }
+        drawing.start(until: .infinity)
+        let end = CACurrentMediaTime() + 1
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { CACurrentMediaTime() > end }))
+        XCTAssertTrue(vm.isLoading, "the search was still loading all along")
+        XCTAssertEqual(vm.sections.map(\.section), [.showAll])
+        XCTAssertLessThanOrEqual(drawing.most, 5, "something was drawn again and again: \(drawing.counts)")
     }
 
     /// A failed search with no local matches showed its error and "No results" together (#595).

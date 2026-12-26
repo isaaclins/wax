@@ -21,6 +21,12 @@
 # scan can read the index of another branch's code. The xcodebuild call below
 # is the one periphery 2.21.2 runs itself (`periphery scan --verbose` prints
 # it), only with a per-checkout -derivedDataPath, so the findings stay the same.
+#
+# After a `make build` or `make test` that build is a second compile of the same
+# sources: both leave a full index in build/DerivedData. So where that index
+# exists and `make build` can sign, the scan brings it up to date with `make build`
+# (nothing to compile when it is) and reads it. Otherwise, or with
+# PERIPHERY_DERIVED_DATA set, it builds into its own folder as before.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -29,6 +35,7 @@ PROJECT="Spotiglass.xcodeproj"
 SCHEME="Spotiglass"
 BASELINE="scripts/periphery-baseline.json"
 DERIVED_DATA="${PERIPHERY_DERIVED_DATA:-build/DerivedData-periphery}"
+SHARED="build/DerivedData"
 UPDATE=0
 ALL=0
 case "${1:-}" in
@@ -46,10 +53,17 @@ if ! command -v periphery >/dev/null 2>&1; then
   exit 2
 fi
 
-xcodebuild -project "$PROJECT" -scheme "$SCHEME" -parallelizeTargets \
-  -derivedDataPath "$DERIVED_DATA" -quiet build \
-  CODE_SIGNING_ALLOWED=NO ENABLE_BITCODE=NO DEBUG_INFORMATION_FORMAT=dwarf \
-  COMPILER_INDEX_STORE_ENABLE=YES INDEX_ENABLE_DATA_STORE=YES >&2
+# A failed `make build` (a compile error, another build in the folder) is not the
+# scan's answer: its own build below runs then, and says what is wrong.
+if [[ -z "${PERIPHERY_DERIVED_DATA:-}" && -d "$SHARED/Index.noindex/DataStore" ]] \
+  && make build XCODE_EXTRA=-quiet >&2; then
+  DERIVED_DATA="$SHARED"
+else
+  xcodebuild -project "$PROJECT" -scheme "$SCHEME" -parallelizeTargets \
+    -derivedDataPath "$DERIVED_DATA" -quiet build \
+    CODE_SIGNING_ALLOWED=NO ENABLE_BITCODE=NO DEBUG_INFORMATION_FORMAT=dwarf \
+    COMPILER_INDEX_STORE_ENABLE=YES INDEX_ENABLE_DATA_STORE=YES >&2
+fi
 
 # With --index-store-path (and --skip-build, which it implies; periphery warns
 # unless it is spelled out) periphery reads this checkout's index and never

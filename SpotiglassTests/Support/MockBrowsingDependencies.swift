@@ -93,6 +93,7 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
         var playlistResults: [Result<[MusicPlaylistSummary], Error>]
         var trackResults: [String: [Result<[MusicPlaylistTrackItem], Error>]]
         var savedTracksCallCount = 0
+        var savedTracksFirstPage: MusicSavedTracksResult?
         var currentUserPlaylistsCallCount = 0
         var searchCallCount = 0
         var albumTracksCallCount = 0
@@ -101,6 +102,7 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
         var lastReadTracksByID: [String: [MusicPlaylistTrackItem]] = [:]
         var lastReadHolds: [String: LastReadHold] = [:]
         var playlistTracksHold: AsyncSignal?
+        var playlistFirstPages: [String: [MusicPlaylistTrackItem]] = [:]
         var updatePlaylistCalls: [(playlistID: String, name: String)] = []
         var addTracksCalls: [(playlistID: String, uris: [String])] = []
         var removeTracksCalls: [(playlistID: String, items: [MusicPlaylistTrackRemoval], snapshotID: String?)] = []
@@ -385,6 +387,23 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
         set { locked { $0.lastReadTracksByID = newValue } }
     }
 
+    /// The first page a read hands over before the rest, by playlist ID; none by default. The rest
+    /// waits for `playlistTracksHold`.
+    var playlistFirstPages: [String: [MusicPlaylistTrackItem]] {
+        get { locked { $0.playlistFirstPages } }
+        set { locked { $0.playlistFirstPages = newValue } }
+    }
+
+    func playlistTracks(
+        playlistID: String,
+        limit: Int,
+        maxPages: Int,
+        firstPage: @escaping @Sendable ([MusicPlaylistTrackItem]) async -> Void
+    ) async throws -> [MusicPlaylistTrackItem] {
+        if let first = playlistFirstPages[playlistID] { await firstPage(first) }
+        return try await playlistTracks(playlistID: playlistID, limit: limit, maxPages: maxPages)
+    }
+
     /// Holds `playlistTracks` until the signal fires, after `onPlaylistTracksInvocation` ran.
     var playlistTracksHold: AsyncSignal? {
         get { locked { $0.playlistTracksHold } }
@@ -499,6 +518,19 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
             return try savedTracksResult.get()
         }
         return MusicSavedTracksResult(tracks: [], totalAvailable: 0)
+    }
+
+    /// The first page Liked Songs hand over before the rest is read; `nil` hands over none.
+    var savedTracksFirstPage: MusicSavedTracksResult? {
+        get { locked { $0.savedTracksFirstPage } }
+        set { locked { $0.savedTracksFirstPage = newValue } }
+    }
+
+    func currentUserSavedTracks(
+        limit: Int, maxPages: Int?, firstPage: @escaping @Sendable (MusicSavedTracksResult) async -> Void
+    ) async throws -> MusicSavedTracksResult {
+        if let first = savedTracksFirstPage { await firstPage(first) }
+        return try await currentUserSavedTracks(limit: limit, maxPages: maxPages)
     }
 
     // MARK: - Home feed (set the handlers per test; default to empty results)
@@ -653,7 +685,9 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
     }
 }
 
-final class MockBrowsingCache: MusicBrowsingCache {
+/// `@unchecked`: nothing here is locked. The view model reads it off the main thread, but waits for
+/// each read, so a test that only touches it between calls never does so at the same time.
+final class MockBrowsingCache: MusicBrowsingCache, @unchecked Sendable {
     var cachedPlaylists: [MusicPlaylistSummary]?
     var cachedTracks: [String: [MusicPlaylistTrackItem]]
     /// Mirrors disk cache snapshot binding so `snapshotID` rotation invalidates track rows.
@@ -669,6 +703,8 @@ final class MockBrowsingCache: MusicBrowsingCache {
     /// repopulates the cache and would otherwise hide the invalidation.
     private(set) var invalidatedTrackPlaylistIDs: [String] = []
     var cachedLibraryContinuation: LibraryContinuationLibrary?
+    /// When ``cachedLibraryContinuation`` was saved; never outdated unless a test says so.
+    var libraryContinuationCachedAt = Date.distantFuture
     private(set) var savedLibraryContinuation: LibraryContinuationLibrary?
 
     init(
@@ -730,12 +766,10 @@ final class MockBrowsingCache: MusicBrowsingCache {
         trackSnapshotByPlaylistID[playlistID] = nil
     }
 
-    func loadLibraryContinuationIndex(now: Date, maxAge: TimeInterval) throws -> LibraryContinuationLibrary? {
-        cachedLibraryContinuation
-    }
-
-    func loadLibraryContinuationIndexIgnoringAge() throws -> LibraryContinuationLibrary? {
-        cachedLibraryContinuation
+    func loadLibraryContinuationIndex() throws -> LibraryContinuationCacheEntry? {
+        cachedLibraryContinuation.map {
+            LibraryContinuationCacheEntry(library: $0, cachedAt: libraryContinuationCachedAt)
+        }
     }
 
     func saveLibraryContinuationIndex(_ library: LibraryContinuationLibrary, cachedAt: Date) throws {

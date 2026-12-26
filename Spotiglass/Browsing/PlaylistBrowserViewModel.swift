@@ -32,10 +32,13 @@ final class PlaylistBrowserViewModel: ObservableObject {
             // is up (``pendingSidebarPlaylistNameEditID``).
             if playlistNameEditRequestID != nil { objectWillChange.send() }
             page.detailState = newValue
+            paletteSearchIndex.keep(only: loadedContextTracksForPalette)
         }
     }
     /// The page's state, observed only by the views that show it.
     let page = BrowserPageState()
+    /// The page's songs and the library's playlists as the palette searches them.
+    let paletteSearchIndex = PaletteSearchIndex()
     /// Track IDs selected in the currently visible playlist table. Bound to the
     /// `List` selection, so the table owns click, shift and command behavior and
     /// this stays the value the context-menu actions read. Empty means "no
@@ -210,8 +213,8 @@ final class PlaylistBrowserViewModel: ObservableObject {
         switch content {
         case .artist:
             return true
-        case .playlist:
-            guard let selection = sidebarSelection else { return false }
+        case .playlist(let detail):
+            guard let selection = sidebarSelection, !showsOnlyFirstPage(of: detail.playlist.id) else { return false }
             switch selection {
             case .playlist, .likedSongs: return true
             case .home, .search, .pinnedItem: return false
@@ -222,7 +225,15 @@ final class PlaylistBrowserViewModel: ObservableObject {
     }
 
     /// Top/loaded tracks for the current **playlist** or **artist** detail, for palette “Here” / merged-in-page search.
+    /// `nil` while only the first page of a list is read, as before anything is: "Here" would say a
+    /// song further down isn't in the list.
     var loadedContextTracksForPalette: [TrackRowViewModel]? {
+        if let shown = shownPlaylistDetail, showsOnlyFirstPage(of: shown.playlist.id) { return nil }
+        return loadedContextTracks
+    }
+
+    /// The songs of the playlist or artist page as they are on screen.
+    var loadedContextTracks: [TrackRowViewModel]? {
         guard let content = detailState.currentValue else { return nil }
         switch content {
         case .playlist(let vm): return vm.tracks
@@ -338,6 +349,13 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// The detail session in which Liked Songs showed the first page of a read still running
     /// (#442); playing from them then waits for the rest (`detailForPlayback`).
     var likedSongsFirstPageSession: Int?
+    /// The playlist (or Liked Songs) whose page shows only the first page of a read: one still
+    /// running, or one that failed after it. Nothing that needs the whole list counts from those
+    /// rows (``showsOnlyFirstPage(of:)``).
+    var firstPageOnScreen: String?
+    /// The read of a playlist opened with nothing to show; playing from its first page waits for
+    /// it (`detailForPlayback`).
+    var playlistFirstPageRead: (session: Int, playlistID: String, read: Task<Void, Never>)?
     /// The complete rows of the list last put on screen, while the screen may still show only
     /// their start (a long list's first screen, #442); playing from those rows plays these.
     var completeRowsOnScreen: (session: Int, playlistID: String, tracks: [TrackRowViewModel])?
@@ -349,9 +367,7 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// In-flight bulk "Load all your songs into Spotiglass" prefetch run. Holding the
     /// task lets the same command toggle cancellation on re-invocation.
     var prefetchAllPlaylistsTask: Task<Void, Never>?
-    /// Invalidates an in-flight library continuation when the account changes
-    /// or the browser is signed out.
-    var libraryContinuationGeneration = 0
+    var libraryContinuationGeneration = LibraryContinuationGeneration()
     /// Published progress for the bulk prefetch run. Mirrored onto the command
     /// palette view-model by the view-side binding so the palette header can
     /// render "Loading N of M playlists…".
@@ -507,12 +523,14 @@ final class PlaylistBrowserViewModel: ObservableObject {
         detailLoadTask = nil
         prefetchAllPlaylistsTask?.cancel()
         prefetchAllPlaylistsTask = nil
-        libraryContinuationGeneration += 1
+        libraryContinuationGeneration.account += 1
         prefetchAllPlaylistsProgress = nil
         likedSongsRevalidationTask?.cancel()
         likedSongsRevalidationTask = nil
         likedSongsRevalidationTaskGeneration = nil
         likedSongsFirstPageSession = nil
+        firstPageOnScreen = nil
+        playlistFirstPageRead = nil
         completeRowsOnScreen = nil
         likedSongsMutationGeneration += 1
         lastLikedSongsRevalidationAt = nil
@@ -766,7 +784,7 @@ final class BrowserSidebarState: ObservableObject {
 
     /// Whether `row`'s page should still open: it opens a moment after its row is selected, and a
     /// row the list picked since is the later choice. Not for use inside SwiftUI's update.
-    func isStillSelected(_ row: SidebarSelection) -> Bool {
+    func isStillSelected(_ row: SidebarSelection?) -> Bool {
         applyListPick()
         return selection == row
     }
