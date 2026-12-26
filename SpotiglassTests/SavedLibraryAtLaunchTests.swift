@@ -163,7 +163,9 @@ final class SavedLibraryAtLaunchTests: XCTestCase {
             // Off the registry for a moment, so the next window's scene is the one that comes up.
             if windowCount > 1 { registry.deactivate(scene) }
         }
-        if windowCount > 1 { windows.forEach { registry.activate($0.scene) } }
+        if windowCount > 1 {
+            for window in windows { registry.activate(window.scene) }
+        }
         try tokens.saveRefreshToken("saved")
         let restore = Task { await auth.restoreSessionIfAvailable() }
         await http.asked.wait()
