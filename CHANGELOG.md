@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.335] - 2026-12-26
+
+### Improved
+
+- Selecting every song with ⌘A in a long playlist could take just over 50 ms to show when the Mac had other work, so the rows could visibly lag behind the keypress. Each row does less work when ⌘A selects the whole list, though the speed-up is small and hard to measure. ([#1417](https://github.com/isaaclins/wax/issues/1417), [#1444](https://github.com/isaaclins/wax/pull/1444))
+
+### Behind the scenes
+
+- The frame-by-frame test only covered ⌘A, so nothing checked that a shift-click's first frame shows just the selected range. Two latency notes also still quoted old numbers and an unused setting. Shift-click now has its own frame test, and the latency docs and test script quote the current numbers. ([#1417](https://github.com/isaaclins/wax/issues/1417), [#1444](https://github.com/isaaclins/wax/pull/1444))
+
 ## [0.8.334] - 2026-12-26
 
 ### Fixed
