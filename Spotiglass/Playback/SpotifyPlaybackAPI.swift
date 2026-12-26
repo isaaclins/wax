@@ -238,7 +238,7 @@ struct SpotifyPlaybackAPI: SpotifyPlaybackControlling {
 
     /// The songs one play request can take out of a longer list: always including the one it
     /// starts at, with up to half of them before it (for Previous) and the rest after it (#1428).
-    private static func queueWindow(of uris: [String], startingAt startIndex: Int) -> Range<Int> {
+    static func queueWindow(of uris: [String], startingAt startIndex: Int) -> Range<Int> {
         let first = max(0, min(startIndex - maxQueuedURIs / 2, uris.count - maxQueuedURIs))
         return first..<min(first + maxQueuedURIs, uris.count)
     }
