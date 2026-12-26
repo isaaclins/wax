@@ -329,7 +329,6 @@ enum SpotiglassDesign {
     /// accessibility text-size setting; fixed-point `Font.system(size:)` does not.
     enum Typography {
         static let commandPaletteIcon = Font.body.weight(.medium)
-        static let commandPaletteEmptyState = Font.largeTitle
         static let commandPaletteArtworkFallback = Font.footnote.weight(.medium)
         static let pinRemove = Font.body.weight(.bold)
         static let pinArtistFallback = Font.title3.weight(.semibold)
