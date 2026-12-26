@@ -62,6 +62,32 @@ final class ScrubberViewTests: XCTestCase {
         }
     }
 
+    /// The latency run's 8 scrubber clicks with someone moving the pointer meanwhile (#1455): it moves
+    /// onto the bar, the real pointer is somewhere else before the press, or between press and
+    /// release, and every click still seeks once. Posted to the app's queue, as the run does.
+    func testClicksSeekWhileThePointerMovesElsewhere() {
+        for elsewhere in [NSPoint(x: 5, y: 46), NSPoint(x: -300, y: -200)] {
+            for beforeThePress in [true, false] {
+                var seeks: [Int] = []
+                let window = hostGroup(isAdvancing: true) { seeks.append($0) }
+                for attempt in 0..<8 {
+                    let point = NSPoint(
+                        x: groupSize.width * (attempt.isMultiple(of: 2) ? 0.75 : 0.25), y: groupSize.height / 2)
+                    post(.mouseMoved, at: point, in: window)
+                    handOutEvents()
+                    if beforeThePress { post(.mouseMoved, at: elsewhere, in: window) }
+                    post(.leftMouseDown, at: point, in: window)
+                    if !beforeThePress { post(.mouseMoved, at: elsewhere, in: window) }
+                    post(.leftMouseUp, at: point, in: window)
+                    handOutEvents()
+                    XCTAssertEqual(
+                        seeks.count, attempt + 1,
+                        "try \(attempt), pointer at \(elsewhere), before the press: \(beforeThePress)")
+                }
+            }
+        }
+    }
+
     // MARK: - Tick rate
 
     /// A typical bar (about 400 pt) and a 3-minute song move the fill ~2.2 pt a
@@ -355,6 +381,24 @@ final class ScrubberViewTests: XCTestCase {
         window.makeKey()
         AppKitTestSupport.settle()
         return window
+    }
+
+    private func post(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow) {
+        guard
+            let event = NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                clickCount: type == .mouseMoved ? 0 : 1, pressure: type == .leftMouseDown ? 1 : 0)
+        else { return XCTFail("no \(type) event") }
+        NSApp.postEvent(event, atStart: false)
+    }
+
+    private func handOutEvents() {
+        while let next = NSApp.nextEvent(
+            matching: .any, until: Date().addingTimeInterval(0.02), inMode: .default, dequeue: true)
+        {
+            NSApp.sendEvent(next)
+        }
     }
 
     /// Sends a real press and release through the window, the way AppKit
