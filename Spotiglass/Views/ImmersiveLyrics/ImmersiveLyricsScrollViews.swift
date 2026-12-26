@@ -1108,30 +1108,17 @@ private struct TappableLyricButtonStyle: ButtonStyle {
 struct LyricsReturnToCurrentLinePill: View {
     let action: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var iconPulse = false
-
     var body: some View {
         Button(action: action) {
-            if LyricsMotion.shouldAnimate(reduceMotion: reduceMotion) {
-                Label(SpotiglassL10n.string("lyrics.returnToLine"), systemImage: "scope")
-                    .labelStyle(.titleAndIcon)
-                    .symbolEffect(.pulse, options: .repeating, value: iconPulse)
-                    .foregroundStyle(.white)
-            } else {
-                Label(SpotiglassL10n.string("lyrics.returnToLine"), systemImage: "scope")
-                    .labelStyle(.titleAndIcon)
-                    .foregroundStyle(.white)
-            }
+            // The symbol holds still: a repeating symbol effect is drawn again on every refresh of the
+            // display, on the main thread, just while the lyrics are being scrolled (#1446).
+            Label(SpotiglassL10n.string("lyrics.returnToLine"), systemImage: "scope")
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(.white)
         }
         .buttonStyle(.spotiglassGlass)
         // Dark glass under the white title: the lyrics sit on darkened artwork in either appearance (#1202).
         .environment(\.colorScheme, .dark)
-        .onAppear {
-            if LyricsMotion.shouldAnimate(reduceMotion: reduceMotion) {
-                iconPulse.toggle()
-            }
-        }
         .accessibilityLabel(SpotiglassL10n.string("lyrics.returnToLine"))
     }
 }
