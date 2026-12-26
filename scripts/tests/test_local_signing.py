@@ -188,7 +188,7 @@ class ScreenshotModeSigning(Scratch):
         fake_security(self.bin)
         subprocess.run([str(self.checkout / 'scripts/screenshots.sh'), 'start', *args], cwd=self.checkout,
                        capture_output=True, text=True,
-                       env=self.env(HOME=str(self.home), SPOTIGLASS_MOCK_PORT='43981'))
+                       env=self.env(HOME=str(self.home), SPOTIGLASS_MOCK_PORT='43981', LSREGISTER='/usr/bin/true'))
         return self.calls.read_text() if self.calls.exists() else ''
 
     @unittest.skipUnless(ON_MACOS, 'stages with PlistBuddy')
@@ -239,7 +239,7 @@ class StableRequirement(Scratch):
             staged.parent.mkdir()
             result = subprocess.run([str(REPO / 'scripts/screenshot-mode/stage-app.sh'), str(app), str(staged),
                                      'com.isaaclins.spotiglass.screenshots', 'com.isaaclins.spotiglass'],
-                                    capture_output=True, text=True)
+                                    capture_output=True, text=True, env={**os.environ, 'LSREGISTER': '/usr/bin/true'})
             self.assertEqual(result.returncode, 0, result.stderr)
             info = subprocess.run(['codesign', '-dvv', '-r-', str(staged)], capture_output=True, text=True)
             self.assertNotIn('Signature=adhoc', info.stderr)
