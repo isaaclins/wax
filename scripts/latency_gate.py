@@ -9,8 +9,10 @@ mac: anything over 50 ms that isn't listed under `known` fails, and so does a li
      more than twice as slow as when it was listed (or past its own `failsAboveMs`), or stopped
      showing.
 ci:  GitHub's runner is 2-4 times slower than a Mac, so each interaction is held to its own median
-     there (`ci`): it fails when its median doubles, when its checked time is over four times that
-     median, or when more than one try never showed.
+     there (`ci`): it fails when even its second fastest try takes more than twice that, or when
+     more than one try never showed. Slower code slows every try; a runner that is busy for a few
+     seconds slows only the tries it falls on, which says nothing about the app. A few slow tries
+     among fast ones are the Mac run's to catch.
 """
 import json
 import math
@@ -38,6 +40,15 @@ def checked(times, timed_out):
     if not tries:
         return None
     return tries[-2] if len(tries) >= 3 else tries[-1]
+
+
+def second_fastest(times):
+    """What the code takes when the machine lets it. One lucky try doesn't count; of one or two
+    tries it is the fastest."""
+    times = sorted(times)
+    if not times:
+        return None
+    return times[1] if len(times) >= 3 else times[0]
 
 
 def judge(report, baseline, mode):
@@ -85,10 +96,8 @@ def judge(report, baseline, mode):
                     fixed.append(f"{m['id']} (shows here now: set its ci time to {mid:.0f})")
             elif m["timedOut"] > 1:
                 why = f"{m['timedOut']} of {m['timedOut'] + len(m['milliseconds'])} tries never showed"
-            elif mid > 2 * ref:
-                why = f"median over twice its {ref:.0f} ms here"
-            elif chk > 4 * ref:
-                why = f"checked time over four times its {ref:.0f} ms median here"
+            elif second_fastest(m["milliseconds"]) > 2 * ref:
+                why = f"even its second fastest try over twice its {ref:.0f} ms here"
             else:
                 why = None
             note = "never showed here before" if ref is None else (why or f"was {ref:.0f} ms here")

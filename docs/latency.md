@@ -331,10 +331,13 @@ Mac gets it under 40.
 CI runs `scripts/latency-test.sh --ci` on every push to `main` and right away on pull requests from forks (job "Interaction latency (Release)", see [ci-and-releases.md](ci-and-releases.md)). For a pull request from this repo it runs on my own Mac before merge, with the rest of the full tests. The one push to `main` it skips is a release commit that changes only version numbers, release notes, the changelog and the appcast, and only when the run on the merge it ships passed this job (#1264).
 GitHub's macOS runners are 2-4 times slower than a Mac: play/pause takes about 80 ms there and ⌘K
 200-290 ms, so the 50 ms line can't be checked on them. Instead every interaction has its median
-on that runner under `ci` in the baseline file, and the job fails when its median gets more than
-twice that, when its checked time is over four times that (a few tries got far slower), when more
-than one try never shows, or when it is new and has no time there yet. That catches a change like
-#645 (play/pause going from 50 to 610 ms with a long playlist open). A `ci` time of `null` means
+on that runner under `ci` in the baseline file, and the job fails when even its second fastest try
+takes more than twice that, when more than one try never shows, or when it is new and has no time
+there yet. That catches a change like #645 (play/pause going from 50 to 610 ms with a long playlist
+open): slower code slows every try. The runner itself is sometimes busy for a few seconds, which
+slows only the tries it falls on, so the median isn't what counts there: on 2026-12-26 the first
+click in a long playlist took 94, 110, 169, 173, 142, 120, 85 and 63 ms with nothing wrong. A few
+slow tries among fast ones fail the run on a Mac instead. A `ci` time of `null` means
 the step has no time there yet and isn't held to one: the job reports it and asks for its median
 once it shows. Whether something is within 50 ms is what the run on a Mac says, and a PR
 that touches an interaction puts that run's times in its description.
