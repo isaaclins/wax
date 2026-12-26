@@ -49,7 +49,7 @@ Hand-edits to the file are picked up live by Wax via a file-system watcher.
 - Keyed by playlist and Spotify snapshot ID for saved tracks.
 - Short TTL (five minutes by default) for treating cached tracks as still valid for instant display.
 - **Stale-while-revalidate**: opening a playlist shows cached tracks immediately when the snapshot and TTL match; the app still refreshes from the Spotify Web API in the background and updates the UI when new data arrives. A manual **Refresh** from the toolbar or ⌘R (for the active playlist or detail surface), or changing the playlist snapshot, invalidates or bypasses the soft cache as before.
-- **Playlist list**: on launch, if the on-disk playlist list is newer than about **30 minutes**, Wax skips an automatic `GET /v1/me/playlists` round-trip and only loads tracks for the current selection (still subject to track-cache rules above). Older lists still trigger a refresh. Use **Refresh** (⌘R) from Home or the toolbar when you need the latest sidebar immediately.
+- **Playlist list**: on launch, if the on-disk playlist list is newer than about **30 minutes**, Wax skips an automatic `GET /v1/me/playlists` round-trip and only loads tracks for the current selection (still subject to track-cache rules above). Older lists still trigger a refresh. Use **Refresh** (⌘R) from Home or the toolbar when you need the latest sidebar immediately. With Spotify, the saved list is already in the sidebar, to look at only, while Wax renews the saved sign-in at launch. A sign-in Spotify rejects takes it off the screen and deletes it as above.
 - Does not contain tokens or credentials.
 
 ### Web API GET response cache (`get_responses/`)
