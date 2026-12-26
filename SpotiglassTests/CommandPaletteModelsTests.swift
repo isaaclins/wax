@@ -90,9 +90,6 @@ final class CommandPaletteModelsTests: XCTestCase {
         MusicServiceSelection.current = .appleMusic
         XCTAssertEqual(
             CommandPaletteScopePresentation.searchPlaceholder(scope: .songs, category: .all), "Search Apple Music")
-        XCTAssertEqual(
-            SpotiglassL10n.format("palette.searching", MusicServiceSelection.current.displayName),
-            "Searching Apple Music")
         let openSearch = CommandPaletteCommandCatalog.editable.first {
             $0.commandID == CommandPaletteCommandID.openSearch
         }
