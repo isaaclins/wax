@@ -233,6 +233,7 @@
 		SRC0000000000000000080900 /* DiskCacheTrim.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRC0000000000000000080901 /* DiskCacheTrim.swift */; };
 		71456B93649237BE1FD13C99 /* DisplayError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34CB6DE4C3097E9A3F722DA9 /* DisplayError.swift */; };
 		281B3AFAA503F54B3EAA21E7 /* DisplayErrorTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2C1B12961CB73C22A32C859 /* DisplayErrorTestSupport.swift */; };
+		597822F67C548B4AD2159299 /* DrawingLayerCounter.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAACF8928CF3F9E9E3DA1AF4 /* DrawingLayerCounter.swift */; };
 		RSV000000000000000000001 /* CommandPaletteReservedShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = RSV000000000000000000002 /* CommandPaletteReservedShortcuts.swift */; };
 		SBR436000000000000000001 /* CommandPaletteSidebarShortcut.swift in Sources */ = {isa = PBXBuildFile; fileRef = SBR436000000000000000002 /* CommandPaletteSidebarShortcut.swift */; };
 		SBR436000000000000000003 /* SidebarShortcutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = SBR436000000000000000004 /* SidebarShortcutTests.swift */; };
@@ -501,6 +502,8 @@
 		TST0000000000000000002C /* SpotifyAPIClientPlaylistTracksItemsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000007C /* SpotifyAPIClientPlaylistTracksItemsTests.swift */; };
 		TST0000000000000000002D /* SpotifyAPIClientSavedTracksPaginationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000007D /* SpotifyAPIClientSavedTracksPaginationTests.swift */; };
 		TST00000000000000000033 /* CommandPaletteScopeParsingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000007E /* CommandPaletteScopeParsingTests.swift */; };
+		D187A0212ECB4AD049E39AD2 /* CommandPaletteSearchingIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 857786395154BAE4D8C11FD3 /* CommandPaletteSearchingIcon.swift */; };
+		804BBBA29D324B4FB1F10B53 /* CommandPaletteSearchingIconTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F36DEF42593E533F25ED8991 /* CommandPaletteSearchingIconTests.swift */; };
 		TST00000000000000000034 /* CommandPaletteViewModelSectionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST0000000000000000007F /* CommandPaletteViewModelSectionsTests.swift */; };
 		TST00000000000000000035 /* CommandPaletteViewModelChromeAugmentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000080 /* CommandPaletteViewModelChromeAugmentationTests.swift */; };
 		TST00000000000000000036 /* CommandPaletteViewModelSearchRefreshTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TST00000000000000000081 /* CommandPaletteViewModelSearchRefreshTests.swift */; };
@@ -828,6 +831,7 @@
 		SRC0000000000000000080901 /* DiskCacheTrim.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiskCacheTrim.swift; sourceTree = "<group>"; };
 		34CB6DE4C3097E9A3F722DA9 /* DisplayError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayError.swift; sourceTree = "<group>"; };
 		F2C1B12961CB73C22A32C859 /* DisplayErrorTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayErrorTestSupport.swift; sourceTree = "<group>"; };
+		EAACF8928CF3F9E9E3DA1AF4 /* DrawingLayerCounter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingLayerCounter.swift; sourceTree = "<group>"; };
 		RSV000000000000000000002 /* CommandPaletteReservedShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteReservedShortcuts.swift; sourceTree = "<group>"; };
 		SBR436000000000000000002 /* CommandPaletteSidebarShortcut.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteSidebarShortcut.swift; sourceTree = "<group>"; };
 		SBR436000000000000000004 /* SidebarShortcutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarShortcutTests.swift; sourceTree = "<group>"; };
@@ -958,6 +962,8 @@
 		TST0000000000000000007C /* SpotifyAPIClientPlaylistTracksItemsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyAPIClientPlaylistTracksItemsTests.swift; sourceTree = "<group>"; };
 		TST0000000000000000007D /* SpotifyAPIClientSavedTracksPaginationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyAPIClientSavedTracksPaginationTests.swift; sourceTree = "<group>"; };
 		TST0000000000000000007E /* CommandPaletteScopeParsingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteScopeParsingTests.swift; sourceTree = "<group>"; };
+		857786395154BAE4D8C11FD3 /* CommandPaletteSearchingIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteSearchingIcon.swift; sourceTree = "<group>"; };
+		F36DEF42593E533F25ED8991 /* CommandPaletteSearchingIconTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteSearchingIconTests.swift; sourceTree = "<group>"; };
 		TST0000000000000000007F /* CommandPaletteViewModelSectionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteViewModelSectionsTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000080 /* CommandPaletteViewModelChromeAugmentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteViewModelChromeAugmentationTests.swift; sourceTree = "<group>"; };
 		TST00000000000000000081 /* CommandPaletteViewModelSearchRefreshTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteViewModelSearchRefreshTests.swift; sourceTree = "<group>"; };
@@ -1601,6 +1607,7 @@
 				TST00000000000000000075 /* CommandPaletteKeymapStoreTests.swift */,
 				TST00000000000000000076 /* CommandPaletteManagerTests.swift */,
 				TST0000000000000000007E /* CommandPaletteScopeParsingTests.swift */,
+				F36DEF42593E533F25ED8991 /* CommandPaletteSearchingIconTests.swift */,
 				TST0000000000000000007F /* CommandPaletteViewModelSectionsTests.swift */,
 				TST00000000000000000080 /* CommandPaletteViewModelChromeAugmentationTests.swift */,
 				TST00000000000000000081 /* CommandPaletteViewModelSearchRefreshTests.swift */,
@@ -1672,6 +1679,7 @@
 				TST0000000000000000E051 /* EphemeralUserDefaults.swift */,
 				TST00000000000000000052 /* PlaylistBrowsingTestFixtures.swift */,
 				TST00000000000000000053 /* CommandPaletteTestSupport.swift */,
+				EAACF8928CF3F9E9E3DA1AF4 /* DrawingLayerCounter.swift */,
 				TST00000000000000000054 /* SpotifyAPIClientTestHTTP.swift */,
 				TST000000000000000000A0 /* StaticSpotifyAccessTokenProvider.swift */,
 				TST000000000000000000A2 /* PlaylistBrowserViewModel+Tests.swift */,
@@ -1837,6 +1845,7 @@
 				G70000000000000000000012 /* CommandPaletteKeymap.swift */,
 				G70000000000000000000013 /* CommandPaletteKeymapStore.swift */,
 				RSV000000000000000000002 /* CommandPaletteReservedShortcuts.swift */,
+				857786395154BAE4D8C11FD3 /* CommandPaletteSearchingIcon.swift */,
 				SBR436000000000000000002 /* CommandPaletteSidebarShortcut.swift */,
 				G70000000000000000000011 /* CommandPaletteModels.swift */,
 				G70000000000000000000017 /* CommandPaletteEventMonitor.swift */,
@@ -2339,6 +2348,7 @@
 				728E7A0A2FEAA69C00FB3C01 /* SpotifyAPIClient+Home.swift in Sources */,
 				G70000000000000000000003 /* CommandPaletteKeymapStore.swift in Sources */,
 				RSV000000000000000000001 /* CommandPaletteReservedShortcuts.swift in Sources */,
+				D187A0212ECB4AD049E39AD2 /* CommandPaletteSearchingIcon.swift in Sources */,
 				SBR436000000000000000001 /* CommandPaletteSidebarShortcut.swift in Sources */,
 				G70000000000000000000004 /* CommandPaletteViewModel.swift in Sources */,
 				G70000000000000000000005 /* CommandPaletteView.swift in Sources */,
@@ -2453,6 +2463,7 @@
 				TST000000000000000000012C /* ScreenshotModeTests.swift in Sources */,
 				TST000000000000000000012B /* DetailSurfaceRegressionTests.swift in Sources */,
 				281B3AFAA503F54B3EAA21E7 /* DisplayErrorTestSupport.swift in Sources */,
+				597822F67C548B4AD2159299 /* DrawingLayerCounter.swift in Sources */,
 				TST0000000000000000000127 /* PlaylistBrowserLibraryContinuationTests.swift in Sources */,
 				TST000000000000000000012A /* LibraryContinuationRankingTests.swift in Sources */,
 				TST0000000000000000000126 /* CatalogSearchViewTests.swift in Sources */,
@@ -2604,6 +2615,7 @@
 				TST00000000000000000025 /* CommandPaletteKeymapStoreTests.swift in Sources */,
 				TST00000000000000000026 /* CommandPaletteManagerTests.swift in Sources */,
 				TST00000000000000000033 /* CommandPaletteScopeParsingTests.swift in Sources */,
+				804BBBA29D324B4FB1F10B53 /* CommandPaletteSearchingIconTests.swift in Sources */,
 				TST00000000000000000034 /* CommandPaletteViewModelSectionsTests.swift in Sources */,
 				TST00000000000000000035 /* CommandPaletteViewModelChromeAugmentationTests.swift in Sources */,
 				TST00000000000000000036 /* CommandPaletteViewModelSearchRefreshTests.swift in Sources */,
