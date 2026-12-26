@@ -365,7 +365,7 @@ final class MockPlaybackAPI: SpotifyPlaybackControlling {
     // `stateLock`, like `actions` in `actionRecorder`.
     private struct State {
         var lastPlayedURIQueue: [String]?
-        var lastPlayedOffsetURI: String?
+        var lastPlayedStartIndex: Int?
         var seekCallTimestamps: [Date] = []
         var reportedTransport = MusicPlaybackTransport(shuffle: false, repeatMode: .off)
         var transportResponses: [MusicPlaybackTransport?] = []
@@ -409,7 +409,7 @@ final class MockPlaybackAPI: SpotifyPlaybackControlling {
     /// Sends after each action is recorded: what tests wait on.
     var changes: TestChanges { actionRecorder.changes }
     var lastPlayedURIQueue: [String]? { locked { $0.lastPlayedURIQueue } }
-    var lastPlayedOffsetURI: String? { locked { $0.lastPlayedOffsetURI } }
+    var lastPlayedStartIndex: Int? { locked { $0.lastPlayedStartIndex } }
     /// Runs at the top of every `play*` call, with the
     /// URI / context URI / first list URI. Suspending here keeps that play in flight
     /// from the view model's perspective until the closure returns.
@@ -593,19 +593,19 @@ final class MockPlaybackAPI: SpotifyPlaybackControlling {
     }
 
     func play(uris: [String], deviceID: String) async throws {
-        try await playQueue(uris: uris, offsetURI: nil, deviceID: deviceID)
+        try await playQueue(uris: uris, startIndex: nil, deviceID: deviceID)
     }
 
-    func play(uris: [String], offsetURI: String, deviceID: String) async throws {
-        try await playQueue(uris: uris, offsetURI: offsetURI, deviceID: deviceID)
+    func play(uris: [String], startIndex: Int, deviceID: String) async throws {
+        try await playQueue(uris: uris, startIndex: startIndex, deviceID: deviceID)
     }
 
-    private func playQueue(uris: [String], offsetURI: String?, deviceID: String) async throws {
+    private func playQueue(uris: [String], startIndex: Int?, deviceID: String) async throws {
         locked {
             $0.lastPlayedURIQueue = uris
-            $0.lastPlayedOffsetURI = offsetURI
+            $0.lastPlayedStartIndex = startIndex
         }
-        await onPlay?(offsetURI ?? uris.first ?? "")
+        await onPlay?(startIndex.map { uris[$0] } ?? uris.first ?? "")
         if let error = nextPlayError() {
             throw error
         }

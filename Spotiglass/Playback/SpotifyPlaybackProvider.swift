@@ -52,8 +52,8 @@ final class SpotifyPlaybackProvider: MusicPlaybackProvider, MusicPlaybackDeviceT
             try await playbackAPI.play(uri: uri, deviceID: deviceID)
         case .context(let uri):
             try await playbackAPI.play(contextURI: uri, deviceID: deviceID)
-        case .items(let uris, let startURI?):
-            try await playbackAPI.play(uris: uris, offsetURI: startURI, deviceID: deviceID)
+        case .items(let uris, let startIndex?):
+            try await playbackAPI.play(uris: uris, startIndex: startIndex, deviceID: deviceID)
         case .items(let uris, nil):
             try await playbackAPI.play(uris: uris, deviceID: deviceID)
         }

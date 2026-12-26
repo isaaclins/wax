@@ -446,7 +446,7 @@ final class PlaybackRecoveryAndPlaylistContextTests: XCTestCase {
         await viewModel.retryAfterError()
 
         XCTAssertEqual(api.actions.filter { $0 == "play-list:device-1:spotify:track:a,spotify:track:b" }.count, 1)
-        XCTAssertEqual(api.lastPlayedOffsetURI, "spotify:track:b")
+        XCTAssertEqual(api.lastPlayedStartIndex, 1)
         XCTAssertEqual(viewModel.activePlaylistID, "list")
     }
 
@@ -1433,8 +1433,49 @@ final class PlaybackRecoveryAndPlaylistContextTests: XCTestCase {
                 "spotify:episode:3",
                 "spotify:track:4",
             ])
-        XCTAssertEqual(playbackAPI.lastPlayedOffsetURI, "spotify:track:2")
+        XCTAssertEqual(playbackAPI.lastPlayedStartIndex, 1)
         XCTAssertEqual(commander.commands.last?.payload["uri"] as? String, "spotify:track:2")
+    }
+
+    /// A playlist with the same song at 3 and 40: a click on 40 started at 3 (#1437). Clicking one
+    /// copy right after the other isn't a double click on one row.
+    func testClickingEitherCopyOfARepeatedSongStartsAtThatCopy() async {
+        let playbackAPI = MockPlaybackAPI()
+        let viewModel = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: playbackAPI, webCommander: MockWebPlaybackCommander()))
+        viewModel.handle(.ready(deviceID: "device-1"))
+        var items = (1...60).map { PlaylistBrowsingTestFixtures.track(id: "t\($0)") }
+        items[39] = MusicPlaylistTrackItem(id: "second-copy", content: items[2].content)
+        let rows = TrackRowViewModel.numberedPlaylistRows(items)
+
+        await viewModel.play(rows[2], in: rows)
+        XCTAssertEqual(playbackAPI.lastPlayedStartIndex, 2)
+
+        await viewModel.play(rows[39], in: rows)
+        XCTAssertEqual(playbackAPI.lastPlayedStartIndex, 39)
+        XCTAssertEqual(playbackAPI.lastPlayedURIQueue, rows.compactMap(\.playableURI))
+    }
+
+    /// Rows that can't play aren't in the queue, so the clicked copy's place there isn't its row
+    /// number. A list read again since the click may have that song elsewhere: its first copy plays.
+    func testTheClickedCopyIsFoundInAListThatChangedOrHasSongsThatCannotPlay() async {
+        let playbackAPI = MockPlaybackAPI()
+        let viewModel = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: playbackAPI, webCommander: MockWebPlaybackCommander()))
+        viewModel.handle(.ready(deviceID: "device-1"))
+        let song = PlaylistBrowsingTestFixtures.track(id: "twice")
+        let second = MusicPlaylistTrackItem(id: "second-copy", content: song.content)
+        let rows = TrackRowViewModel.numberedPlaylistRows([
+            song, MusicPlaylistTrackItem(id: "gone", content: .unavailable(reason: .track)),
+            PlaylistBrowsingTestFixtures.track(id: "between"), second,
+        ])
+
+        await viewModel.play(rows[3], in: rows)
+        XCTAssertEqual(playbackAPI.lastPlayedStartIndex, 2)
+
+        let readAgain = TrackRowViewModel.numberedPlaylistRows([PlaylistBrowsingTestFixtures.track(id: "new"), song])
+        await viewModel.play(rows[3], in: readAgain)
+        XCTAssertEqual(playbackAPI.lastPlayedStartIndex, 1)
     }
 
     func testPlayFromPlaylistIncludesEpisodesInQueueOrder() async {

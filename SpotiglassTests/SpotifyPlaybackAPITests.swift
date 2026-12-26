@@ -76,9 +76,9 @@ final class SpotifyPlaybackAPITests: XCTestCase {
     func testPlayingFromFarDownALongListSendsTheClickedSongAndTheOnesAfterIt() async throws {
         let uris = (1...150).map { "spotify:track:t\($0)" }
 
-        let sent = try await sentPlay(of: uris, startingAt: "spotify:track:t121")
+        let sent = try await sentPlay(of: uris, startingAt: 120)
 
-        XCTAssertEqual(sent.offsetURI, "spotify:track:t121")
+        XCTAssertEqual(sent.uris[sent.position], "spotify:track:t121")
         XCTAssertEqual(sent.uris, Array(uris[50..<150]))
     }
 
@@ -89,21 +89,40 @@ final class SpotifyPlaybackAPITests: XCTestCase {
         // Song number clicked, and the numbers of the first and last song sent.
         let expected = [(1, 1, 100), (51, 1, 100), (100, 50, 149), (101, 51, 150), (200, 150, 249), (250, 151, 250)]
         for (clicked, first, last) in expected {
-            let sent = try await sentPlay(of: uris, startingAt: "spotify:track:t\(clicked)")
+            let sent = try await sentPlay(of: uris, startingAt: clicked - 1)
 
-            XCTAssertEqual(sent.offsetURI, "spotify:track:t\(clicked)")
+            XCTAssertEqual(sent.uris[sent.position], "spotify:track:t\(clicked)")
             XCTAssertEqual(sent.uris, Array(uris[(first - 1)..<last]), "clicked song \(clicked)")
         }
     }
 
+    /// The same song at 3 and 40, and in a list longer than one request at 3 and 140: either copy
+    /// starts there, with the songs that follow that copy (#1437).
+    func testEitherCopyOfARepeatedSongStartsAtItsOwnPlace() async throws {
+        for (count, second) in [(60, 40), (150, 140)] {
+            var uris = (1...count).map { "spotify:track:t\($0)" }
+            uris[second - 1] = uris[2]
+            for clicked in [3, second] {
+                let sent = try await sentPlay(of: uris, startingAt: clicked - 1)
+
+                XCTAssertEqual(sent.uris[sent.position], "spotify:track:t3")
+                XCTAssertEqual(
+                    sent.uris[sent.position + 1], "spotify:track:t\(clicked + 1)", "song \(clicked) of \(count)")
+                XCTAssertLessThanOrEqual(sent.uris.count, 100)
+            }
+        }
+    }
+
     private func sentPlay(
-        of uris: [String], startingAt offsetURI: String
-    ) async throws -> (uris: [String], offsetURI: String?) {
+        of uris: [String], startingAt startIndex: Int
+    ) async throws -> (uris: [String], position: Int) {
         let (api, http, _) = makeAPI([.json("", statusCode: 204)])
-        try await api.play(uris: uris, offsetURI: offsetURI, deviceID: "d")
+        try await api.play(uris: uris, startIndex: startIndex, deviceID: "d")
         let body = try XCTUnwrap(http.requests.first?.httpBody)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
-        return (try XCTUnwrap(json["uris"] as? [String]), (json["offset"] as? [String: String])?["uri"])
+        return (
+            try XCTUnwrap(json["uris"] as? [String]), try XCTUnwrap((json["offset"] as? [String: Int])?["position"])
+        )
     }
 
     func testPlayURIListEmptyThrowsInvalidRequest() async {
