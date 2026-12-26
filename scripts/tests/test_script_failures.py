@@ -141,6 +141,19 @@ class ScreenshotMode(Scratch):
         self.assertIn('postToPid(pid)', source)
         self.assertNotIn('post(tap:', source)
 
+    def test_stop_ends_its_own_app_and_touches_no_other(self):
+        # It brought the app to the front and pressed ⌘Q there: whatever came forward in between quit.
+        app = subprocess.Popen(['sleep', '60'])
+        self.addCleanup(app.wait)
+        self.addCleanup(app.kill)
+        write_tool(self.bin, 'pgrep', f'echo {app.pid}')
+        write_tool(self.bin, 'osascript', f'echo "$@" >>"{self.tmp}/osascript.log"')
+        self.stub_defaults()
+        result = self.run_script('stop')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(app.wait(timeout=10), 0)   # ended by a signal
+        self.assertFalse((self.tmp / 'osascript.log').exists())
+
     def test_a_checkout_entered_through_a_link_finds_its_app(self):
         # macOS lists a process under its real path. Through a link the script looked for another
         # one: `start` said the app shows no window, and `stop` left it running.

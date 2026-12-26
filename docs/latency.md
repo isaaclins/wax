@@ -78,7 +78,7 @@ macOS would hold the app's writes there until someone allowed access to a remova
 There's no limit for the whole run, so more steps never turn a slow run into "no report".
 
 The run's sample-library mock takes a free port of its own unless `SPOTIGLASS_MOCK_PORT` gives
-one, so screenshot mode open in another checkout on 43900 doesn't stop it (#1274). With screenshot
+one, so screenshot mode open in another checkout doesn't stop it (#1274). With screenshot
 mode open in this checkout, the run refuses to start: its cleanup would stop that session.
 
 `menu.firstShortcut` runs before every other step and has one try: the first menu bar shortcut

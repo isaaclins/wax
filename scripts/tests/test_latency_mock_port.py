@@ -68,7 +68,8 @@ class LatencyMockPortTests(unittest.TestCase):
         home.mkdir()
         run_tmp = tmp / 'tmp'
         run_tmp.mkdir()
-        self.env = dict(os.environ, HOME=str(home), TMPDIR=str(run_tmp))
+        self.env = dict(os.environ, HOME=str(home), TMPDIR=str(run_tmp),
+                        WAX_LATENCY_LOCK=str(run_tmp / 'wax-latency.lock'))
         self.env.pop('SPOTIGLASS_MOCK_PORT', None)
 
     def run_latency_test(self, *args, **env):
@@ -78,8 +79,8 @@ class LatencyMockPortTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which('lockf'), "needs macOS's lockf")
     def test_a_second_timing_run_on_this_mac_stops_before_it_starts_anything(self):
         # Two at once take the keyboard from each other and lose checks. The other run is any checkout's.
-        lock = Path(self.env['TMPDIR']) / 'wax-latency.lock'
-        other = self.start_process('lockf', '-k', str(lock), 'sh', '-c', 'echo up; exec sleep 60')
+        other = self.start_process('bash', '-c', 'exec 9>>"$0"; lockf -s -t 0 9 && echo up; exec sleep 60',
+                                   self.env['WAX_LATENCY_LOCK'])
         self.assertEqual(other.stdout.readline(), 'up\n')
         result = self.run_latency_test()
         self.assertEqual(result.returncode, 75, result.stderr)
@@ -93,7 +94,7 @@ class LatencyMockPortTests(unittest.TestCase):
         with self.assertRaises(subprocess.TimeoutExpired):
             waiting.wait(timeout=2)
         self.assertFalse(self.port_file.exists())
-        subprocess.run(['pkill', '-P', str(other.pid)], check=True)
+        other.kill()
         waiting.wait(timeout=30)
         self.assertTrue(self.port_file.exists())
 

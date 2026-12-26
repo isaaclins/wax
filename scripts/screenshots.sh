@@ -464,9 +464,7 @@ appearance() {
 stop() {
     local pid; pid="$(app_pid || true)"
     if [ -n "$pid" ]; then
-        osascript -e "tell application \"System Events\" to tell (first process whose unix id is $pid) to set frontmost to true" \
-            -e 'tell application "System Events" to keystroke "q" using command down' >/dev/null 2>&1 || true
-        sleep 2
+        # By its process, never with ⌘Q: a key goes to whatever is in front, which may be another app.
         kill "$pid" 2>/dev/null || true
         # The app saves settings while it quits (a text field ends editing as its window closes).
         # Put the real app's defaults back only once it is gone, or such a write lands after them.
