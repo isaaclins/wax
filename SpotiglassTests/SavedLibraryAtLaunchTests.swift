@@ -259,6 +259,66 @@ final class SavedLibraryAtLaunchTests: XCTestCase {
         await end(launch)
     }
 
+    /// The library that takes over is a list of its own and starts at the top: a list scrolled
+    /// meanwhile would jump back under the pointer just as its rows can be clicked.
+    func testTheWheelLeavesTheSavedListAtTheTop() async throws {
+        let launch = try await launch(.success((Self.grant, 200)))
+        await assertShowsSavedList(launch.window)
+        let (table, clip, window) = try longList(in: launch)
+        let top = clip.bounds.origin.y
+        let row = try XCTUnwrap(table.rowView(atRow: 6, makeIfNecessary: false))
+        XCTAssertTrue(row.window === window)
+
+        // A mouse wheel's notch, then a trackpad's swipe (began, changed, ended). The swipe only on
+        // a list the wheel left alone: one that scrolls asks for a display, which this window has none of.
+        for phases in [[0], [1, 2, 4]] as [[Int64]] {
+            for phase in phases {
+                let scroll = try XCTUnwrap(
+                    CGEvent(
+                        scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: phase == 4 ? 0 : -120,
+                        wheel2: 0, wheel3: 0))
+                scroll.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+                row.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: scroll)))
+            }
+            await AppKitTestSupport.settle(passes: 6)
+            XCTAssertEqual(clip.bounds.origin.y, top, "phases \(phases) scrolled the list")
+            guard clip.bounds.origin.y == top else { break }
+        }
+        await end(launch)
+    }
+
+    func testKeysLeaveTheSavedListAtTheTop() async throws {
+        let launch = try await launch(.success((Self.grant, 200)))
+        await assertShowsSavedList(launch.window)
+        let (table, clip, window) = try longList(in: launch)
+        let top = clip.bounds.origin.y
+        window.makeFirstResponder(table)
+        let keys = [
+            ("Down", NSDownArrowFunctionKey, UInt16(125)), ("Page Down", NSPageDownFunctionKey, 121),
+            ("End", NSEndFunctionKey, 119),
+        ]
+        for (name, character, code) in keys {
+            let key = String(UnicodeScalar(character)!)
+            let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .function,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code)
+            window.sendEvent(try XCTUnwrap(event))
+            await AppKitTestSupport.settle(passes: 6)
+            XCTAssertEqual(clip.bounds.origin.y, top, "\(name) scrolled the list")
+        }
+        await end(launch)
+    }
+
+    private func longList(in launch: Launch) throws -> (NSTableView, NSClipView, NSWindow) {
+        let table = try XCTUnwrap(launch.window.library)
+        let clip = try XCTUnwrap(table.enclosingScrollView?.contentView)
+        let window = try XCTUnwrap(table.window)
+        window.makeKeyAndOrderFront(nil)
+        XCTAssertGreaterThan(table.frame.height, clip.bounds.height + 200, "nothing to scroll to")
+        return (table, clip, window)
+    }
+
     func testARefusedSignInTakesTheListAway() async throws {
         let launch = try await launch(.success((#"{"error":"invalid_grant"}"#, 400)))
         await assertShowsSavedList(launch.window)

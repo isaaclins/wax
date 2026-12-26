@@ -4,8 +4,10 @@ import SwiftUI
 /// Mac, in the sidebar's place, next to the progress. Without saved playlists, or in a window too
 /// narrow for both columns, the progress alone.
 ///
-/// Only a list to look at. There is no session yet, so nothing here can open, play, edit or ask
-/// Spotify for anything; ``PlaylistBrowserView`` takes over once the sign-in is back or paused.
+/// Only a list to look at. There is no session yet, so nothing here can open, play or edit, or ask
+/// Spotify's Web API for anything; ``PlaylistBrowserView`` takes over once the sign-in is back or
+/// paused. The one thing it may load is a cover not saved on this Mac, from the address Spotify
+/// listed it with (its image servers), without the token.
 struct SavedLibraryWhileSigningInView<Progress: View>: View {
     /// Read each time the view appears and kept nowhere else, so a list deleted with its account
     /// can't come back.
@@ -46,8 +48,10 @@ struct SavedLibraryWhileSigningInView<Progress: View>: View {
         SpotiglassDesign.playlistSidebarAndDetailMinWidth(sidebarWidth: SpotiglassDesign.sidebarWidth)
     }
 
-    /// Laid out like ``PlaylistBrowserSidebar``, so the rows stay where they are when it takes over.
-    /// The list has no selection: a click or a key picks nothing.
+    /// Laid out like ``PlaylistBrowserSidebar``, so without pins the rows stay where they are when it
+    /// takes over. Pins come in above the playlists once the account is known and move them down.
+    /// The list has no selection: a click or a key picks nothing. It doesn't scroll either: the
+    /// sidebar that takes over is another list and starts at the top.
     private var sidebar: some View {
         List {
             Section {
@@ -66,6 +70,9 @@ struct SavedLibraryWhileSigningInView<Progress: View>: View {
                     .waxFontWhenPicked(.subheadline.weight(.semibold))
             }
         }
+        .scrollDisabled(true)
+        // Without this, End still scrolls it: `scrollDisabled` only stops the wheel and the trackpad.
+        .onKeyPress(keys: [.home, .end, .pageUp, .pageDown, .upArrow, .downArrow, .space]) { _ in .handled }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
         .background { WaxWindowGlass(region: .sidebar).ignoresSafeArea() }
