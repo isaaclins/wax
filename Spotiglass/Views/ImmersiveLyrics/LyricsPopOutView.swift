@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The lyric position for "now", shared by the lyrics view and the pop-out: it follows the
 /// player's progress while music plays and holds still while paused. Only this content re-renders
-/// on a new position (#409), and only when the next line of ``lyrics`` starts: running it for every
+/// on a new position (#409), and only when the next line starts (``changesMs``): running it for every
 /// refresh of the display kept a part of a CPU core busy for as long as the lyrics were open.
 struct LyricsPositionReader<Content: View>: View {
     @ObservedObject var playbackViewModel: PlaybackSessionViewModel
