@@ -2,6 +2,17 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.325] - 2026-12-26
+
+### Fixed
+
+- With more than 50 Spotify playlists, Wax could crash while loading the list. If Spotify listed one playlist twice, the crash happened again at every launch because the broken list had already been saved. A playlist that Spotify lists twice shows once, and the app no longer crashes on it, either during a refresh or at launch. ([#1427](https://github.com/isaaclins/wax/issues/1427), [#1429](https://github.com/isaaclins/wax/pull/1429))
+
+### Behind the scenes
+
+- Make format and make lint ran swift-format over all 528 files every time, even when only one file had changed, so each run was slow for the people working on Wax. Make format and make lint skip files that already passed unchanged and only check the ones that changed, so runs take a second or two instead of several seconds. ([#1420](https://github.com/isaaclins/wax/pull/1420))
+- The script tests in the CI Static audits check ran one after another, so that job took about 95 seconds and slowed every pull request. The script tests run in eight processes at once, and the job takes about 38 seconds. ([#1419](https://github.com/isaaclins/wax/pull/1419))
+
 ## [0.8.324] - 2026-12-26
 
 ### Fixed
