@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.331] - 2026-12-26
+
+### Fixed
+
+- In a big library, More from your library froze the whole app for about 3 seconds, and up to 8 seconds when top songs and artists were included. The section was loaded and ranked on the main thread, one playlist file after another. The section loads in the background, so the window keeps responding while it fills in. ([#1451](https://github.com/isaaclins/wax/pull/1451))
+
+### Behind the scenes
+
+- Two tests failed on every run of main on GitHub's Macs, which have Reduce Motion turned on and scroll bars always shown. The checks on main stayed red because of that. Both tests pass with those settings on, and the testing guide now names the scroll bar setting next to Reduce Motion. ([#1445](https://github.com/isaaclins/wax/pull/1445))
+
 ## [0.8.330] - 2026-12-26
 
 ### Fixed
