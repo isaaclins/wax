@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 
 @testable import Spotiglass
@@ -180,6 +181,146 @@ final class PlaylistFirstPageTests: XCTestCase {
 
         XCTAssertGreaterThan(songs.uris.count, 50)
         await open.finishReading()
+    }
+
+    // MARK: - What reads the rows on screen
+
+    /// ⌘K's "Here" would say a song further down isn't in the playlist.
+    func testThePaletteSearchesThePlaylistOnlyOnceEverySongIsRead() async throws {
+        let open = try await openPlaylist()
+
+        XCTAssertFalse(open.viewModel.isCommandPaletteContextSearchEligible)
+        XCTAssertNil(open.viewModel.loadedContextTracksForPalette)
+
+        await open.finishReading()
+
+        XCTAssertTrue(open.viewModel.isCommandPaletteContextSearchEligible)
+        XCTAssertEqual(open.viewModel.loadedContextTracksForPalette?.count, all.count)
+    }
+
+    /// Songs picked on the first page are those songs, before and after the rest is there: the
+    /// menus, Copy, Add to Queue, Add to Playlist and dragging out all act on them.
+    func testSongsPickedOnTheFirstPageStayPicked() async throws {
+        let open = try await openPlaylist()
+        open.viewModel.selectedDetailTrackIDs = ["t3", "t7"]
+        XCTAssertEqual(open.viewModel.selectedTrackRows.map(\.id), ["t3", "t7"])
+        XCTAssertEqual(open.viewModel.selectedRowsForMenus.map(\.id), ["t3", "t7"])
+
+        await open.finishReading()
+
+        XCTAssertEqual(open.viewModel.selectedDetailTrackIDs, ["t3", "t7"])
+        XCTAssertEqual(open.viewModel.selectedTrackRowsInShownOrder.map(\.id), ["t3", "t7"])
+    }
+
+    func testTheHeaderCountsTheWholePlaylist() async throws {
+        let open = try await openPlaylist()
+        XCTAssertEqual(open.shown.playlist.trackCount, 796)
+        await open.finishReading()
+        XCTAssertEqual(open.viewModel.shownPlaylistDetail?.playlist.trackCount, 796)
+    }
+
+    /// The page as the window builds it.
+    private struct Page: View {
+        @ObservedObject var state: BrowserPageState
+        let browser: PlaylistBrowserViewModel
+
+        var body: some View {
+            if case .playlist(let detail)? = state.detailState.currentValue {
+                PlaylistDetailContent(
+                    detail: detail, playURI: { _ in }, playback: .nothingPlaying, togglePlayPause: {},
+                    hasPlaybackDevice: true, addToQueue: { _ in }, openArtist: { _ in }, browserViewModel: browser)
+            }
+        }
+    }
+
+    func testSelectAllOnThePageTakesEverySongOrNone() async throws {
+        let open = try await openPlaylist()
+        defer { ViewTestHost.tearDownAll() }
+        let pins = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
+        pins.bind(userID: "first-page-tests")
+        let size = CGSize(width: 720, height: 520)
+        let window = try XCTUnwrap(
+            ViewTestHost.host(
+                Page(state: open.viewModel.page, browser: open.viewModel).pinnedItemsStore(pins), size: size
+            ).view.window)
+        window.orderFrontRegardless()
+        window.setContentSize(size)
+        func table(rows: Int) async throws -> NSTableView {
+            var found: NSTableView?
+            _ = await AppKitTestSupport.settle(until: {
+                found = AppKitTestSupport.tables(in: window.contentView).first { $0.numberOfRows >= rows }
+                return found != nil
+            })
+            return try XCTUnwrap(found, "the page never listed \(rows) songs")
+        }
+        /// `false` when the page never took ⌘A: right after the rows are there, the list may not be
+        /// laid out yet.
+        func selectAll(in table: NSTableView) async -> Bool {
+            await AppKitTestSupport.settle(until: {
+                TrackListSelectAllCommand.lists.allObjects.contains { $0.selectAll(in: table) }
+            })
+        }
+
+        let firstTable = try await table(rows: 50)
+        let took = await selectAll(in: firstTable)
+        XCTAssertTrue(took)
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(open.viewModel.selectedDetailTrackIDs, [], "⌘A took the first page for the playlist")
+
+        await open.finishReading()
+        let wholeTable = try await table(rows: all.count)
+        let tookAll = await selectAll(in: wholeTable)
+        XCTAssertTrue(tookAll)
+        _ = await AppKitTestSupport.settle(until: { !open.viewModel.selectedDetailTrackIDs.isEmpty })
+        XCTAssertEqual(open.viewModel.selectedDetailTrackIDs.count, all.count)
+    }
+
+    // MARK: - Liked Songs
+
+    /// Liked Songs answer the same way as a playlist, from the same mark.
+    func testTheFirstPageOfLikedSongsIsNotTakenForAllOfThem() async throws {
+        let liked = SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID
+        let restHeld = AsyncSignal()
+        let all = all
+        let api = MockBrowsingAPI(
+            playlistResults: [.success([])], trackResults: [:],
+            savedTracksHandler: {
+                await restHeld.wait()
+                return MusicSavedTracksResult(tracks: all, totalAvailable: all.count)
+            })
+        api.savedTracksFirstPage = MusicSavedTracksResult(tracks: first, totalAvailable: all.count)
+        let cache = MockBrowsingCache()
+        let viewModel = PlaylistBrowserViewModel(api: api, cache: cache)
+        await viewModel.load()
+        let opening = Task { await viewModel.selectSidebar(.likedSongs) }
+        await waitUntil("the first page on screen", changes: viewModel.page.$detailState) {
+            !PlaylistBrowsingTestFixtures.playlistTracks(viewModel.detailState).isEmpty
+        }
+        let byTitle = PlaylistTrackSort(key: .title, ascending: false)
+        viewModel.setTrackSort(byTitle, forPlaylist: liked)
+
+        XCTAssertTrue(viewModel.showsOnlyFirstPage(of: liked))
+        XCTAssertEqual(viewModel.shownPlaylistDetail?.playlist.trackCount, all.count)
+        XCTAssertTrue(viewModel.trackSort(forPlaylist: liked).isPlaylistOrder)
+        XCTAssertFalse(viewModel.isCommandPaletteContextSearchEligible)
+        XCTAssertNil(viewModel.loadedContextTracksForPalette)
+        XCTAssertNil(cache.savedTracks[liked])
+        let going = Task {
+            await viewModel.goToCurrentSong(farSong, playingFrom: liked) { _ in
+                XCTFail("Liked Songs holds the song")
+            }
+        }
+        for _ in 0..<100 { await Task.yield() }
+
+        restHeld.signal()
+        await opening.value
+        await going.value
+
+        XCTAssertFalse(viewModel.showsOnlyFirstPage(of: liked))
+        XCTAssertEqual(viewModel.selectedDetailTrackIDs, ["t700"])
+        XCTAssertEqual(viewModel.trackSort(forPlaylist: liked), byTitle)
+        XCTAssertEqual(viewModel.loadedContextTracksForPalette?.count, all.count)
+        XCTAssertEqual(cache.savedTracks[liked]?.count, all.count)
     }
 
     // MARK: - Edits

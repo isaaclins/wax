@@ -93,6 +93,7 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
         var playlistResults: [Result<[MusicPlaylistSummary], Error>]
         var trackResults: [String: [Result<[MusicPlaylistTrackItem], Error>]]
         var savedTracksCallCount = 0
+        var savedTracksFirstPage: MusicSavedTracksResult?
         var currentUserPlaylistsCallCount = 0
         var searchCallCount = 0
         var albumTracksCallCount = 0
@@ -517,6 +518,19 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
             return try savedTracksResult.get()
         }
         return MusicSavedTracksResult(tracks: [], totalAvailable: 0)
+    }
+
+    /// The first page Liked Songs hand over before the rest is read; `nil` hands over none.
+    var savedTracksFirstPage: MusicSavedTracksResult? {
+        get { locked { $0.savedTracksFirstPage } }
+        set { locked { $0.savedTracksFirstPage = newValue } }
+    }
+
+    func currentUserSavedTracks(
+        limit: Int, maxPages: Int?, firstPage: @escaping @Sendable (MusicSavedTracksResult) async -> Void
+    ) async throws -> MusicSavedTracksResult {
+        if let first = savedTracksFirstPage { await firstPage(first) }
+        return try await currentUserSavedTracks(limit: limit, maxPages: maxPages)
     }
 
     // MARK: - Home feed (set the handlers per test; default to empty results)

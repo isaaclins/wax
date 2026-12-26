@@ -285,7 +285,8 @@ struct PlaylistDetailContent: View {
                         ),
                         rowContentKey: rowContentKey,
                         reveal: browserViewModel.detailTrackSelection.reveal,
-                        draggableRows: true
+                        draggableRows: true,
+                        tracksAreComplete: !browserViewModel.showsOnlyFirstPage(of: detail.playlist.id)
                     )
                     // Each song's album beside it (#1065), except on the album's own page.
                     .environment(\.trackRowShowsAlbum, !detail.playlist.isAlbumDetail)

@@ -26,6 +26,8 @@ final class TrackListRowsEditTests: XCTestCase {
         @Published var selection: Set<String> = []
         @Published var showsList = true
         var showsAtOnce = true
+        /// `false`: only the first songs of the list are read so far.
+        var tracksAreComplete = true
         /// Songs a Delete keeps, as a playlist keeps a local file or an episode.
         var kept: Set<String> = []
         var deletes: [Set<String>] = []
@@ -79,7 +81,8 @@ final class TrackListRowsEditTests: XCTestCase {
                 moveRows: { page.move($0, to: $1) },
                 deleteSelection: { ids, _ in page.delete(ids) },
                 rowContentKey: AnyHashable("list"),
-                headerContent: AnyView(Text("Header").frame(height: 40))
+                headerContent: AnyView(Text("Header").frame(height: 40)),
+                tracksAreComplete: page.tracksAreComplete
             )
         }
     }
@@ -174,6 +177,28 @@ final class TrackListRowsEditTests: XCTestCase {
         XCTAssertEqual(recorder.frames.first?.page, 1, "the first frame waited for the page: \(recorder.frames)")
         XCTAssertNotNil(
             ViewBodyTally.counts?["TrackRowSelectionLook:t0:selected"], "the row's own selection look didn't follow")
+    }
+
+    /// "All" of a list that is still being read would leave out the songs to come: ⌘A selects
+    /// nothing, and doesn't fall through to the table's own, until every song is there.
+    func testSelectAllWaitsForEverySongOfTheList() async throws {
+        let page = Page(count: 50)
+        page.tracksAreComplete = false
+        let (table, window) = try show(page)
+        await AppKitTestSupport.settle()
+        select(row: 5, of: table, page: page, window: window)
+        await AppKitTestSupport.settle()
+
+        XCTAssertTrue(selectAll(in: table), "the list left ⌘A to the table")
+        await AppKitTestSupport.settle()
+        XCTAssertEqual(page.selection, ["t4"], "⌘A took the first songs for all of them")
+
+        page.tracksAreComplete = true
+        page.tracks = Page(count: 300).tracks
+        await AppKitTestSupport.settle()
+        XCTAssertTrue(selectAll(in: table), "the list left ⌘A to the table")
+        let done = await AppKitTestSupport.settle(until: { page.selection.count == 300 })
+        XCTAssertTrue(done, "⌘A selected \(page.selection.count) of 300 songs")
     }
 
     /// The page changing its selection in the frame a new one is shown ahead (a page opened from

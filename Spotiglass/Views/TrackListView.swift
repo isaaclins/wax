@@ -71,6 +71,9 @@ struct TrackListView<Row: View>: View {
     /// Whether a song can be dragged out of the list: onto a sidebar playlist to add it (#1058), or
     /// onto the sidebar to pin it (#1081). See ``TrackListRowDrag``.
     var draggableRows = false
+    /// `false` while `tracks` is only the start of the list: ⌘A then selects nothing, as "all" would
+    /// leave out the songs still to come.
+    var tracksAreComplete = true
 
     init(
         tracks: [TrackRowViewModel],
@@ -85,7 +88,8 @@ struct TrackListView<Row: View>: View {
         footerContent: AnyView? = nil,
         trailingSection: TrackListTrailingSection<Row>? = nil,
         reveal: TrackListReveal? = nil,
-        draggableRows: Bool = false
+        draggableRows: Bool = false,
+        tracksAreComplete: Bool = true
     ) {
         self.tracks = tracks
         self.selection = selection.wrappedValue
@@ -101,6 +105,7 @@ struct TrackListView<Row: View>: View {
         self.trailingSection = trailingSection
         self.reveal = reveal
         self.draggableRows = draggableRows
+        self.tracksAreComplete = tracksAreComplete
     }
 
     /// A reference type rather than state: the counter moves on as the body runs, and the rows
@@ -226,6 +231,7 @@ struct TrackListView<Row: View>: View {
         .background(
             TrackListSelectionShortcuts(
                 tracks: tracks,
+                tracksAreComplete: tracksAreComplete,
                 liveSelection: liveSelection,
                 shownSelection: selection,
                 selectionFeed: selectionFeed,
@@ -1123,6 +1129,8 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
     }
 
     let tracks: [TrackRowViewModel]
+    /// ``TrackListView/tracksAreComplete``.
+    let tracksAreComplete: Bool
     /// The page's selection binding, kept in a closure like ``TrackListView``'s so it doesn't
     /// bring #751 back.
     let liveSelection: () -> Binding<Set<String>>
@@ -1288,11 +1296,12 @@ struct TrackListSelectionShortcuts: NSViewRepresentable {
         }
 
         /// Selects every song, when `table` is this list's and takes input. `false` leaves it to
-        /// the table.
+        /// the table. Selects nothing while more songs are on their way.
         func selectAll(in table: NSTableView) -> Bool {
             guard isEnabled, let shortcuts, shortcuts.rowsAboveTracks != nil,
                 let window = marker?.window, table.window === window, isOurs(table)
             else { return false }
+            guard shortcuts.tracksAreComplete else { return true }
             select(Set(shortcuts.tracks.map(\.id)), in: table)
             shiftClick.selectedAll(tracks: shortcuts.tracks)
             return true

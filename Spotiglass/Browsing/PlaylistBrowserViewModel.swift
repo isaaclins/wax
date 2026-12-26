@@ -210,8 +210,8 @@ final class PlaylistBrowserViewModel: ObservableObject {
         switch content {
         case .artist:
             return true
-        case .playlist:
-            guard let selection = sidebarSelection else { return false }
+        case .playlist(let detail):
+            guard let selection = sidebarSelection, !showsOnlyFirstPage(of: detail.playlist.id) else { return false }
             switch selection {
             case .playlist, .likedSongs: return true
             case .home, .search, .pinnedItem: return false
@@ -222,7 +222,15 @@ final class PlaylistBrowserViewModel: ObservableObject {
     }
 
     /// Top/loaded tracks for the current **playlist** or **artist** detail, for palette “Here” / merged-in-page search.
+    /// `nil` while only the first page of a list is read, as before anything is: "Here" would say a
+    /// song further down isn't in the list.
     var loadedContextTracksForPalette: [TrackRowViewModel]? {
+        if let shown = shownPlaylistDetail, showsOnlyFirstPage(of: shown.playlist.id) { return nil }
+        return loadedContextTracks
+    }
+
+    /// The songs of the playlist or artist page as they are on screen.
+    var loadedContextTracks: [TrackRowViewModel]? {
         guard let content = detailState.currentValue else { return nil }
         switch content {
         case .playlist(let vm): return vm.tracks
