@@ -72,6 +72,40 @@ final class SpotifyPlaybackAPITests: XCTestCase {
         XCTAssertEqual(sent.last, "spotify:track:t99")
     }
 
+    /// Clicking song 121 of 150 asked Spotify to start at a song missing from the list sent with it (#1428).
+    func testPlayingFromFarDownALongListSendsTheClickedSongAndTheOnesAfterIt() async throws {
+        let uris = (1...150).map { "spotify:track:t\($0)" }
+
+        let sent = try await sentPlay(of: uris, startingAt: "spotify:track:t121")
+
+        XCTAssertEqual(sent.offsetURI, "spotify:track:t121")
+        XCTAssertEqual(sent.uris, Array(uris[50..<150]))
+    }
+
+    /// Wherever the click lands, the request stays within Spotify's 100 songs, starts at the
+    /// clicked one and has the following songs behind it.
+    func testEverySongOfALongListStartsWithSongsAfterIt() async throws {
+        let uris = (1...250).map { "spotify:track:t\($0)" }
+        // Song number clicked, and the numbers of the first and last song sent.
+        let expected = [(1, 1, 100), (51, 1, 100), (100, 50, 149), (101, 51, 150), (200, 150, 249), (250, 151, 250)]
+        for (clicked, first, last) in expected {
+            let sent = try await sentPlay(of: uris, startingAt: "spotify:track:t\(clicked)")
+
+            XCTAssertEqual(sent.offsetURI, "spotify:track:t\(clicked)")
+            XCTAssertEqual(sent.uris, Array(uris[(first - 1)..<last]), "clicked song \(clicked)")
+        }
+    }
+
+    private func sentPlay(
+        of uris: [String], startingAt offsetURI: String
+    ) async throws -> (uris: [String], offsetURI: String?) {
+        let (api, http, _) = makeAPI([.json("", statusCode: 204)])
+        try await api.play(uris: uris, offsetURI: offsetURI, deviceID: "d")
+        let body = try XCTUnwrap(http.requests.first?.httpBody)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        return (try XCTUnwrap(json["uris"] as? [String]), (json["offset"] as? [String: String])?["uri"])
+    }
+
     func testPlayURIListEmptyThrowsInvalidRequest() async {
         let (api, _, _) = makeAPI([])
         do {
