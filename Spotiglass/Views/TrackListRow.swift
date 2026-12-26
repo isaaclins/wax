@@ -95,6 +95,24 @@ enum TrackRowPlaybackInvocation: Equatable {
     }
 }
 
+extension View {
+    /// `.foregroundStyle` for the text of a song row, for `.primary` and `.secondary`: the same
+    /// colours, laid over the drawn letters instead of drawn with them.
+    ///
+    /// In a row the table draws blue those two colours change, and SwiftUI then drew every text of the
+    /// row again, a large part of what ⌘A cost for the rows on screen (#1417). Here the letters stay
+    /// as they are drawn and only the colour multiplied over them changes.
+    ///
+    /// Drawn black in light mode, then turned white for that: macOS draws dark letters a little
+    /// thinner than light ones, and a row that isn't selected keeps the letters it always had.
+    func trackRowTextColor(_ color: Color, in scheme: ColorScheme) -> some View {
+        foregroundStyle(scheme == .dark ? Color.white : .black)
+            // Not in dark mode: letters brighter than white would lose the grey of `.secondary`.
+            .brightness(scheme == .dark ? 0 : 1)
+            .colorMultiply(color)
+    }
+}
+
 struct TrackListRow: View {
     /// Width for `m:ss` / `mm:ss` monospaced durations so resize does not reflow every row’s trailing edge.
     private static let durationColumnWidth: CGFloat = SpotiglassDesign.Layout.durationColumnWidth
@@ -261,7 +279,7 @@ struct TrackListRow: View {
 
             Text(track.durationText)
                 .waxFont(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .trackRowTextColor(.secondary, in: colorScheme)
                 .frame(width: Self.durationColumnWidth, alignment: .trailing)
                 .fixedSize(horizontal: true, vertical: false)
         }
@@ -313,7 +331,7 @@ struct TrackListRow: View {
             HStack {
                 Text(track.title)
                     .waxFont(.headline)
-                    .foregroundStyle(track.isUnavailable ? .secondary : .primary)
+                    .trackRowTextColor(track.isUnavailable ? .secondary : .primary, in: colorScheme)
                     .lineLimit(TrackRowMetrics.titleLineLimit)
 
                 if let badgeText = track.badgeText {
@@ -384,7 +402,7 @@ struct TrackListRow: View {
             // each (#837).
             Text(verbatim: String(trackNumber))
                 .waxFont(.callout.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .trackRowTextColor(.secondary, in: colorScheme)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
@@ -407,13 +425,15 @@ struct TrackArtistLinks: View {
     let areLinks: Bool
     let openArtist: (MusicArtistRef) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Array(refs.enumerated()), id: \.element.id) { index, ref in
                 if index > 0 {
                     Text(SpotiglassL10n.string("common.comma"))
                         .waxFont(.caption)
-                        .foregroundStyle(.secondary)
+                        .trackRowTextColor(.secondary, in: colorScheme)
                 }
                 link(ref)
                     .lineLimit(1)
@@ -425,7 +445,7 @@ struct TrackArtistLinks: View {
     private func link(_ ref: MusicArtistRef) -> some View {
         let name = Text(ref.name)
             .waxFont(.caption)
-            .foregroundStyle(.secondary)
+            .trackRowTextColor(.secondary, in: colorScheme)
         if areLinks {
             Button {
                 openArtist(ref)
@@ -459,6 +479,7 @@ struct SongCreditLinks: View {
         try? await Task.sleep(for: .milliseconds(150))
     }
 
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.songNavigation) private var songNavigation
     @State private var artists: [SongCreditArtist]?
     @State private var reading: Task<Void, Never>?
@@ -490,7 +511,7 @@ struct SongCreditLinks: View {
         } else {
             Text(track.subtitle)
                 .waxFont(.caption)
-                .foregroundStyle(.secondary)
+                .trackRowTextColor(.secondary, in: colorScheme)
                 .lineLimit(1)
         }
     }
@@ -501,7 +522,7 @@ struct SongCreditLinks: View {
     ) -> some View {
         let text = Text(segment.text)
             .waxFont(.caption)
-            .foregroundStyle(.secondary)
+            .trackRowTextColor(.secondary, in: colorScheme)
         if let artist = segment.artist {
             if areLinks {
                 Button {
@@ -594,6 +615,8 @@ struct TrackAlbumLink: View {
     let isLink: Bool
     let open: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         Group {
             if isLink {
@@ -614,7 +637,7 @@ struct TrackAlbumLink: View {
     private var name: some View {
         Text(album.name)
             .waxFont(.subheadline)
-            .foregroundStyle(.secondary)
+            .trackRowTextColor(.secondary, in: colorScheme)
             .lineLimit(1)
     }
 }
