@@ -63,24 +63,19 @@ final class ScrubberViewTests: XCTestCase {
     }
 
     /// The latency run's 8 scrubber clicks with pointer moves to somewhere else in between (#1455):
-    /// before the press, or between press and release, and every click still seeks once. Posted to
-    /// the app's queue, as the run does. Posted moves don't change the bar's hover, only the real
-    /// pointer does, so this covers the events, not the hover.
+    /// before the press, or between press and release, and every click still seeks once. These moves
+    /// don't change the bar's hover, only the real pointer does, so this covers the events, not the
+    /// hover. Handed straight to the window: posted to the app's queue, as the latency run does, a
+    /// click is lost while another app has a menu open (#1456).
     func testClicksSeekWhileThePointerMovesElsewhere() {
         for elsewhere in [NSPoint(x: 5, y: 46), NSPoint(x: -300, y: -200)] {
             for beforeThePress in [true, false] {
                 var seeks: [Int] = []
                 let window = hostGroup(isAdvancing: true) { seeks.append($0) }
                 for attempt in 0..<8 {
-                    let point = NSPoint(
-                        x: groupSize.width * (attempt.isMultiple(of: 2) ? 0.75 : 0.25), y: groupSize.height / 2)
-                    post(.mouseMoved, at: point, in: window)
-                    handOutEvents()
-                    if beforeThePress { post(.mouseMoved, at: elsewhere, in: window) }
-                    post(.leftMouseDown, at: point, in: window)
-                    if !beforeThePress { post(.mouseMoved, at: elsewhere, in: window) }
-                    post(.leftMouseUp, at: point, in: window)
-                    handOutEvents()
+                    click(
+                        in: window, atFraction: attempt.isMultiple(of: 2) ? 0.75 : 0.25,
+                        movingTo: elsewhere, beforeThePress: beforeThePress)
                     XCTAssertEqual(
                         seeks.count, attempt + 1,
                         "try \(attempt), pointer at \(elsewhere), before the press: \(beforeThePress)")
@@ -384,49 +379,43 @@ final class ScrubberViewTests: XCTestCase {
         return window
     }
 
-    private func post(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow) {
-        guard
-            let event = NSEvent.mouseEvent(
-                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 0,
-                clickCount: type == .mouseMoved ? 0 : 1, pressure: type == .leftMouseDown ? 1 : 0)
-        else { return XCTFail("no \(type) event") }
-        NSApp.postEvent(event, atStart: false)
-    }
-
-    private func handOutEvents() {
-        while let next = NSApp.nextEvent(
-            matching: .any, until: Date().addingTimeInterval(0.02), inMode: .default, dequeue: true)
-        {
-            NSApp.sendEvent(next)
-        }
-    }
-
     /// Sends a real press and release through the window, the way AppKit
     /// delivers a click. The x position is a fraction of the whole row, so 0.75
-    /// lands well inside the track between the two time labels.
-    private func click(in window: NSWindow, atFraction fraction: CGFloat) {
+    /// lands well inside the track between the two time labels. With `elsewhere`,
+    /// the pointer moves onto the bar first, and there just before the press or
+    /// between press and release.
+    private func click(
+        in window: NSWindow, atFraction fraction: CGFloat, movingTo elsewhere: NSPoint? = nil,
+        beforeThePress: Bool = false
+    ) {
         let content = window.contentView!
         let pointInContent = CGPoint(x: content.bounds.width * fraction, y: content.bounds.midY)
         let location = content.convert(pointInContent, to: nil)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = NSEvent.mouseEvent(
-                with: type,
-                location: location,
-                modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber,
-                context: nil,
-                eventNumber: 0,
-                clickCount: 1,
-                pressure: type == .leftMouseDown ? 1 : 0
-            )!
-            window.sendEvent(event)
-            // A playing row redraws between press and release, as it does when
-            // a person clicks; that redraw is what dropped the gesture. The press
-            // itself causes it, so let every update it started land first.
-            AppKitTestSupport.settle()
-        }
+        if elsewhere != nil { send(.mouseMoved, at: location, to: window) }
+        if let elsewhere, beforeThePress { send(.mouseMoved, at: elsewhere, to: window) }
+        send(.leftMouseDown, at: location, to: window)
+        // A playing row redraws between press and release, as it does when
+        // a person clicks; that redraw is what dropped the gesture. The press
+        // itself causes it, so let every update it started land first.
+        AppKitTestSupport.settle()
+        if let elsewhere, !beforeThePress { send(.mouseMoved, at: elsewhere, to: window) }
+        send(.leftMouseUp, at: location, to: window)
+        AppKitTestSupport.settle()
+    }
+
+    private func send(_ type: NSEvent.EventType, at location: NSPoint, to window: NSWindow) {
+        let event = NSEvent.mouseEvent(
+            with: type,
+            location: location,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: type == .mouseMoved ? 0 : 1,
+            pressure: type == .leftMouseDown ? 1 : 0
+        )!
+        window.sendEvent(event)
     }
 }
 
