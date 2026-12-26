@@ -526,10 +526,11 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         file: StaticString = #filePath, line: UInt = #line
     ) async {
         var measured: CGFloat?
-        let isThere = await AppKitTestSupport.settle(until: {
-            measured = lyrics.distanceBelowTheMiddle(of: "Line 30")
-            return measured.map { abs($0 - distance) < 1 } ?? false
-        })
+        let isThere = await AppKitTestSupport.settle(
+            until: {
+                measured = lyrics.distanceBelowTheMiddle(of: "Line 30")
+                return measured.map { abs($0 - distance) < 1 } ?? false
+            }, timeout: 3)
         XCTAssertTrue(
             isThere,
             "\(when): line 30 is \(measured.map { "\($0)" } ?? "not") below the middle, not \(distance): "
