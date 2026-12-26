@@ -3458,6 +3458,8 @@ final class ScriptedAppleMusicPlayer: AppleMusicPlayerControlling {
     var startsPausedAtZero = false
     /// The songs of each album a play can start by its id, like an album's header Play.
     var albums: [String: [String]] = [:]
+    /// The same for playlists.
+    var playlists: [String: [String]] = [:]
     private var lookupWaiters: [(name: String, resume: CheckedContinuation<Void, Never>)] = [] {
         didSet { changes.send() }
     }
@@ -3525,9 +3527,8 @@ final class ScriptedAppleMusicPlayer: AppleMusicPlayerControlling {
         switch request {
         case .items(let items, let startIndex): (uris, start) = (items, startIndex)
         case .album(let id): (uris, start) = (albums[id] ?? [], nil)
-        case .playlist, .artist:
-            uris = []
-            start = nil
+        case .playlist(let id): (uris, start) = (playlists[id] ?? [], nil)
+        case .artist: (uris, start) = ([], nil)
         }
         guard !uris.isEmpty else { throw MusicPlaybackError(service: .appleMusic, reason: .notFound) }
         await lookup("play \(uris[start ?? 0])")

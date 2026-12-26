@@ -147,11 +147,36 @@ extension PlaybackSessionViewModel {
             return
         }
         startingList = started
+        startingListAwaitsShuffle = false
+    }
+
+    /// A whole playlist or album starts at its first row that can play, unless shuffle is on
+    /// (#1454). `rows` is `nil` when they aren't loaded.
+    func startPlayingContext(rows: [TrackRowViewModel]?) {
+        setPlayingList(nil)
+        guard let playable = rows?.filter({ $0.playableURI != nil }), !shuffleEnabled,
+            let started = PlayingListPlace(
+                rowIDs: playable.map(\.id), uris: playable.compactMap(\.playableURI), startIndex: 0)
+        else { return }
+        if isTransportStateKnown, started.uri == currentNowPlayingURI {
+            setPlayingList(started)
+        } else {
+            startingList = started
+            startingListAwaitsShuffle = !isTransportStateKnown
+        }
+    }
+
+    /// The player's shuffle was read, after the first song of a playlist may have been reported.
+    func settleStartingList() {
+        guard startingListAwaitsShuffle, isTransportStateKnown, startingList?.uri == currentNowPlayingURI
+        else { return }
+        setPlayingList(shuffleEnabled ? nil : startingList)
     }
 
     /// Something else plays now, or a play failed and `place` is where the player still is.
     func setPlayingList(_ place: PlayingListPlace?) {
         startingList = nil
+        startingListAwaitsShuffle = false
         let copyBefore = playingList?.copy
         playingList = place
         if playingList?.copy != copyBefore { playingCopyChanges.send() }
@@ -168,9 +193,13 @@ extension PlaybackSessionViewModel {
             let nowPlaying = state.currentTrack, let uri = nowPlaying.uri
         else { return }
         if let started = startingList, started.uri == uri || uri != currentNowPlayingURI {
+            // Its first song, but shuffle may have picked it: ``settleStartingList()`` decides.
+            if started.uri == uri, startingListAwaitsShuffle, !isTransportStateKnown { return }
+            let isShuffled = startingListAwaitsShuffle && shuffleEnabled
             startingList = nil
+            startingListAwaitsShuffle = false
             // Another song than the click's: the play didn't take, so the old list goes on.
-            if started.uri == uri {
+            if started.uri == uri, !isShuffled {
                 playingList = started
                 playingListSkip = nil
                 return
