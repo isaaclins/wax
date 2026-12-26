@@ -245,7 +245,8 @@ private struct LyricsPopOutPlayerView: View, Equatable {
     private let timingStore = LyricsTimingStore.shared
     /// Counts the window closing. It keeps its views for the next time, and the lyrics list kept a
     /// key's glide with them: opened again it was left where that key had put it, and the next key
-    /// waited behind the old glide, 100 ms and more, or jumped (#1409). So each opening gets a new list.
+    /// waited behind the old glide, 100 ms and more, or jumped (#1409). So each opening gets a new list,
+    /// built when the window closes (#1418).
     @State private var closings = 0
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -326,21 +327,21 @@ private struct LyricsPopOutPlayerView: View, Equatable {
                 )
             }
         }
-        .task(id: lyricTrack?.uri) {
-            guard let lyricTrack else {
-                // No song to show lyrics for (an episode, a local file, nothing playing): the song
-                // that failed offline no longer waits for the connection, or it would load in the
-                // background each time its wait ends (#724).
+        .modifier(
+            LyricsPopOutLoading(songID: lyricTrack?.uri) {
+                guard let lyricTrack else {
+                    // No song to show lyrics for (an episode, a local file, nothing playing): the song
+                    // that failed offline no longer waits for the connection, or it would load in the
+                    // background each time its wait ends (#724).
+                    lyricsModel.stopWaitingForConnection()
+                    return
+                }
+                await lyricsModel.load(track: lyricTrack)
+            } closed: {
+                // The same, as the main window's lyrics do when they close.
                 lyricsModel.stopWaitingForConnection()
-                return
-            }
-            await lyricsModel.load(track: lyricTrack)
-        }
-        // Window closed: the same, as the main window's lyrics do when they close.
-        .onDisappear {
-            lyricsModel.stopWaitingForConnection()
-            closings += 1
-        }
+                closings += 1
+            })
     }
 
     private func fullLyrics(lyricTrack: PlaybackNowPlaying?) -> some View {
@@ -382,6 +383,45 @@ private struct LyricsPopOutPlayerView: View, Equatable {
             textSize: settingsStore.settings.appearance.lyricsTextMetrics,
             store: timingStore
         )
+    }
+}
+
+/// Loads the song's lyrics while the window is open: when it opens and for each new song. Apart from the
+/// window's view, which doesn't run again when it opens.
+private struct LyricsPopOutLoading: ViewModifier {
+    let songID: String?
+    let load: () async -> Void
+    let closed: () -> Void
+    @ObservedObject private var opening = LyricsPopOutOpening.shared
+
+    /// What to load for: the song, "" for no song, `nil` while the window is closed.
+    private var wanted: String? { opening.isOpen ? songID ?? "" : nil }
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: wanted) {
+                guard wanted != nil else { return }
+                await load()
+            }
+            .onChange(of: opening.isOpen) { _, isOpen in
+                if !isOpen { closed() }
+            }
+            .onDisappear(perform: closed)
+    }
+}
+
+/// Tells the views in it whether they show: not while the window is closed (#1418), nor in the part the
+/// chosen size hides. Only the views that ask run again when it opens.
+private struct LyricsPopOutShowing: ViewModifier {
+    private let atThisSize: Bool
+    @ObservedObject private var opening = LyricsPopOutOpening.shared
+
+    init(atThisSize: Bool = true) {
+        self.atThisSize = atThisSize
+    }
+
+    func body(content: Content) -> some View {
+        content.environment(\.lyricsAreShowing, atThisSize && opening.isOpen)
     }
 }
 
@@ -434,7 +474,6 @@ private struct LyricsPopOutChrome<Body: View, StripLine: View>: View {
     /// The system's (or the app's chosen) appearance: light is clear glass, dark is tinted glass.
     /// The content itself is always light on the glass.
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.dismissWindow) private var dismissWindow
 
     private var size: LyricsPopOutSize { sizes.size }
 
@@ -451,6 +490,7 @@ private struct LyricsPopOutChrome<Body: View, StripLine: View>: View {
         ZStack(alignment: .top) {
             VStack(alignment: .leading, spacing: SpotiglassDesign.spacingS) {
                 header(size: size)
+                    .modifier(LyricsPopOutShowing())
                 // Laid out once at its full height; while the glass grows or shrinks only the part
                 // above the controls shows, so the lyrics never run under them.
                 content()
@@ -470,7 +510,7 @@ private struct LyricsPopOutChrome<Body: View, StripLine: View>: View {
                     .opacity(showsContent ? 1 : 0)
                     .allowsHitTesting(showsContent)
                     .accessibilityHidden(!showsContent)
-                    .environment(\.lyricsAreShowing, showsContent)
+                    .modifier(LyricsPopOutShowing(atThisSize: showsContent))
             }
             .padding(.top, size == .slim ? Self.slimInset : Self.inset)
             .padding(.horizontal, Self.inset)
@@ -632,7 +672,7 @@ private struct LyricsPopOutChrome<Body: View, StripLine: View>: View {
         Divider()
         Toggle(SpotiglassL10n.string("lyrics.popOut.pin"), isOn: $pin.isOn)
         Button(SpotiglassL10n.string("lyrics.popOut.close")) {
-            dismissWindow(id: LyricsPopOutWindow.sceneID)
+            LyricsPopOutWindow.close()
         }
     }
 }
@@ -834,6 +874,7 @@ private struct LyricsPopOutBlur: NSViewRepresentable {
 private struct LyricsPopOutPlayingGlyph: View {
     @ObservedObject var playbackViewModel: PlaybackSessionViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.lyricsAreShowing) private var isShowing
 
     private var isPlaying: Bool {
         if case .playing = playbackViewModel.connectionState { return true }
@@ -841,7 +882,7 @@ private struct LyricsPopOutPlayingGlyph: View {
     }
 
     var body: some View {
-        LyricsPopOutWaveform(isMoving: isPlaying && !reduceMotion)
+        LyricsPopOutWaveform(isMoving: isPlaying && isShowing && !reduceMotion)
             // In the corner, level with the title rather than the middle of the cover.
             .frame(
                 width: SpotiglassDesign.Layout.iconButtonSize,

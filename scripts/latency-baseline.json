@@ -147,6 +147,8 @@
     "popOut.scrollKey": null,
     "lyrics.holdLine": 79,
     "lyrics.holdRelease": 73,
+    "popOut.open": null,
+    "popOut.open.lyrics": null,
     "popOut.toggle.click": null,
     "popOut.resize": null,
     "popOut.resize.frames": null,
