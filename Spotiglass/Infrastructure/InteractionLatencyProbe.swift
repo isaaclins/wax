@@ -941,9 +941,13 @@ final class InteractionLatencyProbe {
                 title: "Click Play at the top of a long playlist",
                 prepare: { probe in
                     guard await probe.showLongPlaylist() else { return false }
-                    // Untimed: no playlist is marked as playing, as before a first press.
+                    // Untimed: no playlist is marked as playing, as before a first press, and shuffle
+                    // is off, so a click on Shuffle would show.
                     probe.playback.activePlaylistID = nil
-                    return await probe.waitUntil(timeout: 8) { !$0.playback.isStartingPlay }
+                    if probe.playback.shuffleEnabled { await probe.playback.toggleShuffle() }
+                    return await probe.waitUntil(timeout: 8) {
+                        !$0.playback.isStartingPlay && !$0.playback.shuffleEnabled
+                    }
                 },
                 start: { probe in
                     guard let id = probe.longPlaylistID, let list = probe.scrollViewUnderTrackList(),
@@ -951,8 +955,9 @@ final class InteractionLatencyProbe {
                     else { return nil }
                     probe.click(at: play)
                     // Set with the start itself, and it stays: screenshot mode answers a play within
-                    // about 20 ms, so the start could be over before the frame that shows it.
-                    return { probe.playback.activePlaylistID == id }
+                    // about 20 ms, so the start could be over before the frame that shows it. Shuffle
+                    // beside it marks the same playlist, but turns shuffle on first.
+                    return { probe.playback.activePlaylistID == id && !probe.playback.shuffleEnabled }
                 },
                 finish: { probe in _ = await probe.waitUntil(timeout: 8) { !$0.playback.isStartingPlay } },
                 // The steps after it find the player as they did before it. Its stand-in never

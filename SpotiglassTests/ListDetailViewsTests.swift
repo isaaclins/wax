@@ -1869,7 +1869,7 @@ final class ListDetailViewsTests: XCTestCase {
         var pressed: [String] = []
         let view = PlaylistDetailContent(
             detail: PlaylistDetailViewModel(playlist: playlist, tracks: tracks),
-            playURI: { _ in pressed.append("song") },
+            playTrack: { _ in pressed.append("song") },
             playback: .nothingPlaying,
             togglePlayPause: {},
             hasPlaybackDevice: true,
