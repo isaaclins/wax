@@ -69,7 +69,12 @@ enum LyricsPopOutWindow {
         guard let window, !LyricsPopOutOpening.shared.isOpen else { return false }
         // First, so the lyrics are on the current line in the window's first frame.
         LyricsPopOutOpening.shared.isOpen = true
-        window.makeKeyAndOrderFront(nil)
+        window.orderFront(nil)
+        // The keyboard comes right after that frame: taking it from the main window draws that whole
+        // window again as an inactive one, 30-50 ms that held up the pop-out's first frame.
+        MainRunLoop.afterThisFrame { [weak window] in
+            if LyricsPopOutOpening.shared.isOpen { window?.makeKey() }
+        }
         return true
     }
 
