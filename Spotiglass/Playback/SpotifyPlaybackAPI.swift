@@ -236,8 +236,18 @@ struct SpotifyPlaybackAPI: SpotifyPlaybackControlling {
         try await sendURIPlay(uris: uris, offsetURI: offsetURI, deviceID: deviceID)
     }
 
+    /// The songs one play request can take out of a longer list: always including the one it
+    /// starts at, with up to half of them before it (for Previous) and the rest after it (#1428).
+    private static func queueWindow(of uris: [String], startingAt offsetURI: String?) -> [String] {
+        guard uris.count > maxQueuedURIs, let offsetURI, let start = uris.firstIndex(of: offsetURI) else {
+            return Array(uris.prefix(maxQueuedURIs))
+        }
+        let first = min(max(0, start - maxQueuedURIs / 2), uris.count - maxQueuedURIs)
+        return Array(uris[first..<(first + maxQueuedURIs)])
+    }
+
     private func sendURIPlay(uris: [String], offsetURI: String?, deviceID: String) async throws {
-        let sanitizedURIs = Array(uris.prefix(Self.maxQueuedURIs))
+        let sanitizedURIs = Self.queueWindow(of: uris, startingAt: offsetURI)
         guard !sanitizedURIs.isEmpty else {
             throw SpotifyAPIError.invalidRequest("At least one Spotify URI is required to start playback.")
         }
