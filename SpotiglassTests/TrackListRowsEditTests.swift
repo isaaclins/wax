@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import ViewInspector
 import XCTest
+import os
 
 @testable import Spotiglass
 
@@ -258,15 +259,25 @@ final class TrackListRowsEditTests: XCTestCase {
     }
 
     /// ⌘A went over 50 ms on a busy Mac because SwiftUI drew every text of the rows on screen again
-    /// for the blue (#1417). The rows' texts only change colour: turning 60 of them blue takes well
-    /// under the work of texts that are drawn in their colour. Counted in instructions, which another
-    /// app's work doesn't change, against plain texts in the same run.
+    /// for the blue (#1417). The rows' texts only change colour: turning 60 of them blue draws none of
+    /// them again, where texts drawn in their colour are all drawn again.
     func testTurningRowTextsBlueDoesNotDrawThemAgain() async throws {
-        let rows = try await instructionsToTurnBlue { text, scheme in
+        let rows = try await textsDrawnToTurnBlue { text, scheme in
             text.trackRowTextColor(.secondary, of: "Artist of song", in: scheme)
         }
-        let plain = try await instructionsToTurnBlue { text, _ in text.foregroundStyle(.secondary) }
-        XCTAssertLessThan(rows, plain * 0.7, "the rows' texts took \(rows) million instructions, plain ones \(plain)")
+        let plain = try await textsDrawnToTurnBlue { text, _ in text.foregroundStyle(.secondary) }
+        XCTAssertEqual(rows, 0, "turning the rows blue drew their texts again")
+        XCTAssertGreaterThanOrEqual(plain, 60, "the count misses texts that are drawn again")
+    }
+
+    /// Draws texts as they are and counts them.
+    private struct CountingTextRenderer: TextRenderer {
+        let drawn: OSAllocatedUnfairLock<Int>
+
+        func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+            drawn.withLock { $0 += 1 }
+            for line in layout { context.draw(line) }
+        }
     }
 
     private final class Blue: ObservableObject {
@@ -286,39 +297,25 @@ final class TrackListRowsEditTests: XCTestCase {
         }
     }
 
-    /// The fewest instructions, in millions, that a change to blue took in several tries.
-    private func instructionsToTurnBlue<Styled: View>(
+    /// How many texts SwiftUI drew for a change to blue.
+    private func textsDrawnToTurnBlue<Styled: View>(
         _ styled: @escaping (Text, ColorScheme) -> Styled
-    ) async throws -> Double {
+    ) async throws -> Int {
         let blue = Blue()
+        let drawn = OSAllocatedUnfairLock(initialState: 0)
         let controller = ViewTestHost.host(
-            TextsOnBlue(blue: blue, styled: styled), size: CGSize(width: 400, height: 1200))
+            TextsOnBlue(blue: blue, styled: styled).textRenderer(CountingTextRenderer(drawn: drawn)),
+            size: CGSize(width: 400, height: 1200))
         try XCTUnwrap(controller.view.window).orderFrontRegardless()
         await AppKitTestSupport.settle()
-        var fewest = Double.infinity
-        for _ in 0..<8 {
-            let before = Self.instructions()
-            blue.isOn = true
-            controller.view.layoutSubtreeIfNeeded()
-            controller.view.displayIfNeeded()
-            CATransaction.flush()
-            fewest = min(fewest, Self.instructions() - before)
-            await AppKitTestSupport.settle()
-            blue.isOn = false
-            await AppKitTestSupport.settle()
-        }
-        return fewest
-    }
-
-    private static func instructions() -> Double {
-        var info = rusage_info_v4()
-        let result = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
-                proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0)
-            }
-        }
-        XCTAssertEqual(result, 0, "macOS didn't say how much work the process did")
-        return Double(info.ri_instructions) / 1_000_000
+        XCTAssertGreaterThanOrEqual(drawn.withLock { $0 }, 60, "the texts were never drawn")
+        drawn.withLock { $0 = 0 }
+        blue.isOn = true
+        controller.view.layoutSubtreeIfNeeded()
+        controller.view.displayIfNeeded()
+        CATransaction.flush()
+        await AppKitTestSupport.settle()
+        return drawn.withLock { $0 }
     }
 
     /// A shift-click into a list without the keyboard that takes rows out of the range: those hear
