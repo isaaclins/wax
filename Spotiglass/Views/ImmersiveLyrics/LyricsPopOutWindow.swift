@@ -48,7 +48,7 @@ enum LyricsPopOutWindow {
     }
 
     /// Closed, the window only hides and keeps its content (#1418). SwiftUI takes the content out of a
-    /// window that closes, and putting it back took 50-60 ms on each opening, with the lyrics a frame
+    /// window that closes, and putting it back took about 18 ms on each opening, with the lyrics a frame
     /// or two behind. The tests close their windows for real; a test of this turns it on.
     static var hidesWhenClosed = !AppMetadata.isRunningUnitTests
 
@@ -76,6 +76,20 @@ enum LyricsPopOutWindow {
             if LyricsPopOutOpening.shared.isOpen { window?.makeKey() }
         }
         return true
+    }
+
+    /// Follows the window onto the screen: the Window menu's own Lyrics item is SwiftUI's and shows the
+    /// window without ``reopen()``.
+    private static var shown: NSKeyValueObservation?
+
+    private static func followShowing(of window: NSWindow) {
+        shown = window.observe(\.isVisible) { window, _ in
+            guard Thread.isMainThread else { return }
+            MainActor.assumeIsolated {
+                guard window.isVisible, isPopOut(window), !LyricsPopOutOpening.shared.isOpen else { return }
+                LyricsPopOutOpening.shared.isOpen = true
+            }
+        }
     }
 
     static func close() {
@@ -123,6 +137,7 @@ enum LyricsPopOutWindow {
         window = newWindow
         if !LyricsPopOutOpening.shared.isOpen { LyricsPopOutOpening.shared.isOpen = true }
         HidesWhenClosed.install(for: newWindow)
+        followShowing(of: newWindow)
         GlassUnderMenuBar.install
         newWindow.isMovableByWindowBackground = true
         styleAsWidget(newWindow)

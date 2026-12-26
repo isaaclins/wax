@@ -241,6 +241,22 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         XCTAssertFalse(LyricsPopOutWindow.reopen(), "an open pop-out only comes forward")
     }
 
+    /// The Window menu's own Lyrics item is SwiftUI's: it orders the closed window in by itself. The
+    /// lyrics follow the song again then too (#1418).
+    func testThePopOutRunsAgainWhenSomethingElseShowsItsWindow() async throws {
+        LyricsPopOutWindow.hidesWhenClosed = true
+        let popOut = try await openPopOut()
+        let lineThirty = popOut.top
+        await popOut.close()
+        XCTAssertFalse(LyricsPopOutOpening.shared.isOpen)
+        popOut.play(line: 32)
+        await AppKitTestSupport.settle(passes: 5)
+        popOut.window.orderFront(nil)
+        XCTAssertTrue(LyricsPopOutOpening.shared.isOpen, "the window shows with its views still standing still")
+        let onLine = await AppKitTestSupport.settle(until: { popOut.top > lineThirty + Self.line }, timeout: 3)
+        XCTAssertTrue(onLine, "opened on an old line: \(LyricsScrollTrace.events ?? [])")
+    }
+
     /// The strip and the medium size show no list: the keys leave the hidden one alone.
     func testTheKeysLeaveThePopOutsHiddenLyricsAlone() async throws {
         let popOut = try await openPopOut()
