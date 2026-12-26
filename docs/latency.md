@@ -143,7 +143,7 @@ after (`MainRunLoop.afterThisFrame`):
   lyrics now fade as one layer over the page, which stays as it is under them. Everything else follows
   two display refreshes apart: the lines' look around the current line, the scroll to it, the loading,
   the keyboard. The lines jump to the current one instead of gliding there through the whole fade, and
-  closing lyrics go on with the song until they have faded out. While a song plays the lines now run
+  closing lyrics keep their look until they have faded out. While a song plays the lines now run
   again only when the current line changes, not 60 times a second with the whole lyrics page (about
   6 ms a refresh).
 - **⌥⌘P after a click.** The song's own row shows the pin. The sidebar's list, which measures and sets
@@ -354,7 +354,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `look.color` | A color moved on Edit Look's field with the panel open: the whole app takes it, frame by frame while dragging (a drag changes no setting until it ends) | 51 → 45 (load 26, panel closed); 45 (load 8-11, panel open); 48-54, the same with a look of my own saved (six runs, after merging main) | 53 → 45; 47; 50-70 | new in #1205, listed for #1244 |
 | `look.grain` | Edit Look's grain slider moved with the panel open: the grain changes on the whole app | 52 → 44 (load 26, panel closed); 44 (load 8-11, panel open); 48-56, the same with a look of my own saved (six runs, after merging main) | 55 → 45; 46; 50-66 | new in #1205, listed for #1244 |
 | `lyrics.toggle` | ⌥⌘L opens or closes the lyrics | 37 → 35 → 39-47 → 28-35 | 40 → 38 → 44-53 → 32-43 | fixed in #674 (was 114 / 123)‡, #870, #1289; over 40 once in three runs with eight cores busy |
-| `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 → 14-17 → 8-9 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 → 16-20 → 10-12 per refresh | #752‖, #933, #987; fixed in #1363 |
+| `lyrics.toggle.frames` | The slowest frame of the lyrics' 0.22 s fade after ⌥⌘L (held to one refresh, 16.7 ms) | 41 → 14-21 → 7-8 per pass; 16 → 7-9 → 14-17 → 8-9 per refresh | 42 → 15-34 → 10-12 per pass; 20-26 → 14-16 → 16-20 → 10-12 → 10-15 per refresh | #752‖, #933, #987, #1363; fixed in #1411 |
 | `page.search` | ⌘F opens Search | 86 → 25-27 | 89 → 28-30 | fixed in #701 and #799° |
 | `page.back` | ⌘[ goes back a page | 41-62 → 35-38 → 24-28 → 26-27 | 45-63 → 38-48 → 30-42 → 26-40 (44 once) | #730, #799°, #675 (was never) |
 | `page.currentSong` | ⌘L goes to the song that's playing: the sample song plays from no list in Wax, so its album page opens. Every try starts on Home's page, not only with Home's row selected: before #1316 tries 2-8 started on the album and timed one frame | 17 → 66 → 24-30 | 17 → 80 → 28-38 | new in #1062, timed for real in #1316, fixed in #1325 (see below) |
@@ -636,6 +636,22 @@ pointer, the wheel and the keyboard back as the lyrics start to close (before it
 Five Release runs of only `lyrics.toggle` on 2026-12-23, three at a load average of 9-25 and two at
 84-130: `lyrics.toggle.frames` medians 7.9-8.6 ms, checked 9.6, 11.6, 10.9, 11.0 and 9.6 ms;
 `lyrics.toggle` checked 35.0-39.5 ms.
+
+Some runs on 2026-12-25 still checked 18-58 ms (#1411). Logs of every pass with a Time Profiler trace showed
+two causes, and both depend on where the song is:
+
+- **A line of the song started during the fade.** Every line changed its look and the list slid to the new
+  one, 18 ms in one refresh and about 9 in each after it, more when macOS keeps the main thread on an
+  efficiency core. The lyrics now stay at one position while they fade, once they have caught up with the
+  song (`LyricsCatchingUp.holdsPosition`), so a line that starts in those 0.22 s shows right after them. They
+  also no longer run in every refresh of the fade.
+- **The song ended between two tries.** The next song's title, cover and lyrics cost 21-25 ms in one refresh.
+  Together with the first open of a song that made two slow tries of eight. That isn't ⌥⌘L's work, so the
+  probe goes back in the song first when less than 30 s are left. A song that ends in the middle of a fade
+  still costs that.
+
+Three Release runs in a row with every interaction, load 8-73: `lyrics.toggle.frames` medians 7.4, 6.6 and
+4.7 ms, checked 10.2, 15.3 and 10.1 ms; `lyrics.toggle` checked 41.4, 38.9 and 34.0 ms.
 ¶ At the full window size the closed lyrics followed every skip: their cover, the song's details
 and Next in Queue were updated in the skip's own frame. That share is measured, not traced: with
 the lyrics not built at all, skips took 33-36 ms median, about what they take now. Now a song or play-state
@@ -661,7 +677,7 @@ track (#409), and a new second redraws only its own pixels. Three Release runs i
 and 36.3), Previous 37.8, 35.4 and 33.2 (main 36.7, 39.2 and 33.7), ⌥⌘L 36.3, 34.8 and 34.1 (main
 35.4, 37.7 and 37.2). Three more just before, load 3-9: Next 30.0, 36.6 and 36.0.
 `lyrics.toggle.frames` was over its 16.7 ms in some of these full runs, on main too (26.5, 20.7 and
-14.3; with the change 22.1, 19.1 and 14.0, and 57.8, 53.7 and 50.4 in the three just before): #1411.
+14.3; with the change 22.1, 19.1 and 14.0, and 57.8, 53.7 and 50.4 in the three just before): #1411, fixed since.
 Timed with only `lyrics.toggle,playback.next`, four runs each taking turns with main, the change
 doesn't touch it: medians 5.2-6.8 ms (main 5.1-6.9), checked 20.2, 7.0, 6.5 and 6.1 (main 8.2, 6.5,
 6.2 and 8.7). Next checked 34.9, 34.5, 40.7 and 35.4 in those runs (main 37.6, 41.0, 43.3 and 46.6).

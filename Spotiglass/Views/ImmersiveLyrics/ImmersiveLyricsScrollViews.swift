@@ -183,12 +183,16 @@ enum LyricsFollowHold: Int, Comparable {
 @Observable
 final class LyricsCatchingUp {
     var hold = LyricsFollowHold.scrollAndLoading
+    /// While the lyrics fade, they stay at the song's position from its start (opening, the one they
+    /// caught up with). Following it ran them every refresh, and a line starting in those 0.22 s
+    /// changed the look of every line and slid the list, 18 ms in one refresh (#1411).
+    var holdsPosition = false
 }
 
 extension EnvironmentValues {
     /// `nil` where the lyrics are there from the start (the pop-out): they hold back nothing.
     @Entry var lyricsCatchingUp: LyricsCatchingUp?
-    /// `false` from the moment the lyrics start to close. They follow the song until they have faded
+    /// `false` from the moment the lyrics start to close. They stop following the song once they have faded
     /// out (``lyricsAreShowing``), but the pointer and the keyboard are the page's again at once (#1289).
     @Entry var lyricsTakeInput = true
 }

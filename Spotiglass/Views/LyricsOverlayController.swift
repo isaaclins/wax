@@ -1082,22 +1082,26 @@ struct LyricsFollowSongOnceShown: ViewModifier {
         // The keyboard moving into their list updates every view of the window, 12-16 ms (#1363).
         let open = change
         onceFaded {
-            guard change == open, catchingUp.hold != .nothing else { return }
-            release(to: .nothing)
+            guard change == open else { return }
+            // Ahead of the keyboard: a line that started during the fade shows now.
+            catchingUp.holdsPosition = false
+            if catchingUp.hold != .nothing { release(to: .nothing) }
         }
         guard isShown, let first = steps.first else { return catchUp(steps, for: change) }
         release(to: first)
         catchUp(Array(steps.dropFirst()), for: change)
     }
 
-    /// Fading out, the lyrics go on with the song: stopping them all at once took 12-17 ms in the fade's
-    /// second frame (#1289).
+    /// Fading out, the lyrics only stay on their line (#1411). They stop after the fade: that took 12-17 ms in
+    /// its second frame (#1289).
     private func stopOnceFadedOut(_ close: Int) {
         guard followsSong else { return }
+        catchingUp.holdsPosition = true
         onceFaded {
             guard change == close else { return }
             followsSong = false
             catchingUp.hold = .scrollAndLoading
+            catchingUp.holdsPosition = false
         }
     }
 
@@ -1124,6 +1128,9 @@ struct LyricsFollowSongOnceShown: ViewModifier {
         guard let next = holds.first else { return }
         AfterThisFrame.run(ahead: true) {
             guard change == open else { return }
+            // Following since an earlier step, the lines are at the song's position by now, and stay there
+            // until the fade has played. Before that they'd stay where they were as they last closed.
+            if followsSong { catchingUp.holdsPosition = true }
             release(to: next)
             catchUp(Array(holds.dropFirst()), for: open)
         }

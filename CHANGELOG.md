@@ -2,6 +2,17 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.326] - 2026-12-26
+
+### Fixed
+
+- Opening or closing the lyrics with ⌥⌘L could stutter, and a line that started during the fade made the list jump. On a busy Mac the fade sometimes took several display refreshes instead of one. The lyrics keep their line in place while they fade and follow the song again once the fade is done. ([#1411](https://github.com/isaaclins/wax/issues/1411), [#1431](https://github.com/isaaclins/wax/pull/1431))
+
+### Behind the scenes
+
+- The lyrics toggle timing check could run out of song before its tries finished, so a slow run measured the song ending instead of the toggle. The check moves back into the song when less than 30 seconds are left, so every try times the toggle itself. ([#1411](https://github.com/isaaclins/wax/issues/1411), [#1431](https://github.com/isaaclins/wax/pull/1431))
+- The format check job pulled the whole Swift image on every run, which took 26 to 43 seconds of a job that took about 47 seconds. The formatter and its libraries come from a cache, so the job takes about 18 seconds once the cache is filled. ([#1421](https://github.com/isaaclins/wax/pull/1421))
+
 ## [0.8.325] - 2026-12-26
 
 ### Fixed
