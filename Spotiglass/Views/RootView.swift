@@ -365,6 +365,8 @@ struct RootView: View {
     @ObservedObject private var appleMusicSession: AppleMusicSession
     /// Where Apple Music's library and catalog are read from: MusicKit, or a stand-in in tests.
     private let appleMusicCatalog: () -> any MusicBrowsingProvider
+    /// Spotify's playlists as saved on this Mac, for a launch that is still renewing the sign-in.
+    private let savedPlaylists: () -> [MusicPlaylistSummary]
     @Environment(\.openWaxSettings) private var openSettingsAction
     @Environment(\.openWindow) private var openWindowAction
     /// The app-wide Liked Songs state the hearts show (#982). `nil` in previews and tests.
@@ -405,6 +407,7 @@ struct RootView: View {
             ))
         _appleMusicSession = ObservedObject(wrappedValue: AppleMusicSession())
         appleMusicCatalog = { AppleMusicBrowsingProvider(catalogMatches: .shared) }
+        savedPlaylists = { [] }
     }
 
     init(
@@ -416,6 +419,10 @@ struct RootView: View {
         recentSearches: CommandPaletteRecentSearches = .inMemory(),
         appleMusicCatalog: @escaping () -> any MusicBrowsingProvider = {
             AppleMusicBrowsingProvider(catalogMatches: .shared)
+        },
+        savedPlaylists: @escaping () -> [MusicPlaylistSummary] = {
+            // try?: without a readable list the launch shows the progress alone, as with none saved.
+            (try? SpotifyLocalCache().loadPlaylistsBundle())?.playlists ?? []
         }
     ) {
         _sceneHostOwner = StateObject(
@@ -430,6 +437,7 @@ struct RootView: View {
         _serviceStore = ObservedObject(wrappedValue: serviceStore)
         _appleMusicSession = ObservedObject(wrappedValue: appleMusicSession)
         self.appleMusicCatalog = appleMusicCatalog
+        self.savedPlaylists = savedPlaylists
     }
 
     private static func hosts(spotify: SpotiglassPlaybackHost) -> SpotiglassPlaybackHosts {
@@ -790,24 +798,34 @@ struct RootView: View {
             // Another account's sign-in is a new browser, not the old one with its selection (#629).
             .id(viewModel.spotifyAccountSwitches)
         case .refreshing(.none):
-            ZStack {
-                ShellBackground()
-                GlassPanel {
-                    VStack(spacing: SpotiglassDesign.spacingM) {
-                        ProgressView()
-                            .controlSize(.large)
-                        Text(viewModel.state.title)
-                            .waxFont(.title2.weight(.semibold))
-                        Text(viewModel.state.message)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding(SpotiglassDesign.spacingXL)
-                }
-                .padding(SpotiglassDesign.spacingL)
+            SavedLibraryWhileSigningInView(
+                savedPlaylists: savedPlaylists,
+                header: AnyView(serviceSwitcher),
+                keymapStore: commandPaletteManager.keymapStore
+            ) {
+                signInProgress
             }
         case .signedOut, .signingIn, .failed:
             authContent
+        }
+    }
+
+    private var signInProgress: some View {
+        ZStack {
+            ShellBackground()
+            GlassPanel {
+                VStack(spacing: SpotiglassDesign.spacingM) {
+                    ProgressView()
+                        .controlSize(.large)
+                    Text(viewModel.state.title)
+                        .waxFont(.title2.weight(.semibold))
+                    Text(viewModel.state.message)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(SpotiglassDesign.spacingXL)
+            }
+            .padding(SpotiglassDesign.spacingL)
         }
     }
 

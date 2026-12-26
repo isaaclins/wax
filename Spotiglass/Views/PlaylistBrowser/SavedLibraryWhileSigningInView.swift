@@ -1,0 +1,81 @@
+import SwiftUI
+
+/// What a launch shows while Spotify's saved sign-in is being renewed: the playlists saved on this
+/// Mac, in the sidebar's place, next to the progress. Without saved playlists, or in a window too
+/// narrow for both columns, the progress alone.
+///
+/// Only a list to look at. There is no session yet, so nothing here can open, play, edit or ask
+/// Spotify for anything; ``PlaylistBrowserView`` takes over once the sign-in is back or paused.
+struct SavedLibraryWhileSigningInView<Progress: View>: View {
+    /// Read each time the view appears and kept nowhere else, so a list deleted with its account
+    /// can't come back.
+    let savedPlaylists: () -> [MusicPlaylistSummary]
+    let header: AnyView
+    let keymapStore: CommandPaletteKeymapStore
+    @ViewBuilder let progress: Progress
+
+    @State private var playlists: [PlaylistRowViewModel] = []
+    @State private var fitsBothColumns = true
+
+    var body: some View {
+        Group {
+            if playlists.isEmpty || !fitsBothColumns {
+                progress
+            } else {
+                NavigationSplitView {
+                    sidebar
+                        .toolbar(removing: .sidebarToggle)
+                        .navigationSplitViewColumnWidth(SpotiglassDesign.sidebarWidth)
+                } detail: {
+                    progress
+                }
+            }
+        }
+        // The width the window offers, not the split view's own, which never drops below its minimum.
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .onGeometryChange(for: Bool.self) {
+            $0.size.width >= Self.minWidth
+        } action: {
+            fitsBothColumns = $0
+        }
+        .onAppear { playlists = savedPlaylists().map { PlaylistRowViewModel($0) } }
+    }
+
+    /// The width below which the browser hides its sidebar too.
+    private static var minWidth: CGFloat {
+        SpotiglassDesign.playlistSidebarAndDetailMinWidth(sidebarWidth: SpotiglassDesign.sidebarWidth)
+    }
+
+    /// Laid out like ``PlaylistBrowserSidebar``, so the rows stay where they are when it takes over.
+    /// The list has no selection: a click or a key picks nothing.
+    private var sidebar: some View {
+        List {
+            Section {
+                SearchSidebarRow(keymapStore: keymapStore)
+                LibraryHomeSidebarRow()
+            } header: {
+                Text(SpotiglassL10n.string("browser.library"))
+                    .waxFontWhenPicked(.subheadline.weight(.semibold))
+            }
+            Section {
+                PlaylistListRow(
+                    playlist: PlaylistRowViewModel(likedSongsOwnerName: nil, totalTrackCount: nil, artworkURL: nil))
+                ForEach(playlists) { PlaylistListRow(playlist: $0) }
+            } header: {
+                Text(SpotiglassL10n.string("browser.playlists"))
+                    .waxFontWhenPicked(.subheadline.weight(.semibold))
+            }
+        }
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .background { WaxWindowGlass(region: .sidebar).ignoresSafeArea() }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 0) {
+                header
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, SpotiglassDesign.spacingXS)
+            .padding(.bottom, SpotiglassDesign.spacingXS)
+        }
+    }
+}
