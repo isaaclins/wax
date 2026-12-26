@@ -282,6 +282,26 @@ final class PlayingListPlaceTests: XCTestCase {
         XCTAssertEqual(marked(player.session), [2])
     }
 
+    /// So does a failed play of the song by itself, or of a whole playlist.
+    func testAFailedPlayFromElsewhereKeepsTheCopyThatPlays() async {
+        let rows = Self.rows
+        let plays: [@MainActor (PlaybackSessionViewModel) async -> Void] = [
+            { await $0.play(uri: "spotify:track:t3") },
+            { await $0.play(contextURI: "spotify:playlist:other") },
+        ]
+        for play in plays {
+            let player = await makePlayer()
+            await player.session.play(rows[39], in: rows)
+            player.report(rows[39])
+            player.clock.advance(by: .seconds(1))
+            player.api.playErrors = [SpotifyAPIError.invalidRequest("refused")]
+            await play(player.session)
+            XCTAssertNotNil(player.session.connectionStateError)
+            player.report(rows[39], position: 20_000)
+            XCTAssertEqual(marked(player.session), [39])
+        }
+    }
+
     /// A click that fails late, with the old list two songs further by then, keeps the list's place.
     func testAClickThatFailsLateKeepsWhereTheListGotTo() async {
         let rows = Self.rows
