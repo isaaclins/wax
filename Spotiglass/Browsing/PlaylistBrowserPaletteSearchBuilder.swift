@@ -23,6 +23,7 @@ enum PlaylistBrowserPaletteSearchBuilder {
         category: CommandPaletteSearchCategory,
         catalogProvider: any MusicBrowsingProvider,
         environment: PlaylistBrowserPaletteSearchEnvironment,
+        index: PaletteSearchIndex? = nil,
         loadedContextTracks: [TrackRowViewModel]?,
         visiblePlaylists: [PlaylistRowViewModel],
         currentUserID: String?
@@ -47,7 +48,8 @@ enum PlaylistBrowserPaletteSearchBuilder {
                 mapped.inPlaylistMatches = inPlaylistMatches(
                     from: rows,
                     trimmedQuery: trimmed,
-                    environment: environment
+                    environment: environment,
+                    index: index
                 )
             }
             return mapped
@@ -57,10 +59,22 @@ enum PlaylistBrowserPaletteSearchBuilder {
             visiblePlaylists: visiblePlaylists,
             trimmedQuery: trimmed,
             environment: environment,
+            index: index,
             currentUserID: currentUserID
         )
         if category == .myPlaylists {
             return mapped
+        }
+
+        // Before the request, while these are still the open page's songs: after it they may be another
+        // page's, and the index would take them up again.
+        if let rows = loadedContextTracks {
+            mapped.inPlaylistMatches = inPlaylistMatches(
+                from: rows,
+                trimmedQuery: trimmed,
+                environment: environment,
+                index: index
+            )
         }
 
         // Single round-trip: the primary multi-type search already returns the artist's top
@@ -95,14 +109,6 @@ enum PlaylistBrowserPaletteSearchBuilder {
                 pinAction: pinPair.pin,
                 unpinAction: pinPair.unpin,
                 action: { environment.openPlaylist(playlist.id) }
-            )
-        }
-
-        if let rows = loadedContextTracks {
-            mapped.inPlaylistMatches = inPlaylistMatches(
-                from: rows,
-                trimmedQuery: trimmed,
-                environment: environment
             )
         }
 
@@ -157,6 +163,7 @@ enum PlaylistBrowserPaletteSearchBuilder {
     static func localSearch(
         query: String,
         environment: PlaylistBrowserPaletteSearchEnvironment,
+        index: PaletteSearchIndex? = nil,
         loadedContextTracks: [TrackRowViewModel]?,
         visiblePlaylists: [PlaylistRowViewModel],
         currentUserID: String?
@@ -167,13 +174,15 @@ enum PlaylistBrowserPaletteSearchBuilder {
             mapped.inPlaylistMatches = inPlaylistMatches(
                 from: rows,
                 trimmedQuery: trimmed,
-                environment: environment
+                environment: environment,
+                index: index
             )
         }
         mapped.myPlaylists = localLibraryPlaylistMatches(
             visiblePlaylists: visiblePlaylists,
             trimmedQuery: trimmed,
             environment: environment,
+            index: index,
             currentUserID: currentUserID
         )
         return mapped
@@ -182,71 +191,83 @@ enum PlaylistBrowserPaletteSearchBuilder {
     static func inPlaylistMatches(
         from rows: [TrackRowViewModel],
         trimmedQuery: String,
-        environment: PlaylistBrowserPaletteSearchEnvironment
-    ) -> [CommandPaletteItem] {
+        environment: PlaylistBrowserPaletteSearchEnvironment,
+        index: PaletteSearchIndex? = nil
+    ) -> CommandPaletteTrackMatches {
         guard !trimmedQuery.isEmpty else { return [] }
-        var scored: [(CommandPaletteItem, Int)] = []
-        for row in rows {
-            guard let uri = row.playableURI else { continue }
-            let keywords = [row.subtitle] + row.artistRefs.map(\.name)
-            let probe = CommandPaletteItem(
-                id: "track-\(row.id)",
-                title: row.title,
-                subtitle: row.subtitle,
-                iconSystemName: "music.note",
-                section: .thisPlaylist,
-                keywords: keywords,
-                action: {}
-            )
-            let score = probe.score(for: trimmedQuery)
-            guard score < 100 else { continue }
-            let pinPayload = row.pinnedTrackItem()
-            let pinAction: (@MainActor () -> Void)?
-            let unpinAction: (@MainActor () -> Void)?
-            if let pinPayload {
-                if environment.isPinnedByID(pinPayload.id) {
-                    pinAction = nil
-                    unpinAction = { environment.unpin(pinPayload.id) }
-                } else {
-                    pinAction = { environment.pin(pinPayload) }
-                    unpinAction = nil
-                }
-            } else {
+        let text = index?.text(tracks: rows) ?? PaletteSearchText(tracks: rows)
+        let shown = bestFirst(text.hits(for: trimmedQuery)) { rows[$0].title }
+        return CommandPaletteTrackMatches(count: shown.count) { place in
+            inPlaylistItem(rows[shown[place]], environment: environment)
+        }
+    }
+
+    /// The rows of `hits` by score, then title, then their place in the list.
+    private static func bestFirst(_ hits: [PaletteSearchText.Hit], title: (Int) -> String) -> [Int] {
+        hits.map { (hit: $0, title: title($0.row)) }
+            .sorted { lhs, rhs in
+                if lhs.hit.score != rhs.hit.score { return lhs.hit.score < rhs.hit.score }
+                if lhs.title != rhs.title { return lhs.title < rhs.title }
+                return lhs.hit.row < rhs.hit.row
+            }
+            .map(\.hit.row)
+    }
+
+    private static func inPlaylistItem(
+        _ row: TrackRowViewModel, environment: PlaylistBrowserPaletteSearchEnvironment
+    ) -> CommandPaletteItem {
+        let uri = row.playableURI ?? ""
+        let pinAction: (@MainActor () -> Void)?
+        let unpinAction: (@MainActor () -> Void)?
+        if let pinPayload = row.pinnedTrackItem() {
+            if environment.isPinnedByID(pinPayload.id) {
                 pinAction = nil
+                unpinAction = { environment.unpin(pinPayload.id) }
+            } else {
+                pinAction = { environment.pin(pinPayload) }
                 unpinAction = nil
             }
-            let queueAction: (@MainActor () async -> Void)? = { await environment.addToQueue(uri) }
-            let item = CommandPaletteItem(
-                id: "track-\(row.id)",
-                title: row.title,
-                subtitle: row.subtitle,
-                iconSystemName: "music.note",
-                trackArtworkURL: row.artworkURL,
-                section: .thisPlaylist,
-                keywords: keywords,
-                pinAction: pinAction,
-                unpinAction: unpinAction,
-                queueAction: queueAction,
-                isExplicit: row.isExplicit,
-                action: { environment.playURI(uri) }
-            )
-            scored.append((item, score))
+        } else {
+            pinAction = nil
+            unpinAction = nil
         }
-        scored.sort { lhs, rhs in
-            if lhs.1 != rhs.1 { return lhs.1 < rhs.1 }
-            return lhs.0.title < rhs.0.title
-        }
-        return scored.map(\.0)
+        return CommandPaletteItem(
+            id: "track-\(row.id)",
+            title: row.title,
+            subtitle: row.subtitle,
+            iconSystemName: "music.note",
+            trackArtworkURL: row.artworkURL,
+            section: .thisPlaylist,
+            keywords: row.paletteNames,
+            pinAction: pinAction,
+            unpinAction: unpinAction,
+            queueAction: { await environment.addToQueue(uri) },
+            isExplicit: row.isExplicit,
+            action: { environment.playURI(uri) }
+        )
     }
 
     static func localLibraryPlaylistMatches(
         visiblePlaylists: [PlaylistRowViewModel],
         trimmedQuery: String,
         environment: PlaylistBrowserPaletteSearchEnvironment,
+        index: PaletteSearchIndex? = nil,
         currentUserID: String?
     ) -> [CommandPaletteItem] {
-        var libraryRows: [(item: CommandPaletteItem, score: Int)] = []
-        for row in visiblePlaylists {
+        let shown: [Int]
+        if trimmedQuery.isEmpty {
+            // Every playlist, by title.
+            shown = bestFirst(visiblePlaylists.indices.map { PaletteSearchText.Hit(row: $0, score: 0) }) {
+                visiblePlaylists[$0].title
+            }
+        } else {
+            let text =
+                index?.text(playlists: visiblePlaylists, currentUserID: currentUserID)
+                ?? PaletteSearchText(playlists: visiblePlaylists, currentUserID: currentUserID)
+            shown = bestFirst(text.hits(for: trimmedQuery)) { visiblePlaylists[$0].title }
+        }
+        return shown.map { place in
+            let row = visiblePlaylists[place]
             let summary = MusicPlaylistSummary(
                 id: row.id,
                 name: row.playlistName,
@@ -270,23 +291,16 @@ enum PlaylistBrowserPaletteSearchBuilder {
                 subtitle: row.ownerTracksLine(currentUserID: currentUserID),
                 iconSystemName: "music.note.list",
                 section: .myPlaylists,
-                keywords: [row.localizedOwner(), row.title, row.id],
+                keywords: row.paletteKeywords,
                 pinAction: pinPair.pin,
                 unpinAction: pinPair.unpin,
                 action: { environment.openPlaylist(row.id) }
             )
-            let score = item.score(for: trimmedQuery)
-            guard score < 100 else { continue }
             item.sameItemIDs = Set(
                 environment.otherPinIDs(pinPayload.id).compactMap(PinnedItem.itemID(ofPinID:)).map { "playlist-\($0)" }
             )
-            libraryRows.append((item, score))
+            return item
         }
-        libraryRows.sort { lhs, rhs in
-            if lhs.score != rhs.score { return lhs.score < rhs.score }
-            return lhs.item.title < rhs.item.title
-        }
-        return libraryRows.map(\.item)
     }
 
     private static func trackPaletteItem(

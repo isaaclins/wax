@@ -32,10 +32,13 @@ final class PlaylistBrowserViewModel: ObservableObject {
             // is up (``pendingSidebarPlaylistNameEditID``).
             if playlistNameEditRequestID != nil { objectWillChange.send() }
             page.detailState = newValue
+            paletteSearchIndex.keep(only: loadedContextTracksForPalette)
         }
     }
     /// The page's state, observed only by the views that show it.
     let page = BrowserPageState()
+    /// The page's songs and the library's playlists as the palette searches them.
+    let paletteSearchIndex = PaletteSearchIndex()
     /// Track IDs selected in the currently visible playlist table. Bound to the
     /// `List` selection, so the table owns click, shift and command behavior and
     /// this stays the value the context-menu actions read. Empty means "no

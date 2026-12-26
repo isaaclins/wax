@@ -308,9 +308,18 @@ enum PlaylistBrowserCommandPaletteConfiguration {
             return PlaylistBrowserPaletteSearchBuilder.localSearch(
                 query: query,
                 environment: environment,
+                index: dependencies.viewModel.paletteSearchIndex,
                 loadedContextTracks: dependencies.viewModel.loadedContextTracksForPalette,
                 visiblePlaylists: dependencies.viewModel.visiblePlaylists,
                 currentUserID: dependencies.viewModel.currentUserID
+            )
+        }
+        manager.prepareLocalSpotifySearch = { [weak viewModel = dependencies.viewModel] in
+            guard let viewModel else { return }
+            viewModel.paletteSearchIndex.prepare(
+                tracks: viewModel.loadedContextTracksForPalette,
+                playlists: viewModel.visiblePlaylists,
+                currentUserID: viewModel.currentUserID
             )
         }
     }
@@ -393,6 +402,7 @@ enum PlaylistBrowserCommandPaletteConfiguration {
             category: category,
             catalogProvider: catalogProvider,
             environment: environment,
+            index: viewModel.paletteSearchIndex,
             loadedContextTracks: viewModel.loadedContextTracksForPalette,
             visiblePlaylists: viewModel.visiblePlaylists,
             currentUserID: viewModel.currentUserID

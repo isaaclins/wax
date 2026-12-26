@@ -157,6 +157,9 @@ after (`MainRunLoop.afterThisFrame`):
   come right after. That is 5.9 ms of work instead of 10.4. What is left is mostly macOS handling the
   key (about 7 ms, part of it waiting for the window server to hide the pointer) and the wait for the
   display's next tick, which a real key has too (#1359, below).
+- **A letter in the palette over a long playlist.** The songs' names are prepared once, away from the
+  main thread as the palette opens, and each letter searches that text (`PaletteSearchText`) and builds
+  only the rows it shows. It prepared, scored and built every song again for each letter before.
 
 `--only` still runs `menu.firstShortcut` first, as a full run does, and leaves it out of the report
 unless it is one of the ids or didn't get through (no key window, or it never showed). Without it,

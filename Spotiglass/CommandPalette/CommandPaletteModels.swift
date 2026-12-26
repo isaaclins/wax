@@ -369,29 +369,35 @@ struct CommandPaletteItem: Identifiable {
         guard !needle.isEmpty else { return 0 }
         var best = Int.max
         for text in [title] + keywords {
-            if let rank = Self.matchRank(of: needle, in: text) { best = min(best, rank) }
+            if let rank = PaletteSearchText.rank(of: needle, inLowercased: text.lowercased()) { best = min(best, rank) }
         }
-        if let subtitle, let rank = Self.matchRank(of: needle, in: subtitle) {
-            best = min(best, rank + Self.subtitleMatchPenalty)
+        if let subtitle, let rank = PaletteSearchText.rank(of: needle, inLowercased: subtitle.lowercased()) {
+            best = min(best, rank + PaletteSearchText.subtitleMatchPenalty)
         }
         return best == Int.max ? 100 : best
     }
+}
 
-    /// One more than the worst ``matchRank(of:in:)``, so subtitle matches sort after every name match.
-    private static let subtitleMatchPenalty = 5
+/// The open page's songs that match, best first. A row is built only when the list shows it: two letters
+/// can match thousands of songs, and the All view shows six of them.
+struct CommandPaletteTrackMatches: ExpressibleByArrayLiteral {
+    let count: Int
+    private let row: @MainActor (Int) -> CommandPaletteItem
 
-    /// 0 exact, 1 prefix, 2 a word starts with it, 3 contained, 4 contained ignoring spaces.
-    private static func matchRank(of needle: String, in text: String) -> Int? {
-        let text = text.lowercased()
-        if text == needle { return 0 }
-        if text.hasPrefix(needle) { return 1 }
-        if text.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains(where: { $0.hasPrefix(needle) }) {
-            return 2
-        }
-        if text.contains(needle) { return 3 }
-        let condensed = text.replacingOccurrences(of: " ", with: "")
-        if condensed.contains(needle.replacingOccurrences(of: " ", with: "")) { return 4 }
-        return nil
+    init(count: Int, row: @escaping @MainActor (Int) -> CommandPaletteItem) {
+        self.count = count
+        self.row = row
+    }
+
+    init(arrayLiteral rows: CommandPaletteItem...) {
+        self.init(count: rows.count) { rows[$0] }
+    }
+
+    var isEmpty: Bool { count == 0 }
+
+    /// Builds the first `limit` rows, or all of them.
+    @MainActor func items(limit: Int = .max) -> [CommandPaletteItem] {
+        (0..<min(limit, count)).map(row)
     }
 }
 
@@ -409,7 +415,7 @@ struct CommandPaletteSearchResults {
     /// Spotify catalog playlist hits from `/v1/search`.
     var catalogPlaylists: [CommandPaletteItem] = []
     /// Tracks in the currently open playlist (or Liked Songs) matching the query; built locally.
-    var inPlaylistMatches: [CommandPaletteItem] = []
+    var inPlaylistMatches: CommandPaletteTrackMatches = []
     /// Current user's library playlists that match the query (filtered in-app).
     var myPlaylists: [CommandPaletteItem] = []
 

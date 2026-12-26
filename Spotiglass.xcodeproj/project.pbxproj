@@ -122,6 +122,9 @@
 		D40000000000000000000008 /* BrowserToolbarPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000018 /* BrowserToolbarPresentation.swift */; };
 		D40000000000000000000009 /* NavigationToolbarChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000019 /* NavigationToolbarChrome.swift */; };
 		9E4547F812BDD58FD9621E1F /* PageChangeRenderScopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35406AC7882550669DD4911F /* PageChangeRenderScopeTests.swift */; };
+		D4AE34349EC3CA2D90733F01 /* PaletteSearchIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 981EFBE5636E22ACDCC141E0 /* PaletteSearchIndex.swift */; };
+		EF32317C6903C5788DF3F8A2 /* PaletteSearchText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DC4517A41AC494EA57115A0 /* PaletteSearchText.swift */; };
+		104502869D2EEDA6A669D2E7 /* PaletteSearchTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 591E3B2C82431BFE3F22B50A /* PaletteSearchTextTests.swift */; };
 		D4000000000000000000003A /* PlaylistBrowserViewModel+Navigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4000000000000000000002A /* PlaylistBrowserViewModel+Navigation.swift */; };
 		D4000000000000000000003D /* PlaylistBrowserViewModel+ErrorMapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4000000000000000000002D /* PlaylistBrowserViewModel+ErrorMapping.swift */; };
 		D40000000000000000000071 /* PlaylistBrowserViewModel+PlaylistLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4000000000000000000002E /* PlaylistBrowserViewModel+PlaylistLibrary.swift */; };
@@ -719,6 +722,9 @@
 		D40000000000000000000018 /* BrowserToolbarPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserToolbarPresentation.swift; sourceTree = "<group>"; };
 		D40000000000000000000019 /* NavigationToolbarChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationToolbarChrome.swift; sourceTree = "<group>"; };
 		35406AC7882550669DD4911F /* PageChangeRenderScopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageChangeRenderScopeTests.swift; sourceTree = "<group>"; };
+		981EFBE5636E22ACDCC141E0 /* PaletteSearchIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaletteSearchIndex.swift; sourceTree = "<group>"; };
+		1DC4517A41AC494EA57115A0 /* PaletteSearchText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaletteSearchText.swift; sourceTree = "<group>"; };
+		591E3B2C82431BFE3F22B50A /* PaletteSearchTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaletteSearchTextTests.swift; sourceTree = "<group>"; };
 		D4000000000000000000002A /* PlaylistBrowserViewModel+Navigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaylistBrowserViewModel+Navigation.swift"; sourceTree = "<group>"; };
 		D4000000000000000000002D /* PlaylistBrowserViewModel+ErrorMapping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaylistBrowserViewModel+ErrorMapping.swift"; sourceTree = "<group>"; };
 		D4000000000000000000002E /* PlaylistBrowserViewModel+PlaylistLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaylistBrowserViewModel+PlaylistLibrary.swift"; sourceTree = "<group>"; };
@@ -1438,6 +1444,7 @@
 				D614C9B833214402B058244D /* SettingsLanguageSwitchTests.swift */,
 				TST00000000000000000800C1 /* MusicServiceStoreTests.swift */,
 				35406AC7882550669DD4911F /* PageChangeRenderScopeTests.swift */,
+				591E3B2C82431BFE3F22B50A /* PaletteSearchTextTests.swift */,
 				TST00000000000000000101B1 /* PlaylistBrowserLibraryEditsTests.swift */,
 				F54300000000000000000004 /* PlaylistTrackReorderTests.swift */,
 				F11230000000000000000002 /* PlaylistMoveSnapshotTests.swift */,
@@ -1696,6 +1703,7 @@
 				SRC000000000000000008001C /* CatalogSearchViewModel.swift */,
 				BB10000000000000000000013 /* MusicBrowsingProvider.swift */,
 				0ACA3642465E0A081CFDE5F3 /* MusicServiceErrors.swift */,
+				981EFBE5636E22ACDCC141E0 /* PaletteSearchIndex.swift */,
 				SRC0000000000000000080021 /* PlaylistBrowserViewModel+LibraryContinuation.swift */,
 				F10680000000000000000002 /* PlaylistBrowserViewModel+CollectionPlayback.swift */,
 				SRC0000000000000000080020 /* LibraryContinuation.swift */,
@@ -1847,6 +1855,7 @@
 				G70000000000000000000011 /* CommandPaletteModels.swift */,
 				G70000000000000000000017 /* CommandPaletteEventMonitor.swift */,
 				F73000000000000000000004 /* MenuOnlyShortcuts.swift */,
+				1DC4517A41AC494EA57115A0 /* PaletteSearchText.swift */,
 				G70000000000000000000022 /* FocusedKeyEventOwner.swift */,
 				G70000000000000000000014 /* CommandPaletteViewModel.swift */,
 				G70000000000000000000015 /* CommandPaletteView.swift */,
@@ -2317,6 +2326,8 @@
 				F42200000000000000000005 /* PlaybackValueReader.swift in Sources */,
 				E82A79554F2A328506B58AF0 /* PlaybackVolumeControl.swift in Sources */,
 				F982000000000000000000B3 /* NowPlayingLikeButton.swift in Sources */,
+				D4AE34349EC3CA2D90733F01 /* PaletteSearchIndex.swift in Sources */,
+				EF32317C6903C5788DF3F8A2 /* PaletteSearchText.swift in Sources */,
 				E50000000000000000000006 /* PlaybackControlsView.swift in Sources */,
 				SRC0000000000000000000015 /* EqualizerHALPluginController.swift in Sources */,
 				EQCLIENT000000000000001 /* EqualizerPrivilegedHelperClient.swift in Sources */,
@@ -2443,6 +2454,7 @@
 				515545A0C26A278485622323 /* SettingsLanguageSwitchTests.swift in Sources */,
 				TST00000000000000000800C0 /* MusicServiceStoreTests.swift in Sources */,
 				9E4547F812BDD58FD9621E1F /* PageChangeRenderScopeTests.swift in Sources */,
+				104502869D2EEDA6A669D2E7 /* PaletteSearchTextTests.swift in Sources */,
 				TST00000000000000000001B1 /* PlaylistBrowserLibraryEditsTests.swift in Sources */,
 				F54300000000000000000003 /* PlaylistTrackReorderTests.swift in Sources */,
 				F11230000000000000000001 /* PlaylistMoveSnapshotTests.swift in Sources */,

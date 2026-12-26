@@ -102,6 +102,8 @@ final class CommandPaletteManager: ObservableObject {
     /// Synchronous in-memory matches (open-playlist tracks + library playlists) for the
     /// palette's local-first instant render. Returns empty when no browser context is wired.
     var localSpotifySearch: ((String) -> CommandPaletteSearchResults)?
+    /// Gets what ``localSpotifySearch`` looks through ready, away from the main thread.
+    var prepareLocalSpotifySearch: (() -> Void)?
     var filterByArtist: ((String) -> Void)?
     var toggleQueue: (() -> Void)?
     var toggleLyrics: (() -> Void)?
@@ -208,6 +210,9 @@ final class CommandPaletteManager: ObservableObject {
         }
         viewModel.localResultsProvider = { [weak self] query in
             self?.localSpotifySearch?(query) ?? CommandPaletteSearchResults()
+        }
+        viewModel.prepareLocalResults = { [weak self] in
+            self?.prepareLocalSpotifySearch?()
         }
         viewModel.cancelPrefetchAllPlaylists = { [weak self] in
             self?.prefetchAllPlaylists?()
@@ -865,6 +870,7 @@ final class CommandPaletteManager: ObservableObject {
         openSearch = nil
         spotifySearch = nil
         localSpotifySearch = nil
+        prepareLocalSpotifySearch = nil
         filterByArtist = nil
         toggleQueue = nil
         toggleLyrics = nil
