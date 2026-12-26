@@ -903,6 +903,21 @@ final class ImmersiveLyricsViewsTests: XCTestCase {
         XCTAssertTrue(tapped)
     }
 
+    /// #1446: the pill's symbol pulsed, and SwiftUI drew it again on every refresh of the display for as
+    /// long as the pill showed, about 60 times a second.
+    func testReturnToCurrentLinePillIsNotDrawnAgainWhileItShows() throws {
+        try DrawingLayerCounter.assertItSeesSomethingThatMoves()
+        // With Reduce Motion, as on GitHub's Macs, the symbol never pulsed.
+        let pill = LyricsReturnToCurrentLinePill {}.environment(\._accessibilityReduceMotion, false)
+        let window = try XCTUnwrap(ViewTestHost.host(pill, size: CGSize(width: 280, height: 56)).view.window)
+        let drawing = try DrawingLayerCounter(window: window)
+        defer { drawing.stop() }
+        let end = CACurrentMediaTime() + 1
+        drawing.start(until: end)
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { CACurrentMediaTime() > end }))
+        XCTAssertLessThanOrEqual(drawing.most, 5, "the pill was drawn again and again: \(drawing.counts)")
+    }
+
     func testTimedLyricsScrollViewRendersLines() throws {
         let lines = [
             SyncedLyricLine(id: 0, startTimeMs: 0, words: "First"),
