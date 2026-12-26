@@ -130,8 +130,8 @@ def judge(report, baseline, mode):
     setup = [f for f in failed if "(setup failed:" in f]
     slow = [f for f in failed if f not in setup]
     if setup:
-        lines += ["", f"{len(setup)} check(s) couldn't run because another app on the same "
-                  "desktop had the keyboard or the pointer, which says nothing about speed"]
+        lines += ["", f"{len(setup)} check(s) couldn't run: another app on the same desktop had the "
+                  "keyboard or the pointer, or the window stayed too small. That says nothing about speed"]
     if slow:
         what = "got slower than before on this runner" if mode == "ci" else f"over {BUDGET:.0f} ms or their own budget"
         lines += ["", f"{len(slow)} interaction(s) {what}: {', '.join(slow)}"]

@@ -598,7 +598,7 @@ final class InteractionLatencyTests: XCTestCase {
 
     /// The part of the screen windows can use, on a Mac and on GitHub's runner with its low screen.
     private static let macScreen = NSRect(x: 0, y: 0, width: 1920, height: 1050)
-    private static let lowScreen = NSRect(x: 0, y: 0, width: 1024, height: 700)
+    private static let lowScreen = NSRect(x: 0, y: 63, width: 1024, height: 674)
 
     /// A window that keeps its size whatever it is asked.
     private final class StubbornWindow: NSWindow {
@@ -668,17 +668,17 @@ final class InteractionLatencyTests: XCTestCase {
     }
 
     /// A screen lower than 860 points can't hold the full height, so the window gets all of the
-    /// screen's; its width isn't limited.
+    /// screen's and stays on it; its width isn't limited. The numbers are the runner's.
     @MainActor
     func testOnALowScreenTheWindowIsAsTallAsTheScreen() async {
         let window = smallWindow()
         defer { AppKitTestSupport.closeWindowSafely(window) }
         let sizing = InteractionLatencyProbe.WindowSizing(
             window: { window }, visibleFrame: { _ in Self.lowScreen }, wait: { _ in })
-        XCTAssertEqual(sizing.problem, "the window was 900×450 instead of 1320×700")
+        XCTAssertEqual(sizing.problem, "the window was 900×450 instead of 1320×674")
         let problem = await sizing.run()
         XCTAssertNil(problem)
-        XCTAssertEqual(window.frame.size, NSSize(width: 1320, height: 700))
+        XCTAssertEqual(window.frame, NSRect(x: 120, y: 63, width: 1320, height: 674))
     }
 
     /// `list.down` in that run: "not shown", with the window at 900 by 450. Done again, and never

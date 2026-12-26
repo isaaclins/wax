@@ -1606,7 +1606,9 @@ final class InteractionLatencyProbe {
             let wanted = wanted(for: window)
             frame.size = NSSize(width: max(frame.width, wanted.width), height: max(frame.height, wanted.height))
             if let visible = visibleFrame(window) {
-                frame.origin = NSPoint(x: visible.minX + 120, y: visible.maxY - 80 - frame.height)
+                // On a low screen there is no room above it, and the player bar has to stay on the screen.
+                frame.origin = NSPoint(
+                    x: visible.minX + 120, y: max(visible.minY, visible.maxY - 80 - frame.height))
             }
             window.setFrame(frame, display: true)
         }
@@ -1786,6 +1788,13 @@ final class InteractionLatencyProbe {
             }
             let followUp = step.followUp?(self)
             let committed = await nextFrame(where: shown, recordingFramesFor: followUp?.seconds)
+            if committed != nil, let followUp {
+                // The frames that start while the animation runs, up to the first one after it,
+                // however long the last of them stalls.
+                // try?: only cancelled when the app quits
+                try? await Task.sleep(for: .seconds(followUp.seconds))
+                await waitUntil { $0.followingFramesEnded }
+            }
             if committed != nil, windowSizing.problem != nil {
                 // Shown, but in a window laid out differently: that time isn't this step's (#1450).
                 followingFrames = nil
@@ -1796,11 +1805,6 @@ final class InteractionLatencyProbe {
                 times.append((end - started) * 1000 + frameMilliseconds)
                 triesThrough += 1
                 if let followUp {
-                    // The frames that start while the animation runs, up to the first one after it,
-                    // however long the last of them stalls.
-                    // try?: only cancelled when the app quits
-                    try? await Task.sleep(for: .seconds(followUp.seconds))
-                    await waitUntil { $0.followingFramesEnded }
                     let frames = followingFrames?.all ?? []
                     followingFrames = nil
                     if followUp.settled(), let slowest = frames.max() {

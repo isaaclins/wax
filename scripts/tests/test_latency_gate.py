@@ -157,6 +157,15 @@ class KeyWindowTests(unittest.TestCase):
             self.assertNotIn("never showed", "\n".join(lines))
             self.assertIn("another app on the same desktop had the keyboard or the pointer", "\n".join(lines))
 
+    def test_a_window_that_stayed_too_small_is_a_setup_failure_that_says_so(self):
+        small = "the window was 900×450 instead of 1320×860"
+        for mode in ("mac", "ci"):
+            scrub = dict(m("player.scrub", []), setupProblem=small)
+            lines, failed, _ = latency_gate.judge(report(m("queue.toggle", [30] * 8), scrub), BASELINE, mode)
+            self.assertEqual(failed, [f"player.scrub (setup failed: {small})"], mode)
+            self.assertNotIn("SLOW", "\n".join(lines))
+            self.assertIn("or the window stayed too small", "\n".join(lines))
+
     def test_a_step_with_a_follow_up_fails_as_setup_on_both_lines(self):
         # lyrics.toggle's frames line is null in the real ci list: an empty one there used to raise.
         with open(os.path.join(os.path.dirname(__file__), "..", "latency-baseline.json")) as file:
