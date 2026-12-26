@@ -15,8 +15,8 @@ final class PinRenderScopeTests: XCTestCase {
     /// The account the mock library answers with: the browser binds the pins to it on appear.
     private let userID = "u"
 
-    /// The browser stores the Library's row order where the app does; start from none, so the
-    /// order it stores is the one this pin made.
+    /// The browser stores the Library's row order, in memory under the test host; start from none,
+    /// so the order it stores is the one this pin made.
     override func setUp() {
         super.setUp()
         LibraryRowOrderStore.save([], userID: userID)
@@ -26,7 +26,6 @@ final class PinRenderScopeTests: XCTestCase {
         ViewBodyTally.counts = nil
         ViewTestHost.tearDownAll()
         hostedBrowser = nil
-        LibraryRowOrderStore.save([], userID: userID)
         super.tearDown()
     }
 

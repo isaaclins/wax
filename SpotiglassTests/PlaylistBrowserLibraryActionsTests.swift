@@ -192,6 +192,7 @@ final class PlaylistBrowserLibraryActionsTests: XCTestCase {
         XCTAssertEqual(synced, ["pinned:a", "pinned:b", LibrarySidebarOrder.homeToken])
     }
 
+    @MainActor
     func testLibraryRowOrderStoreRoundTrip() {
         let defaults = makeEphemeralDefaults()
 
@@ -203,6 +204,7 @@ final class PlaylistBrowserLibraryActionsTests: XCTestCase {
         XCTAssertNil(LibraryRowOrderStore.load(userID: "user-b", defaults: defaults))
     }
 
+    @MainActor
     func testLibraryRowOrderStoreOverwritesPreviousOrder() {
         let defaults = makeEphemeralDefaults()
 

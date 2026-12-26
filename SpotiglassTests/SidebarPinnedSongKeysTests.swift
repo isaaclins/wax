@@ -21,6 +21,8 @@ final class SidebarPinnedSongKeysTests: XCTestCase {
     private var plays: Int { Int(playbackHost.playbackViewModel.playbackCommandCount) }
 
     override func setUp() async throws {
+        // The pins' order is saved per account, and an earlier test may have left another one.
+        LibraryRowOrderStore.save([], userID: "u")
         playbackHost = SpotiglassPlaybackHost(
             provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
         playbackHost.playbackViewModel.handle(.ready(deviceID: "device"))
