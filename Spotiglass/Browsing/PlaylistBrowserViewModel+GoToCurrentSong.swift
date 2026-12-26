@@ -40,6 +40,10 @@ extension PlaylistBrowserViewModel {
         if shownPlaylistDetail?.playlist.id == listID {
             guard !revealRow(of: song, inListWithID: listID) else { return }
             if case .album = list { return }
+            // Only its first page is read: the song can be further down.
+            if showsOnlyFirstPage(of: listID) {
+                guard await readRest(ofListWithID: listID), !revealRow(of: song, inListWithID: listID) else { return }
+            }
             await goToAlbum(of: song, openAlbum: openAlbum)
             return
         }
@@ -78,9 +82,20 @@ extension PlaylistBrowserViewModel {
         }
         guard revealedRowID == nil, !revealRow(of: song, inListWithID: listID) else { return }
         // Somewhere else was picked meanwhile, or the list failed to load and says so.
-        guard shownPlaylistDetail?.playlist.id == listID else { return }
+        guard shownPlaylistDetail?.playlist.id == listID, !showsOnlyFirstPage(of: listID) else { return }
         if case .album = list { return }
         await goToAlbum(of: song, openAlbum: openAlbum)
+    }
+
+    /// Waits for the read of the page on screen, which shows only its first page, and reads it again
+    /// when that one failed midway. `false` when another page opened meanwhile, or the list still
+    /// didn't load and says so.
+    private func readRest(ofListWithID listID: String) async -> Bool {
+        let session = detailSession
+        await detailLoadTask?.value
+        guard session == detailSession else { return false }
+        if showsOnlyFirstPage(of: listID) { await retryFailedDetail() }
+        return shownPlaylistDetail?.playlist.id == listID && !showsOnlyFirstPage(of: listID)
     }
 
     private func goToAlbum(of song: PlaybackNowPlaying, openAlbum: @MainActor (PlaybackNowPlaying) async -> Void) async

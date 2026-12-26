@@ -43,11 +43,9 @@ extension SpotifyAPIClient {
         }
         return try await collectPaged(
             path: "/v1/playlists/\(playlistID)/items", limit: limit, maxPages: max(1, maxPages),
-            firstPage: firstPage, until: { _ in false }
-        ) { (dto: SpotifyPlaylistTrackItemDTO, index) in
-            dto.domainModel(position: index)
-        }
-        .items
+            firstPage: firstPage, until: { _ in false },
+            transform: { (dto: SpotifyPlaylistTrackItemDTO, index) in dto.domainModel(position: index) }
+        ).items
     }
 
     /// Reads only as many pages as `isEnough` needs: one request per page, none read twice, so

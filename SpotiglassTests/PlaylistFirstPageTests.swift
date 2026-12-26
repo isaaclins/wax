@@ -219,6 +219,110 @@ final class PlaylistFirstPageTests: XCTestCase {
         XCTAssertEqual(open.viewModel.trackSort(forPlaylist: "big"), byTitle)
     }
 
+    /// The sort was picked while the first page showed, then Play: once every song is in, the queue
+    /// has the order the page takes on.
+    func testPlayWithASortPickedOnTheFirstPageQueuesTheSortedList() async throws {
+        let open = try await openPlaylist()
+        let byTitle = PlaylistTrackSort(key: .title, ascending: false)
+        open.viewModel.setTrackSort(byTitle, forPlaylist: "big")
+        let started = open.viewModel.playbackRequestGeneration
+        let playing = Task { () -> PlaylistDetailViewModel? in
+            guard let detail = await open.viewModel.detailForPlayback(open.shown) else { return nil }
+            return open.viewModel.shownOrder(of: detail)
+        }
+        await waitForPlay(after: started, on: open.viewModel)
+
+        await open.finishReading()
+
+        let queued = await playing.value
+        XCTAssertEqual(queued?.tracks.count, all.count)
+        XCTAssertNotEqual(queued?.tracks.map(\.id), all.map(\.id))
+        let whole = try XCTUnwrap(open.viewModel.shownPlaylistDetail)
+        XCTAssertEqual(queued, open.viewModel.shownOrder(of: whole), "the order on screen")
+    }
+
+    /// The same for a list that is read while its page still shows the first rows, as Liked Songs
+    /// is until its owner is looked up.
+    func testTheWholeListTakesThePickedSortWhileThePageStillShowsItsFirstRows() async throws {
+        let open = try await openPlaylist()
+        open.viewModel.setTrackSort(PlaylistTrackSort(key: .title, ascending: false), forPlaylist: "big")
+        let rows = all.enumerated().map { TrackRowViewModel($0.element, listPosition: $0.offset + 1) }
+        let whole = PlaylistDetailViewModel(playlist: open.shown.playlist, tracks: rows)
+
+        XCTAssertTrue(open.viewModel.showsOnlyFirstPage(of: "big"))
+        XCTAssertNotEqual(open.viewModel.shownOrder(of: whole).tracks.map(\.id), all.map(\.id))
+        XCTAssertEqual(open.viewModel.shownOrder(of: open.shown), open.shown)
+
+        await open.finishReading()
+    }
+
+    // MARK: - Go to Current Song
+
+    private let farSong = PlaybackNowPlaying(
+        name: "Track t700", artists: ["Artist"], albumName: "Album", albumID: "album-1", albumArtURL: nil,
+        durationMilliseconds: 180_000, positionMilliseconds: 0, uri: "spotify:track:t700")
+
+    /// The song can be in the part that isn't read yet: the page waits for it instead of leaving
+    /// for the song's album.
+    func testGoToCurrentSongWaitsForTheRestOfTheListOnScreen() async throws {
+        let open = try await openPlaylist()
+        var openedAlbum = false
+        let going = Task {
+            await open.viewModel.goToCurrentSong(farSong, playingFrom: "big") { _ in openedAlbum = true }
+        }
+        for _ in 0..<100 { await Task.yield() }
+        XCTAssertFalse(openedAlbum)
+
+        await open.finishReading()
+        await going.value
+
+        XCTAssertFalse(openedAlbum)
+        XCTAssertEqual(open.viewModel.selectedDetailTrackIDs, ["t700"])
+    }
+
+    func testGoToCurrentSongReadsAFailedListAgain() async throws {
+        let open = try await openPlaylist(reads: [.failure(URLError(.notConnectedToInternet)), .success(all)])
+        await open.finishReading()
+        XCTAssertTrue(open.viewModel.showsOnlyFirstPage(of: "big"))
+
+        await open.viewModel.goToCurrentSong(farSong, playingFrom: "big") { _ in
+            XCTFail("the playlist holds the song")
+        }
+
+        XCTAssertEqual(open.viewModel.selectedDetailTrackIDs, ["t700"])
+    }
+
+    /// Still offline: the page keeps its songs and its message, and no album opens.
+    func testGoToCurrentSongStaysOnAListThatFailsAgain() async throws {
+        let offline = Result<[MusicPlaylistTrackItem], Error>.failure(URLError(.notConnectedToInternet))
+        let open = try await openPlaylist(reads: [offline, offline])
+        await open.finishReading()
+
+        await open.viewModel.goToCurrentSong(farSong, playingFrom: "big") { _ in
+            XCTFail("the page says the rest didn't load")
+        }
+
+        XCTAssertEqual(open.viewModel.shownPlaylistDetail?.tracks.count, 50)
+        XCTAssertTrue(open.viewModel.selectedDetailTrackIDs.isEmpty)
+    }
+
+    /// Another page opened while the rest was awaited: that page stays.
+    func testGoToCurrentSongGivesWayToAPageOpenedMeanwhile() async throws {
+        let open = try await openPlaylist()
+        let going = Task {
+            await open.viewModel.goToCurrentSong(farSong, playingFrom: "big") { _ in
+                XCTFail("another page is open")
+            }
+        }
+        for _ in 0..<100 { await Task.yield() }
+        open.api.playlistTracksHold = nil
+
+        await open.viewModel.selectPlaylist(id: "other")
+        await going.value
+
+        XCTAssertEqual(open.viewModel.shownPlaylistDetail?.tracks.map(\.id), ["o"])
+    }
+
     /// An edit the service took while the pages were read: the read may list the playlist from
     /// before it. The first page can't stay as the playlist, so it is read once more, as it is
     /// when nothing shows yet.
