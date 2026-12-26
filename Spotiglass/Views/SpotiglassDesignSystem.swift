@@ -33,28 +33,41 @@ enum SpotiglassDesign {
         return appearsActive ? accents.accentColor : accents.inactiveAccentColor
     }
 
-    /// `controlAccent` with the color drained out but the brightness kept, so a subdued
-    /// control still reads at the same visual weight instead of fading off the surface.
+    /// The brightest a background window's grey accent gets in light mode. Most accents are nearly
+    /// as bright as they can be, the default blue fully, so without their color they came out white
+    /// or close to it and the playing bars vanished on the light list (#1453). This grey reaches
+    /// 3:1, WCAG's floor for user interface components, on the list and on the marked row.
+    static let inactiveAccentLightModeBrightness: CGFloat = 0.4
+
+    /// `controlAccent` as a background window paints it, see ``greyedForInactiveWindow(_:)``.
     ///
     /// Stored rather than computed so repeated reads compare equal: SwiftUI diffs a view's
     /// colors by value, and a freshly built dynamic color would look like a change on every
-    /// update. The provider still resolves the live accent per appearance, so light and dark
-    /// each get their own grey.
-    static let inactiveAccent = Color(
-        nsColor: NSColor(name: nil) { appearance in
-            var resolved = NSColor.controlAccentColor
+    /// update.
+    static let inactiveAccent = Color(nsColor: greyedForInactiveWindow(.controlAccentColor))
+
+    /// `accent` with the color drained out: in dark mode as bright as the accent, so a subdued
+    /// control keeps its visual weight, and in light mode a grey dark enough to see on a light
+    /// surface. The provider resolves the live accent per appearance, so each gets its own grey.
+    static func greyedForInactiveWindow(_ accent: NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            var resolved = accent
             appearance.performAsCurrentDrawingAppearance {
-                resolved = subduedForInactiveWindow(.controlAccentColor)
+                resolved = subduedForInactiveWindow(
+                    accent, maximumBrightness: isDark ? 1 : inactiveAccentLightModeBrightness)
             }
             return resolved
-        })
+        }
+    }
 
-    /// Scales the saturation of `nsColor` while keeping its hue, brightness and alpha.
-    /// Split out from `inactiveAccent` because the accent itself is a live system color,
-    /// so this is the part that can be pinned down in a test.
+    /// Scales the saturation of `nsColor` while keeping its hue and alpha, and its brightness up to
+    /// `maximumBrightness`. Split out from ``greyedForInactiveWindow(_:)`` because the accent itself
+    /// is a live system color, so this is the part that can be pinned down in a test.
     static func subduedForInactiveWindow(
         _ nsColor: NSColor,
-        saturationScale: CGFloat = inactiveWindowAccentSaturation
+        saturationScale: CGFloat = inactiveWindowAccentSaturation,
+        maximumBrightness: CGFloat = 1
     ) -> NSColor {
         guard let rgb = nsColor.usingColorSpace(.sRGB) else { return nsColor }
         var hue: CGFloat = 0
@@ -65,7 +78,7 @@ enum SpotiglassDesign {
         return NSColor(
             hue: hue,
             saturation: max(0, min(1, saturation * saturationScale)),
-            brightness: brightness,
+            brightness: min(brightness, maximumBrightness),
             alpha: alpha
         )
     }

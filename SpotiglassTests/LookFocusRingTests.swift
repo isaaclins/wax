@@ -232,7 +232,7 @@ final class LookFocusRingTests: XCTestCase {
             NSAppearance(named: appearance)!.performAsCurrentDrawingAppearance {
                 let ring = SpotiglassDesign.focusRingNSColor(appearsActive: false, look: sunset)
                     .usingColorSpace(.sRGB)!
-                let gray = SpotiglassDesign.subduedForInactiveWindow(live).usingColorSpace(.sRGB)!
+                let gray = SpotiglassDesign.greyedForInactiveWindow(live).usingColorSpace(.sRGB)!
                 let alpha = NSColor.keyboardFocusIndicatorColor.usingColorSpace(.sRGB)!.alphaComponent
                 XCTAssertEqual(ring.redComponent, gray.redComponent, accuracy: 0.01, "\(appearance)")
                 XCTAssertEqual(ring.greenComponent, gray.greenComponent, accuracy: 0.01, "\(appearance)")
