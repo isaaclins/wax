@@ -198,8 +198,9 @@ final class TrackListRowsEditTests: XCTestCase {
             for prominence in [BackgroundProminence.standard, .increased] {
                 for color in [Color.primary, .secondary] {
                     // A bar of full blocks: only the colour counts, not the edges of letters.
-                    let text = Text(verbatim: "\u{2588}\u{2588}\u{2588}").font(.system(size: 30))
-                    let row = try middle(of: text.trackRowTextColor(color, in: scheme), scheme, prominence)
+                    let bar = "\u{2588}\u{2588}\u{2588}"
+                    let text = Text(verbatim: bar).font(.system(size: 30))
+                    let row = try middle(of: text.trackRowTextColor(color, of: bar, in: scheme), scheme, prominence)
                     let plain = try middle(of: text.foregroundStyle(color), scheme, prominence)
                     let what = "\(color), \(scheme), \(prominence)"
                     XCTAssertEqual(row.white, plain.white, accuracy: 0.03, what)
@@ -214,9 +215,35 @@ final class TrackListRowsEditTests: XCTestCase {
     /// album of every row would be as white as its title. A picture drawn offscreen doesn't show it.
     func testRowTextsAreNotBrightenedInDarkMode() throws {
         for (scheme, expected) in [(ColorScheme.light, 1.0), (.dark, 0)] {
-            let text = Text(verbatim: "Artist").trackRowTextColor(.secondary, in: scheme)
+            let text = Text(verbatim: "Artist").trackRowTextColor(.secondary, of: "Artist", in: scheme)
             XCTAssertEqual(try text.inspect().find(text: "Artist").brightness(), expected, "\(scheme)")
         }
+    }
+
+    /// Emoji keep their own colours: painted over like letters, a red heart in a title was solid black.
+    func testEmojiInRowTextsKeepTheirColours() throws {
+        // A red square; a heart that is a picture only through the character after it; a flag.
+        for emoji in ["\u{1F7E5}", "\u{2764}\u{FE0F}", "\u{1F1E8}\u{1F1ED}"] {
+            for scheme in [ColorScheme.light, .dark] {
+                for prominence in [BackgroundProminence.standard, .increased] {
+                    for color in [Color.primary, .secondary] {
+                        let text = Text(verbatim: emoji).font(.system(size: 30))
+                        let row = try pixels(
+                            of: text.trackRowTextColor(color, of: emoji, in: scheme), scheme, prominence)
+                        let plain = try pixels(of: text.foregroundStyle(color), scheme, prominence)
+                        XCTAssertEqual(row, plain, "\(emoji), \(color), \(scheme), \(prominence)")
+                    }
+                }
+            }
+        }
+    }
+
+    private func pixels(
+        of view: some View, _ scheme: ColorScheme, _ prominence: BackgroundProminence
+    ) throws -> Data {
+        let renderer = ImageRenderer(
+            content: view.environment(\.backgroundProminence, prominence).environment(\.colorScheme, scheme))
+        return try XCTUnwrap(XCTUnwrap(renderer.cgImage).dataProvider?.data as Data?)
     }
 
     private func middle(
@@ -235,7 +262,9 @@ final class TrackListRowsEditTests: XCTestCase {
     /// under the work of texts that are drawn in their colour. Counted in instructions, which another
     /// app's work doesn't change, against plain texts in the same run.
     func testTurningRowTextsBlueDoesNotDrawThemAgain() async throws {
-        let rows = try await instructionsToTurnBlue { text, scheme in text.trackRowTextColor(.secondary, in: scheme) }
+        let rows = try await instructionsToTurnBlue { text, scheme in
+            text.trackRowTextColor(.secondary, of: "Artist of song", in: scheme)
+        }
         let plain = try await instructionsToTurnBlue { text, _ in text.foregroundStyle(.secondary) }
         XCTAssertLessThan(rows, plain * 0.7, "the rows' texts took \(rows) million instructions, plain ones \(plain)")
     }

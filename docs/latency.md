@@ -329,9 +329,10 @@ stacks, fixed column widths and plain texts in the row changed the rest by 3% at
 
 Much of that rest was SwiftUI drawing each row's texts again, since `.primary` and `.secondary` are
 other colours on the blue. The rows' texts now keep the letters they have and only change the colour
-multiplied over them (`trackRowTextColor`). In a Debug test with 8 songs on screen the frame of ⌘A
-went from 57 to 41 million instructions, and 60 texts alone from 36 to 8. In a small app with rows
-like these, building a row costs 5% more for it.
+multiplied over them (`trackRowTextColor`); a text with emoji, which have colours of their own, is
+still drawn again. In a Debug test with 8 songs on screen the frame of ⌘A went from 57 to 41 million
+instructions, and 60 texts alone from 36 to 8. In a small app with rows like these, building a row
+costs 5% more for it.
 
 The menu bar's Pin and Add to Queue items now follow a selection after the frame that shows it.
 Edit > Select All sends the table `selectAll:` instead of a key and still built every row, 5.6 s for

@@ -105,11 +105,24 @@ extension View {
     ///
     /// Drawn black in light mode, then turned white for that: macOS draws dark letters a little
     /// thinner than light ones, and a row that isn't selected keeps the letters it always had.
-    func trackRowTextColor(_ color: Color, in scheme: ColorScheme) -> some View {
-        foregroundStyle(scheme == .dark ? Color.white : .black)
+    ///
+    /// Emoji have colours of their own, which this would paint over. A text with one is drawn in its
+    /// colour as before.
+    func trackRowTextColor(_ color: Color, of text: String, in scheme: ColorScheme) -> some View {
+        let isRecoloured = !text.mayHaveEmoji
+        return foregroundStyle(!isRecoloured ? color : scheme == .dark ? .white : .black)
             // Not in dark mode: letters brighter than white would lose the grey of `.secondary`.
-            .brightness(scheme == .dark ? 0 : 1)
-            .colorMultiply(color)
+            .brightness(isRecoloured && scheme != .dark ? 1 : 0)
+            .colorMultiply(isRecoloured ? color : .white)
+    }
+}
+
+extension String {
+    /// Whether a character of this may be drawn as a colour picture. Also true for the few signs that
+    /// can be either, like ™.
+    fileprivate var mayHaveEmoji: Bool {
+        // Digits, # and * are emoji only with a character after them that isn't ASCII.
+        unicodeScalars.contains { !$0.isASCII && ($0.properties.isEmoji || $0 == "\u{FE0F}" || $0 == "\u{20E3}") }
     }
 }
 
@@ -279,7 +292,7 @@ struct TrackListRow: View {
 
             Text(track.durationText)
                 .waxFont(.caption.monospacedDigit())
-                .trackRowTextColor(.secondary, in: colorScheme)
+                .trackRowTextColor(.secondary, of: track.durationText, in: colorScheme)
                 .frame(width: Self.durationColumnWidth, alignment: .trailing)
                 .fixedSize(horizontal: true, vertical: false)
         }
@@ -331,7 +344,7 @@ struct TrackListRow: View {
             HStack {
                 Text(track.title)
                     .waxFont(.headline)
-                    .trackRowTextColor(track.isUnavailable ? .secondary : .primary, in: colorScheme)
+                    .trackRowTextColor(track.isUnavailable ? .secondary : .primary, of: track.title, in: colorScheme)
                     .lineLimit(TrackRowMetrics.titleLineLimit)
 
                 if let badgeText = track.badgeText {
@@ -402,7 +415,7 @@ struct TrackListRow: View {
             // each (#837).
             Text(verbatim: String(trackNumber))
                 .waxFont(.callout.monospacedDigit())
-                .trackRowTextColor(.secondary, in: colorScheme)
+                .trackRowTextColor(.secondary, of: String(trackNumber), in: colorScheme)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
@@ -433,7 +446,7 @@ struct TrackArtistLinks: View {
                 if index > 0 {
                     Text(SpotiglassL10n.string("common.comma"))
                         .waxFont(.caption)
-                        .trackRowTextColor(.secondary, in: colorScheme)
+                        .trackRowTextColor(.secondary, of: SpotiglassL10n.string("common.comma"), in: colorScheme)
                 }
                 link(ref)
                     .lineLimit(1)
@@ -445,7 +458,7 @@ struct TrackArtistLinks: View {
     private func link(_ ref: MusicArtistRef) -> some View {
         let name = Text(ref.name)
             .waxFont(.caption)
-            .trackRowTextColor(.secondary, in: colorScheme)
+            .trackRowTextColor(.secondary, of: ref.name, in: colorScheme)
         if areLinks {
             Button {
                 openArtist(ref)
@@ -511,7 +524,7 @@ struct SongCreditLinks: View {
         } else {
             Text(track.subtitle)
                 .waxFont(.caption)
-                .trackRowTextColor(.secondary, in: colorScheme)
+                .trackRowTextColor(.secondary, of: track.subtitle, in: colorScheme)
                 .lineLimit(1)
         }
     }
@@ -522,7 +535,7 @@ struct SongCreditLinks: View {
     ) -> some View {
         let text = Text(segment.text)
             .waxFont(.caption)
-            .trackRowTextColor(.secondary, in: colorScheme)
+            .trackRowTextColor(.secondary, of: segment.text, in: colorScheme)
         if let artist = segment.artist {
             if areLinks {
                 Button {
@@ -637,7 +650,7 @@ struct TrackAlbumLink: View {
     private var name: some View {
         Text(album.name)
             .waxFont(.subheadline)
-            .trackRowTextColor(.secondary, in: colorScheme)
+            .trackRowTextColor(.secondary, of: album.name, in: colorScheme)
             .lineLimit(1)
     }
 }
