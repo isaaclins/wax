@@ -2,6 +2,18 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.327] - 2026-12-26
+
+### Fixed
+
+- If you picked another row right after opening a pinned artist, the pick could be lost and the sidebar jumped back to the pinned artist. The album page didn't do this. A row you pick while a pinned artist is still loading stays selected. ([#1434](https://github.com/isaaclins/wax/issues/1434), [#1435](https://github.com/isaaclins/wax/pull/1435))
+
+### Behind the scenes
+
+- Screenshot runs from different checkouts could not happen at once, because they shared one bundle id and port, came to the front, and sent keys to whatever window was in front. The stop step could press ⌘Q in another app. Each checkout runs its own app in the background with its own bundle id and Spotify stand-in port, keys go only to its own window, and stop quits only its own app. ([#1426](https://github.com/isaaclins/wax/pull/1426))
+- When a checkout was opened through a symlink, the screenshot script could not find its own app, so start reported no window and stop left the app running. The screenshot script finds its own app through symlinks. ([#1426](https://github.com/isaaclins/wax/pull/1426))
+- Timing runs measure real key presses in a window brought to the front, so two running at once took the keyboard from each other and lost checks. While one timing run is going on a Mac, a second one stops at once and says why. ([#1426](https://github.com/isaaclins/wax/pull/1426))
+
 ## [0.8.326] - 2026-12-26
 
 ### Fixed
