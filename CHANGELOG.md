@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.334] - 2026-12-26
+
+### Fixed
+
+- While the lyrics were scrolled away from the line being sung, the Return to current line pill's icon kept pulsing. The app redrew it about 60 times a second on the main thread, competing with scrolling. The icon holds still, and the pill looks and animates in and out the same as before. ([#1446](https://github.com/isaaclins/wax/issues/1446), [#1452](https://github.com/isaaclins/wax/pull/1452))
+
 ## [0.8.333] - 2026-12-26
 
 ### Fixed
