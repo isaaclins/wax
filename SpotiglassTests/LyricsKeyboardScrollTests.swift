@@ -607,7 +607,7 @@ private final class HostedLyrics: KeyScrolledLyrics {
     }
 }
 
-/// The pop-out with the same lyrics, in its real size.
+/// The pop-out with the same lyrics, in its real size. They glide whatever Reduce Motion says, too.
 @MainActor
 private final class HostedPopOut: KeyScrolledLyrics {
     let window: NSWindow
@@ -629,7 +629,8 @@ private final class HostedPopOut: KeyScrolledLyrics {
                 keymapStore: keymap ?? CommandPaletteKeymapStore(settingsStore: settings),
                 makeLyricsModel: { model }
             )
-            .environmentObject(settings),
+            .environmentObject(settings)
+            .environment(\._accessibilityReduceMotion, false),
             size: room, takesClicks: true)
         window = try XCTUnwrap(controller.view.window)
         controller.sizingOptions = []

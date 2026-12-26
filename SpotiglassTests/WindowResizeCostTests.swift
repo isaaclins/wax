@@ -701,10 +701,11 @@ final class WindowResizeCostTests: XCTestCase {
         XCTAssertTrue(unreachable, "Tab reaches a queue that never opened")
     }
 
-    /// The queue's list: the one standing furthest right, inside the window or past its edge.
+    /// The queue's list: the one standing furthest right, inside the window or past its edge. Its
+    /// scroll view is as wide as the panel; the list itself is narrower where scroll bars always show.
     private static func queueTable(in window: NSWindow) -> NSTableView? {
         AppKitTestSupport.tables(in: window.contentView)
-            .filter { abs($0.convert($0.bounds, to: nil).width - SpotiglassDesign.queuePanelMinWidth) < 1 }
+            .filter { abs(($0.enclosingScrollView?.frame.width ?? 0) - SpotiglassDesign.queuePanelMinWidth) < 1 }
             .max { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
     }
 

@@ -59,6 +59,8 @@ If you add UI tests or another host that does not set that variable, expect Keyc
 
 GitHub's Macs have Reduce Motion on, and a Mac you develop on usually doesn't. A test that hosts a view and checks how it moves sets the mode itself, with `.environment(\._accessibilityReduceMotion, false)` or the view's own `reduceMotion` parameter, so it checks the same thing on both.
 
+Their scroll bars also always show and take width from the list next to them, where a Mac with a trackpad draws them over it. A test that looks for a list by its width measures the list's scroll view.
+
 ## Code coverage
 
 Run the full test suite with coverage and print a per-target summary:
