@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.340] - 2026-12-26
+
+### Fixed
+
+- When a playlist holds the same song twice and one copy is playing, both rows were marked as playing. Clicking the other copy paused the song instead of starting it from that row. Only the copy that is playing is marked, and clicking the other copy starts the song there and carries on with the songs after it. ([#1441](https://github.com/isaaclins/wax/issues/1441), [#1447](https://github.com/isaaclins/wax/pull/1447))
+
 ## [0.8.339] - 2026-12-26
 
 ### Fixed
