@@ -29,15 +29,10 @@ on:
 jobs:
   build:
     name: Build unsigned Release Wax.app (preview only)
-    # Pinned to the macos-26 (Tahoe) runner because Spotiglass and
-    # SpotiglassTests both have a macOS 26.0 deployment target. The default
-    # macos-latest label currently maps to macOS 15, whose host OS (15.7.x)
-    # is older than the deployment target, so xcodebuild test refuses to
-    # launch the test runner with: "My Mac's macOS 15.7.4 doesn't match
-    # SpotiglassTests's macOS 26.0 deployment target." macos-26 went GA on
-    # 2026-02-26 and includes Xcode 26.x by default.
-    # See: https://github.com/actions/runner-images/issues/13739
-    runs-on: macos-26
+    # The runner with the Xcode ci.yml uses. Its host OS has to be at least
+    # macOS 26, the deployment target of Spotiglass and SpotiglassTests, or
+    # xcodebuild won't launch the tests.
+    runs-on: xcode-27
     timeout-minutes: 45
     env:
       PROJECT: Spotiglass.xcodeproj
@@ -54,10 +49,10 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Select Xcode 26.6
+      - name: Select Xcode 27.3
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: '26.6'
+          xcode-version: '27.3'
 
       - name: Show toolchain versions
         run: |
