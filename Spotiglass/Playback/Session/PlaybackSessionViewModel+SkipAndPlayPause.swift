@@ -648,6 +648,7 @@ extension PlaybackSessionViewModel {
         )
         pendingSkipDispatch = dispatch
         isSkipCommandPending = true
+        notePlayingListSkip(kind)
         // The bar names the song it goes to right away (#687).
         showSkipPreview(kind)
         let succeeded = await sendDeviceCommand(dispatch: dispatch) { [provider] deviceID in

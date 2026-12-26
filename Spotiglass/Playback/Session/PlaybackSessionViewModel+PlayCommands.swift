@@ -32,6 +32,8 @@ extension PlaybackSessionViewModel {
         // However it ends, the play is no longer starting: the bar stops showing it (#679).
         defer { finalizePlayCommandDispatchIfCurrent(dispatch) }
         activePlaylistID = nil
+        let playingListBefore = playingList
+        setPlayingList(nil)
         beginPendingPlay(uri: uri, dispatch: dispatch)
 
         do {
@@ -64,6 +66,7 @@ extension PlaybackSessionViewModel {
                 finalizePlayCommandDispatchIfCurrent(dispatch)
                 return
             }
+            setPlayingList(playingListBefore)
             clearPendingPlay(ifOwnedBy: dispatch.id)
             showFailedPlay(error, key: commandKey) { await $0.play(uri: uri) }
             finalizePlayCommandDispatchIfCurrent(dispatch)
@@ -94,6 +97,8 @@ extension PlaybackSessionViewModel {
         // However it ends, the play is no longer starting: the bar stops showing it (#679).
         defer { finalizePlayCommandDispatchIfCurrent(dispatch) }
         activePlaylistID = playlistID
+        let playingListBefore = playingList
+        setPlayingList(nil)
         beginPendingContextPlay(dispatch: dispatch)
 
         do {
@@ -121,6 +126,7 @@ extension PlaybackSessionViewModel {
                 finalizePlayCommandDispatchIfCurrent(dispatch)
                 return
             }
+            setPlayingList(playingListBefore)
             clearPendingPlay(ifOwnedBy: dispatch.id)
             showFailedPlay(error, key: commandKey) { await $0.play(contextURI: contextURI, playlistID: playlistID) }
             finalizePlayCommandDispatchIfCurrent(dispatch)
@@ -138,15 +144,18 @@ extension PlaybackSessionViewModel {
         let place = rows.firstIndex { $0.id == row.id }.map { rows[..<$0].count { $0.playableURI != nil } }
         await playFromPlaylist(
             clickedURI: uri, clickedIndex: place, playableURIs: rows.compactMap(\.playableURI),
+            rowIDs: rows.compactMap { $0.playableURI == nil ? nil : $0.id },
             playlistID: playlistID, file: file, line: line)
     }
 
     /// `clickedIndex`: which of `playableURIs` was clicked. Without it, or when the list changed
     /// and another song is there now, the first one that is `clickedURI`.
+    /// `rowIDs`: the rows of `playableURIs`, so the one that plays can be told from its copies.
     func playFromPlaylist(
         clickedURI: String,
         clickedIndex: Int? = nil,
         playableURIs: [String],
+        rowIDs: [String]? = nil,
         playlistID: String? = nil,
         file: String = #fileID,
         line: Int = #line
@@ -206,6 +215,9 @@ extension PlaybackSessionViewModel {
         // However it ends, the play is no longer starting: the bar stops showing it (#679).
         defer { finalizePlayCommandDispatchIfCurrent(dispatch) }
         activePlaylistID = playlistID
+        let playingListBefore = playingList
+        startPlayingList(rowIDs: rowIDs, uris: queue, startIndex: startIndex)
+        let replacedPlayingList = playingList != playingListBefore
         beginPendingPlay(uri: clickedURI, dispatch: dispatch)
 
         do {
@@ -244,11 +256,13 @@ extension PlaybackSessionViewModel {
                 finalizePlayCommandDispatchIfCurrent(dispatch)
                 return
             }
+            // The old list still plays. One that was followed all along may have moved on since the click.
+            setPlayingList(replacedPlayingList ? playingListBefore : playingList)
             clearPendingPlay(ifOwnedBy: dispatch.id)
             showFailedPlay(error, key: commandKey) {
                 await $0.playFromPlaylist(
                     clickedURI: clickedURI, clickedIndex: startIndex, playableURIs: playableURIs,
-                    playlistID: playlistID)
+                    rowIDs: rowIDs, playlistID: playlistID)
             }
             finalizePlayCommandDispatchIfCurrent(dispatch)
         }
