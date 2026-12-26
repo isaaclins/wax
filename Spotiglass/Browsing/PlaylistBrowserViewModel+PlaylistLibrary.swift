@@ -516,6 +516,10 @@ extension PlaylistBrowserViewModel {
     /// A transport failure must stay an error state, never become a synthetic
     /// playlist row. This also rejects error-shaped objects accepted by the
     /// permissive Spotify DTO fallback before they reach disk or SwiftUI.
+    ///
+    /// A playlist listed twice is kept once, where it came first: Spotify pages by offset, so one
+    /// added while the pages are read pushes another onto the next page too. A list saved with the
+    /// repeat passes here at launch as well (#1427).
     private func validatedPlaylistSummaries(_ playlists: [MusicPlaylistSummary]) throws -> [MusicPlaylistSummary] {
         let forbiddenMessage = SpotiglassL10n.string("error.spotify.forbidden")
         let accessDeniedMessage = SpotiglassL10n.string("error.browsing.accessDenied.message")
@@ -530,7 +534,8 @@ extension PlaylistBrowserViewModel {
         guard !invalid else {
             throw SpotifyAPIError.decoding("Playlist response contained an error item.")
         }
-        return playlists
+        var seen = Set<String>()
+        return playlists.filter { seen.insert($0.id).inserted }
     }
 
     private func apply(
@@ -540,7 +545,7 @@ extension PlaylistBrowserViewModel {
         shownCounts savedCounts: [String: Int] = [:]
     ) {
         let shownCounts = playlistsByID.compactMapValues(\.trackCount).merging(savedCounts) { shown, _ in shown }
-        playlistsByID = Dictionary(uniqueKeysWithValues: playlists.map { ($0.id, $0) })
+        playlistsByID = Dictionary(playlists.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         collectionDescriptions.refresh(listed: playlists)
         playlistTrackCountEdits = playlistTrackCountEdits.filter { playlistsByID[$0.key] != nil }
         playlistState = state
