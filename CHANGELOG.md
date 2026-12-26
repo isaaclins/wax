@@ -2,6 +2,18 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.344] - 2026-12-26
+
+### Improved
+
+- On a busy Mac, pressing ⌘A in a long playlist could take just over 50 ms to show, because the text of every row on screen was drawn again. The text of the rows only changes colour, which leaves less work in the frame that shows the selection. ([#1417](https://github.com/isaaclins/wax/issues/1417), [#1482](https://github.com/isaaclins/wax/pull/1482))
+
+### Behind the scenes
+
+- The tests before a merge ran on a newer Xcode than the one CI used, so code that only the newer compiler accepted could pass locally and then break main. CI now uses the same Xcode 27.3 as the pre-merge tests, and the check fails if that version is missing instead of falling back to another. ([#1166](https://github.com/isaaclins/wax/issues/1166), [#1480](https://github.com/isaaclins/wax/issues/1480), [#1483](https://github.com/isaaclins/wax/pull/1483))
+- On newer Xcode versions, the local dead-code scan flagged the Settings sidebar's visibility state as unused, so every local run failed on a finding nobody had touched. That state is marked as used, with the reason written next to its declaration. ([#1166](https://github.com/isaaclins/wax/issues/1166), [#1480](https://github.com/isaaclins/wax/issues/1480), [#1483](https://github.com/isaaclins/wax/pull/1483))
+- Since a recent change, the main branch no longer built with Xcode 26.6, the version CI uses. A line that compared an optional row with its value now drops the missing rows first, so both compilers accept it and the behaviour is unchanged. ([#1479](https://github.com/isaaclins/wax/pull/1479))
+
 ## [0.8.343] - 2026-12-26
 
 ### Fixed
