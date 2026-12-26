@@ -177,7 +177,6 @@ final class LyricsKeyboardScrollTests: XCTestCase {
     func testThePopOutOpensOnTheCurrentLineAfterClosingDuringAGlide() async throws {
         LyricsPopOutWindow.hidesWhenClosed = true
         let popOut = try await openPopOut()
-        let start = popOut.top
         for round in 1...3 {
             LyricsScrollTrace.events = []
             try popOut.press(.up)
@@ -189,9 +188,7 @@ final class LyricsKeyboardScrollTests: XCTestCase {
             let closed = try XCTUnwrap(popOut.list)
             await popOut.closeAndOpen()
             XCTAssertFalse(popOut.list === closed, "round \(round) shows the list that was gliding again")
-            let onLine = await AppKitTestSupport.settle(until: { abs(popOut.top - start) < 1 }, timeout: 3)
-            XCTAssertTrue(
-                onLine, "round \(round) opened at \(popOut.top), not \(start): \(LyricsScrollTrace.events ?? [])")
+            await assertLineThirty(popOut, isBelowTheMiddleBy: 0, "round \(round), opened")
             await AppKitTestSupport.settle(passes: 5)
 
             func oneFrame() { AppKitTestSupport.settle(passes: 1) }
@@ -202,6 +199,7 @@ final class LyricsKeyboardScrollTests: XCTestCase {
             XCTAssertLessThan(
                 popOut.top, before, "round \(round): ↑ waited for a glide: \(LyricsScrollTrace.events ?? [])")
             await assertScrolls(popOut, "↑") { abs($0 - (before - Self.line)) < 1 }
+            await assertLineThirty(popOut, isBelowTheMiddleBy: Self.line, "round \(round), after ↑")
             let rests = await AppKitTestSupport.settle(until: {
                 LyricsScrollTrace.events?.contains("at rest") == true
             })
@@ -520,6 +518,24 @@ final class LyricsKeyboardScrollTests: XCTestCase {
         XCTAssertLessThan(abs(lyrics.top), 1, "Home didn't stay at the top", file: file, line: line)
     }
 
+    /// Where the current line is in the list, not how far the list is scrolled: that also counts the
+    /// lines above, whose height a lazy list only guesses until it has drawn them. With the line exactly
+    /// in the middle, two openings of the same window were 18 pt apart.
+    private func assertLineThirty(
+        _ lyrics: some KeyScrolledLyrics, isBelowTheMiddleBy distance: CGFloat, _ when: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) async {
+        var measured: CGFloat?
+        let isThere = await AppKitTestSupport.settle(until: {
+            measured = lyrics.distanceBelowTheMiddle(of: "Line 30")
+            return measured.map { abs($0 - distance) < 1 } ?? false
+        })
+        XCTAssertTrue(
+            isThere,
+            "\(when): line 30 is \(measured.map { "\($0)" } ?? "not") below the middle, not \(distance): "
+                + "\(LyricsScrollTrace.events ?? [])", file: file, line: line)
+    }
+
     private func assertScrolls(
         _ lyrics: some KeyScrolledLyrics, _ key: String, file: StaticString = #filePath, line: UInt = #line,
         to arrived: (CGFloat) -> Bool
@@ -703,6 +719,14 @@ extension KeyScrolledLyrics {
     }
 
     fileprivate var top: CGFloat { list?.contentView.bounds.minY ?? 0 }
+    /// How far below the middle of the list the middle of `text` shows, or `nil` while it isn't drawn.
+    fileprivate func distanceBelowTheMiddle(of text: String) -> CGFloat? {
+        guard let list, let primary = NSScreen.screens.first,
+            let frame = AppKitTestSupport.accessibilityFrame(of: text, in: window)
+        else { return nil }
+        // AppKit counts from the bottom of the first screen, accessibility from its top.
+        return frame.midY - (primary.frame.maxY - window.convertToScreen(list.convert(list.bounds, to: nil)).midY)
+    }
     /// How far Page Up and Page Down go.
     fileprivate var pageStep: CGFloat {
         (list?.contentView.bounds.height ?? 0) * ImmersiveLyricsLayout.keyScrollPageShare

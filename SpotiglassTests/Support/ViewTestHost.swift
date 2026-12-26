@@ -445,15 +445,34 @@ extension AppKitTestSupport {
     }
 
     static func hostedWindowElement(_ window: NSWindow) throws -> AXUIElement {
+        try XCTUnwrap(publishedWindowElement(window), "The hosted window is not in the app's accessibility tree")
+    }
+
+    /// The same, or `nil` while the window isn't in the tree yet: for a check that waits for it.
+    private static func publishedWindowElement(_ window: NSWindow) -> AXUIElement? {
         let app = AXUIElementCreateApplication(getpid())
-        let windows = try XCTUnwrap(axAttribute(app, kAXWindowsAttribute) as? [AXUIElement])
+        let windows = axAttribute(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
         // Tests host windows of the same size, so the window is told apart by an identifier.
         let identifier = "test-window-\(ObjectIdentifier(window).hashValue)"
         window.setAccessibilityIdentifier(identifier)
-        return try XCTUnwrap(
-            windows.first { axAttribute($0, kAXIdentifierAttribute) as? String == identifier },
-            "The hosted window is not in the app's accessibility tree"
-        )
+        return windows.first { axAttribute($0, kAXIdentifierAttribute) as? String == identifier }
+    }
+
+    /// Where the element that reads `label` is on the screen now, from its top left corner as the
+    /// Accessibility API counts, or `nil` while `window` has none.
+    static func accessibilityFrame(of label: String, in window: NSWindow) -> CGRect? {
+        func find(_ element: AXUIElement, depth: Int) -> AXUIElement? {
+            guard depth < 80 else { return nil }
+            let names = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
+            if names.contains(where: { axAttribute(element, $0) as? String == label }) { return element }
+            return (axAttribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [])
+                .lazy.compactMap { find($0, depth: depth + 1) }.first
+        }
+        guard let root = publishedWindowElement(window), let element = find(root, depth: 0),
+            let value = axAttribute(element, "AXFrame"), CFGetTypeID(value) == AXValueGetTypeID()
+        else { return nil }
+        var frame = CGRect.zero
+        return AXValueGetValue(value as! AXValue, .cgRect, &frame) ? frame : nil
     }
 
     static func axAttribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
