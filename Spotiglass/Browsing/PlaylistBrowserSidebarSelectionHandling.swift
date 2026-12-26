@@ -11,6 +11,7 @@ enum PlaylistBrowserSidebarSelectionHandling {
 
     /// What a newly selected row opens. That happens a moment after the row is selected, so a row
     /// picked in `sidebar`'s list since is the later choice, and this one opens nothing (#1341).
+    /// The same goes for no row, which a pinned artist selects while its page loads (#1434).
     /// Nor does the row selected again after a pinned song: its page is on screen, or an album
     /// opened over it (#1367).
     static func selectionChangeAction(
@@ -20,7 +21,7 @@ enum PlaylistBrowserSidebarSelectionHandling {
         sidebar: BrowserSidebarState
     ) -> SelectionChangeAction {
         guard oldValue != newValue else { return .none }
-        if let newValue, !sidebar.isStillSelected(newValue) { return .none }
+        guard sidebar.isStillSelected(newValue) else { return .none }
         guard !sidebar.isBackOnPageRow else { return .none }
         if case .pinnedItem(let id) = newValue,
             let item = pinnedItems.first(where: { $0.id == id })

@@ -766,7 +766,7 @@ final class BrowserSidebarState: ObservableObject {
 
     /// Whether `row`'s page should still open: it opens a moment after its row is selected, and a
     /// row the list picked since is the later choice. Not for use inside SwiftUI's update.
-    func isStillSelected(_ row: SidebarSelection) -> Bool {
+    func isStillSelected(_ row: SidebarSelection?) -> Bool {
         applyListPick()
         return selection == row
     }
