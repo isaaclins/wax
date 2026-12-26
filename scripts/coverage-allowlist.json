@@ -15,12 +15,10 @@
     "Spotiglass/Services/MusicKitLibraryLookup.swift",
     "Spotiglass/Services/SpotifyDTOs+Home.swift",
     "Spotiglass/Settings/EqualizerSettingsView.swift",
-    "Spotiglass/Views/HomeView.swift",
     "Spotiglass/Views/PlaylistBrowser/CatalogSearchView.swift",
     "Spotiglass/Views/PlaylistBrowser/PlaylistBrowserDetailColumn.swift",
     "Spotiglass/Views/PlaylistBrowser/PlaylistBrowserView+Library.swift",
     "Spotiglass/Views/PlaylistBrowser/PlaylistBrowserView+TapTargets.swift",
-    "Spotiglass/Views/PlaylistBrowser/PlaylistDetailContent.swift",
-    "Spotiglass/Views/RootView.swift"
+    "Spotiglass/Views/PlaylistBrowser/PlaylistDetailContent.swift"
   ]
 }
