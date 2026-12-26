@@ -219,6 +219,9 @@ final class PlaybackSessionViewModel: ObservableObject {
     /// Where the player is in a list with repeated songs, and the one a click is starting (#1441).
     var playingList: PlayingListPlace?
     var startingList: PlayingListPlace?
+    /// ``startingList`` is a whole playlist, sent before the player's shuffle was known: with
+    /// shuffle on it starts anywhere, so its first row counts only once shuffle turns out off (#1454).
+    var startingListAwaitsShuffle = false
     /// The last next or previous: which way the player goes through the list.
     var playingListSkip: (step: PlayingListPlace.Step, at: ContinuousClock.Instant)?
     /// The playing row changed while its song may have stayed the same.

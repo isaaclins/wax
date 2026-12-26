@@ -51,18 +51,22 @@ enum DetailHeaderPlayback {
         .context(uri: detail.artist.uri)
     }
 
+    /// `rows`: the rows `target` plays, in that order, when they are loaded: a song they hold
+    /// twice is then marked only where it plays (#1454).
     static func play(
         target: DetailHeaderPlaybackTarget,
+        rows: [TrackRowViewModel]? = nil,
         using playbackViewModel: PlaybackSessionViewModel
     ) async {
         switch target {
         case .context(let uri, let playlistID):
-            await playbackViewModel.play(contextURI: uri, playlistID: playlistID)
+            await playbackViewModel.play(contextURI: uri, playlistID: playlistID, rows: rows)
         case .tracks(let uris, let playlistID):
             guard let firstURI = uris.first else { return }
             await playbackViewModel.playFromPlaylist(
                 clickedURI: firstURI,
                 playableURIs: uris,
+                rowIDs: rows?.compactMap { $0.playableURI == nil ? nil : $0.id },
                 playlistID: playlistID
             )
         }

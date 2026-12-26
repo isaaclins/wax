@@ -92,6 +92,7 @@ extension PlaybackSessionViewModel {
                     )
                     applyTransportRepeatMode(snapshot.transport.repeatMode)
                     applyRemotePlaybackSnapshot(snapshot)
+                    settleStartingList()
                 } else {
                     latestPlayerSnapshot = nil
                     setTransportStateKnown(false)

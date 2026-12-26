@@ -75,7 +75,12 @@ extension PlaybackSessionViewModel {
 
     /// `playlistID` marks the sidebar row of the list that plays (the header Play and Shuffle
     /// of a playlist or album, #396), the way ``playFromPlaylist(clickedURI:clickedIndex:playableURIs:playlistID:)`` does.
-    func play(contextURI: String, playlistID: String? = nil, file: String = #fileID, line: Int = #line) async {
+    /// `rows`: all rows of that list in its own order, when they are loaded, so the row that plays
+    /// can be told from its copies (#1454).
+    func play(
+        contextURI: String, playlistID: String? = nil, rows: [TrackRowViewModel]? = nil,
+        file: String = #fileID, line: Int = #line
+    ) async {
         trace.request("play \(contextURI) (\(service))", file: file, line: line)
         playbackCommandCount &+= 1
         guard !refusesNewPlayback else {
@@ -98,7 +103,7 @@ extension PlaybackSessionViewModel {
         defer { finalizePlayCommandDispatchIfCurrent(dispatch) }
         activePlaylistID = playlistID
         let playingListBefore = playingList
-        setPlayingList(nil)
+        startPlayingContext(rows: rows)
         beginPendingContextPlay(dispatch: dispatch)
 
         do {
@@ -128,7 +133,9 @@ extension PlaybackSessionViewModel {
             }
             setPlayingList(playingListBefore)
             clearPendingPlay(ifOwnedBy: dispatch.id)
-            showFailedPlay(error, key: commandKey) { await $0.play(contextURI: contextURI, playlistID: playlistID) }
+            showFailedPlay(error, key: commandKey) {
+                await $0.play(contextURI: contextURI, playlistID: playlistID, rows: rows)
+            }
             finalizePlayCommandDispatchIfCurrent(dispatch)
         }
     }

@@ -332,6 +332,164 @@ final class PlayingListPlaceTests: XCTestCase {
         XCTAssertEqual(marked(player.session), [2, 39])
     }
 
+    // MARK: - Play at the top of the playlist (#1454)
+
+    /// Sixty songs with the first one again at 40.
+    private static let topRows: [TrackRowViewModel] = {
+        var items = (1...60).map { PlaylistBrowsingTestFixtures.track(id: "t\($0)") }
+        items[39] = MusicPlaylistTrackItem(id: "second-copy", content: items[0].content)
+        return TrackRowViewModel.numberedPlaylistRows(items)
+    }()
+
+    private func playAtTheTop(
+        of rows: [TrackRowViewModel], _ session: PlaybackSessionViewModel, sorted: Bool = false,
+        service: MusicService = .spotify
+    ) async {
+        let detail = PlaylistDetailViewModel(
+            playlist: PlaylistRowViewModel(PlaylistBrowsingTestFixtures.playlist(id: "p", name: "Mix")), tracks: rows)
+        await DetailHeaderPlayback.play(
+            target: DetailHeaderPlayback.target(for: detail, inShownOrder: sorted, service: service),
+            rows: rows, using: session)
+    }
+
+    /// The report: Play at the top, and the song that is in the playlist twice had both rows marked.
+    func testPlayAtTheTopMarksOnlyTheCopyThatPlaysWithSpotify() async {
+        let rows = Self.topRows
+        let player = await makePlayer()
+        await playAtTheTop(of: rows, player.session)
+        player.report(rows[0])
+        XCTAssertEqual(player.api.actions.last, "play-context:device-1:spotify:playlist:p")
+        XCTAssertEqual(marked(player.session, in: rows), [0])
+        let marks = TrackRowPlaybackSource(session: player.session).marks(in: rows)
+        XCTAssertEqual(
+            TrackListRow.playbackInvocation(of: rows[39], mark: marks.mark(of: rows[39])),
+            .play(uri: "spotify:track:t1"))
+
+        // On to the other copy, song by song.
+        for row in rows[1...39] { player.report(row) }
+        XCTAssertEqual(marked(player.session, in: rows), [39])
+
+        // Play again while that copy plays: back at the first one.
+        player.clock.advance(by: .seconds(30))
+        await playAtTheTop(of: rows, player.session)
+        XCTAssertEqual(marked(player.session, in: rows), [0])
+    }
+
+    /// The first play after launch: Apple Music's shuffle is unknown until its first read.
+    func testPlayAtTheTopMarksOnlyTheCopyThatPlaysWithAppleMusic() async {
+        var tracks = (1...10).map { Self.appleSong("applemusic:song:\($0)") }
+        tracks[3] = tracks[0]
+        let rows = TrackRowViewModel.numberedPlaylistRows(AppleMusicItemMapping.playlistItems(tracks))
+        for shuffle in [false, true] {
+            let player = ScriptedAppleMusicPlayer()
+            player.playlists["p"] = tracks.map(\.uri)
+            player.setShuffle(shuffle)
+            let session = PlaybackSessionViewModel(
+                provider: AppleMusicPlaybackProvider(player: player), clock: ManualPlaybackClock(),
+                skipCommandMinimumSpacing: .zero)
+            session.deviceID = AppleMusicPlaybackProvider.deviceID
+            session.setActivePlaybackDeviceID(AppleMusicPlaybackProvider.deviceID)
+            XCTAssertFalse(session.isTransportStateKnown)
+
+            await playAtTheTop(of: rows, session, service: .appleMusic)
+            await session.syncTransportFromSpotify()
+            XCTAssertEqual(marked(session, in: rows), shuffle ? [0, 3] : [0])
+            guard !shuffle else { continue }
+
+            await session.play(rows[3], in: rows)
+            XCTAssertEqual(player.upcomingURIs.first, "applemusic:song:5")
+            XCTAssertEqual(marked(session, in: rows), [3])
+        }
+    }
+
+    /// Spotify's page reports the first song before the first read tells whether shuffle is on.
+    func testPlayAtTheTopWaitsForTheFirstReadOfShuffle() async {
+        let rows = Self.topRows
+        for shuffle in [false, true] {
+            let player = await makePlayer()
+            player.session.setTransportStateKnown(false)
+            await playAtTheTop(of: rows, player.session)
+            player.report(rows[0])
+            XCTAssertEqual(marked(player.session, in: rows), [0, 39])
+            player.session.shuffleEnabled = shuffle
+            player.session.setTransportStateKnown(true)
+            player.session.settleStartingList()
+            XCTAssertEqual(marked(player.session, in: rows), shuffle ? [0, 39] : [0])
+        }
+    }
+
+    /// Shuffle can start at either copy, a playlist whose rows aren't loaded names none, and
+    /// another first song than the page's says the page isn't what plays.
+    func testPlayAtTheTopMarksEveryCopyWhenTheRowIsNotKnown() async {
+        let rows = Self.topRows
+        let shuffled = await makePlayer()
+        shuffled.session.shuffleEnabled = true
+        await playAtTheTop(of: rows, shuffled.session)
+        shuffled.report(rows[0])
+        XCTAssertEqual(marked(shuffled.session, in: rows), [0, 39])
+
+        let notLoaded = await makePlayer()
+        await notLoaded.session.play(contextURI: "spotify:playlist:p", playlistID: "p")
+        notLoaded.report(rows[0])
+        XCTAssertEqual(marked(notLoaded.session, in: rows), [0, 39])
+
+        let changed = await makePlayer()
+        await playAtTheTop(of: rows, changed.session)
+        changed.report(rows[5])
+        changed.report(rows[0])
+        XCTAssertEqual(marked(changed.session, in: rows), [0, 39])
+    }
+
+    /// A page sorted by a column plays its rows in that order, from the first one.
+    func testPlayAtTheTopOfASortedPageMarksOnlyTheCopyThatPlays() async {
+        let rows = Array(Self.topRows.reversed())
+        let player = await makePlayer()
+        await playAtTheTop(of: rows, player.session, sorted: true)
+        for row in rows[0...20] { player.report(row) }
+        XCTAssertEqual(player.api.lastPlayedStartIndex, 0)
+        XCTAssertEqual(marked(player.session, in: rows), [20])
+    }
+
+    /// Play that failed leaves the copy that still plays marked.
+    func testAFailedPlayAtTheTopKeepsTheCopyThatPlays() async {
+        let rows = Self.topRows
+        let player = await makePlayer()
+        await player.session.play(rows[39], in: rows)
+        player.report(rows[39])
+        player.clock.advance(by: .seconds(1))
+        player.api.playErrors = [SpotifyAPIError.invalidRequest("refused")]
+        await playAtTheTop(of: rows, player.session)
+        XCTAssertNotNil(player.session.connectionStateError)
+        player.report(rows[39], position: 20_000)
+        XCTAssertEqual(marked(player.session, in: rows), [39])
+    }
+
+    /// Play in the right-click menu of the open playlist starts the same playlist.
+    func testPlayInTheMenuOfTheOpenPlaylistMarksOnlyTheCopyThatPlays() async throws {
+        let rows = Self.topRows
+        let player = await makePlayer()
+        let browser = PlaylistBrowserViewModel(
+            api: MockBrowsingAPI(playlistResults: [], trackResults: [:]), cache: MockBrowsingCache())
+        let playlist = PlaylistBrowsingTestFixtures.playlist(id: "p", name: "Mix")
+        let page = PlaylistDetailViewModel(
+            playlist: PlaylistRowViewModel(playlist), tracks: Array(rows.prefix(20)))
+        // Its first screen, a moment before the rest.
+        browser.detailState = .loaded(.playlist(page))
+        browser.completeRowsOnScreen = (browser.detailSession, "p", rows)
+        XCTAssertNil(browser.loadedRows(ofList: "other"))
+
+        let queue = QueueViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: player.api), playbackSession: player.session)
+        let actions = CollectionPlaybackActions(browser: browser, playback: player.session, queue: queue)
+        let started = expectation(description: "the playlist was sent")
+        player.api.onPlay = { _ in started.fulfill() }
+        let collection = try XCTUnwrap(CollectionMenuTarget.playlist(playlist).playableCollection)
+        actions.perform(.play, on: collection)
+        await fulfillment(of: [started], timeout: 10)
+        player.report(rows[0])
+        XCTAssertEqual(marked(player.session, in: rows), [0])
+    }
+
     /// Another song than the clicked one started: the click no longer names the row.
     func testAClickThePlayerDidNotTakeIsForgotten() async {
         let rows = Self.rows
