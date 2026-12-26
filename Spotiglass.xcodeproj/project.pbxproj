@@ -191,6 +191,7 @@
 		E50000000000000000000082 /* ImmersiveLyricsLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5000000000000000000007A /* ImmersiveLyricsLayout.swift */; };
 		LPO439000000000000000012 /* LyricsPopOutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = LPO439000000000000000002 /* LyricsPopOutView.swift */; };
 		LPO439000000000000000011 /* LyricsPopOutWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = LPO439000000000000000001 /* LyricsPopOutWindow.swift */; };
+		73845C424DC9FD98C63066FC /* LyricsPositionReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1FBD4CF987A995C8E4402F /* LyricsPositionReaderTests.swift */; };
 		F14150000000000000000001 /* LyricsPopOutWaveform.swift in Sources */ = {isa = PBXBuildFile; fileRef = F14150000000000000000002 /* LyricsPopOutWaveform.swift */; };
 		6324AC691355C0FE1C95DD29 /* LyricsTimingHold.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BD08E178822A83F14D0C1A8 /* LyricsTimingHold.swift */; };
 		CB938939B34512C54C82971A /* LyricsTimingHoldSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3010185EE0ADCCB835329A51 /* LyricsTimingHoldSurface.swift */; };
@@ -792,6 +793,7 @@
 		E5000000000000000000007A /* ImmersiveLyricsLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImmersiveLyricsLayout.swift; sourceTree = "<group>"; };
 		LPO439000000000000000002 /* LyricsPopOutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsPopOutView.swift; sourceTree = "<group>"; };
 		LPO439000000000000000001 /* LyricsPopOutWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsPopOutWindow.swift; sourceTree = "<group>"; };
+		7C1FBD4CF987A995C8E4402F /* LyricsPositionReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsPositionReaderTests.swift; sourceTree = "<group>"; };
 		F14150000000000000000002 /* LyricsPopOutWaveform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsPopOutWaveform.swift; sourceTree = "<group>"; };
 		7BD08E178822A83F14D0C1A8 /* LyricsTimingHold.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsTimingHold.swift; sourceTree = "<group>"; };
 		3010185EE0ADCCB835329A51 /* LyricsTimingHoldSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsTimingHoldSurface.swift; sourceTree = "<group>"; };
@@ -1521,6 +1523,7 @@
 				F982000000000000000000A4 /* LikedSongsHubTests.swift */,
 				F982000000000000000000A5 /* NowPlayingLikeButtonTests.swift */,
 				LPO439000000000000000003 /* LyricsPopOutTests.swift */,
+				7C1FBD4CF987A995C8E4402F /* LyricsPositionReaderTests.swift */,
 				F12050000000000000000007 /* AppLookTests.swift */,
 				F12200000000000000000002 /* LookFocusRingTests.swift */,
 				F12160000000000000000004 /* SidebarLookSelectionTests.swift */,
@@ -2532,6 +2535,7 @@
 				F982000000000000000000B4 /* LikedSongsHubTests.swift in Sources */,
 				F982000000000000000000B5 /* NowPlayingLikeButtonTests.swift in Sources */,
 				LPO439000000000000000013 /* LyricsPopOutTests.swift in Sources */,
+				73845C424DC9FD98C63066FC /* LyricsPositionReaderTests.swift in Sources */,
 				F12050000000000000000006 /* AppLookTests.swift in Sources */,
 				F12200000000000000000001 /* LookFocusRingTests.swift in Sources */,
 				F12160000000000000000003 /* SidebarLookSelectionTests.swift in Sources */,

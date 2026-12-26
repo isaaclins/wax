@@ -1709,7 +1709,10 @@ private struct LyricsFadePositionProbe: View {
 
         var body: some View {
             let _ = seen.note(fades: catchingUp?.holdsPosition == true)
-            LyricsPositionReader(playbackViewModel: playback, songID: "spotify:track:fade") { positionMs in
+            LyricsPositionReader(
+                playbackViewModel: playback, songID: "spotify:track:fade",
+                changesMs: Array(stride(from: 0, to: 600_000, by: 10))
+            ) { positionMs in
                 let _ = seen.note(position: positionMs)
                 Color.clear
             }

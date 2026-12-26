@@ -2,16 +2,21 @@ import Combine
 import SwiftUI
 
 /// The lyric position for "now", shared by the lyrics view and the pop-out: it follows the
-/// player's progress every frame while music plays and holds still while paused. Only this
-/// content re-renders on a new position (#409).
+/// player's progress while music plays and holds still while paused. Only this content re-renders
+/// on a new position (#409), and only when the next line starts (``changesMs``): running it for every
+/// refresh of the display kept a part of a CPU core busy for as long as the lyrics were open.
 struct LyricsPositionReader<Content: View>: View {
     @ObservedObject var playbackViewModel: PlaybackSessionViewModel
     /// The song whose lyric timing shift (#640) the position follows.
     let songID: String?
     var timingStore: LyricsTimingStore = .shared
+    /// The moments of the song, before its timing shift, at which the content looks different
+    /// (``FetchedLyrics/lineChangesMs(trackDurationMs:)``).
+    let changesMs: [Int]
     @ViewBuilder let content: (_ positionMs: Int) -> Content
-    /// Closed lyrics stay built (#674) but stop following the song: a frame each 1/60 s for
-    /// nobody to see.
+    /// The label of a timing hold follows the music, so the content does too while one lasts (#640).
+    @Environment(\.lyricsTimingHold) private var timingHold
+    /// Closed lyrics stay built (#674) but stop following the song.
     @Environment(\.lyricsAreShowing) private var isShowing
     /// Nor do they follow it while they fade (``LyricsCatchingUp/holdsPosition``).
     @Environment(\.lyricsCatchingUp) private var catchingUp
@@ -40,16 +45,23 @@ struct LyricsPositionReader<Content: View>: View {
         // Read here, in this view's own update, so a new timing updates it.
         let offsetMs = offsetMs
         let follows = isShowing && catchingUp?.holdsPosition != true
+        let isHeld = timingHold?.session != nil
         return PlaybackProgressReader(progress: playbackViewModel.progress) { anchor in
             let advancing = anchor?.isAdvancing == true
             // One timeline, paused while the song is or the lyrics are closed or fade, rather than a
             // timeline only while the song plays: switching between the two built everything
             // under it again, every line of the lyrics, on each play and pause, and the closed
             // lyrics in the main window too (#674).
-            TimelineView(.animation(minimumInterval: nil, paused: !(advancing && follows))) { context in
+            TimelineView(
+                LyricsLineSchedule(
+                    anchor: advancing && follows ? anchor : nil, changesMs: changesMs, offsetMs: offsetMs,
+                    isHeld: isHeld)
+            ) { context in
                 let positionMs =
                     if let anchor, advancing {
-                        anchor.interpolatedPositionMs(at: context.date)
+                        // Drawn again for something else between two lines, the position is the one
+                        // of now, not of the line before.
+                        anchor.interpolatedPositionMs(at: follows ? max(context.date, Date()) : context.date)
                     } else {
                         Self.staticPositionMs(anchor: anchor, connectionState: playbackViewModel.connectionState)
                     }
@@ -74,6 +86,40 @@ struct LyricsPositionReader<Content: View>: View {
         case .disconnected, .connecting, .ready, .transferring, .unavailable, .error:
             return 0
         }
+    }
+}
+
+/// The moments the lyrics have to be drawn again: when it is made, then each time another line
+/// starts, or several times a second while the lyrics are held. Without an anchor the song stands
+/// still and nothing follows.
+struct LyricsLineSchedule: TimelineSchedule {
+    /// How often a held line's label counts on. It shows tenths of a second.
+    static let holdInterval: TimeInterval = 1.0 / 30
+
+    let anchor: PlaybackProgressAnchor?
+    let changesMs: [Int]
+    let offsetMs: Int
+    let isHeld: Bool
+
+    func entries(from startDate: Date, mode: Mode) -> AnySequence<Date> {
+        guard let anchor else { return AnySequence([startDate]) }
+        if isHeld {
+            return AnySequence(sequence(first: startDate) { $0.addingTimeInterval(Self.holdInterval) })
+        }
+        let changes = changesMs.lazy.compactMap { lineDate(ofChangeAtMs: $0, anchor: anchor) }
+        // SwiftUI never draws a schedule's last date, which would leave out the song's last line. This
+        // one never comes.
+        return AnySequence([startDate] + changes.filter { $0 > startDate } + [.distantFuture])
+    }
+
+    /// When the song gets to the lyrics' `changeMs`; `nil` when it ends before.
+    private func lineDate(ofChangeAtMs changeMs: Int, anchor: PlaybackProgressAnchor) -> Date? {
+        let songMs = changeMs - offsetMs
+        guard songMs <= anchor.durationMilliseconds else { return nil }
+        // A millisecond later: the position leaves out fractions, so on the dot it can still be the
+        // line before.
+        let waitMs = songMs - anchor.positionMilliseconds + 1
+        return anchor.anchorDate.addingTimeInterval(TimeInterval(waitMs) / 1_000)
     }
 }
 
@@ -257,7 +303,8 @@ private struct LyricsPopOutPlayerView: View, Equatable {
                 LyricsPositionReader(
                     playbackViewModel: playbackViewModel,
                     songID: lyricTrack?.uri,
-                    timingStore: timingStore
+                    timingStore: timingStore,
+                    changesMs: lyricsModel.lyrics?.lineChangesMs(trackDurationMs: track.durationMilliseconds) ?? []
                 ) { positionMs in
                     LyricsPopOutStripLine(
                         // Without lyrics there's no line to show, whatever the last song left.
@@ -273,7 +320,7 @@ private struct LyricsPopOutPlayerView: View, Equatable {
                 .lyricsTimingHold(
                     playbackViewModel: playbackViewModel,
                     songID: lyricTrack?.uri,
-                    lyrics: loadedLyrics,
+                    lyrics: lyricsModel.lyrics,
                     textSize: settingsStore.settings.appearance.lyricsTextMetrics,
                     linePitch: LyricsPopOutStripLine.holdLinePitch,
                     store: timingStore
@@ -297,16 +344,13 @@ private struct LyricsPopOutPlayerView: View, Equatable {
             })
     }
 
-    private var loadedLyrics: FetchedLyrics? {
-        if case .ready(let lyrics) = lyricsModel.phase { lyrics } else { nil }
-    }
-
     private func fullLyrics(lyricTrack: PlaybackNowPlaying?) -> some View {
         GeometryReader { geo in
             LyricsPositionReader(
                 playbackViewModel: playbackViewModel,
                 songID: lyricTrack?.uri,
-                timingStore: timingStore
+                timingStore: timingStore,
+                changesMs: lyricsModel.lyrics?.lineChangesMs(trackDurationMs: lyricTrack?.durationMilliseconds) ?? []
             ) { positionMs in
                 ImmersiveLyricsLyricsPhaseColumn(
                     lyricsModel: lyricsModel,
@@ -335,7 +379,7 @@ private struct LyricsPopOutPlayerView: View, Equatable {
         .lyricsTimingHold(
             playbackViewModel: playbackViewModel,
             songID: lyricTrack?.uri,
-            lyrics: loadedLyrics,
+            lyrics: lyricsModel.lyrics,
             textSize: settingsStore.settings.appearance.lyricsTextMetrics,
             store: timingStore
         )
@@ -1120,8 +1164,8 @@ struct LyricsPopOutStripLine: View {
     }
 }
 
-/// What the strip says, kept apart from the view so it can be tested. It runs on every frame while
-/// music plays, so it finds the one line it needs instead of laying out the whole song.
+/// What the strip says, kept apart from the view so it can be tested. It finds the one line it needs
+/// instead of laying out the whole song.
 enum LyricsPopOutStripText {
     /// Under the line: title · artist under a lyric, the artist under the title, and a refused
     /// play / pause's title in place of either for a moment (#437).

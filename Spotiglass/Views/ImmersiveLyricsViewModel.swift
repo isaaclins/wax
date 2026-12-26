@@ -52,6 +52,11 @@ final class ImmersiveLyricsViewModel: ObservableObject {
 
     @Published private(set) var phase: Phase = .idle
 
+    /// The lyrics on screen, once they are loaded.
+    var lyrics: FetchedLyrics? {
+        if case .ready(let lyrics) = phase { lyrics } else { nil }
+    }
+
     private let fetch: (PlaybackNowPlaying) async throws -> FetchedLyrics
     private let diskCache: LyricsDiskCache?
     private let now: () -> Date
