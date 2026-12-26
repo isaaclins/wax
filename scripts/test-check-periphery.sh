@@ -139,6 +139,17 @@ if [[ ! -e "$work/signals/a.started" ]] \
   fail=1
 fi
 
+# CI sets the folder: then the index in build/DerivedData is left alone.
+rm -f "$work/signals/a.started" "$work/a/periphery-args" "$work/a/make-args"
+(cd "$work/a" && env -i PATH="$work/bin:$PATH" HOME="$work/home" FAKE_SIGNALS="$work/signals" \
+  PERIPHERY_DERIVED_DATA=build/own ./scripts/check-periphery.sh) >"$work/a.log" 2>&1 || fail=1
+if [[ -e "$work/a/make-args" ]] \
+  || ! grep -q -- "--index-store-path build/own/Index.noindex/DataStore" "$work/a/periphery-args"; then
+  echo "FAIL: with PERIPHERY_DERIVED_DATA set the scan did not build into that folder:" >&2
+  sed 's/^/    /' "$work/a.log" >&2
+  fail=1
+fi
+
 if ((fail)); then
   exit 1
 fi
