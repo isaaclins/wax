@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import ViewInspector
 import XCTest
 
 @testable import Spotiglass
@@ -188,6 +189,136 @@ final class TrackListRowsEditTests: XCTestCase {
             songs.filter { looks[$0] != 1 }, [],
             "rows whose selection look didn't run once in the frame of ⌘A: \(looks)")
         XCTAssertNil(looks.keys.first { $0.hasSuffix(":not selected") }, "a row looked not selected: \(looks)")
+    }
+
+    /// The rows' texts are coloured over their letters (`trackRowTextColor`): they look as
+    /// `.foregroundStyle` drew them, light and dark, and are white on the blue.
+    func testRowTextsHaveTheColoursTheTextStylesHave() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            for prominence in [BackgroundProminence.standard, .increased] {
+                for (color, style) in [(Color.primary, HierarchicalShapeStyle.primary), (.secondary, .secondary)] {
+                    // A bar of full blocks: only the colour counts, not the edges of letters.
+                    let bar = "\u{2588}\u{2588}\u{2588}"
+                    let text = Text(verbatim: bar).font(.system(size: 30))
+                    let row = try middle(of: text.trackRowTextColor(color, of: bar, in: scheme), scheme, prominence)
+                    let plain = try middle(of: text.foregroundStyle(style), scheme, prominence)
+                    let what = "\(color), \(scheme), \(prominence)"
+                    XCTAssertEqual(row.white, plain.white, accuracy: 0.03, what)
+                    XCTAssertEqual(row.alpha, plain.alpha, accuracy: 0.03, what)
+                    if prominence == .increased { XCTAssertGreaterThan(row.white, 0.95, what) }
+                }
+            }
+        }
+    }
+
+    /// White letters made brighter still lose the grey of `.secondary` on screen: the artist and
+    /// album of every row would be as white as its title. A picture drawn offscreen doesn't show it.
+    func testRowTextsAreNotBrightenedInDarkMode() throws {
+        for (scheme, expected) in [(ColorScheme.light, 1.0), (.dark, 0)] {
+            let text = Text(verbatim: "Artist").trackRowTextColor(.secondary, of: "Artist", in: scheme)
+            XCTAssertEqual(try text.inspect().find(text: "Artist").brightness(), expected, "\(scheme)")
+        }
+    }
+
+    /// Emoji keep their own colours: painted over like letters, a red heart in a title was solid black.
+    func testEmojiInRowTextsKeepTheirColours() throws {
+        // A red square; a heart that is a picture only through the character after it; a flag.
+        for emoji in ["\u{1F7E5}", "\u{2764}\u{FE0F}", "\u{1F1E8}\u{1F1ED}"] {
+            for scheme in [ColorScheme.light, .dark] {
+                for prominence in [BackgroundProminence.standard, .increased] {
+                    for (color, style) in [(Color.primary, HierarchicalShapeStyle.primary), (.secondary, .secondary)] {
+                        let text = Text(verbatim: emoji).font(.system(size: 30))
+                        let row = try pixels(
+                            of: text.trackRowTextColor(color, of: emoji, in: scheme), scheme, prominence)
+                        let plain = try pixels(of: text.foregroundStyle(style), scheme, prominence)
+                        XCTAssertEqual(row, plain, "\(emoji), \(color), \(scheme), \(prominence)")
+                    }
+                }
+            }
+        }
+    }
+
+    private func pixels(
+        of view: some View, _ scheme: ColorScheme, _ prominence: BackgroundProminence
+    ) throws -> Data {
+        let renderer = ImageRenderer(
+            content: view.environment(\.backgroundProminence, prominence).environment(\.colorScheme, scheme))
+        return try XCTUnwrap(XCTUnwrap(renderer.cgImage).dataProvider?.data as Data?)
+    }
+
+    private func middle(
+        of view: some View, _ scheme: ColorScheme, _ prominence: BackgroundProminence
+    ) throws -> (white: CGFloat, alpha: CGFloat) {
+        let renderer = ImageRenderer(
+            content: view.environment(\.backgroundProminence, prominence).environment(\.colorScheme, scheme))
+        let image = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+        let color = try XCTUnwrap(
+            image.colorAt(x: image.pixelsWide / 2, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+        return (color.redComponent, color.alphaComponent)
+    }
+
+    /// ⌘A went over 50 ms on a busy Mac because SwiftUI drew every text of the rows on screen again
+    /// for the blue (#1417). The rows' texts only change colour: turning 60 of them blue takes well
+    /// under the work of texts that are drawn in their colour. Counted in instructions, which another
+    /// app's work doesn't change, against plain texts in the same run.
+    func testTurningRowTextsBlueDoesNotDrawThemAgain() async throws {
+        let rows = try await instructionsToTurnBlue { text, scheme in
+            text.trackRowTextColor(.secondary, of: "Artist of song", in: scheme)
+        }
+        let plain = try await instructionsToTurnBlue { text, _ in text.foregroundStyle(.secondary) }
+        XCTAssertLessThan(rows, plain * 0.7, "the rows' texts took \(rows) million instructions, plain ones \(plain)")
+    }
+
+    private final class Blue: ObservableObject {
+        @Published var isOn = false
+    }
+
+    private struct TextsOnBlue<Styled: View>: View {
+        @ObservedObject var blue: Blue
+        let styled: (Text, ColorScheme) -> Styled
+        @Environment(\.colorScheme) private var colorScheme
+
+        var body: some View {
+            VStack(spacing: 0) {
+                ForEach(0..<60, id: \.self) { styled(Text(verbatim: "Artist of song \($0)"), colorScheme) }
+            }
+            .environment(\.backgroundProminence, blue.isOn ? .increased : .standard)
+        }
+    }
+
+    /// The fewest instructions, in millions, that a change to blue took in several tries.
+    private func instructionsToTurnBlue<Styled: View>(
+        _ styled: @escaping (Text, ColorScheme) -> Styled
+    ) async throws -> Double {
+        let blue = Blue()
+        let controller = ViewTestHost.host(
+            TextsOnBlue(blue: blue, styled: styled), size: CGSize(width: 400, height: 1200))
+        try XCTUnwrap(controller.view.window).orderFrontRegardless()
+        await AppKitTestSupport.settle()
+        var fewest = Double.infinity
+        for _ in 0..<8 {
+            let before = Self.instructions()
+            blue.isOn = true
+            controller.view.layoutSubtreeIfNeeded()
+            controller.view.displayIfNeeded()
+            CATransaction.flush()
+            fewest = min(fewest, Self.instructions() - before)
+            await AppKitTestSupport.settle()
+            blue.isOn = false
+            await AppKitTestSupport.settle()
+        }
+        return fewest
+    }
+
+    private static func instructions() -> Double {
+        var info = rusage_info_v4()
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0)
+            }
+        }
+        XCTAssertEqual(result, 0, "macOS didn't say how much work the process did")
+        return Double(info.ri_instructions) / 1_000_000
     }
 
     /// A shift-click into a list without the keyboard that takes rows out of the range: those hear

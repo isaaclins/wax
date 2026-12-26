@@ -324,9 +324,15 @@ two, and follow the blue the table gives the row instead of a second message fro
 clock hardly shows it. Time Profiler runs have the main thread on an efficiency core for the first
 17-20 ms of most tries (see [How it's measured](#how-its-measured)), so a tenth of the work is about
 1 ms, less than two runs differ by. In four runs at a load of 4-12 ⌘A took 37-42 ms median and 39,
-42, 42 and 47 checked; main without the change took 39-43 and 40 and 43 in two runs at 8 and 14. The
-rest is SwiftUI bringing each row's texts up to date for the blue, about 6 million instructions a
-row: simpler stacks, fixed column widths and plain texts in the row changed that by 3% at most.
+42, 42 and 47 checked; main without the change took 39-43 and 40 and 43 in two runs at 8 and 14. Simpler
+stacks, fixed column widths and plain texts in the row changed the rest by 3% at most.
+
+Much of that rest was SwiftUI drawing each row's texts again, since `.primary` and `.secondary` are
+other colours on the blue. The rows' texts now keep the letters they have and only change the colour
+multiplied over them (`trackRowTextColor`); a text with emoji, which have colours of their own, is
+still drawn again. In a Debug test with 8 songs on screen the frame of ⌘A went from 57 to 41 million
+instructions, and 60 texts alone from 36 to 8. In a small app with rows like these, building a row
+costs 5% more for it.
 
 The menu bar's Pin and Add to Queue items now follow a selection after the frame that shows it.
 Edit > Select All sends the table `selectAll:` instead of a key and still built every row, 5.6 s for
