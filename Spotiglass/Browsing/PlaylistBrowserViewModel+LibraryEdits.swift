@@ -53,13 +53,8 @@ extension PlaylistBrowserViewModel {
     func songsWithOtherCopies(in rows: [TrackRowViewModel], fromPlaylist playlistID: String) -> Set<String> {
         guard !supportedLibraryEdits.contains(.removeOneCopy),
             playlistID != SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID,
-            var listed = shownPlaylistTracks(playlistID)
+            let listed = loadedRows(ofList: playlistID)
         else { return [] }
-        // A long list shows its first rows a moment before the rest: a copy further down counts.
-        if let complete = completeRowsOnScreen, complete.playlistID == playlistID, complete.tracks.count > listed.count
-        {
-            listed = complete.tracks
-        }
         let removing = Set(playlistTrackRemovals(for: rows).map(\.uri))
         guard !removing.isEmpty else { return [] }
         let picked = Set(rows.map(\.id))
@@ -700,6 +695,15 @@ extension PlaylistBrowserViewModel {
     /// The open playlist's rows, when `playlistID` is the playlist on screen.
     private func shownPlaylistTracks(_ playlistID: String) -> [TrackRowViewModel]? {
         shownPlaylistDetail(playlistID)?.tracks
+    }
+
+    /// All rows of the open playlist or album, in its own order. A long list shows its first rows
+    /// a moment before the rest: these are the complete ones.
+    func loadedRows(ofList id: String) -> [TrackRowViewModel]? {
+        guard let shown = shownPlaylistTracks(id) else { return nil }
+        guard let complete = completeRowsOnScreen, complete.playlistID == id, complete.tracks.count > shown.count
+        else { return shown }
+        return complete.tracks
     }
 
     private func showReorderedTracks(

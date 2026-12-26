@@ -206,7 +206,8 @@ final class CollectionPlaybackActions {
         let queue = queue
         switch entry {
         case .play:
-            Task { await DetailHeaderPlayback.play(target: collection.playbackTarget(), using: playback) }
+            let rows = browser.loadedRows(ofList: collection.id)
+            Task { await DetailHeaderPlayback.play(target: collection.playbackTarget(), rows: rows, using: playback) }
         case .shuffle:
             Task { await DetailHeaderPlayback.shuffleAndPlay(target: collection.playbackTarget(), using: playback) }
         case .addToQueue:
