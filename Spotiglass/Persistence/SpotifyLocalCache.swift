@@ -28,7 +28,10 @@ enum SpotifyLocalCacheError: Error, Equatable {
     case applicationSupportUnavailable
 }
 
-struct SpotifyLocalCache {
+/// Safe to use from several threads at once: the encoder and decoder are set up in `init` and not
+/// changed after, each `encode` and `decode` call keeps its own state, and files are replaced as a
+/// whole, so a read sees the old or the new one.
+struct SpotifyLocalCache: Sendable {
     /// GET response files outlive their TTL so an offline or failing request can still show the
     /// last answer, but only this long after they were written (#381).
     static let getResponseRetention: TimeInterval = 7 * 24 * 60 * 60
@@ -44,19 +47,22 @@ struct SpotifyLocalCache {
     private let rootDirectory: URL
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
-    private let fileManager: FileManager
+    /// The shared one, whose methods any thread may call; another instance promises that only
+    /// without a delegate.
+    private var fileManager: FileManager { .default }
     private let unknownPinKeys = UnknownJSONKeys()
     /// Which account's library this cache writes for: the clear count of its folder when it was
     /// opened. A library answer that arrives after the account's data was cleared (another
     /// account signed in meanwhile, #629) is dropped instead of written back under the new one.
     private let accountGeneration: UInt64
 
-    init(rootDirectory: URL? = nil, fileManager: FileManager = .default) throws {
-        self.fileManager = fileManager
+    init(rootDirectory: URL? = nil) throws {
         if let rootDirectory {
             self.rootDirectory = rootDirectory
         } else {
-            guard let supportDirectory = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            guard
+                let supportDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
+                    .first
             else {
                 throw SpotifyLocalCacheError.applicationSupportUnavailable
             }
@@ -131,6 +137,18 @@ struct SpotifyLocalCache {
         return cached.tracks
     }
 
+    func stageTracks(
+        _ tracks: [MusicPlaylistTrackItem],
+        playlistID: String,
+        snapshotID: String,
+        cachedAt: Date
+    ) throws -> StagedCacheWrite {
+        try stage(
+            CachedPlaylistTracks(playlistID: playlistID, snapshotID: snapshotID, tracks: tracks, cachedAt: cachedAt),
+            for: tracksURL(playlistID: playlistID)
+        )
+    }
+
     func invalidateTracks(playlistID: String) throws {
         try removeIfPresent(tracksURL(playlistID: playlistID))
     }
@@ -146,21 +164,18 @@ struct SpotifyLocalCache {
         )
     }
 
-    func loadLibraryContinuationIndex(
-        now: Date = Date(),
-        maxAge: TimeInterval = 900
-    ) throws -> LibraryContinuationLibrary? {
-        guard let cached: LibraryContinuationCacheEntry = try read(from: libraryContinuationURL),
-            cached.isValid(now: now, maxAge: maxAge)
-        else {
-            return nil
-        }
-        return cached.library
+    func stageLibraryContinuationIndex(
+        _ library: LibraryContinuationLibrary,
+        cachedAt: Date
+    ) throws -> StagedCacheWrite {
+        try stage(
+            LibraryContinuationCacheEntry(library: library, cachedAt: cachedAt),
+            for: libraryContinuationURL
+        )
     }
 
-    func loadLibraryContinuationIndexIgnoringAge() throws -> LibraryContinuationLibrary? {
-        let cached: LibraryContinuationCacheEntry? = try read(from: libraryContinuationURL)
-        return cached?.library
+    func loadLibraryContinuationIndex() throws -> LibraryContinuationCacheEntry? {
+        try read(from: libraryContinuationURL)
     }
 
     func invalidateLibraryContinuationIndex() throws {
@@ -332,6 +347,36 @@ struct SpotifyLocalCache {
         try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let data = try encoder.encode(value)
         try data.write(to: url, options: [.atomic])
+    }
+
+    /// Encodes `value` into a temporary folder on the same volume, so `commit` only has to rename
+    /// the file. The account is checked there, after the encoding: a clear meanwhile wins (#629).
+    private func stage<Value: Encodable>(_ value: Value, for url: URL) throws -> StagedCacheWrite {
+        try fileManager.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
+        let folder = try fileManager.url(
+            for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: rootDirectory, create: true)
+        let staged = folder.appendingPathComponent(url.lastPathComponent)
+        let discard: @Sendable () -> Void = {
+            // try?: a leftover in the system's temporary folder is macOS's to delete.
+            try? FileManager.default.removeItem(at: folder)
+        }
+        do {
+            try encoder.encode(value).write(to: staged)
+        } catch {
+            discard()
+            throw error
+        }
+        return StagedCacheWrite(
+            commit: {
+                defer { discard() }
+                guard isCurrentAccount else { return }
+                try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                guard rename(staged.path, url.path) == 0 else {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+            },
+            discard: discard
+        )
     }
 
     private func read<Value: Decodable>(from url: URL) throws -> Value? {

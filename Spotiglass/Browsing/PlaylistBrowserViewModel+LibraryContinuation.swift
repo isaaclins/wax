@@ -5,13 +5,25 @@ private enum LibraryContinuationPolicy {
     static let queueLength = LibraryContinuationRanking.defaultLimit
     static let minimumUsefulLength = 3
     static let followedArtistPageLimit = 2
+    /// Playlist files read at once. Decoding keeps a core busy, so one stays free for the app.
+    static let playlistReaders = max(1, min(4, ProcessInfo.processInfo.activeProcessorCount - 1))
+}
+
+/// What a running library continuation compares itself with.
+struct LibraryContinuationGeneration: Equatable {
+    /// Goes up when the account changes or signs out: the continuation is dropped.
+    var account = 0
+    /// Goes up when the library changes or a part of it is read again: the continuation is still
+    /// queued, but what it collected is no longer saved.
+    var library = 0
 }
 
 extension PlaylistBrowserViewModel {
-    /// Invalidates both the persisted aggregate and any continuation already
-    /// collecting it, so a mutation cannot be overwritten by an old result.
+    /// Drops the saved aggregate after the library changed or was read again, and keeps a
+    /// continuation already collecting it from saving what it read before. That one is still
+    /// queued: the app stays usable while it collects, so opening a page must not cost it.
     func invalidateLibraryContinuationCache() {
-        libraryContinuationGeneration += 1
+        libraryContinuationGeneration.library += 1
         try? cache.invalidateLibraryContinuationIndex()
     }
 
@@ -42,18 +54,22 @@ extension PlaylistBrowserViewModel {
         } catch {
             // Each failed source was logged as it failed; this is what the listener is told.
             SpotiglassLog.info(.browsing, "Library continuation: nothing loaded, nothing queued")
-            guard generation == libraryContinuationGeneration, !Task.isCancelled else { return }
+            guard generation.account == libraryContinuationGeneration.account, !Task.isCancelled else { return }
             trackMutationToast = Self.failureToast(
                 error, while: "loading the library to continue from",
                 SpotiglassL10n.string("library.continuation.loadFailed"))
             return
         }
-        guard generation == libraryContinuationGeneration, !Task.isCancelled else { return }
-        let continuation = LibraryContinuationRanking.rank(
-            seed: seed,
-            library: collection.library,
-            limit: LibraryContinuationPolicy.queueLength
-        )
+        guard generation.account == libraryContinuationGeneration.account, !Task.isCancelled else { return }
+        let library = collection.library
+        let continuation = await offMainThread {
+            LibraryContinuationRanking.rank(
+                seed: seed,
+                library: library,
+                limit: LibraryContinuationPolicy.queueLength
+            )
+        }
+        guard generation.account == libraryContinuationGeneration.account, !Task.isCancelled else { return }
         guard !continuation.isEmpty else {
             // With sources that didn't load, "too little music" would be a guess: say what happened.
             trackMutationToast = .done(
@@ -64,9 +80,8 @@ extension PlaylistBrowserViewModel {
             return
         }
 
-        guard generation == libraryContinuationGeneration, !Task.isCancelled else { return }
         let result = await enqueue(continuation.map(\.uri))
-        guard generation == libraryContinuationGeneration, !Task.isCancelled else { return }
+        guard generation.account == libraryContinuationGeneration.account, !Task.isCancelled else { return }
         guard result.enqueued > 0 else {
             // QueueViewModel normally publishes its own detailed playback error.
             // Keep a localized browser message as a visible fallback for queue
@@ -106,26 +121,40 @@ extension PlaylistBrowserViewModel {
     /// The library to continue from, and whether any source failed to load. A failed source is
     /// never saved as part of a fresh aggregate: offline, every source came back empty and that
     /// was kept for 15 minutes as "your library has too little music" (#595).
+    ///
+    /// Reading the caches, encoding the result and ranking it take seconds for a big library, so
+    /// they run off the main thread. What decides stays here: after each of those steps the
+    /// account is checked again before its result is used, and the library before it is saved.
     private func collectLibraryContinuation(
         seed: MusicTrack,
-        generation: Int
+        generation: LibraryContinuationGeneration
     ) async throws -> (library: LibraryContinuationLibrary, sourcesFailed: Bool) {
         try checkLibraryContinuationIsCurrent(generation)
-        if let cached = try? cache.loadLibraryContinuationIndex(
-            now: now(),
-            maxAge: LibraryContinuationPolicy.cacheMaxAge
-        ), canUseCachedAggregate(cached, for: seed) {
-            return (cached, false)
+        let cache = cache
+        // try?: an index that can't be read is collected again.
+        let index = await offMainThread { try? cache.loadLibraryContinuationIndex() }
+        try checkLibraryContinuationIsCurrent(generation)
+        if let index, index.isValid(now: now(), maxAge: LibraryContinuationPolicy.cacheMaxAge),
+            canUseCachedAggregate(index.library, for: seed)
+        {
+            return (index.library, false)
         }
-        let stale = try? cache.loadLibraryContinuationIndexIgnoringAge()
+        let stale = index?.library
         var failures = LibraryContinuationFailures()
 
         var playlists: [LibraryContinuationPlaylist] = []
-        for summary in try await continuationPlaylistSummaries(failures: &failures) {
-            try checkLibraryContinuationIsCurrent(generation)
-            let tracks = try await continuationTracks(for: summary, stale: stale, failures: &failures)
-            try checkLibraryContinuationIsCurrent(generation)
-            if !tracks.isEmpty || hasCachedPlaylistTracks(for: summary) {
+        let summaries = try await continuationPlaylistSummaries(failures: &failures)
+        try checkLibraryContinuationIsCurrent(generation)
+        let cachedTracks = try await cachedPlaylistTracks(for: summaries, generation: generation)
+        for summary in summaries {
+            var tracks = cachedTracks[summary.id]
+            if tracks == nil {
+                try checkLibraryContinuationIsCurrent(generation)
+                tracks = try await uncachedPlaylistTracks(
+                    for: summary, stale: stale, generation: generation, failures: &failures)
+                try checkLibraryContinuationIsCurrent(generation)
+            }
+            if let tracks {
                 playlists.append(
                     LibraryContinuationPlaylist(
                         id: summary.id,
@@ -136,7 +165,8 @@ extension PlaylistBrowserViewModel {
         }
 
         try checkLibraryContinuationIsCurrent(generation)
-        let savedTracks = try await continuationSavedTracks(stale: stale, failures: &failures)
+        let savedTracks = try await continuationSavedTracks(
+            stale: stale, generation: generation, failures: &failures)
         try checkLibraryContinuationIsCurrent(generation)
         let topTracks = try await continuationTopTracks(stale: stale, failures: &failures)
         try checkLibraryContinuationIsCurrent(generation)
@@ -167,7 +197,7 @@ extension PlaylistBrowserViewModel {
             // caches, so keep the combined result for the next invocation, but
             // only when every source answered: a failed one is asked again.
             if !failures.any {
-                try? cache.saveLibraryContinuationIndex(collected, cachedAt: now())
+                try await saveLibraryContinuationIndex(collected, generation: generation)
             }
             return (collected, failures.any)
         }
@@ -182,12 +212,45 @@ extension PlaylistBrowserViewModel {
         // Cache an empty, successfully attempted collection too. This prevents
         // an actually empty library from triggering a full crawl on every menu
         // invocation; mutations and playlist refreshes invalidate this entry.
-        try? cache.saveLibraryContinuationIndex(collected, cachedAt: now())
+        try await saveLibraryContinuationIndex(collected, generation: generation)
         return (collected, false)
     }
 
-    private func checkLibraryContinuationIsCurrent(_ generation: Int) throws {
-        guard generation == libraryContinuationGeneration else { throw CancellationError() }
+    private func saveLibraryContinuationIndex(
+        _ library: LibraryContinuationLibrary, generation: LibraryContinuationGeneration
+    ) async throws {
+        let cache = cache
+        let cachedAt = now()
+        try await saveIfStillCurrent(generation) {
+            try cache.stageLibraryContinuationIndex(library, cachedAt: cachedAt)
+        }
+    }
+
+    /// Prepares a save off the main thread and puts it in place here, only when nothing
+    /// invalidated the collection meanwhile. A cache that can't be written costs the next
+    /// invocation another crawl, not this one.
+    private func saveIfStillCurrent(
+        _ generation: LibraryContinuationGeneration,
+        _ stage: @escaping @Sendable () throws -> StagedCacheWrite
+    ) async throws {
+        // try?: as above, what can't be written is collected again.
+        let staged = await offMainThread { try? stage() }
+        do {
+            try checkLibraryContinuationIsCurrent(generation)
+        } catch {
+            staged?.discard()
+            throw error
+        }
+        guard generation == libraryContinuationGeneration else {
+            staged?.discard()
+            return
+        }
+        // try?: as above.
+        try? staged?.commit()
+    }
+
+    private func checkLibraryContinuationIsCurrent(_ generation: LibraryContinuationGeneration) throws {
+        guard generation.account == libraryContinuationGeneration.account else { throw CancellationError() }
         try Task.checkCancellation()
     }
 
@@ -227,8 +290,13 @@ extension PlaylistBrowserViewModel {
             return loadedSummaries
         }
 
-        if let cached = try? cache.loadPlaylistsBundle(now: now()), !cached.playlists.isEmpty {
-            return orderedPlaylistSummaries(visible: cached.playlists, remaining: [])
+        let cache = cache
+        let readAt = now()
+        // try?: a list that can't be read is fetched instead.
+        let cachedPlaylists = await offMainThread { try? cache.loadPlaylistsBundle(now: readAt)?.playlists }
+        try Task.checkCancellation()
+        if let cachedPlaylists, !cachedPlaylists.isEmpty {
+            return orderedPlaylistSummaries(visible: cachedPlaylists, remaining: [])
         }
 
         do {
@@ -258,75 +326,117 @@ extension PlaylistBrowserViewModel {
         return ordered
     }
 
-    private func continuationTracks(
+    /// The songs of every playlist that has them in the cache, by playlist ID. A few files are
+    /// read at once, and after each one a cancelled collection, or one for another account, stops.
+    private func cachedPlaylistTracks(
+        for summaries: [MusicPlaylistSummary],
+        generation: LibraryContinuationGeneration
+    ) async throws -> [String: [MusicTrack]] {
+        let cache = cache
+        return try await withThrowingTaskGroup(of: (id: String, tracks: [MusicTrack]?).self) { group in
+            var tracksByID: [String: [MusicTrack]] = [:]
+            var waiting = summaries.makeIterator()
+            func read(
+                _ summary: MusicPlaylistSummary,
+                in group: inout ThrowingTaskGroup<(id: String, tracks: [MusicTrack]?), Error>
+            ) {
+                group.addTask {
+                    try Task.checkCancellation()
+                    return (
+                        summary.id,
+                        cachedContinuationTracks(in: cache, playlistID: summary.id, snapshotID: summary.snapshotID)
+                    )
+                }
+            }
+            for _ in 0..<LibraryContinuationPolicy.playlistReaders {
+                if let summary = waiting.next() { read(summary, in: &group) }
+            }
+            while let (id, tracks) = try await group.next() {
+                try checkLibraryContinuationIsCurrent(generation)
+                tracksByID[id] = tracks
+                if let summary = waiting.next() { read(summary, in: &group) }
+            }
+            return tracksByID
+        }
+    }
+
+    /// The songs of a playlist that wasn't in the cache; `nil` when nothing knows them.
+    private func uncachedPlaylistTracks(
         for summary: MusicPlaylistSummary,
         stale: LibraryContinuationLibrary?,
+        generation: LibraryContinuationGeneration,
         failures: inout LibraryContinuationFailures
-    ) async throws -> [MusicTrack] {
-        try Task.checkCancellation()
-        if let cached = try? cache.loadTracksIgnoringAge(
-            playlistID: summary.id,
-            snapshotID: summary.snapshotID
-        ) {
-            return cached.compactMap(\.continuationTrack)
+    ) async throws -> [MusicTrack]? {
+        // Loading the playlists before this one can take minutes, and it may have been opened since.
+        let cache = cache
+        let savedSince = await offMainThread {
+            cachedContinuationTracks(in: cache, playlistID: summary.id, snapshotID: summary.snapshotID)
         }
+        try checkLibraryContinuationIsCurrent(generation)
+        if let savedSince { return savedSince }
 
         if case .playlist(let detail) = detailState.currentValue,
             detail.playlist.id == summary.id
         {
-            return detail.tracks.compactMap { $0.spotifyTrackForPinning() }
+            let shown = detail.tracks.compactMap { $0.spotifyTrackForPinning() }
+            return shown.isEmpty ? nil : shown
         }
 
+        // Compared with the moment this playlist is asked for: a page opened before that says
+        // nothing about these songs, and they are worth keeping.
+        let asked = libraryContinuationGeneration
         do {
             let fetched = try await api.playlistTracks(
                 playlistID: summary.id,
                 limit: 50,
                 maxPages: 200
             )
-            try? cache.saveTracks(
-                fetched,
-                playlistID: summary.id,
-                snapshotID: summary.snapshotID,
-                cachedAt: now()
-            )
+            let cachedAt = now()
+            try await saveIfStillCurrent(asked) {
+                try cache.stageTracks(
+                    fetched,
+                    playlistID: summary.id,
+                    snapshotID: summary.snapshotID,
+                    cachedAt: cachedAt
+                )
+            }
             return fetched.compactMap(\.continuationTrack)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             failures.logFailure(error, source: "a playlist's tracks")
-            return stale?.playlists.first(where: { $0.id == summary.id })?.tracks ?? []
+            let staleTracks = stale?.playlists.first(where: { $0.id == summary.id })?.tracks ?? []
+            return staleTracks.isEmpty ? nil : staleTracks
         }
-    }
-
-    private func hasCachedPlaylistTracks(for summary: MusicPlaylistSummary) -> Bool {
-        (try? cache.loadTracksIgnoringAge(
-            playlistID: summary.id,
-            snapshotID: summary.snapshotID
-        )) != nil
     }
 
     private func continuationSavedTracks(
         stale: LibraryContinuationLibrary?,
+        generation: LibraryContinuationGeneration,
         failures: inout LibraryContinuationFailures
     ) async throws -> [MusicTrack] {
         try Task.checkCancellation()
         let playlistID = SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID
         let snapshotID = SpotiglassSidebarLibrary.likedSongsCacheSnapshotID
-        if let cached = try? cache.loadTracksIgnoringAge(
-            playlistID: playlistID,
-            snapshotID: snapshotID
-        ) {
-            return cached.compactMap(\.continuationTrack)
+        let cache = cache
+        let cached = await offMainThread {
+            cachedContinuationTracks(in: cache, playlistID: playlistID, snapshotID: snapshotID)
         }
+        try checkLibraryContinuationIsCurrent(generation)
+        if let cached { return cached }
 
+        let asked = libraryContinuationGeneration  // as for a playlist
         do {
             let result = try await api.currentUserSavedTracks(limit: 50, maxPages: nil)
-            try? cache.saveTracks(
-                result.tracks,
-                playlistID: playlistID,
-                snapshotID: snapshotID,
-                cachedAt: now()
-            )
+            let cachedAt = now()
+            try await saveIfStillCurrent(asked) {
+                try cache.stageTracks(
+                    result.tracks,
+                    playlistID: playlistID,
+                    snapshotID: snapshotID,
+                    cachedAt: cachedAt
+                )
+            }
             return result.tracks.compactMap(\.continuationTrack)
         } catch is CancellationError {
             throw CancellationError()
@@ -407,7 +517,7 @@ extension PlaylistBrowserViewModel {
     private func continuationArtistTopTracks(
         seed: MusicTrack,
         stale: LibraryContinuationLibrary?,
-        generation: Int,
+        generation: LibraryContinuationGeneration,
         failures: inout LibraryContinuationFailures
     ) async throws -> (tracks: [MusicTrack], artistIDs: [String]) {
         try checkLibraryContinuationIsCurrent(generation)
@@ -465,6 +575,25 @@ extension PlaylistBrowserViewModel {
             || library.playlists.contains { !$0.tracks.isEmpty }
             || !library.topTracks.isEmpty
     }
+}
+
+/// Runs blocking work (disk, JSON, ranking) on a background thread. The caller waits for it, so
+/// nothing is still running once the continuation returned.
+@concurrent
+private func offMainThread<Value: Sendable>(_ work: @Sendable () throws -> Value) async rethrows -> Value {
+    try work()
+}
+
+/// A playlist's playable songs from the cache whatever its age, or `nil` without a readable entry
+/// for this snapshot. Blocks on the disk: call it off the main thread.
+private func cachedContinuationTracks(
+    in cache: any MusicBrowsingCache,
+    playlistID: String,
+    snapshotID: String
+) -> [MusicTrack]? {
+    // try?: a file that can't be read counts as missing, and the playlist is loaded from elsewhere.
+    let cached = try? cache.loadTracksIgnoringAge(playlistID: playlistID, snapshotID: snapshotID)
+    return cached?.compactMap(\.continuationTrack)
 }
 
 /// The sources of a library continuation that failed to load, so a failure is never taken for

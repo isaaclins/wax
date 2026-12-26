@@ -64,50 +64,12 @@
   {
     "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+LibraryContinuation.swift",
     "rule": "try-reason",
-    "code": "(try? cache.loadTracksIgnoringAge("
-  },
-  {
-    "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+LibraryContinuation.swift",
-    "rule": "try-reason",
-    "code": "if let cached = try? cache.loadLibraryContinuationIndex("
-  },
-  {
-    "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+LibraryContinuation.swift",
-    "rule": "try-reason",
-    "code": "if let cached = try? cache.loadPlaylistsBundle(now: now()), !cached.playlists.isEmpty {"
-  },
-  {
-    "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+LibraryContinuation.swift",
-    "rule": "try-reason",
-    "code": "if let cached = try? cache.loadTracksIgnoringAge(",
-    "count": 2
-  },
-  {
-    "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+LibraryContinuation.swift",
-    "rule": "try-reason",
-    "code": "let stale = try? cache.loadLibraryContinuationIndexIgnoringAge()"
-  },
-  {
-    "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+LibraryContinuation.swift",
-    "rule": "try-reason",
     "code": "try? cache.invalidateLibraryContinuationIndex()"
   },
   {
     "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+LibraryContinuation.swift",
     "rule": "try-reason",
-    "code": "try? cache.saveLibraryContinuationIndex(collected, cachedAt: now())",
-    "count": 2
-  },
-  {
-    "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+LibraryContinuation.swift",
-    "rule": "try-reason",
     "code": "try? cache.savePlaylists(fetched, cachedAt: now())"
-  },
-  {
-    "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+LibraryContinuation.swift",
-    "rule": "try-reason",
-    "code": "try? cache.saveTracks(",
-    "count": 2
   },
   {
     "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+LibraryEdits.swift",

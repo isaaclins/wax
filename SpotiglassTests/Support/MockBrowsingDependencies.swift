@@ -653,7 +653,9 @@ final class MockBrowsingAPI: MusicBrowsingProvider {
     }
 }
 
-final class MockBrowsingCache: MusicBrowsingCache {
+/// `@unchecked`: nothing here is locked. The view model reads it off the main thread, but waits for
+/// each read, so a test that only touches it between calls never does so at the same time.
+final class MockBrowsingCache: MusicBrowsingCache, @unchecked Sendable {
     var cachedPlaylists: [MusicPlaylistSummary]?
     var cachedTracks: [String: [MusicPlaylistTrackItem]]
     /// Mirrors disk cache snapshot binding so `snapshotID` rotation invalidates track rows.
@@ -669,6 +671,8 @@ final class MockBrowsingCache: MusicBrowsingCache {
     /// repopulates the cache and would otherwise hide the invalidation.
     private(set) var invalidatedTrackPlaylistIDs: [String] = []
     var cachedLibraryContinuation: LibraryContinuationLibrary?
+    /// When ``cachedLibraryContinuation`` was saved; never outdated unless a test says so.
+    var libraryContinuationCachedAt = Date.distantFuture
     private(set) var savedLibraryContinuation: LibraryContinuationLibrary?
 
     init(
@@ -730,12 +734,10 @@ final class MockBrowsingCache: MusicBrowsingCache {
         trackSnapshotByPlaylistID[playlistID] = nil
     }
 
-    func loadLibraryContinuationIndex(now: Date, maxAge: TimeInterval) throws -> LibraryContinuationLibrary? {
-        cachedLibraryContinuation
-    }
-
-    func loadLibraryContinuationIndexIgnoringAge() throws -> LibraryContinuationLibrary? {
-        cachedLibraryContinuation
+    func loadLibraryContinuationIndex() throws -> LibraryContinuationCacheEntry? {
+        cachedLibraryContinuation.map {
+            LibraryContinuationCacheEntry(library: $0, cachedAt: libraryContinuationCachedAt)
+        }
     }
 
     func saveLibraryContinuationIndex(_ library: LibraryContinuationLibrary, cachedAt: Date) throws {
