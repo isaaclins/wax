@@ -1231,12 +1231,9 @@ final class LyricsPopOutTests: XCTestCase {
             size: LyricsPopOutSize.lyrics.glassSize
         )
         waitUntilReady(lyrics)
+        try assertTheCounterSeesSomethingThatMoves()
         let drawing = try DrawingLayerCounter(window: window)
         defer { drawing.stop() }
-        // Settled, the waveform moves: that the counter sees it shows it counts.
-        XCTAssertTrue(
-            AppKitTestSupport.pumpRunLoop(until: { drawing.most > 5 }), "the playing waveform was never drawn again")
-
         for size in [LyricsPopOutSize.medium, .slim, .medium, .lyrics] {
             // Only what is drawn during the animation counts, however late a busy Mac gets here.
             let end = CACurrentMediaTime() + LyricsPopOutSize.resizeDuration * 0.9
@@ -1245,13 +1242,191 @@ final class LyricsPopOutTests: XCTestCase {
             XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { CACurrentMediaTime() > end }))
             XCTAssertLessThanOrEqual(
                 drawing.most, 5, "to \(size): something was drawn again and again: \(drawing.counts)")
-            // The waveform moves again once the glass has its size.
-            drawing.start(until: .infinity)
-            if size != .slim {
-                XCTAssertTrue(
-                    AppKitTestSupport.pumpRunLoop(until: { drawing.most > 5 }), "\(size): the waveform stayed still")
-            }
         }
+    }
+
+    /// #1415: the waveform was the symbol's own effect, which SwiftUI drew again on every refresh of the
+    /// display for as long as music played. Now nothing in the pop-out is, and the waveform still moves.
+    func testThePlayingWaveformMovesWithoutBeingDrawnAgain() throws {
+        let (_, keymap) = makeManager()
+        defer { ViewTestHost.tearDownAll() }
+        let (playback, _, _, lyrics) = playingWithLyrics()
+        let window = try hostPopOut(
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics })
+                .environment(\._accessibilityReduceMotion, false),
+            size: LyricsPopOutSize.medium.glassSize
+        )
+        waitUntilReady(lyrics)
+        try assertTheCounterSeesSomethingThatMoves()
+
+        let waveform = try XCTUnwrap(waveform(in: window.contentView))
+        XCTAssertTrue(waveform.isMoving)
+        let drawing = try DrawingLayerCounter(window: window)
+        defer { drawing.stop() }
+        drawing.start(until: .infinity)
+        // As long as the bars take to light up one after the other, at least a second.
+        var lit: Set<Int> = []
+        let end = CACurrentMediaTime() + 1
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: {
+                for (index, bar) in waveform.bars.enumerated() where waveform.bars.count == 6 {
+                    let brightest = waveform.bars.max { opacity($0) < opacity($1) }
+                    if brightest === bar, opacity(bar) > 0.8, waveform.bars.contains(where: { opacity($0) < 0.5 }) {
+                        lit.insert(index)
+                    }
+                }
+                return lit.count == 6 && CACurrentMediaTime() > end
+            }), "only bars \(lit) lit up")
+        XCTAssertLessThanOrEqual(drawing.most, 5, "something was drawn again and again: \(drawing.counts)")
+    }
+
+    func testTheWaveformHoldsStillWithReduceMotion() throws {
+        let (_, keymap) = makeManager()
+        defer { ViewTestHost.tearDownAll() }
+        let (playback, _, _, lyrics) = playingWithLyrics()
+        let window = try hostPopOut(
+            LyricsPopOutView(player: playback, keymapStore: keymap, makeLyricsModel: { lyrics })
+                .environment(\._accessibilityReduceMotion, true),
+            size: LyricsPopOutSize.medium.glassSize
+        )
+        waitUntilReady(lyrics)
+        let waveform = try XCTUnwrap(waveform(in: window.contentView))
+        XCTAssertFalse(waveform.isMoving)
+        XCTAssertEqual(waveform.bars.count, 6)
+        for bar in waveform.bars {
+            XCTAssertTrue((bar.animationKeys() ?? []).isEmpty)
+            XCTAssertEqual(bar.opacity, 1)
+        }
+    }
+
+    /// Paused, the round under way plays to its end and leaves every bar lit, as the symbol's effect did.
+    func testPausingLetsTheWaveformFinishItsRound() throws {
+        let window = OffscreenTestWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 40, height: 40), styleMask: [.borderless], backing: .buffered,
+            defer: false)
+        window.orderFrontRegardless()
+        defer { AppKitTestSupport.closeWindowSafely(window) }
+        let waveform = LyricsPopOutWaveformView()
+        waveform.isMoving = true
+        window.contentView?.addSubview(waveform)
+        XCTAssertEqual(waveform.bars.count, 6)
+        for bar in waveform.bars {
+            XCTAssertEqual(rounds(of: bar)?.repeatCount, .infinity)
+        }
+
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: {
+                opacity(waveform.bars[0]) > 0.9 && opacity(waveform.bars[5]) < 0.4
+            }), "the first bar never lit up alone")
+
+        waveform.isMoving = false
+        for bar in waveform.bars {
+            // How many rounds that makes depends on how late a busy Mac got here.
+            let left = try XCTUnwrap(rounds(of: bar))
+            XCTAssertGreaterThanOrEqual(left.repeatCount, 1)
+            XCTAssertTrue(left.repeatCount.isFinite)
+        }
+        // Within a round the bars are never all lit at once.
+        XCTAssertTrue(
+            AppKitTestSupport.pumpRunLoop(until: { waveform.bars.allSatisfy { opacity($0) == 1 } }),
+            "the bars never came to rest")
+    }
+
+    /// Paused before the first round, the bars light up again together instead of playing one.
+    func testPausingAtOnceLightsTheWaveformAgain() throws {
+        let waveform = LyricsPopOutWaveformView()
+        let window = OffscreenTestWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 40, height: 40), styleMask: [.borderless], backing: .buffered,
+            defer: false)
+        window.orderFrontRegardless()
+        defer { AppKitTestSupport.closeWindowSafely(window) }
+        window.contentView?.addSubview(waveform)
+        waveform.isMoving = true
+        waveform.isMoving = false
+        for bar in waveform.bars {
+            let lighting = bar.animation(forKey: LyricsPopOutWaveformView.roundsKey) as? CABasicAnimation
+            XCTAssertEqual(lighting?.toValue as? Double, 1)
+            XCTAssertEqual(bar.opacity, 1)
+        }
+    }
+
+    /// The pop-out keeps its views when it closes, and layers lose their animations with their window.
+    func testTheWaveformMovesAgainWhenThePopOutOpensAgain() throws {
+        let window = OffscreenTestWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 40, height: 40), styleMask: [.borderless], backing: .buffered,
+            defer: false)
+        window.orderFrontRegardless()
+        defer { AppKitTestSupport.closeWindowSafely(window) }
+        let waveform = LyricsPopOutWaveformView()
+        window.contentView?.addSubview(waveform)
+        waveform.isMoving = true
+        waveform.removeFromSuperview()
+        AppKitTestSupport.settle()
+        for bar in waveform.bars { bar.removeAllAnimations() }
+        window.contentView?.addSubview(waveform)
+        for bar in waveform.bars {
+            XCTAssertEqual(rounds(of: bar)?.repeatCount, .infinity)
+        }
+    }
+
+    /// The bars together are the symbol, pixel for pixel, each in a picture of its own.
+    func testTheWaveformsBarsAddUpToTheSymbol() throws {
+        for scale in [1.0, 2.0, 3.0] {
+            let renderer = ImageRenderer(content: LyricsPopOutWaveform.still)
+            renderer.scale = scale
+            let picture = try XCTUnwrap(renderer.cgImage)
+            // Turned over, as a view shows it.
+            let symbol = try stride(from: 0, to: picture.width * picture.height, by: picture.width).reversed()
+                .flatMap { row in try alphas(of: picture)[row..<row + picture.width] }
+            let bars = try LyricsPopOutWaveformView.barImages(scale: scale).map { try alphas(of: $0) }
+            XCTAssertEqual(bars.count, 6)
+            var sum = [Int](repeating: 0, count: symbol.count)
+            for bar in bars {
+                XCTAssertEqual(bar.count, symbol.count, "not the symbol's size at \(scale)x")
+                for (index, alpha) in bar.enumerated() where index < sum.count {
+                    if scale > 1, alpha > 0 { XCTAssertEqual(sum[index], 0, "two bars share a pixel at \(scale)x") }
+                    sum[index] += alpha
+                }
+            }
+            let worst = zip(sum, symbol).map { abs($0 - $1) }.max() ?? 0
+            XCTAssertLessThanOrEqual(worst, 4, "at \(scale)x")
+        }
+    }
+
+    private func alphas(of image: CGImage) throws -> [Int] {
+        let context = try XCTUnwrap(
+            CGContext(
+                data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let count = image.width * image.height
+        let pixels = try XCTUnwrap(context.data).bindMemory(to: UInt8.self, capacity: count * 4)
+        return (0..<count).map { Int(pixels[$0 * 4 + 3]) }
+    }
+
+    private func opacity(_ bar: CALayer) -> Float { bar.presentation()?.opacity ?? bar.opacity }
+
+    private func rounds(of bar: CALayer) -> CAKeyframeAnimation? {
+        bar.animation(forKey: LyricsPopOutWaveformView.roundsKey) as? CAKeyframeAnimation
+    }
+
+    private func waveform(in view: NSView?) -> LyricsPopOutWaveformView? {
+        guard let view else { return nil }
+        return view as? LyricsPopOutWaveformView ?? view.subviews.lazy.compactMap { self.waveform(in: $0) }.first
+    }
+
+    /// The symbol's own effect, which is drawn on every refresh, shows that the counter counts.
+    private func assertTheCounterSeesSomethingThatMoves() throws {
+        let effect = Image(systemName: LyricsPopOutWaveform.symbol)
+            .symbolEffect(.variableColor.iterative, isActive: true)
+            .environment(\._accessibilityReduceMotion, false)
+        let window = try XCTUnwrap(ViewTestHost.host(effect, size: CGSize(width: 40, height: 40)).view.window)
+        let drawing = try DrawingLayerCounter(window: window)
+        defer {
+            drawing.stop()
+            window.orderOut(nil)
+        }
+        XCTAssertTrue(AppKitTestSupport.pumpRunLoop(until: { drawing.most > 5 }), "the counter saw nothing drawn")
     }
 
     /// While the glass grows or shrinks, the controls ride its bottom edge (#993). Taking the animation
