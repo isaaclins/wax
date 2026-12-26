@@ -177,7 +177,7 @@ class KeyWindowTests(unittest.TestCase):
         toggle = dict(CI_TOGGLE, triesRedone=3)
         lines, failed, _ = latency_gate.judge(report(toggle), BASELINE, "ci")
         self.assertEqual(failed, [])
-        self.assertIn("3 tries redone: another app was in the way", "\n".join(lines))
+        self.assertIn("3 tries redone: another app was in the way or the window too small", "\n".join(lines))
 
 
 class LongListTests(unittest.TestCase):

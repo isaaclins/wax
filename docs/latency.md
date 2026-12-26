@@ -23,8 +23,9 @@ presses, so two would take the keyboard from each other. A second one stops at o
 The script builds the Release app and starts it in [screenshot mode](screenshots.md) on the sample
 library, with a 1000-song playlist added for scrolling. No account and no sound are involved. The
 window is 1320 by 860 points; when the script can't place it (System Events refused, as over ssh),
-the probe makes it that size, since a smaller window lays the player bar out differently. The app
-then runs its own probe
+the probe makes it that size, since a smaller window lays the app out differently (the volume turns
+into a button, and only a few songs are in reach of a click). It looks again before every try, as the
+window can go back to a smaller size after the launch (#1450). The app then runs its own probe
 ([`InteractionLatencyProbe`](../Spotiglass/Infrastructure/InteractionLatencyProbe.swift)): it
 presses each shortcut and clicks each control 8 times. Keys and clicks are real events posted to
 its own event queue, so they go through the same key monitors, menu shortcuts and hit testing as a
@@ -179,6 +180,12 @@ doesn't lose its input to a menu (`losesClicksToMenus`) doesn't look for one, so
 A try that one of them took is done again, and the report counts it. When that happens as often as
 there are tries (at least three times), the step fails as `SETUP` and names the app. A sheet or a
 permission prompt of another app doesn't take clicks this way.
+
+A try whose window became smaller than 1320 by 860 points on the way is done again too, whether it
+showed or not. When the window won't take that size, five tries at setting it half a second apart, the
+run ends as `setup failed` right after the launch, or the step fails as `SETUP` later on; both name the
+size it had (#1450). macOS never makes a window taller than its screen, so on a screen lower than 860
+points, like the one GitHub's runner has, the window is as tall as the screen allows.
 
 Interactions that are over 50 ms on a Mac today (a `.frames` one: over one display refresh), or so
 close that a busy Mac takes them over (#1271), are listed under `known` in
