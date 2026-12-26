@@ -206,6 +206,25 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
         XCTAssertTrue(AppleMusicPendingLibraryEdits.sharedDefaults(runningUnitTests: false) === UserDefaults.standard)
     }
 
+    /// Replays #1473: two checkouts ran their tests at once, and the order one stored for account
+    /// "u" replaced the one the other was checking, since both kept it in the real domain.
+    @MainActor
+    func testAnotherTestRunsLibraryOrderIsNeitherSeenNorChanged() {
+        let userID = uniqueStringMarker()
+        let key = LibraryRowOrderStore.key(forUserID: userID)
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        let mine = ["pinned:playlist:p2", LibrarySidebarOrder.homeToken]
+        let theirs = ["pinned:track:one", LibrarySidebarOrder.homeToken]
+
+        LibraryRowOrderStore.save(mine, userID: userID)
+        XCTAssertNil(UserDefaults.standard.object(forKey: key), "This run's order reached the real domain.")
+        UserDefaults.standard.set(theirs, forKey: key)  // the other checkout's run
+
+        XCTAssertEqual(LibraryRowOrderStore.load(userID: userID), mine, "The other run's order was read.")
+        LibraryRowOrderStore.save([], userID: userID)
+        XCTAssertEqual(UserDefaults.standard.stringArray(forKey: key), theirs, "The other run's order was changed.")
+    }
+
     /// A hosted view that writes `marker` through `@AppStorage` once it appears, or
     /// `turnsBeforeWriting` turns of the main queue later.
     private struct AppStorageProbe: View {

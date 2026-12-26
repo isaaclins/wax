@@ -70,7 +70,6 @@ final class SidebarPinnedPlaylistKeysTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        LibraryRowOrderStore.save([], userID: "u")
         browser = nil
         store = nil
         window = nil
