@@ -352,10 +352,10 @@ final class PlaybackSessionViewModel: ObservableObject {
     /// answer. Off under the unit-test host: hundreds of tests build sessions, and on a busy Mac
     /// one of them most likely waited for an answer until its time ran out (#1257).
     let readsMacAudioHardware: Bool
-    /// Backing store for the persisted playback volume. Production uses
-    /// `.standard`; tests inject an ephemeral suite so a test run cannot
-    /// overwrite the real user's stored volume.
-    private let defaults: UserDefaults
+    /// Backing store for the persisted playback volume. The app uses `.standard`. Under the
+    /// unit-test host it is `nil` (nothing is stored) unless a test injects an ephemeral suite, so
+    /// a test run cannot overwrite the real user's stored volume.
+    private let defaults: UserDefaults?
     /// Core Audio listener; accessed from `deinit` for removal — must be `nonisolated(unsafe)`.
     nonisolated(unsafe) var hardwareDevicesListener: CoreAudioPropertyListener?
     var latestPlayerSnapshot: MusicPlaybackSnapshot?
@@ -837,7 +837,7 @@ final class PlaybackSessionViewModel: ObservableObject {
         provider: any MusicPlaybackProvider,
         macAudioOutput: MacDefaultAudioOutputProviding? = nil,
         readsMacAudioHardware: Bool = !AppMetadata.isRunningUnitTests,
-        defaults: UserDefaults = .standard,
+        defaults: UserDefaults? = AppMetadata.appDefaults,
         clock: any PlaybackClock = ContinuousClock(),
         pendingShuffleTimeout: Duration = .seconds(2),
         pendingRepeatTimeout: Duration = .seconds(2),
@@ -947,14 +947,14 @@ final class PlaybackSessionViewModel: ObservableObject {
     /// each view that uses `@AppStorage`, the whole window included, and the player reports its
     /// volume with every reading (#409).
     private func storePlaybackVolume(_ volume: Double) {
-        guard (defaults.object(forKey: Self.playbackVolumeUserDefaultsKey) as? NSNumber)?.doubleValue != volume else {
-            return
-        }
+        guard let defaults,
+            (defaults.object(forKey: Self.playbackVolumeUserDefaultsKey) as? NSNumber)?.doubleValue != volume
+        else { return }
         defaults.set(volume, forKey: Self.playbackVolumeUserDefaultsKey)
     }
 
-    private static func loadStoredPlaybackVolume(from defaults: UserDefaults) -> Double {
-        guard let object = defaults.object(forKey: playbackVolumeUserDefaultsKey) else {
+    private static func loadStoredPlaybackVolume(from defaults: UserDefaults?) -> Double {
+        guard let object = defaults?.object(forKey: playbackVolumeUserDefaultsKey) else {
             return defaultPlaybackVolume
         }
         if let d = object as? Double {

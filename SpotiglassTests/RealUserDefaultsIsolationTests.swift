@@ -16,8 +16,8 @@ import XCTest
 /// paths that used to clobber the real domain and assert it did not move. The
 /// structural tests scan the test sources, because the leak was caused by
 /// default arguments (`SpotifyAuthSettings(defaults: .standard)` and
-/// `PlaybackSessionViewModel(defaults: .standard)`) that make an omission at a
-/// call site invisible. A sentinel check only catches paths a test happens to
+/// `PlaybackSessionViewModel(defaults: .standard)`) that made an omission at a
+/// call site invisible. They default to `AppMetadata.appDefaults` now (#1476). A sentinel check only catches paths a test happens to
 /// exercise, so the structural scan is what keeps new call sites honest.
 final class RealUserDefaultsIsolationTests: XCTestCase {
     // Each behavioral test writes a value made up for this run through the code under test and
@@ -98,6 +98,68 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
 
         XCTAssertEqual(defaults.double(forKey: "spotiglass.playbackVolume"), marker)
         XCTAssertEqual(leaked, [], "Persisting volume must not touch the real preferences domain.")
+    }
+
+    /// Replays #1476: the player bar's tests set the volume on the stand-in host, which gives its
+    /// session no defaults, and the volume was saved as the real app's.
+    @MainActor
+    func testTheStandInHostsVolumeDoesNotReachTheRealDomain() async {
+        let marker = uniqueVolumeMarker()
+        let playback = SpotiglassPlaybackHost.standIn().playbackViewModel
+
+        let leaked = await keysLeaked(into: .standard, markers: ["spotiglass.playbackVolume": marker]) {
+            playback.setPlaybackVolume(marker)
+        }
+
+        XCTAssertEqual(playback.playbackVolume, marker, "The volume must have been set for this to prove anything.")
+        XCTAssertEqual(leaked, [], "A session built without defaults must not save its volume under the tests.")
+    }
+
+    /// Replays #1476: the lyrics tests shift songs through the shared store, which wrote its whole
+    /// list over the real app's.
+    @MainActor
+    func testTheSharedLyricsTimingsDoNotReachTheRealDomain() {
+        let key = LyricsTimingStore.defaultsKey
+        let songID = uniqueStringMarker()
+        let previous = UserDefaults.standard.data(forKey: key)
+
+        LyricsTimingStore.shared.setOffset(1_500, for: songID)
+        let leaked = String(decoding: UserDefaults.standard.data(forKey: key) ?? Data(), as: UTF8.self)
+            .contains(songID)
+        XCTAssertEqual(
+            LyricsTimingStore.shared.offsetMs(for: songID), 1_500,
+            "The shift must have been kept somewhere for this to prove anything.")
+        LyricsTimingStore.shared.reset(for: songID)
+
+        // Put back what a leak changed, so a failing run leaves the real timings as they were.
+        if leaked {
+            if let previous {
+                UserDefaults.standard.set(previous, forKey: key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+        XCTAssertFalse(leaked, "The shared store must keep nothing in the real domain under the test host.")
+    }
+
+    /// The same default in the sign-in's settings, which the test host's own `AuthViewModel` uses.
+    func testAuthSettingsMadeWithoutDefaultsDoNotReachTheRealDomain() async {
+        let clientID = uniqueStringMarker()
+        let scope = uniqueStringMarker()
+        var settings = SpotifyAuthSettings()
+
+        let leaked = await keysLeaked(
+            into: .standard, markers: ["spotify.clientID": clientID, "spotify.grantedScope": scope]
+        ) {
+            settings.clientID = clientID
+            settings.grantedScope = scope
+        }
+
+        XCTAssertEqual(settings.clientID, clientID)
+        XCTAssertEqual(settings.grantedScope, scope)
+        settings.grantedScope = nil
+        XCTAssertNil(settings.grantedScope)
+        XCTAssertEqual(leaked, [], "Settings made without defaults must stay in memory under the tests.")
     }
 
     /// Hosts `probe`, waits for the marker its view writes through `@AppStorage` to land, and
@@ -318,11 +380,38 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
         )
     }
 
+    /// A store whose defaults fall back to `.standard` writes the real preferences from every test
+    /// that doesn't pass its own, and no scan of the tests can see it (#1476).
+    func testNoAppStoreFallsBackToStandardUserDefaults() throws {
+        let appDirectory = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Spotiglass")
+        var offenders: [String] = []
+        for path in try FileManager.default.subpathsOfDirectory(atPath: appDirectory.path)
+        // The Library order gets the same treatment in #1473.
+        where path.hasSuffix(".swift") && !path.hasSuffix("LibraryRowOrderStore.swift") {
+            let source = strippingWholeLineComments(
+                try String(contentsOf: appDirectory.appendingPathComponent(path), encoding: .utf8)
+            )
+            for (index, line) in source.components(separatedBy: .newlines).enumerated()
+            where line.range(of: #"UserDefaults\??\s*=\s*(UserDefaults)?\.standard"#, options: .regularExpression)
+                != nil
+            {
+                offenders.append("\(path):\(index + 1)")
+            }
+        }
+        XCTAssertTrue(
+            offenders.isEmpty,
+            "Default to AppMetadata.appDefaults, which is nil under the tests, not to .standard: "
+                + offenders.joined(separator: ", ")
+        )
+    }
+
     /// No test may reach `UserDefaults.standard`. Use `makeEphemeralDefaults()`.
     func testNoTestSourceTouchesStandardUserDefaults() throws {
         let allowed: Set<String> = [
-            // This file reads the real domain deliberately, to prove it stays put, and only writes it
-            // to put back a key a leak overwrote.
+            // This file reads the real domain deliberately, to prove it stays put. It only writes
+            // keys made up for one run, which it removes again, and keys a leak overwrote, to put
+            // them back.
             "RealUserDefaultsIsolationTests.swift"
         ]
         var offenders: [String] = []
@@ -380,7 +469,8 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
     }
 
     /// Every `AuthViewModel` built in a test must inject its settings, because the
-    /// initializer defaults to `SpotifyAuthSettings()` on `.standard`.
+    /// initializer defaults to `SpotifyAuthSettings()`, which is in memory only under the tests
+    /// but was `.standard` once: a test says where its client ID goes.
     func testEveryAuthViewModelConstructionInjectsSettings() throws {
         var offenders: [String] = []
         for file in try testSourceFiles() {
@@ -391,7 +481,7 @@ final class RealUserDefaultsIsolationTests: XCTestCase {
         }
         XCTAssertTrue(
             offenders.isEmpty,
-            "These AuthViewModel constructions fall back to UserDefaults.standard. "
+            "These AuthViewModel constructions don't say where their client ID is stored. "
                 + "Pass settings: SpotifyAuthSettings(defaults: makeEphemeralDefaults()): "
                 + offenders.joined(separator: ", ")
         )

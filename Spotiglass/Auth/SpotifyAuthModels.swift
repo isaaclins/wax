@@ -105,40 +105,53 @@ enum SpotifyAuthConfigurationError: LocalizedError, Equatable {
 }
 
 struct SpotifyAuthSettings {
-    private let defaults: UserDefaults
+    /// `nil` keeps the values in `inMemory` only.
+    private let defaults: UserDefaults?
+    private var inMemory: [String: String] = [:]
     private let clientIDKey = "spotify.clientID"
     private let grantedScopeKey = "spotify.grantedScope"
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults? = AppMetadata.appDefaults) {
         self.defaults = defaults
     }
 
     var clientID: String {
-        get { defaults.string(forKey: clientIDKey) ?? "" }
+        get { storedString(forKey: clientIDKey) ?? "" }
         set {
             let clientID = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
             // A launch argument (`-spotify.clientID <id>`, which screenshot mode uses) is read back
             // here like a saved value, so the client ID field hands it straight back to this setter.
             // Saving it would keep that one launch's ID in the real settings for every later launch.
             guard clientID != launchArgumentClientID else { return }
-            defaults.set(clientID, forKey: clientIDKey)
+            store(clientID, forKey: clientIDKey)
         }
     }
 
     /// The client ID passed on the command line for this launch, if any. Never saved.
     private var launchArgumentClientID: String? {
-        (defaults.volatileDomain(forName: UserDefaults.argumentDomain)[clientIDKey] as? String)?
+        (defaults?.volatileDomain(forName: UserDefaults.argumentDomain)[clientIDKey] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var grantedScope: String? {
-        get { defaults.string(forKey: grantedScopeKey) }
-        set {
-            if let newValue {
-                defaults.set(newValue, forKey: grantedScopeKey)
-            } else {
-                defaults.removeObject(forKey: grantedScopeKey)
-            }
+        get { storedString(forKey: grantedScopeKey) }
+        set { store(newValue, forKey: grantedScopeKey) }
+    }
+
+    private func storedString(forKey key: String) -> String? {
+        guard let defaults else { return inMemory[key] }
+        return defaults.string(forKey: key)
+    }
+
+    private mutating func store(_ value: String?, forKey key: String) {
+        guard let defaults else {
+            inMemory[key] = value
+            return
+        }
+        if let value {
+            defaults.set(value, forKey: key)
+        } else {
+            defaults.removeObject(forKey: key)
         }
     }
 }
