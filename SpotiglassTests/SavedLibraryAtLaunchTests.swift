@@ -108,13 +108,14 @@ final class SavedLibraryAtLaunchTests: XCTestCase {
     /// A launch up to Spotify being asked for the token.
     private func launch(
         _ result: Result<(body: String, status: Int), URLError>, savedLibrary: Bool = true,
+        savedAgo: TimeInterval = 0,
         services: [MusicService] = [.spotify], windows windowCount: Int = 1,
         size: CGSize = CGSize(width: 1_100, height: 700)
     ) async throws -> Launch {
         let cache = try SpotifyLocalCache(rootDirectory: spotiglassTestsTemporaryDirectory())
         if savedLibrary {
             let lists = (0..<40).map { PlaylistBrowsingTestFixtures.playlist(id: "p\($0)", name: "Saved \($0)") }
-            try cache.savePlaylists(lists)
+            try cache.savePlaylists(lists, cachedAt: Date(timeIntervalSinceNow: -savedAgo))
         }
         var settings = SpotifyAuthSettings(defaults: makeEphemeralDefaults())
         settings.clientID = "client"
@@ -147,7 +148,7 @@ final class SavedLibraryAtLaunchTests: XCTestCase {
                 serviceStore: serviceStore,
                 appleMusicSession: appleMusic,
                 appleMusicCatalog: { MockBrowsingAPI(playlistResults: [], trackResults: [:]) },
-                savedPlaylists: { (try? cache.loadPlaylistsBundle())?.playlists ?? [] }
+                savedPlaylists: { try? cache.loadPlaylistsBundle() }
             )
             .environmentObject(settingsStore)
             .environmentObject(auth)
@@ -257,6 +258,31 @@ final class SavedLibraryAtLaunchTests: XCTestCase {
         XCTAssertTrue(launch.window.showsSavedList)
         assertNothingNeedsASession(launch)
         await end(launch)
+    }
+
+    /// Also for a list old enough to be read again, which the library shows under a "Refreshing" line.
+    func testTheRowsStayInPlaceWhenTheLibraryTakesOver() async throws {
+        for savedAgo in [0, 3_600] as [TimeInterval] {
+            let launch = try await launch(.success((Self.grant, 200)), savedAgo: savedAgo)
+            await assertShowsSavedList(launch.window)
+            let before = try rowPlace(in: launch)
+
+            await launch.answer()
+            await assertPlayerStartsOnce(launch)
+            let opened = await AppKitTestSupport.settle(until: {
+                launch.window.browser?.playlistState.currentValue?.count == 40 && launch.window.library != nil
+            })
+            XCTAssertTrue(opened, "the library didn't open")
+            XCTAssertEqual(try rowPlace(in: launch), before, "the rows moved, saved \(savedAgo) s ago")
+            await end(launch)
+        }
+    }
+
+    /// Where a playlist's row is in the window.
+    private func rowPlace(in launch: Launch) throws -> NSRect {
+        let table = try XCTUnwrap(launch.window.library)
+        table.layoutSubtreeIfNeeded()
+        return table.convert(table.rect(ofRow: 8), to: nil)
     }
 
     /// The library that takes over is a list of its own and starts at the top: a list scrolled

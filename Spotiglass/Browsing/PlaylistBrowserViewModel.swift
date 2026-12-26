@@ -241,6 +241,8 @@ final class PlaylistBrowserViewModel: ObservableObject {
     let maxCacheAge: TimeInterval
     /// When the saved playlist list is younger than this, `load()` does not call `refreshPlaylists()` (tracks for the selection still revalidate in the background when a track cache hit exists).
     let playlistListAutoRefreshMinInterval: TimeInterval
+    /// A saved playlist list this old is read from the service again at launch.
+    nonisolated static let playlistListAutoRefreshAge: TimeInterval = 1800
     /// Skip background `/items` revalidation when disk cache is fresh and this playlist was revalidated recently with the same snapshot.
     let tracksRevalidateMinInterval: TimeInterval
     /// Cool-down for user-initiated Home refreshes to avoid bursty list reloads.
@@ -421,7 +423,7 @@ final class PlaylistBrowserViewModel: ObservableObject {
         editPermissions: (any MusicLibraryEditPermissions)? = nil,
         now: @escaping () -> Date = Date.init,
         maxCacheAge: TimeInterval = 1800,
-        playlistListAutoRefreshMinInterval: TimeInterval = 1800,
+        playlistListAutoRefreshMinInterval: TimeInterval = PlaylistBrowserViewModel.playlistListAutoRefreshAge,
         tracksRevalidateMinInterval: TimeInterval = 30,
         likedSongsAutoRefreshMinInterval: TimeInterval = 120,
         manualPlaylistRefreshCooldown: TimeInterval = 2,

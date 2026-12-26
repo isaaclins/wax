@@ -366,7 +366,7 @@ struct RootView: View {
     /// Where Apple Music's library and catalog are read from: MusicKit, or a stand-in in tests.
     private let appleMusicCatalog: () -> any MusicBrowsingProvider
     /// Spotify's playlists as saved on this Mac, for a launch that is still renewing the sign-in.
-    private let savedPlaylists: () -> [MusicPlaylistSummary]
+    private let savedPlaylists: () -> SavedPlaylistList?
     @Environment(\.openWaxSettings) private var openSettingsAction
     @Environment(\.openWindow) private var openWindowAction
     /// The app-wide Liked Songs state the hearts show (#982). `nil` in previews and tests.
@@ -407,7 +407,7 @@ struct RootView: View {
             ))
         _appleMusicSession = ObservedObject(wrappedValue: AppleMusicSession())
         appleMusicCatalog = { AppleMusicBrowsingProvider(catalogMatches: .shared) }
-        savedPlaylists = { [] }
+        savedPlaylists = { nil }
     }
 
     init(
@@ -420,9 +420,9 @@ struct RootView: View {
         appleMusicCatalog: @escaping () -> any MusicBrowsingProvider = {
             AppleMusicBrowsingProvider(catalogMatches: .shared)
         },
-        savedPlaylists: @escaping () -> [MusicPlaylistSummary] = {
+        savedPlaylists: @escaping () -> SavedPlaylistList? = {
             // try?: without a readable list the launch shows the progress alone, as with none saved.
-            (try? SpotifyLocalCache().loadPlaylistsBundle())?.playlists ?? []
+            try? SpotifyLocalCache().loadPlaylistsBundle()
         }
     ) {
         _sceneHostOwner = StateObject(

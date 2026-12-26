@@ -1,5 +1,8 @@
 import SwiftUI
 
+/// The playlist list saved on this Mac and how long ago it was saved.
+typealias SavedPlaylistList = (playlists: [MusicPlaylistSummary], age: TimeInterval)
+
 /// What a launch shows while Spotify's saved sign-in is being renewed: the playlists saved on this
 /// Mac, in the sidebar's place, next to the progress. Without saved playlists, or in a window too
 /// narrow for both columns, the progress alone.
@@ -11,12 +14,15 @@ import SwiftUI
 struct SavedLibraryWhileSigningInView<Progress: View>: View {
     /// Read each time the view appears and kept nowhere else, so a list deleted with its account
     /// can't come back.
-    let savedPlaylists: () -> [MusicPlaylistSummary]
+    let savedPlaylists: () -> SavedPlaylistList?
     let header: AnyView
     let keymapStore: CommandPaletteKeymapStore
     @ViewBuilder let progress: Progress
 
     @State private var playlists: [PlaylistRowViewModel] = []
+    /// The library reads a list this old again as it opens, under a "Refreshing" line. The line is
+    /// here already, so the rows don't move down just as they can be clicked.
+    @State private var willRefresh = false
     @State private var fitsBothColumns = true
 
     var body: some View {
@@ -40,7 +46,11 @@ struct SavedLibraryWhileSigningInView<Progress: View>: View {
         } action: {
             fitsBothColumns = $0
         }
-        .onAppear { playlists = savedPlaylists().map { PlaylistRowViewModel($0) } }
+        .onAppear {
+            let saved = savedPlaylists()
+            playlists = saved?.playlists.map { PlaylistRowViewModel($0) } ?? []
+            willRefresh = (saved?.age ?? 0) >= PlaylistBrowserViewModel.playlistListAutoRefreshAge
+        }
     }
 
     /// The width below which the browser hides its sidebar too.
@@ -49,7 +59,8 @@ struct SavedLibraryWhileSigningInView<Progress: View>: View {
     }
 
     /// Laid out like ``PlaylistBrowserSidebar``, so without pins the rows stay where they are when it
-    /// takes over. Pins come in above the playlists once the account is known and move them down.
+    /// takes over. Pins come in above the playlists once the account is known and move them down, and
+    /// so does the header's line about a paused sign-in when Spotify can't be reached.
     /// The list has no selection: a click or a key picks nothing. It doesn't scroll either: the
     /// sidebar that takes over is another list and starts at the top.
     private var sidebar: some View {
@@ -66,8 +77,7 @@ struct SavedLibraryWhileSigningInView<Progress: View>: View {
                     playlist: PlaylistRowViewModel(likedSongsOwnerName: nil, totalTrackCount: nil, artworkURL: nil))
                 ForEach(playlists) { PlaylistListRow(playlist: $0) }
             } header: {
-                Text(SpotiglassL10n.string("browser.playlists"))
-                    .waxFontWhenPicked(.subheadline.weight(.semibold))
+                PlaylistsSidebarSectionHeader(playlistState: willRefresh ? .refreshing(playlists) : .loaded(playlists))
             }
         }
         .scrollDisabled(true)
