@@ -71,7 +71,8 @@ enum InteractionLatency {
     /// up to as many times as there are tries (at least three) (#1195). That holds wherever the
     /// window went: before the try got ready, after the input, or in the pause between them,
     /// where `start` then finds nothing to press (#1309). The same goes for a try another app was in
-    /// the way of (`inTheWay(windows:ownPID:menusCount:heldAt:)`).
+    /// the way of (`inTheWay(windows:ownPID:menusCount:heldAt:)`), and for one whose window had
+    /// become too small, where what it presses can be out of reach (#1450).
     struct MissedTries: Equatable {
         let wanted: Int
         private(set) var problems: [String] = []
@@ -92,9 +93,11 @@ enum InteractionLatency {
         var mayRedo: Bool { redone < max(wanted, 3) }
 
         /// Counts a try that didn't get through. Without a key window, or with something of another
-        /// app `inTheWay`, it is done again; else `problem` counts against the interaction. Returns
-        /// what to note in the progress file.
-        mutating func miss(_ problem: String, hadKeyWindow: Bool, inTheWay: String? = nil, state: String) -> String {
+        /// app `inTheWay`, or in a window too small (`windowProblem`), it is done again; else
+        /// `problem` counts against the interaction. Returns what to note in the progress file.
+        mutating func miss(
+            _ problem: String, hadKeyWindow: Bool, inTheWay: String? = nil, windowProblem: String? = nil, state: String
+        ) -> String {
             guard hadKeyWindow else {
                 lose(to: Self.keyboard)
                 return "no key window (\(state))"
@@ -102,6 +105,10 @@ enum InteractionLatency {
             if let inTheWay {
                 lose(to: "\(inTheWay) was in the way")
                 return "\(inTheWay) in the way (\(state))"
+            }
+            if let windowProblem {
+                lose(to: windowProblem)
+                return "\(windowProblem) (\(state))"
             }
             problems.append("\(problem) (\(state))")
             return problems[problems.count - 1]
@@ -268,10 +275,11 @@ enum InteractionLatency {
         /// of a follow-up frame gets one display refresh (#752).
         var budgetMilliseconds: Double?
         /// Set when the probe couldn't get its tries done because the app had no key window
-        /// (another app on the same desktop took the keyboard and kept it): a setup failure, not a
-        /// slow interaction (#1195).
+        /// (another app on the same desktop took the keyboard and kept it) or its window stayed too
+        /// small: a setup failure, not a slow interaction (#1195, #1450).
         var setupProblem: String?
-        /// Tries done again because another app had the keyboard or the pointer, for the report.
+        /// Tries done again because another app had the keyboard or the pointer, or the window was
+        /// too small, for the report.
         var triesRedone = 0
 
         var median: Double? {
@@ -417,7 +425,7 @@ enum InteractionLatency {
             setupFailure == nil && !measurements.isEmpty && measurements.allSatisfy(\.isWithinBudget)
         }
 
-        /// Nothing was slow: only checks whose tries went to another app failed (#1195).
+        /// Nothing was slow: only checks whose tries got lost failed (#1195, #1450).
         private var onlySetupProblems: Bool {
             setupFailure == nil && measurements.contains { $0.setupProblem != nil }
                 && measurements.allSatisfy { $0.setupProblem != nil || $0.isWithinBudget }
@@ -429,7 +437,7 @@ enum InteractionLatency {
                 "Wax \(appVersion) (\(configuration)), one frame = \(Self.format(frameMilliseconds)) ms included: "
                     + (passes
                         ? "every interaction within budget"
-                        : onlySetupProblems ? "a check couldn't run: another app was in the way" : "over budget")
+                        : onlySetupProblems ? "a check couldn't run, see SETUP below" : "over budget")
             ]
             if let setupFailure { lines.append("setup failed: \(setupFailure)") }
             if let launch {
@@ -447,7 +455,7 @@ enum InteractionLatency {
                 let setup = m.setupProblem.map { "  (setup failed: \($0))" } ?? ""
                 let redone =
                     m.triesRedone > 0
-                    ? "  (\(m.triesRedone) \(m.triesRedone == 1 ? "try" : "tries") redone: another app was in the way)"
+                    ? "  (\(m.triesRedone) \(m.triesRedone == 1 ? "try" : "tries") redone: another app was in the way or the window too small)"
                     : ""
                 lines.append(
                     "\(verdict) \(m.id.padding(toLength: 24, withPad: " ", startingAt: 0)) "
