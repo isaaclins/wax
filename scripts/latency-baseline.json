@@ -45,10 +45,6 @@
       "issue": 879,
       "measuredMs": 44
     },
-    "popOut.resize.frames": {
-      "issue": 993,
-      "measuredMs": 26
-    },
     "popOut.widen": {
       "issue": 1148,
       "measuredMs": 52
@@ -64,10 +60,6 @@
     "player.volume": {
       "issue": 798,
       "measuredMs": 62
-    },
-    "queue.toggle": {
-      "issue": 673,
-      "measuredMs": 61
     },
     "settings.colorScheme": {
       "issue": 796,

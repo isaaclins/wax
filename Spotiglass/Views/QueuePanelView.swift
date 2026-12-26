@@ -1,9 +1,11 @@
 import AppKit
+import Combine
 import SwiftUI
 
 struct QueuePanelView: View {
-    @ObservedObject var queueViewModel: QueueViewModel
-    @ObservedObject var playbackViewModel: PlaybackSessionViewModel
+    @StateObject private var queue: QueuePanelFollowing<QueueViewModel>
+    @StateObject private var playback: QueuePanelFollowing<PlaybackSessionViewModel>
+    private var queueViewModel: QueueViewModel { queue.model }
     let openArtist: (ArtistTapTarget) -> Void
     /// Builds the shared track-operations menu for the rows a right-click acts on: the
     /// selection when the clicked row is in it, else the clicked row. The browser owns the
@@ -14,15 +16,18 @@ struct QueuePanelView: View {
     let prepareMenus: (@MainActor ([TrackRowViewModel]) -> Void)?
     @Environment(\.undoManager) private var undoManager
 
+    /// - Parameter openFlag: Whether the panel is open, for one that stays built while closed
+    ///   (#673); `nil` for a panel that is always open. The models are the ones it was first built with.
     init(
         queueViewModel: QueueViewModel,
         playbackViewModel: PlaybackSessionViewModel,
+        openFlag: StoredFlag? = nil,
         openArtist: @escaping (ArtistTapTarget) -> Void,
         trackOpsMenuItems: (([QueueItem]) -> AnyView)? = nil,
         prepareMenus: (@MainActor ([TrackRowViewModel]) -> Void)? = nil
     ) {
-        _queueViewModel = ObservedObject(wrappedValue: queueViewModel)
-        _playbackViewModel = ObservedObject(wrappedValue: playbackViewModel)
+        _queue = StateObject(wrappedValue: QueuePanelFollowing(queueViewModel, panel: openFlag))
+        _playback = StateObject(wrappedValue: QueuePanelFollowing(playbackViewModel, panel: openFlag))
         self.openArtist = openArtist
         self.trackOpsMenuItems = trackOpsMenuItems
         self.prepareMenus = prepareMenus
@@ -34,7 +39,7 @@ struct QueuePanelView: View {
         #endif
         VStack(alignment: .leading, spacing: 0) {
             // Its own view: it doesn't run again when the selection changes (#1261).
-            QueuePanelHeader(queueViewModel: queueViewModel, playbackViewModel: playbackViewModel) {
+            QueuePanelHeader(queue: queue, playback: playback) {
                 remove { await queueViewModel.clearUpcoming() }
             }
             .equatable()
@@ -48,7 +53,7 @@ struct QueuePanelView: View {
 
             // Its own view: a selection change runs neither this panel nor the list's rows again (#1328).
             QueueList(
-                queueViewModel: queueViewModel, playbackViewModel: playbackViewModel, openArtist: openArtist,
+                queue: queue, playback: playback, openArtist: openArtist,
                 trackOpsMenuItems: trackOpsMenuItems, prepareMenus: prepareMenus,
                 remove: { ids in remove { await queueViewModel.removeItems(withIDs: ids) } }, moveRows: moveRows
             )
@@ -71,7 +76,6 @@ struct QueuePanelView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: queueViewModel.lastError?.id)
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: queueViewModel.lastRemoval?.id)
-        .tallyWhileOnScreen("QueuePanelView")
     }
 
     /// The panel shows at most `limit` upcoming tracks, and neither service reports how many
@@ -130,9 +134,10 @@ struct QueuePanelView: View {
 /// moves between follow it, through ``selectionFeed``. The menu is the list's, not each row's, as in
 /// ``TrackListView`` (#1328).
 private struct QueueList: View {
-    @ObservedObject var queueViewModel: QueueViewModel
+    @ObservedObject var queue: QueuePanelFollowing<QueueViewModel>
     /// Handed to the rows, not observed here.
-    let playbackViewModel: PlaybackSessionViewModel
+    let playback: QueuePanelFollowing<PlaybackSessionViewModel>
+    private var queueViewModel: QueueViewModel { queue.model }
     let openArtist: (ArtistTapTarget) -> Void
     let trackOpsMenuItems: (([QueueItem]) -> AnyView)?
     let prepareMenus: (@MainActor ([TrackRowViewModel]) -> Void)?
@@ -158,6 +163,9 @@ private struct QueueList: View {
     /// took about 380 ms to show its selection (#1215).
     @State private var tableFocus = TrackListTableFocus()
     @State private var rowsOnScreen = TrackListRealizedRows()
+    /// Off once a closed panel has slid out, on right after the frame that opens it
+    /// (``PlaylistBrowserDetailWithQueueSplit``).
+    @Environment(\.isEnabled) private var isReachable
 
     var body: some View {
         #if DEBUG
@@ -170,13 +178,14 @@ private struct QueueList: View {
             // Without `.equatable()`, which made the list take both sections for one row; SwiftUI
             // compares an Equatable view by itself.
             QueueListRows(
-                queueViewModel: queueViewModel, playbackViewModel: playbackViewModel, selectionFeed: selectionFeed,
-                rowsOnScreen: rowsOnScreen, openArtist: openArtist, prepareMenus: prepareMenus, moveRows: moveRows
+                queue: queue, playback: playback, selectionFeed: selectionFeed,
+                rowsOnScreen: rowsOnScreen, openArtist: openArtist, prepareMenus: prepareMenusWhileOpen,
+                moveRows: moveRows
             )
         }
         .listStyle(.inset)
         .scrollContentBackground(.hidden)
-        .background(QueueListHeaders())
+        .background(QueueListTable(queue: queue, isReachable: isReachable))
         .background(TrackListTableFocus.Probe(focus: tableFocus))
         .environment(\.trackListTableMenus, tableFocus)
         // The list's own menu: a row's was built on every mouse-down to find out whether the row
@@ -196,6 +205,26 @@ private struct QueueList: View {
         .onChange(of: queueViewModel.upcomingItems.map(\.uri)) {
             select([])
         }
+        // Closed, the list stays built (#673): a key pressed now is not for a queue nobody sees. After
+        // the closing frame, which giving the keyboard up would hold back.
+        .onReceive(queue.openChanges) { open in
+            if !open { MainRunLoop.afterThisFrame { if !queue.isOpen { tableFocus.leaveTable() } } }
+        }
+        // Opened again, it starts as a fresh panel would: from its top, with nothing selected and
+        // its rows' songs looked up for their menus.
+        .onChange(of: isReachable) { _, reachable in
+            if reachable {
+                prepareMenusWhileOpen?(Array(rowsOnScreen.rowsOnScreen.values))
+            } else {
+                tableFocus.startOver()
+                select([])
+            }
+        }
+    }
+
+    /// The lookup of what the rows' menus show, which asks the service, so not for a closed panel.
+    private var prepareMenusWhileOpen: (@MainActor ([TrackRowViewModel]) -> Void)? {
+        prepareMenus.map { prepare in { [queue] rows in if queue.isOpen { prepare(rows) } } }
     }
 
     private var selectedItemIDs: Set<QueueItem.ID> { selectionFeed.ids }
@@ -304,8 +333,10 @@ private struct QueueList: View {
 /// The two sections of ``QueueList``. Equal while it shows the same models, so a selection change
 /// doesn't run it again; the models it observes still do (#1328).
 private struct QueueListRows: View, Equatable {
-    @ObservedObject var queueViewModel: QueueViewModel
-    @ObservedObject var playbackViewModel: PlaybackSessionViewModel
+    @ObservedObject var queue: QueuePanelFollowing<QueueViewModel>
+    @ObservedObject var playback: QueuePanelFollowing<PlaybackSessionViewModel>
+    private var queueViewModel: QueueViewModel { queue.model }
+    private var playbackViewModel: PlaybackSessionViewModel { playback.model }
     let selectionFeed: TrackListSelectionFeed
     let rowsOnScreen: TrackListRealizedRows
     let openArtist: (ArtistTapTarget) -> Void
@@ -422,7 +453,7 @@ private struct QueueListRows: View, Equatable {
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.queueViewModel === rhs.queueViewModel && lhs.playbackViewModel === rhs.playbackViewModel
+        lhs.queue === rhs.queue && lhs.playback === rhs.playback
             && lhs.selectionFeed === rhs.selectionFeed && lhs.rowsOnScreen === rhs.rowsOnScreen
     }
 }
@@ -430,8 +461,10 @@ private struct QueueListRows: View, Equatable {
 /// The queue's title, its count line and its buttons. Equal while it shows the same models, so
 /// a selection change in the list below doesn't run it again; the models it observes still do (#1261).
 private struct QueuePanelHeader: View, Equatable {
-    @ObservedObject var queueViewModel: QueueViewModel
-    @ObservedObject var playbackViewModel: PlaybackSessionViewModel
+    @ObservedObject var queue: QueuePanelFollowing<QueueViewModel>
+    @ObservedObject var playback: QueuePanelFollowing<PlaybackSessionViewModel>
+    private var queueViewModel: QueueViewModel { queue.model }
+    private var playbackViewModel: PlaybackSessionViewModel { playback.model }
     /// Clear: takes the upcoming songs out, with its ⌘Z.
     let clear: () -> Void
     /// The app's language: a switch runs it again, so its title and count follow it (#548).
@@ -509,7 +542,7 @@ private struct QueuePanelHeader: View, Equatable {
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.queueViewModel === rhs.queueViewModel && lhs.playbackViewModel === rhs.playbackViewModel
+        lhs.queue === rhs.queue && lhs.playback === rhs.playback
     }
 }
 
@@ -911,22 +944,60 @@ struct QueueRemovalNotice: View {
     }
 }
 
-/// Keeps the queue's section titles in place instead of floating at the top of the list (#976):
-/// a floating title draws a band of the table's own background, which showed as a light strip
-/// across the window's glass behind "Now playing".
-private struct QueueListHeaders: NSViewRepresentable {
-    func makeNSView(context: Context) -> Probe { Probe() }
+/// Sets up the queue's table, which SwiftUI has no way to: its section titles stay in place, and a
+/// closed queue, which stays built, is hidden once it has slid out.
+///
+/// A title floating at the top of the list (#976) draws a band of the table's own background, which
+/// showed as a light strip across the window's glass behind "Now playing". SwiftUI's `disabled`
+/// alone left Tab stopping at the table, and its rows in every pass AppKit makes over the window's
+/// views (#673).
+private struct QueueListTable: NSViewRepresentable {
+    let queue: QueuePanelFollowing<QueueViewModel>
+    let isReachable: Bool
 
-    func updateNSView(_ nsView: Probe, context: Context) {}
+    func makeNSView(context: Context) -> Probe { Probe(queue: queue, isReachable: isReachable) }
+
+    func updateNSView(_ nsView: Probe, context: Context) {
+        if nsView.isReachable != isReachable { nsView.isReachable = isReachable }
+    }
 
     final class Probe: NSView {
+        private let queue: QueuePanelFollowing<QueueViewModel>
+        private weak var table: NSTableView?
+        private var opening: AnyCancellable?
+        var isReachable: Bool {
+            didSet { showOrHide() }
+        }
+
+        init(queue: QueuePanelFollowing<QueueViewModel>, isReachable: Bool) {
+            self.queue = queue
+            self.isReachable = isReachable
+            super.init(frame: .zero)
+            opening = queue.openChanges.sink { [weak self] open in
+                if open { self?.showOrHide() }
+            }
+        }
+
+        /// It shows from the frame that opens it, which `isReachable` only follows, until it has slid out.
+        /// The table and not its scroll view, which flashes its scroll bar when it comes back.
+        private func showOrHide() {
+            table?.isHidden = !queue.isOpen && !isReachable
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard window != nil else { return }
             // The table joins the window in the same pass; it is there once that pass is done.
             DispatchQueue.main.async { [weak self] in
                 guard let self, let table = TrackListTableFocus.table(around: self) else { return }
+                self.table = table
                 table.floatsGroupRows = false
+                showOrHide()
             }
         }
     }

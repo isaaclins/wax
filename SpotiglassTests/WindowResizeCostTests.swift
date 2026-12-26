@@ -575,73 +575,156 @@ final class WindowResizeCostTests: XCTestCase {
     /// column and the page's width change. Now the queue panel comes and goes and nothing else
     /// re-renders.
     func testOpeningAndClosingTheQueueReRendersOnlyTheQueueOnABigPlaylist() async throws {
-        _ = try await hostBrowser(on: .bigPlaylist, animated: false)
+        let window = try await hostBrowser(on: .bigPlaylist, animated: false)
         await assertTogglingTheQueueReRendersOnlyTheQueue(
+            in: window,
             extraViews: ["PlaylistDetailContent"]
         )
     }
 
     func testOpeningAndClosingTheQueueReRendersOnlyTheQueueOnHome() async throws {
-        _ = try await hostBrowser(on: .home, animated: false)
+        let window = try await hostBrowser(on: .home, animated: false)
         await assertTogglingTheQueueReRendersOnlyTheQueue(
+            in: window,
             extraViews: ["HomeView"]
         )
     }
 
-    /// Why the re-render tests above wait for the panel to really leave before they open it again
-    /// (#1226): a close that hasn't landed when the queue opens again folds into no change, the
-    /// panel never leaves and never draws again, and the open looked like the panel "never came on
-    /// screen". That is what a busy Mac did after a fixed number of run-loop turns. Waiting until
-    /// SwiftUI took the panel off screen makes the next open draw it every time. Hosted without
-    /// animations like the tests above, so the last open can't land on a panel still sliding out
-    /// (#1225).
-    func testAQueueOpenedAgainBeforeItsCloseLandedNeverDrawsAgain() async throws {
-        _ = try await hostBrowser(on: .home, animated: false)
+    /// ⌥⌘Q still took 55-65 ms to open the queue (#673): each opening built the panel's list from
+    /// nothing, about half of that frame. Built once, it only slides in and out: no opening after the
+    /// first runs any of it before it shows, and its list never leaves its place in the window.
+    /// Switching the closed panel's opacity or its clicks kept the list but had SwiftUI take it out of
+    /// the window and put it back, about 10 ms each way.
+    func testOpeningTheQueueAgainOnlySlidesInTheListItHas() async throws {
+        let window = try await hostBrowser(on: .home, animated: false)
         let flag = StoredFlag.queuePanelVisible
         flag.isOn = false
-        ViewBodyTally.onScreen = [:]
-        defer {
-            flag.isOn = false
-            ViewBodyTally.onScreen = nil
+        defer { flag.isOn = false }
+        await toggleQueue(true, in: window)
+        let table = try XCTUnwrap(Self.queueTable(in: window))
+        let place = { sequence(first: table as NSView, next: \.superview).map(ObjectIdentifier.init) }
+        let before = place()
+        for visible in [false, true, false, true, false] {
+            await toggleQueue(visible, in: window)
+            XCTAssertTrue(table.window === window, "the queue's list left the window (open: \(visible))")
+            XCTAssertEqual(place(), before, "the queue's list was put somewhere else (open: \(visible))")
         }
-        let panelBodies = { ViewBodyTally.counts?["QueuePanelView"] ?? 0 }
-        let panelOnScreen = { ViewBodyTally.onScreen?["QueuePanelView"] != nil }
+        // The frame that opens it: what follows (the keyboard reaching it) is out of that frame.
         ViewBodyTally.counts = [:]
         flag.isOn = true
-        let opened = await AppKitTestSupport.settle(until: { panelOnScreen() && panelBodies() > 0 })
-        XCTAssertTrue(opened, "the queue panel never came on screen")
-        await AppKitTestSupport.settle()
-
-        // The close still pending when the queue opens again, as on the busy Mac.
-        var before = panelBodies()
-        flag.isOn = false
-        flag.isOn = true
-        await AppKitTestSupport.settle()
-        XCTAssertTrue(panelOnScreen(), "the panel left though the queue ended up open")
-        XCTAssertEqual(panelBodies(), before, "a close and open that folded together drew the panel again")
-
-        // The close waited for: the next open draws the panel.
-        flag.isOn = false
-        let closed = await AppKitTestSupport.settle(until: { !panelOnScreen() })
-        XCTAssertTrue(closed, "the queue panel never left the screen")
-        before = panelBodies()
-        flag.isOn = true
-        let shown = await AppKitTestSupport.settle(until: { panelOnScreen() && panelBodies() > before })
-        XCTAssertTrue(shown, "the queue panel never came on screen after the close landed")
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertTrue(Self.isQueueOnScreen(in: window), "the opening frame didn't show the queue")
+        XCTAssertFalse(table.isHiddenOrHasHiddenAncestor, "the opening frame left the queue's list hidden")
+        let ran = (ViewBodyTally.counts ?? [:]).keys.filter { $0.hasPrefix("Queue") }.sorted()
+        XCTAssertEqual(ran, [], "opening the queue built parts of it again")
     }
 
-    /// A view that was already on screen when counting started and leaves afterwards doesn't push
-    /// its count below zero (#1226): -1 would make the next appearance read 0, still "on screen",
-    /// and a test waiting for the view to leave would wait out its whole timeout.
-    func testAViewThatAppearedBeforeCountingLeavesWithoutAGhostOnScreen() {
-        ViewBodyTally.onScreen = [:]
-        defer { ViewBodyTally.onScreen = nil }
-        ViewBodyTally.disappeared("QueuePanelView")
-        XCTAssertNil(ViewBodyTally.onScreen?["QueuePanelView"])
-        ViewBodyTally.appeared("QueuePanelView")
-        XCTAssertEqual(ViewBodyTally.onScreen?["QueuePanelView"], 1)
-        ViewBodyTally.disappeared("QueuePanelView")
-        XCTAssertNil(ViewBodyTally.onScreen?["QueuePanelView"], "the view left, so it isn't on screen")
+    /// The closed queue stays built, so the keyboard has to leave it: Return would play and Delete
+    /// remove a song nobody sees. Opened again, it starts at its top with nothing selected.
+    func testTheClosedQueueGivesUpTheKeyboardAndItsSelection() async throws {
+        let window = try await hostBrowser(on: .home, animated: false)
+        let flag = StoredFlag.queuePanelVisible
+        flag.isOn = false
+        defer { flag.isOn = false }
+        let queue = try XCTUnwrap(hostedLyrics?.queueViewModel)
+        await toggleQueue(true, in: window)
+        queue.upcomingItems = (0..<60).map { index in
+            QueueItem(
+                id: "queue:rest:occurrence:\(index)", name: "Song \(index)", subtitle: "Artist", albumArtURL: nil,
+                durationMilliseconds: 1, uri: "spotify:track:next-\(index)")
+        }
+        await AppKitTestSupport.settle()
+        let table = try XCTUnwrap(Self.queueTable(in: window))
+        let scroll = try XCTUnwrap(table.enclosingScrollView)
+        let top = scroll.contentView.bounds.minY
+        table.scrollRowToVisible(table.numberOfRows - 1)
+        XCTAssertGreaterThan(scroll.contentView.bounds.minY, top + 100, "the queue's list didn't scroll")
+        table.selectRowIndexes(IndexSet(integer: table.numberOfRows - 1), byExtendingSelection: false)
+        window.makeFirstResponder(table)
+        await AppKitTestSupport.settle()
+        XCTAssertFalse(table.selectedRowIndexes.isEmpty, "no song of the queue is selected")
+        XCTAssertTrue(window.firstResponder === table, "the queue's list never took the keyboard")
+        XCTAssertTrue(table.canBecomeKeyView, "Tab doesn't reach the open queue")
+
+        flag.isOn = false
+        let left = await AppKitTestSupport.settle(until: { window.firstResponder !== table }, timeout: 20)
+        XCTAssertTrue(left, "the closed queue kept the keyboard")
+        // Once it has slid out.
+        let cleared = await AppKitTestSupport.settle(until: { table.selectedRowIndexes.isEmpty }, timeout: 20)
+        XCTAssertTrue(cleared, "the closed queue kept its selection")
+        await AppKitTestSupport.settle()
+        XCTAssertFalse(table.canBecomeKeyView, "Tab still reaches the closed queue")
+        XCTAssertEqual(scroll.contentView.bounds.minY, top, accuracy: 1, "the closed queue stayed scrolled down")
+
+        await toggleQueue(true, in: window)
+        let reachable = await AppKitTestSupport.settle(until: { table.canBecomeKeyView }, timeout: 20)
+        XCTAssertTrue(reachable, "the queue opened again doesn't take the keyboard")
+    }
+
+    /// Closed, opened and closed again quickly, the list stays drawn until the last close has slid out:
+    /// the first close's wait used to hide it halfway. Only the shortest time is checked, which a busy
+    /// Mac can't break.
+    func testAQueueClosedTwiceQuicklyHidesItsListOnlyAfterTheLastSlide() async throws {
+        let window = try await hostBrowser(on: .home, animated: false)
+        let flag = StoredFlag.queuePanelVisible
+        flag.isOn = false
+        defer { flag.isOn = false }
+        await toggleQueue(true, in: window)
+        let table = try XCTUnwrap(Self.queueTable(in: window))
+        let reachable = await AppKitTestSupport.settle(until: { table.canBecomeKeyView }, timeout: 20)
+        XCTAssertTrue(reachable, "the open queue doesn't take the keyboard")
+
+        flag.isOn = false
+        try await Task.sleep(for: .milliseconds(200))
+        await toggleQueue(true, in: window)
+        let lastClose = ContinuousClock.now
+        flag.isOn = false
+        let hidden = await AppKitTestSupport.settle(until: { table.isHidden }, timeout: 20)
+        XCTAssertTrue(hidden, "the closed queue's list was never hidden")
+        XCTAssertGreaterThanOrEqual(
+            ContinuousClock.now - lastClose, .milliseconds(500), "the list was hidden while it still slid out")
+    }
+
+    /// The first opening built the panel too, 75-95 ms (#673): it is built a moment after the window
+    /// shows, out of sight and out of the keyboard's way.
+    func testTheQueueIsBuiltBeforeItFirstOpens() async throws {
+        StoredFlag.queuePanelVisible.isOn = false
+        let window = try await hostBrowser(
+            on: .home, lyrics: LyricsOverlayController(buildsLyricsAhead: true), animated: false)
+        let isBuilt = {
+            Self.queueTable(in: window).map { $0.convert($0.bounds, to: nil).minX >= window.frame.width - 1 } ?? false
+        }
+        let built = await AppKitTestSupport.settle(until: isBuilt)
+        XCTAssertTrue(built, "the closed queue was never built past the window's edge")
+        let table = try XCTUnwrap(Self.queueTable(in: window))
+        let unreachable = await AppKitTestSupport.settle(until: { !table.canBecomeKeyView }, timeout: 20)
+        XCTAssertTrue(unreachable, "Tab reaches a queue that never opened")
+    }
+
+    /// The queue's list: the one standing furthest right, inside the window or past its edge.
+    private static func queueTable(in window: NSWindow) -> NSTableView? {
+        AppKitTestSupport.tables(in: window.contentView)
+            .filter { abs($0.convert($0.bounds, to: nil).width - SpotiglassDesign.queuePanelMinWidth) < 1 }
+            .max { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
+    }
+
+    /// Whether the queue's list stands fully inside the window; past its right edge it is closed.
+    private static func isQueueOnScreen(in window: NSWindow) -> Bool {
+        guard let table = queueTable(in: window), let content = window.contentView else { return false }
+        return table.convert(table.bounds, to: nil).maxX <= content.bounds.width + 1
+    }
+
+    /// Opens or closes the queue and waits until its list really stands in the window or past its
+    /// edge, not for a number of run-loop turns (#1226).
+    private func toggleQueue(
+        _ visible: Bool, in window: NSWindow, file: StaticString = #filePath, line: UInt = #line
+    ) async {
+        StoredFlag.queuePanelVisible.isOn = visible
+        let followed = await AppKitTestSupport.settle(until: { Self.isQueueOnScreen(in: window) == visible })
+        XCTAssertTrue(
+            followed, "the queue panel never \(visible ? "came on screen" : "left the screen")", file: file, line: line)
+        // Every other update the toggle started lands before the next press.
+        await AppKitTestSupport.settle()
     }
 
     /// What the browser does when the queue opens or closes runs from the flag's change signal
@@ -688,6 +771,7 @@ final class WindowResizeCostTests: XCTestCase {
     }
 
     private func assertTogglingTheQueueReRendersOnlyTheQueue(
+        in window: NSWindow,
         extraViews: [String],
         file: StaticString = #filePath,
         line: UInt = #line
@@ -695,45 +779,21 @@ final class WindowResizeCostTests: XCTestCase {
         let flag = StoredFlag.queuePanelVisible
         flag.isOn = false
         defer { flag.isOn = false }
-        ViewBodyTally.onScreen = [:]
-        defer { ViewBodyTally.onScreen = nil }
-        let panelBodies = { ViewBodyTally.counts?["QueuePanelView"] ?? 0 }
-        let panelOnScreen = { ViewBodyTally.onScreen?["QueuePanelView"] != nil }
-        func toggle(_ visible: Bool) async {
-            let before = panelBodies()
-            flag.isOn = visible
-            // Waits for the panel to really come or go, not for a number of run-loop turns: on a
-            // busy Mac a close could still be pending after them, and SwiftUI then folded that
-            // close and the next open into no change, so the open never drew the panel (#1226).
-            // The queue has to show each time, so a toggle that does nothing can't pass.
-            let followed = await AppKitTestSupport.settle(until: {
-                visible ? panelOnScreen() && panelBodies() > before : !panelOnScreen()
-            })
-            XCTAssertTrue(
-                followed, "the queue panel never \(visible ? "came on screen" : "left the screen")",
-                file: file, line: line)
-            // Every other update the toggle started lands before the next press. The browser is
-            // hosted without animations, so the panel is fully in or out by then: with the queue's
-            // slide still running, a press that opened it again kept the closing panel and never
-            // drew a new one (#1225).
-            await AppKitTestSupport.settle()
-        }
         // The first time the page takes the narrower width, its list measures its rows at that
         // width once; that is not what each press costs, so it isn't counted.
         await waitUntilNothingRenders()
         ViewBodyTally.counts = [:]
-        await toggle(true)
-        await toggle(false)
+        await toggleQueue(true, in: window)
+        await toggleQueue(false, in: window)
         ViewBodyTally.counts = [:]
         for visible in [true, false, true, false, true, false] {
-            await toggle(visible)
+            await toggleQueue(visible, in: window)
         }
         let counts = ViewBodyTally.counts ?? [:]
         // What else drew, and at what size, so a failure on another machine says where to look.
         let others = counts.filter { !$0.key.contains(":") }.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)x" }
-        let window = NSApp.windows.first { $0.contentView?.frame.width ?? 0 > 1_000 }
         let context =
-            "drew: \(others); window \(window.map { "\($0.frame.size)" } ?? "none"), screen \(NSScreen.main.map { "\($0.frame.size)" } ?? "none"), app active \(NSApp.isActive)"
+            "drew: \(others); window \(window.frame.size), screen \(NSScreen.main.map { "\($0.frame.size)" } ?? "none"), app active \(NSApp.isActive)"
         for container in [
             "PlaylistBrowserView",
             "BrowserTransportBar",

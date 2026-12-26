@@ -2,6 +2,46 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.323] - 2026-12-26
+
+### Fixed
+
+- Pressing ↑ in the pop-out's lyrics sometimes took 70 to 180 ms to respond. If the pop-out was closed mid-scroll, the old scroll could come back when it reopened and move the lyrics the wrong way. The pop-out opens on the line being sung, and the first ↑ or ↓ scrolls at once. ([#1409](https://github.com/isaaclins/wax/issues/1409), [#1416](https://github.com/isaaclins/wax/pull/1416))
+
+### Behind the scenes
+
+- The latency check could press ↑ just as the lyrics moved to the next line, so the key had to reverse that scroll and looked about 60 ms slower than it is. The check now waits until the lyrics stand still before it presses the key. ([#1409](https://github.com/isaaclins/wax/issues/1409), [#1416](https://github.com/isaaclins/wax/pull/1416))
+
+## [0.8.322] - 2026-12-25
+
+### Fixed
+
+- Opening or closing the queue with ⌥⌘Q or its toolbar button was slow, taking 47 to 66 ms per press. The first opening after launch was slower still, and the list was rebuilt from scratch every time. The queue stays ready in the background, so it opens and closes in about 35 ms. ([#673](https://github.com/isaaclins/wax/issues/673), [#1410](https://github.com/isaaclins/wax/pull/1410))
+
+### Improved
+
+- The queue faded in while it slid out, and while it was closed it could still take keyboard input and be read by VoiceOver. The queue slides in and out without fading, and while it is closed it no longer responds to keys or VoiceOver. ([#673](https://github.com/isaaclins/wax/issues/673), [#1410](https://github.com/isaaclins/wax/pull/1410))
+
+## [0.8.321] - 2026-12-25
+
+### Fixed
+
+- While the pop-out window grew or shrank, its animation could stutter, because some frames took a full screen refresh to draw instead of a fraction of one. The pop-out window's resize now draws each frame within one refresh, and the small waveform holds still during the resize. ([#993](https://github.com/isaaclins/wax/issues/993), [#1412](https://github.com/isaaclins/wax/pull/1412))
+
+### Behind the scenes
+
+- The latency check for the pop-out resize was left out of the baseline, so a frame going over one refresh would no longer fail it. The pop-out resize frame check is back in the latency baseline and fails again when a frame goes over one refresh. ([#993](https://github.com/isaaclins/wax/issues/993), [#1412](https://github.com/isaaclins/wax/pull/1412))
+
+## [0.8.320] - 2026-12-25
+
+### Fixed
+
+- In a 1,000-song playlist, ⌘A and shift-click could take longer than 50 ms to show the selection on a busy Mac, so the highlight lagged behind the key press or click. The rows on screen show the new selection in the same frame as the key press or click, about 40 ms or less in normal use. ([#1405](https://github.com/isaaclins/wax/issues/1405), [#1413](https://github.com/isaaclins/wax/pull/1413))
+
+### Behind the scenes
+
+- The latency checks for ⌘A and shift-click were on the known-slow list, so going over 50 ms never failed them. Both checks are off that list, fail past 50 ms like every other step, and end when the rows on screen show the selection. ([#1405](https://github.com/isaaclins/wax/issues/1405), [#1413](https://github.com/isaaclins/wax/pull/1413))
+
 ## [0.8.319] - 2026-12-25
 
 ### Fixed
