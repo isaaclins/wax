@@ -263,7 +263,8 @@ jobs:
         # declarations were found by hand instead. Gates on new findings only;
         # the existing backlog lives in scripts/periphery-baseline.json (#107).
         # Runs only once the unit tests passed, so it never masks a test
-        # failure. It builds its own index in build/DerivedData-periphery (#899).
+        # failure. It builds its own index in build/DerivedData-periphery (#899): the
+        # tests' index is built with other settings, and `make build` can't sign here.
         if: always() && steps.unit_tests.outcome == 'success'
         run: |
           set -euo pipefail
@@ -279,7 +280,7 @@ jobs:
           unzip -q -o "$dir/periphery.zip" -d "$dir"
           export PATH="$dir:$PATH"
           periphery version
-          ./scripts/check-periphery.sh
+          PERIPHERY_DERIVED_DATA=build/DerivedData-periphery ./scripts/check-periphery.sh
 
       - name: Upload test result bundle on failure
         if: failure() && steps.unit_tests.outcome == 'failure'

@@ -193,9 +193,9 @@ format:
 lint:
 	@./scripts/swift-format.sh lint
 
-# Same per-checkout build as CI's dead-code check (#899), every finding listed.
+# CI's dead-code check with every finding listed. Reuses the index of `make build` when there is one.
 scan:
-	PERIPHERY_DERIVED_DATA="$(PERIPHERY_DERIVED_DATA)" ./scripts/check-periphery.sh --all; \
+	./scripts/check-periphery.sh --all; \
 		periphery_exit=$$?; \
 		tokei .; \
 		tokei_exit=$$?; \
