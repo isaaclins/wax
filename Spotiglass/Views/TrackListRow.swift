@@ -654,8 +654,8 @@ struct TrackRowSelectionLook: View {
         let visualState = TrackRowVisualState.resolve(isSelected: isSelected, isCurrent: isCurrent)
         ZStack(alignment: .leading) {
             highlight(isSelected: isSelected, visualState: visualState)
-            // Always there, and only shown when selected: putting it into every row on screen is
-            // more work than showing it (#1417).
+            // Always there and only shown when selected, so ⌘A doesn't put a new view into every row
+            // on screen (#1417).
             Capsule(style: .continuous)
                 .fill(.spotiglassAccent)
                 .frame(width: SpotiglassDesign.trackSelectionIndicatorWidth)

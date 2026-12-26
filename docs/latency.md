@@ -300,7 +300,7 @@ two, and follow the blue the table gives the row instead of a second message fro
 clock hardly shows it. Time Profiler runs have the main thread on an efficiency core for the first
 17-20 ms of most tries (see [How it's measured](#how-its-measured)), so a tenth of the work is about
 1 ms, less than two runs differ by. In four runs at a load of 4-12 ⌘A took 37-42 ms median and 39,
-42, 42 and 47 checked; main without the change took 39-43 and 39 and 43 in two runs at 8 and 14. The
+42, 42 and 47 checked; main without the change took 39-43 and 40 and 43 in two runs at 8 and 14. The
 rest is SwiftUI bringing each row's texts up to date for the blue, about 6 million instructions a
 row: simpler stacks, fixed column widths and plain texts in the row changed that by 3% at most.
 
