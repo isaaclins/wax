@@ -222,13 +222,5 @@
     "hints": [
       "unused"
     ]
-  },
-  {
-    "file": "Spotiglass/Views/TrackListRow.swift",
-    "kind": "var.instance",
-    "name": "colorScheme",
-    "hints": [
-      "unused"
-    ]
   }
 ]
