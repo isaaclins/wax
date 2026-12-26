@@ -261,9 +261,20 @@ final class SavedLibraryAtLaunchTests: XCTestCase {
     }
 
     /// Also for a list old enough to be read again, which the library shows under a "Refreshing" line.
+    /// Also on a Mac that always shows scroll bars, where the library's bar takes room from its rows,
+    /// but only when there is something to scroll.
     func testTheRowsStayInPlaceWhenTheLibraryTakesOver() async throws {
-        for savedAgo in [0, 3_600] as [TimeInterval] {
-            let launch = try await launch(.success((Self.grant, 200)), savedAgo: savedAgo)
+        for (savedAgo, bars, height) in [
+            (0, .overlay, 700), (3_600, .overlay, 700), (0, .legacy, 700),
+            // Only the header above the list makes this one scroll, then one where everything fits.
+            (0, .legacy, 2_150), (0, .legacy, 2_600),
+        ] as [(TimeInterval, NSScroller.Style, CGFloat)] {
+            let restoreBars = try AppKitTestSupport.preferScrollers(bars)
+            defer { restoreBars() }
+            let name =
+                "saved \(savedAgo) s ago, \(bars == .legacy ? "bars always shown" : "overlay bars"), \(height) high"
+            let launch = try await launch(
+                .success((Self.grant, 200)), savedAgo: savedAgo, size: CGSize(width: 1_100, height: height))
             await assertShowsSavedList(launch.window)
             let before = try rowPlace(in: launch)
 
@@ -273,7 +284,13 @@ final class SavedLibraryAtLaunchTests: XCTestCase {
                 launch.window.browser?.playlistState.currentValue?.count == 40 && launch.window.library != nil
             })
             XCTAssertTrue(opened, "the library didn't open")
-            XCTAssertEqual(try rowPlace(in: launch), before, "the rows moved, saved \(savedAgo) s ago")
+            let after = try rowPlace(in: launch)
+            XCTAssertEqual(after, before, "the rows moved, \(name)")
+            let scrollView = try XCTUnwrap(launch.window.library?.enclosingScrollView)
+            XCTAssertEqual(scrollView.scrollerStyle, bars, name)
+            let room = scrollView.contentView.bounds.height - scrollView.contentInsets.top
+            let scrolls = try XCTUnwrap(scrollView.documentView).frame.height > room
+            XCTAssertEqual(scrolls, height < 2_600, name)
             await end(launch)
         }
     }
@@ -339,6 +356,8 @@ final class SavedLibraryAtLaunchTests: XCTestCase {
     /// Dragging the scroll bar moves a list whose wheel is off, so there must be none, also for
     /// someone whose Mac always shows scroll bars.
     func testTheSavedListHasNoScrollBarToDrag() async throws {
+        let restoreBars = try AppKitTestSupport.preferScrollers(.legacy)
+        defer { restoreBars() }
         let launch = try await launch(.success((Self.grant, 200)))
         await assertShowsSavedList(launch.window)
         let (table, _, _) = try longList(in: launch)

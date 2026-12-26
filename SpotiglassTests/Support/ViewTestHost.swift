@@ -21,6 +21,21 @@ enum AppKitTestSupport {
         return (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap { tables(in: $0) }
     }
 
+    /// Makes the lists created from now on show their scroll bars as on a Mac that always shows them
+    /// (`.legacy`) or only while scrolling (`.overlay`), whatever this Mac has: that depends on its
+    /// settings and on whether a mouse or a trackpad is connected. Returns what puts it back.
+    static func preferScrollers(_ style: NSScroller.Style) throws -> () -> Void {
+        let method = try XCTUnwrap(
+            class_getClassMethod(NSScroller.self, #selector(getter: NSScroller.preferredScrollerStyle)))
+        let preferred: @convention(block) (AnyObject) -> Int = { _ in style.rawValue }
+        let replacement = imp_implementationWithBlock(preferred)
+        let original = method_setImplementation(method, replacement)
+        return {
+            method_setImplementation(method, original)
+            imp_removeBlock(replacement)
+        }
+    }
+
     /// Lets every window catch up with what the test just changed, without waiting for a fixed
     /// time (#567): lays out and draws each window (which runs the pending SwiftUI updates and
     /// starts the `.task`s they changed), then turns the main run loop until a turn finds nothing

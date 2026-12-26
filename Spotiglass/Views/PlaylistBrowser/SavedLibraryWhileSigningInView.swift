@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The playlist list saved on this Mac and how long ago it was saved.
@@ -24,6 +25,8 @@ struct SavedLibraryWhileSigningInView<Progress: View>: View {
     /// here already, so the rows don't move down just as they can be clicked.
     @State private var willRefresh = false
     @State private var fitsBothColumns = true
+    /// More playlists than fit, so the library's list will have a scroll bar.
+    @State private var overflows = false
 
     var body: some View {
         Group {
@@ -58,6 +61,13 @@ struct SavedLibraryWhileSigningInView<Progress: View>: View {
         SpotiglassDesign.playlistSidebarAndDetailMinWidth(sidebarWidth: SpotiglassDesign.sidebarWidth)
     }
 
+    /// The room the library's scroll bar takes from its rows on a Mac that always shows scroll bars.
+    /// This list has no bar, and without the room its rows would get narrower as the library takes over.
+    private var scrollBarRoom: CGFloat {
+        guard overflows, NSScroller.preferredScrollerStyle == .legacy else { return 0 }
+        return NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+    }
+
     /// Laid out like ``PlaylistBrowserSidebar``, so without pins the rows stay where they are when it
     /// takes over. Pins come in above the playlists once the account is known and move them down, and
     /// so does the header's line about a paused sign-in when Spotify can't be reached.
@@ -85,6 +95,12 @@ struct SavedLibraryWhileSigningInView<Progress: View>: View {
         .onKeyPress(keys: [.home, .end, .pageUp, .pageDown, .upArrow, .downArrow, .space]) { _ in .handled }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
+        .onScrollGeometryChange(for: Bool.self) {
+            $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom > $0.containerSize.height
+        } action: { _, new in
+            overflows = new
+        }
+        .padding(.trailing, scrollBarRoom)
         .background { WaxWindowGlass(region: .sidebar).ignoresSafeArea() }
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: 0) {
