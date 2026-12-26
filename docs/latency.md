@@ -39,8 +39,8 @@ the list's scroll view, where a real one ends up. The clock starts when the firs
 Clicks are found by place in the window's views, since SwiftUI's own controls aren't in the app's
 accessibility tree unless an assistive app asks for it: play/pause by its label in the player bar
 only (a Home card's Play button never takes the click), the scrubber by its track, the artist under
-the song as the bar's one scrolling line, the volume slider at the bar's right end. A right-click
-goes straight to the list under the pointer (every page, the sidebar and Home are lists), which asks
+the song as the bar's one scrolling line, the volume slider at the bar's right end, Play
+in a playlist's header beside the cover, just above the list. A right-click goes straight to the list under the pointer (every page, the sidebar and Home are lists), which asks
 the clicked row or card for its menu and opens it: posted to the window, SwiftUI's rows open their
 menu only for the real mouse button. A menu runs its own loop while it's open, in which the probe
 doesn't run, so a menu's try ends when it starts showing and the menu closes itself right away. Play
@@ -404,6 +404,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `queue.clickPlaying` | Click the playing song in the queue (it shows selected). The list refused to select it before, and a double-click gesture on every queue row held each click back until macOS knew it wasn't the first of two. Since #1261 a selection change builds no queue row's song and menu again, since #1328 it doesn't run the list at all ※ | never → 382 → 41 → 41-44 → 39-40 → 38-41 → 27-29 | never → 397 → 48 → 46-57 → 40-43 → 41-55 → 28-35 | new in #1218 (#1215), fixed in #1261 and #1328 |
 | `queue.upToPlaying` | ↑ from the first song of Up next in the queue (the playing song shows selected) ※ | never → 39-41 → 40-47 → 37-39 → 36-40 → 26-27 | never → 41-53 → 45-55 → 40-46 → 37-50 → 27-35 | new in #1218 (#1215), fixed in #1261 and #1328 |
 | `queue.playNow` | Play Now on a song in the queue (the bar shows it starting) | 29 | 33-36 | |
+| `page.play` | Click Play at the top of the 1000-song playlist (the bar shows it starting and the sidebar marks the playlist). The button is found by place, beside the cover above the list. Its `ci` limit starts from `queue.playNow`'s, until CI has timed it | – | – | new in #1469 |
 | `switcher.open` | Click the service switcher (its list opens) | 21-22 | 26-27 | |
 | `service.switch` | ⌃1 / ⌃2 switches to the other service (it shows with its sidebar's playlists) | 81-95 | 92-102 | #939 |
 | `playback.toggle.mediaKey.appleMusic` | A media key pauses or resumes Apple Music: screenshot mode's stand-in player pauses itself and sends the change notice MusicKit sends | 23 | 24-26 | new in #1259 |

@@ -1859,6 +1859,58 @@ final class ListDetailViewsTests: XCTestCase {
         XCTAssertNoThrow(try view.inspect().find(text: "Track pt1"))
     }
 
+    /// `page.play` clicks the header's Play by its place, since SwiftUI draws it without a view to
+    /// look up (#1469). A header laid out differently would leave the click beside the button, or on
+    /// Shuffle, and the latency test without its time for Play.
+    func testTheLatencyProbeClicksPlayInThePagesHeader() async throws {
+        let playlist = PlaylistRowViewModel(PlaylistBrowsingTestFixtures.playlist(id: "pl1", name: "Long Mix"))
+        let tracks = TrackRowViewModel.numberedPlaylistRows(
+            (0..<40).map { PlaylistBrowsingTestFixtures.track(id: "pt\($0)") })
+        var pressed: [String] = []
+        let view = PlaylistDetailContent(
+            detail: PlaylistDetailViewModel(playlist: playlist, tracks: tracks),
+            playURI: { _ in pressed.append("song") },
+            playback: .nothingPlaying,
+            togglePlayPause: {},
+            hasPlaybackDevice: true,
+            addToQueue: { _ in },
+            openArtist: { _ in },
+            playHeaderAction: { pressed.append("play") },
+            shuffleHeaderAction: { pressed.append("shuffle") },
+            browserViewModel: browser()
+        )
+        .pinnedItemsStore(pinnedStore())
+        let controller = ViewTestHost.host(
+            view, size: CGSize(width: 1000, height: 700), measuresLayout: true, takesClicks: true)
+        let window = try XCTUnwrap(controller.view.window)
+        // In the window list, as a real window is: clicks reach SwiftUI's buttons only there.
+        window.orderFrontRegardless()
+
+        func songList(under view: NSView?) -> NSScrollView? {
+            guard let view else { return nil }
+            if let scroll = view as? NSScrollView, scroll.documentView is NSTableView { return scroll }
+            return view.subviews.lazy.compactMap { songList(under: $0) }.first
+        }
+        let listed = await AppKitTestSupport.settle(until: {
+            (songList(under: window.contentView)?.documentView as? NSTableView)?.numberOfRows ?? 0 >= tracks.count
+        })
+        XCTAssertTrue(listed, "the page never listed its songs")
+        let list = try XCTUnwrap(songList(under: window.contentView))
+        let point = try XCTUnwrap(InteractionLatencyProbe.headerPlayPoint(above: list))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            window.sendEvent(
+                try XCTUnwrap(
+                    NSEvent.mouseEvent(
+                        with: type, location: point, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)))
+            await AppKitTestSupport.settle()
+        }
+        _ = await AppKitTestSupport.settle(until: { !pressed.isEmpty }, timeout: 10)
+        XCTAssertEqual(
+            pressed, ["play"], "clicked \(point), the list is at \(list.convert(list.bounds, to: nil))")
+    }
+
     func testPlaylistDetailContentEmptyPlaylist() throws {
         let playlist = PlaylistRowViewModel(
             PlaylistBrowsingTestFixtures.playlist(id: "empty", name: "Empty List")
