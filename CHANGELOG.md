@@ -2,6 +2,18 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.342] - 2026-12-26
+
+### Fixed
+
+- With repeat on, a song that appears twice in a playlist could show the wrong copy as playing. If the player held only part of the list, such as a click on the second copy near the end, repeat went back to the copy at the top of the list, but the mark stayed on the first copy. The mark now lands on the copy that actually plays, and if the app can't tell which copy that is, every copy is marked. ([#1461](https://github.com/isaaclins/wax/issues/1461), [#1466](https://github.com/isaaclins/wax/pull/1466))
+
+### Behind the scenes
+
+- The latency test had no step for pressing Play in the header of a playlist or album page, the most common way to start one, so that press had no timing to compare against the 50 ms goal. The latency test now times a press on Play at the top of a playlist page, checks that it was Play and not Shuffle, and fails in CI when the press is too slow. ([#1469](https://github.com/isaaclins/wax/issues/1469), [#1471](https://github.com/isaaclins/wax/pull/1471))
+- Running the unit tests wrote to the real app settings, so a test run could overwrite a developer's saved player volume and lyrics timings. Those settings now stay in memory during tests, and a new check fails if a settings store starts writing to the real preferences again. ([#1476](https://github.com/isaaclins/wax/issues/1476), [#1477](https://github.com/isaaclins/wax/pull/1477))
+- Two test runs at the same time shared the saved Library order, so one run could change the order the other was checking and make a test fail at random. Tests keep the Library order in memory and leave nothing behind after a run, so parallel runs no longer interfere. ([#1473](https://github.com/isaaclins/wax/issues/1473), [#1475](https://github.com/isaaclins/wax/pull/1475))
+
 ## [0.8.341] - 2026-12-26
 
 ### Fixed
