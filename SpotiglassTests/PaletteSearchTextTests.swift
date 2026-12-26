@@ -247,11 +247,13 @@ final class PaletteSearchTextTests: XCTestCase {
     func testAnAnswerForAPageLeftMeanwhileDoesNotBringItBack() async throws {
         let index = PaletteSearchIndex()
         let rows = songs(["Alpha", "Beta"])
-        let api = MockBrowsingAPI(playlistResults: [], trackResults: [:])
-        api.searchHandler = { _, _ in
-            await index.keep(only: nil)
-            return MusicSearchResults(tracks: [], artists: [], albums: [], playlists: [])
-        }
+        let api = MockBrowsingAPI(
+            playlistResults: [],
+            trackResults: [:],
+            searchHandler: { _, _ in
+                await index.keep(only: nil)
+                return MusicSearchResults(tracks: [], artists: [], albums: [], playlists: [])
+            })
         let results = try await PlaylistBrowserPaletteSearchBuilder.search(
             query: "alpha", category: .all, catalogProvider: api, environment: environment(), index: index,
             loadedContextTracks: rows, visiblePlaylists: [], currentUserID: nil)
