@@ -75,6 +75,28 @@ class LatencyMockPortTests(unittest.TestCase):
         return subprocess.run([str(self.checkout / 'scripts' / 'latency-test.sh'), *args],
                               capture_output=True, text=True, env=dict(self.env, **env), timeout=60)
 
+    @unittest.skipUnless(shutil.which('lockf'), "needs macOS's lockf")
+    def test_a_second_timing_run_on_this_mac_stops_before_it_starts_anything(self):
+        # Two at once take the keyboard from each other and lose checks. The other run is any checkout's.
+        lock = Path(self.env['TMPDIR']) / 'wax-latency.lock'
+        other = self.start_process('lockf', '-k', str(lock), 'sh', '-c', 'echo up; exec sleep 60')
+        self.assertEqual(other.stdout.readline(), 'up\n')
+        result = self.run_latency_test()
+        self.assertEqual(result.returncode, 75, result.stderr)
+        self.assertIn('another timing run', result.stderr)
+        self.assertFalse(self.port_file.exists())
+        # With --ci it waits its turn instead of stopping.
+        waiting = subprocess.Popen([str(self.checkout / 'scripts' / 'latency-test.sh'), '--ci'], env=self.env,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(waiting.wait)
+        self.addCleanup(waiting.kill)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            waiting.wait(timeout=2)
+        self.assertFalse(self.port_file.exists())
+        subprocess.run(['pkill', '-P', str(other.pid)], check=True)
+        waiting.wait(timeout=30)
+        self.assertTrue(self.port_file.exists())
+
     def start_process(self, *command):
         process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
         self.addCleanup(process.stdout.close)

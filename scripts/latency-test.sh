@@ -15,6 +15,20 @@
 # scripts/latency_gate.py.
 set -euo pipefail
 
+# One timing run at a time on this Mac: each brings its window to the front to measure real key
+# presses, so two take the keyboard from each other and lose checks. By hand it stops at once;
+# --ci waits for the other run, and gives up with 75 ("not now") rather than with a verdict.
+if [ -z "${WAX_LATENCY_ALONE:-}" ] && command -v lockf >/dev/null 2>&1; then
+    patience=0
+    case " $* " in *" --ci "*) patience=1800 ;; esac
+    lock="${TMPDIR:-/tmp}"
+    lock="${lock%/}/wax-latency.lock"
+    rc=0
+    WAX_LATENCY_ALONE=1 lockf -k -s -t "$patience" "$lock" "$0" "$@" || rc=$?
+    [ "$rc" != 75 ] || echo "latency-test: another timing run is going on this Mac, and two spoil each other; try again when it is done" >&2
+    exit "$rc"
+fi
+
 cd -P "$(dirname "$0")/.."
 OUT="$PWD/build/latency"
 mkdir -p "$OUT"
