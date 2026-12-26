@@ -196,12 +196,12 @@ final class TrackListRowsEditTests: XCTestCase {
     func testRowTextsHaveTheColoursTheTextStylesHave() throws {
         for scheme in [ColorScheme.light, .dark] {
             for prominence in [BackgroundProminence.standard, .increased] {
-                for color in [Color.primary, .secondary] {
+                for (color, style) in [(Color.primary, HierarchicalShapeStyle.primary), (.secondary, .secondary)] {
                     // A bar of full blocks: only the colour counts, not the edges of letters.
                     let bar = "\u{2588}\u{2588}\u{2588}"
                     let text = Text(verbatim: bar).font(.system(size: 30))
                     let row = try middle(of: text.trackRowTextColor(color, of: bar, in: scheme), scheme, prominence)
-                    let plain = try middle(of: text.foregroundStyle(color), scheme, prominence)
+                    let plain = try middle(of: text.foregroundStyle(style), scheme, prominence)
                     let what = "\(color), \(scheme), \(prominence)"
                     XCTAssertEqual(row.white, plain.white, accuracy: 0.03, what)
                     XCTAssertEqual(row.alpha, plain.alpha, accuracy: 0.03, what)
@@ -226,11 +226,11 @@ final class TrackListRowsEditTests: XCTestCase {
         for emoji in ["\u{1F7E5}", "\u{2764}\u{FE0F}", "\u{1F1E8}\u{1F1ED}"] {
             for scheme in [ColorScheme.light, .dark] {
                 for prominence in [BackgroundProminence.standard, .increased] {
-                    for color in [Color.primary, .secondary] {
+                    for (color, style) in [(Color.primary, HierarchicalShapeStyle.primary), (.secondary, .secondary)] {
                         let text = Text(verbatim: emoji).font(.system(size: 30))
                         let row = try pixels(
                             of: text.trackRowTextColor(color, of: emoji, in: scheme), scheme, prominence)
-                        let plain = try pixels(of: text.foregroundStyle(color), scheme, prominence)
+                        let plain = try pixels(of: text.foregroundStyle(style), scheme, prominence)
                         XCTAssertEqual(row, plain, "\(emoji), \(color), \(scheme), \(prominence)")
                     }
                 }
