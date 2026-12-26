@@ -155,7 +155,7 @@ class KeyWindowTests(unittest.TestCase):
             self.assertTrue(row.startswith("SETUP player.scrub"), row)
             self.assertNotIn("SLOW", "\n".join(lines))
             self.assertNotIn("never showed", "\n".join(lines))
-            self.assertIn("another app on the same desktop took the keyboard", "\n".join(lines))
+            self.assertIn("another app on the same desktop had the keyboard or the pointer", "\n".join(lines))
 
     def test_a_step_with_a_follow_up_fails_as_setup_on_both_lines(self):
         # lyrics.toggle's frames line is null in the real ci list: an empty one there used to raise.
@@ -177,7 +177,7 @@ class KeyWindowTests(unittest.TestCase):
         toggle = dict(CI_TOGGLE, triesRedone=3)
         lines, failed, _ = latency_gate.judge(report(toggle), BASELINE, "ci")
         self.assertEqual(failed, [])
-        self.assertIn("3 tries redone: the app had lost its key window", "\n".join(lines))
+        self.assertIn("3 tries redone: another app was in the way", "\n".join(lines))
 
 
 class LongListTests(unittest.TestCase):

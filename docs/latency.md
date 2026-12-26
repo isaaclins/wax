@@ -172,6 +172,12 @@ A try it had no key window for, before or when it timed out, is done again, sinc
 to the other app. When that happens as often as there are tries (at least three times), the check
 fails as `SETUP` ("the app had no key window"), never as `SLOW` (#1195).
 
+Three things of another app take clicks or keys while Wax stays active with its key window: an open
+menu and Spotlight (both only the scrubber's clicks), and the mouse button held for a drag (every
+step). Before each input the app waits until they are gone. A try that doesn't show although one was
+there is done again too, and the report counts it. One that never goes away fails the step as `SETUP`
+and names the app. A sheet or a permission prompt of another app doesn't take clicks this way.
+
 Interactions that are over 50 ms on a Mac today (a `.frames` one: over one display refresh), or so
 close that a busy Mac takes them over (#1271), are listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json), with the issue that fixes

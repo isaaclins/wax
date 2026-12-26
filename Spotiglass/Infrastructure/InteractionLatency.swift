@@ -70,27 +70,60 @@ enum InteractionLatency {
     /// proves nothing about the app: the input went to another app's window, so it is done again,
     /// up to as many times as there are tries (at least three) (#1195). That holds wherever the
     /// window went: before the try got ready, after the input, or in the pause between them,
-    /// where `start` then finds nothing to press (#1309).
+    /// where `start` then finds nothing to press (#1309). The same goes for a try another app was in
+    /// the way of (`inTheWay(windows:ownPID:heldAt:)`).
     struct MissedTries: Equatable {
         let wanted: Int
         private(set) var problems: [String] = []
         private(set) var redone = 0
+        /// What took the last try that is done again, in the words of the report.
+        private(set) var lostTo = ""
 
         init(wanted: Int) { self.wanted = wanted }
 
-        /// Whether the app may do another try after one without a key window.
+        /// Whether the app may do another try after one that got lost.
         var mayRedo: Bool { redone < max(wanted, 3) }
 
-        /// Counts a try that didn't get through. Without a key window it is done again; with one,
-        /// `problem` counts against the interaction. Returns what to note in the progress file.
-        mutating func miss(_ problem: String, hadKeyWindow: Bool, state: String) -> String {
+        /// Counts a try that didn't get through. Without a key window, or with something of another
+        /// app `inTheWay`, it is done again; else `problem` counts against the interaction. Returns
+        /// what to note in the progress file.
+        mutating func miss(_ problem: String, hadKeyWindow: Bool, inTheWay: String? = nil, state: String) -> String {
             guard hadKeyWindow else {
                 redone += 1
+                lostTo = "the app had no key window in \(redone) tries: another app kept the keyboard"
                 return "no key window (\(state))"
+            }
+            if let inTheWay {
+                redone += 1
+                lostTo = "\(redone) tries got lost: \(inTheWay) was in the way"
+                return "\(inTheWay) in the way (\(state))"
             }
             problems.append("\(problem) (\(state))")
             return problems[problems.count - 1]
         }
+    }
+
+    /// What of another app takes clicks and keys away from this one right now, though this one is
+    /// active and has its key window: an open menu, Spotlight, or the mouse button held for a drag.
+    /// `windows` are the ones on screen, front to back, as `CGWindowListCopyWindowInfo` lists them;
+    /// `heldAt` is where the pointer is while the real mouse button is down.
+    static func inTheWay(windows: [[String: Any]], ownPID: Int, heldAt pointer: CGPoint?) -> String? {
+        func name(_ window: [String: Any]) -> String {
+            "\(window[kCGWindowOwnerName as String] as? String ?? "an app") (\(window[kCGWindowOwnerPID as String] as? Int ?? 0))"
+        }
+        for window in windows where window[kCGWindowOwnerPID as String] as? Int != ownPID {
+            switch window[kCGWindowLayer as String] as? Int {
+            case 101: return "an open menu of \(name(window))"
+            case 23: return "\(name(window)), over all windows,"  // Spotlight; its window is Siri's
+            default: continue
+            }
+        }
+        guard let pointer else { return nil }
+        let under = windows.first {
+            ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }?
+                .contains(pointer) == true
+        }
+        return "the mouse button held in \(under.map(name) ?? "the desktop")"
     }
 
     /// What the probe waits for before its first interaction: the main window, the sample library
@@ -225,7 +258,7 @@ enum InteractionLatency {
         /// (another app on the same desktop took the keyboard and kept it): a setup failure, not a
         /// slow interaction (#1195).
         var setupProblem: String?
-        /// Tries done again because the app had lost its key window, for the report.
+        /// Tries done again because another app had the keyboard or the pointer, for the report.
         var triesRedone = 0
 
         var median: Double? {
@@ -371,7 +404,7 @@ enum InteractionLatency {
             setupFailure == nil && !measurements.isEmpty && measurements.allSatisfy(\.isWithinBudget)
         }
 
-        /// Nothing was slow: only checks the app had no key window for failed (#1195).
+        /// Nothing was slow: only checks whose tries went to another app failed (#1195).
         private var onlySetupProblems: Bool {
             setupFailure == nil && measurements.contains { $0.setupProblem != nil }
                 && measurements.allSatisfy { $0.setupProblem != nil || $0.isWithinBudget }
@@ -383,7 +416,7 @@ enum InteractionLatency {
                 "Wax \(appVersion) (\(configuration)), one frame = \(Self.format(frameMilliseconds)) ms included: "
                     + (passes
                         ? "every interaction within budget"
-                        : onlySetupProblems ? "a check couldn't run: the app had no key window" : "over budget")
+                        : onlySetupProblems ? "a check couldn't run: another app was in the way" : "over budget")
             ]
             if let setupFailure { lines.append("setup failed: \(setupFailure)") }
             if let launch {
@@ -401,7 +434,7 @@ enum InteractionLatency {
                 let setup = m.setupProblem.map { "  (setup failed: \($0))" } ?? ""
                 let redone =
                     m.triesRedone > 0
-                    ? "  (\(m.triesRedone) \(m.triesRedone == 1 ? "try" : "tries") redone: the app had lost its key window)"
+                    ? "  (\(m.triesRedone) \(m.triesRedone == 1 ? "try" : "tries") redone: another app was in the way)"
                     : ""
                 lines.append(
                     "\(verdict) \(m.id.padding(toLength: 24, withPad: " ", startingAt: 0)) "
