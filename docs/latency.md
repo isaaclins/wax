@@ -182,7 +182,8 @@ step). Before each input the app waits until they are gone, at most 30 s; then i
 doesn't lose its input to a menu (`losesClicksToMenus`) doesn't look for one, so its own misses count.
 A try that one of them took is done again, and the report counts it. When that happens as often as
 there are tries (at least three times), the step fails as `SETUP` and names the app. A sheet or a
-permission prompt of another app doesn't take clicks this way.
+permission prompt of another app doesn't take clicks this way. Neither does the pointer leaving the
+scrubber before or during a click there (#1455; `ScrubberViewTests` covers the events, not the hover).
 
 A try whose window became smaller than 1320 by 860 points on the way is done again too, whether it
 showed or not. When the window won't take that size, five tries at setting it half a second apart, the
