@@ -181,6 +181,7 @@
 		F451A2B1C5CDBFDCB2EAB110 /* PlaybackSessionViewModel+FailedCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4510F15E6892609D0B410FF /* PlaybackSessionViewModel+FailedCommand.swift */; };
 		E50000000000000000000076 /* PlaybackSessionViewModel+SkipAndPlayPause.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5000000000000000000005D /* PlaybackSessionViewModel+SkipAndPlayPause.swift */; };
 		A53FF4F7604B8F03B685FFEA /* PlaybackSessionViewModel+SkipPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79A007826E6FB08922C730B2 /* PlaybackSessionViewModel+SkipPreview.swift */; };
+		F14410000000000000000001 /* PlayingListPlace.swift in Sources */ = {isa = PBXBuildFile; fileRef = F14410000000000000000002 /* PlayingListPlace.swift */; };
 		E50000000000000000000077 /* PlaybackSessionViewModel+DeviceTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5000000000000000000005E /* PlaybackSessionViewModel+DeviceTransfer.swift */; };
 		E50000000000000000000080 /* ImmersiveLyricsBackgroundLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50000000000000000000078 /* ImmersiveLyricsBackgroundLayer.swift */; };
 		E50000000000000000000081 /* ImmersiveLyricsMainLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50000000000000000000079 /* ImmersiveLyricsMainLayout.swift */; };
@@ -237,6 +238,7 @@
 		SBR436000000000000000001 /* CommandPaletteSidebarShortcut.swift in Sources */ = {isa = PBXBuildFile; fileRef = SBR436000000000000000002 /* CommandPaletteSidebarShortcut.swift */; };
 		SBR436000000000000000003 /* SidebarShortcutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = SBR436000000000000000004 /* SidebarShortcutTests.swift */; };
 		D015195B091D21F55E44EA36 /* SkipPreviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFFA54FFF1BA220BFE5CE964 /* SkipPreviewTests.swift */; };
+		F14410000000000000000003 /* PlayingListPlaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F14410000000000000000004 /* PlayingListPlaceTests.swift */; };
 		G70000000000000000000004 /* CommandPaletteViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = G70000000000000000000014 /* CommandPaletteViewModel.swift */; };
 		G70000000000000000000005 /* CommandPaletteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = G70000000000000000000015 /* CommandPaletteView.swift */; };
 		G70000000000000000000006 /* CommandPaletteManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = G70000000000000000000016 /* CommandPaletteManager.swift */; };
@@ -776,6 +778,7 @@
 		F4510F15E6892609D0B410FF /* PlaybackSessionViewModel+FailedCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaybackSessionViewModel+FailedCommand.swift"; sourceTree = "<group>"; };
 		E5000000000000000000005D /* PlaybackSessionViewModel+SkipAndPlayPause.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaybackSessionViewModel+SkipAndPlayPause.swift"; sourceTree = "<group>"; };
 		79A007826E6FB08922C730B2 /* PlaybackSessionViewModel+SkipPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaybackSessionViewModel+SkipPreview.swift"; sourceTree = "<group>"; };
+		F14410000000000000000002 /* PlayingListPlace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayingListPlace.swift; sourceTree = "<group>"; };
 		E5000000000000000000005E /* PlaybackSessionViewModel+DeviceTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlaybackSessionViewModel+DeviceTransfer.swift"; sourceTree = "<group>"; };
 		E50000000000000000000078 /* ImmersiveLyricsBackgroundLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImmersiveLyricsBackgroundLayer.swift; sourceTree = "<group>"; };
 		E50000000000000000000079 /* ImmersiveLyricsMainLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImmersiveLyricsMainLayout.swift; sourceTree = "<group>"; };
@@ -832,6 +835,7 @@
 		SBR436000000000000000002 /* CommandPaletteSidebarShortcut.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteSidebarShortcut.swift; sourceTree = "<group>"; };
 		SBR436000000000000000004 /* SidebarShortcutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarShortcutTests.swift; sourceTree = "<group>"; };
 		EFFA54FFF1BA220BFE5CE964 /* SkipPreviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkipPreviewTests.swift; sourceTree = "<group>"; };
+		F14410000000000000000004 /* PlayingListPlaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayingListPlaceTests.swift; sourceTree = "<group>"; };
 		G70000000000000000000014 /* CommandPaletteViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteViewModel.swift; sourceTree = "<group>"; };
 		G70000000000000000000015 /* CommandPaletteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteView.swift; sourceTree = "<group>"; };
 		G70000000000000000000016 /* CommandPaletteManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteManager.swift; sourceTree = "<group>"; };
@@ -1462,6 +1466,7 @@
 				TST0000000000000000010124 /* MenuKeyEquivalentTests.swift */,
 				SBR436000000000000000004 /* SidebarShortcutTests.swift */,
 				EFFA54FFF1BA220BFE5CE964 /* SkipPreviewTests.swift */,
+				F14410000000000000000004 /* PlayingListPlaceTests.swift */,
 				TST0000000000000000010123 /* RealUserDefaultsIsolationTests.swift */,
 				TST000000000000000001010D /* SettingsWindowChromeTests.swift */,
 				F676000000000000000000B2 /* SettingsWindowControllerTests.swift */,
@@ -1761,6 +1766,7 @@
 				F4510F15E6892609D0B410FF /* PlaybackSessionViewModel+FailedCommand.swift */,
 				E5000000000000000000005D /* PlaybackSessionViewModel+SkipAndPlayPause.swift */,
 				79A007826E6FB08922C730B2 /* PlaybackSessionViewModel+SkipPreview.swift */,
+				F14410000000000000000002 /* PlayingListPlace.swift */,
 				E5000000000000000000005E /* PlaybackSessionViewModel+DeviceTransfer.swift */,
 				E50000000000000000000053 /* PlaybackSessionViewModel+Timers.swift */,
 				E500000000000000000000BF /* PlaybackSessionViewModel+ProgressAnchor.swift */,
@@ -2305,6 +2311,7 @@
 				F451A2B1C5CDBFDCB2EAB110 /* PlaybackSessionViewModel+FailedCommand.swift in Sources */,
 				E50000000000000000000076 /* PlaybackSessionViewModel+SkipAndPlayPause.swift in Sources */,
 				A53FF4F7604B8F03B685FFEA /* PlaybackSessionViewModel+SkipPreview.swift in Sources */,
+				F14410000000000000000001 /* PlayingListPlace.swift in Sources */,
 				E50000000000000000000077 /* PlaybackSessionViewModel+DeviceTransfer.swift in Sources */,
 				E50000000000000000000005 /* HiddenPlaybackWebView.swift in Sources */,
 				E50000000000000000000008 /* QueueViewModel.swift in Sources */,
@@ -2464,6 +2471,7 @@
 				TST0000000000000000000124 /* MenuKeyEquivalentTests.swift in Sources */,
 				SBR436000000000000000003 /* SidebarShortcutTests.swift in Sources */,
 				D015195B091D21F55E44EA36 /* SkipPreviewTests.swift in Sources */,
+				F14410000000000000000003 /* PlayingListPlaceTests.swift in Sources */,
 				TST0000000000000000000123 /* RealUserDefaultsIsolationTests.swift in Sources */,
 				TST000000000000000000010D /* SettingsWindowChromeTests.swift in Sources */,
 				F676000000000000000000B1 /* SettingsWindowControllerTests.swift in Sources */,
