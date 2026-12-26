@@ -54,7 +54,7 @@ class CIGateTests(unittest.TestCase):
         # 50-610 ms per press on a Mac; on the runner, 2-4 times that.
         failed, _ = verdict("ci", m("playback.toggle.key", [180, 1830, 420, 290, 210, 260, 690]))
         self.assertEqual(len(failed), 1)
-        self.assertIn("second fastest try over twice", failed[0])
+        self.assertIn("every other one, over twice", failed[0])
 
     def test_a_runner_that_is_busy_for_a_few_tries_passes(self):
         # The first click in a long playlist on main, 2026-12-26, in the order they were made: the
@@ -73,6 +73,14 @@ class CIGateTests(unittest.TestCase):
     def test_showing_once_in_eight_fails(self):
         failed, _ = verdict("ci", m("playback.toggle.key", [70], 7))
         self.assertIn("7 of 8 tries never showed", failed[0])
+
+    def test_a_toggle_that_got_slow_only_one_way_fails(self):
+        # The queue on the runner in 0.8.262, opening (~400 ms) and closing (~70 ms) in turn, passes
+        # at its 279 ms; the same with an opening twice as slow doesn't.
+        times = [450, 81, 407, 72, 366, 68, 363, 47]
+        self.assertEqual(verdict("ci", m("queue.toggle", times))[0], [])
+        slower = [t * 2 if i % 2 == 0 else t for i, t in enumerate(times)]
+        self.assertEqual(len(verdict("ci", m("queue.toggle", slower))[0]), 1)
 
     def test_a_few_slow_tries_among_fast_ones_are_the_mac_runs_to_catch(self):
         # On the runner they can't be told from a busy moment; on a Mac two of them fail.
@@ -214,7 +222,7 @@ class LongListTests(unittest.TestCase):
         slow = self.REAL["ci"]["list.click"] * 48.2 / 21.5
         failed = self.judge("ci", m("list.click", [slow] * 8))
         self.assertEqual(len(failed), 1)
-        self.assertIn("second fastest try over twice", failed[0])
+        self.assertIn("every other one, over twice", failed[0])
 
     def test_a_click_over_50_ms_fails_on_a_mac(self):
         # 55.3 ms: the test's click on one song after a range, before #683.
