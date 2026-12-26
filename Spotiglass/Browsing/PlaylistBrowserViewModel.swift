@@ -349,9 +349,7 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// In-flight bulk "Load all your songs into Spotiglass" prefetch run. Holding the
     /// task lets the same command toggle cancellation on re-invocation.
     var prefetchAllPlaylistsTask: Task<Void, Never>?
-    /// Invalidates an in-flight library continuation when the account changes
-    /// or the browser is signed out.
-    var libraryContinuationGeneration = 0
+    var libraryContinuationGeneration = LibraryContinuationGeneration()
     /// Published progress for the bulk prefetch run. Mirrored onto the command
     /// palette view-model by the view-side binding so the palette header can
     /// render "Loading N of M playlists…".
@@ -507,7 +505,7 @@ final class PlaylistBrowserViewModel: ObservableObject {
         detailLoadTask = nil
         prefetchAllPlaylistsTask?.cancel()
         prefetchAllPlaylistsTask = nil
-        libraryContinuationGeneration += 1
+        libraryContinuationGeneration.account += 1
         prefetchAllPlaylistsProgress = nil
         likedSongsRevalidationTask?.cancel()
         likedSongsRevalidationTask = nil

@@ -112,10 +112,50 @@ final class LibraryContinuationOffMainThreadTests: XCTestCase {
 
         let queued = await continueQueue(viewModel)
 
-        XCTAssertNil(queued)
+        XCTAssertEqual(queued?.count, 4, "the listener asked for it, so it is queued all the same")
         XCTAssertEqual(cache.staged, ["index"])
         XCTAssertNil(try cache.disk.loadLibraryContinuationIndex())
-        XCTAssertNil(viewModel.trackMutationToast?.text, "an outdated collection is dropped silently")
+    }
+
+    /// The app answers while the library is collected, so pages get opened meanwhile, and each reads
+    /// its songs again. That used to end the request with nothing queued and nothing said.
+    func testOpeningAPlaylistMeanwhileStillQueuesTheContinuation() async throws {
+        let listed = playlists(12)
+        let api = MockBrowsingAPI(playlistResults: [], trackResults: ["p3": [.success([item("song-p3")])]])
+        let (viewModel, cache, _) = try makeBrowser(listed: listed, cached: listed, api: api)
+        let opened = expectation(description: "the playlist was read again while the library was collected")
+        let isFirst = FirstCall()
+        cache.onStaged = { _ in
+            guard isFirst.take() else { return }
+            let read = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                await viewModel.loadTracks(for: "p3", refreshCachedData: true, session: viewModel.detailSession)
+                opened.fulfill()
+                read.signal()
+            }
+            read.wait()
+        }
+
+        let queued = await continueQueue(viewModel)
+
+        await fulfillment(of: [opened])
+        XCTAssertGreaterThan(viewModel.libraryContinuationGeneration.library, 0, "the page read nothing")
+        XCTAssertEqual(queued?.count, 13)
+        XCTAssertNil(try cache.disk.loadLibraryContinuationIndex(), "what was collected before the read was saved")
+    }
+
+    func testAnotherAccountMeanwhileDropsTheContinuation() async throws {
+        let listed = playlists(3)
+        let (viewModel, cache, _) = try makeBrowser(listed: listed, cached: listed)
+        cache.onStaged = { _ in
+            onMainThread { viewModel.libraryContinuationGeneration.account += 1 }
+        }
+
+        let queued = await continueQueue(viewModel)
+
+        XCTAssertNil(queued)
+        XCTAssertNil(try cache.disk.loadLibraryContinuationIndex())
+        XCTAssertNil(viewModel.trackMutationToast?.text)
     }
 
     /// Liked Songs keep one snapshot ID for good, so an old list written after a change would be
@@ -135,9 +175,8 @@ final class LibraryContinuationOffMainThreadTests: XCTestCase {
             }
         }
 
-        let queued = await continueQueue(viewModel)
+        _ = await continueQueue(viewModel)
 
-        XCTAssertNil(queued)
         XCTAssertNil(try cache.disk.loadTracksIgnoringAge(playlistID: likedSongsID, snapshotID: likedSongsSnapshotID))
     }
 
@@ -210,6 +249,18 @@ final class LibraryContinuationOffMainThreadTests: XCTestCase {
 private func onMainThread(_ body: @MainActor () -> Void) {
     guard !Thread.isMainThread else { return XCTFail("the cache was used on the main thread") }
     DispatchQueue.main.sync { MainActor.assumeIsolated(body) }
+}
+
+private final class FirstCall: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isTaken = false
+
+    func take() -> Bool {
+        lock.withLock {
+            defer { isTaken = true }
+            return !isTaken
+        }
+    }
 }
 
 @MainActor
