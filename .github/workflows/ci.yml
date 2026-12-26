@@ -115,15 +115,42 @@ jobs:
     # The formatter is pinned through the Swift image, so this verdict does
     # not drift with the runner's toolchain. To move to a newer swift-format,
     # bump the tag and digest together and land the reformat in the same PR.
-    runs-on: ubuntu-latest
+    # Pulling that image took most of this job, so only the formatter and the
+    # libraries it loads are taken out of it and kept in the cache, under the
+    # image's digest: another digest is another cache.
+    # The runner is the image's own Ubuntu version.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
-    container: swift:6.4.3-noble@sha256:4ed5e0210b244aab174450e0b79014c17db60c63c6daf0709347fe50c767293a
+    env:
+      SWIFT_IMAGE: swift:6.4.3-noble@sha256:4ed5e0210b244aab174450e0b79014c17db60c63c6daf0709347fe50c767293a
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Cached swift-format
+        id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/swift-format
+          key: ${{ env.SWIFT_IMAGE }}
+
+      - name: Take swift-format out of the Swift image
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p ~/swift-format
+          docker run --rm -v "$HOME/swift-format:/out" "$SWIFT_IMAGE" bash -c '
+            set -euo pipefail
+            cp -L "$(command -v swift-format)" /out/
+            ldd "$(command -v swift-format)" | awk "\$3 ~ /swift/ {print \$3}" | xargs -r cp -L -t /out'
+          sudo chown -R "$USER" ~/swift-format
+
       - name: swift-format version
-        run: swift-format --version
+        run: |
+          echo "$HOME/swift-format" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$HOME/swift-format" >> "$GITHUB_ENV"
+          ls -l ~/swift-format
+          LD_LIBRARY_PATH=~/swift-format ~/swift-format/swift-format --version
 
       - name: Lint
         # On failure, run `make format` locally and commit the result.
