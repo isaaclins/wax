@@ -31,7 +31,8 @@ BASELINE = {
         "playback.next": {"issue": 687, "measuredMs": None},
         "menu.pinAfterClick": {"issue": 1289, "measuredMs": 49, "failsAboveMs": 65},
     },
-    "ci": {"playback.toggle.key": 83, "palette.open": 291, "queue.toggle": 279, "playback.next": None},
+    "ci": {"playback.toggle.key": 83, "palette.open": 291, "queue.toggle": 279, "playback.next": None,
+           "list.firstClick": 51},
 }
 
 # The CI runner's times on PR #684.
@@ -53,7 +54,16 @@ class CIGateTests(unittest.TestCase):
         # 50-610 ms per press on a Mac; on the runner, 2-4 times that.
         failed, _ = verdict("ci", m("playback.toggle.key", [180, 1830, 420, 290, 210, 260, 690]))
         self.assertEqual(len(failed), 1)
-        self.assertIn("median over twice", failed[0])
+        self.assertIn("every other one, over twice", failed[0])
+
+    def test_a_runner_that_is_busy_for_a_few_tries_passes(self):
+        # The first click in a long playlist on main, 2026-12-26, in the order they were made: the
+        # median (115 ms) was over twice its 51 ms, and the clicks after it were as fast as ever.
+        self.assertEqual(verdict("ci", m("list.firstClick", [94, 110, 169, 173, 142, 120, 85, 63])), ([], []))
+
+    def test_one_lucky_try_does_not_hide_a_slowdown(self):
+        failed, _ = verdict("ci", m("list.firstClick", [50, 110, 108, 115, 109, 112, 107, 111]))
+        self.assertEqual(len(failed), 1)
 
     def test_one_press_that_never_shows_is_forgiven_but_not_two(self):
         self.assertEqual(verdict("ci", m("playback.toggle.key", [72, 90, 60, 64, 75, 72, 75], 1))[0], [])
@@ -64,9 +74,22 @@ class CIGateTests(unittest.TestCase):
         failed, _ = verdict("ci", m("playback.toggle.key", [70], 7))
         self.assertIn("7 of 8 tries never showed", failed[0])
 
-    def test_a_few_multi_second_tries_fail_even_with_a_fast_median(self):
-        failed, _ = verdict("ci", m("palette.open", [190, 200, 210, 220, 230, 2500, 2600, 2700]))
-        self.assertIn("checked time over four times", failed[0])
+    def test_one_made_only_once_that_never_shows_fails(self):
+        failed, _ = verdict("ci", m("playback.toggle.key", [], 1))
+        self.assertIn("1 of 1 tries never showed", failed[0])
+
+    def test_a_toggle_that_got_slow_only_one_way_fails(self):
+        # The queue on the runner in 0.8.262, opening (~400 ms) and closing (~70 ms) in turn, passes
+        # at its 279 ms; the same with an opening twice as slow doesn't.
+        times = [450, 81, 407, 72, 366, 68, 363, 47]
+        self.assertEqual(verdict("ci", m("queue.toggle", times))[0], [])
+        slower = [t * 2 if i % 2 == 0 else t for i, t in enumerate(times)]
+        self.assertEqual(len(verdict("ci", m("queue.toggle", slower))[0]), 1)
+
+    def test_a_few_slow_tries_among_fast_ones_are_the_mac_runs_to_catch(self):
+        # On the runner they can't be told from a busy moment; on a Mac two of them fail.
+        self.assertEqual(verdict("ci", m("queue.toggle", [190, 200, 210, 220, 230, 2500, 2600, 2700]))[0], [])
+        self.assertEqual(verdict("mac", m("queue.toggle", [30, 31, 32, 33, 34, 35, 2600, 2700]))[0], ["queue.toggle"])
 
     def test_an_interaction_without_a_ci_time_fails_until_it_has_one(self):
         failed, _ = verdict("ci", m("settings.open", [300] * 8))
@@ -203,7 +226,7 @@ class LongListTests(unittest.TestCase):
         slow = self.REAL["ci"]["list.click"] * 48.2 / 21.5
         failed = self.judge("ci", m("list.click", [slow] * 8))
         self.assertEqual(len(failed), 1)
-        self.assertIn("median over twice", failed[0])
+        self.assertIn("every other one, over twice", failed[0])
 
     def test_a_click_over_50_ms_fails_on_a_mac(self):
         # 55.3 ms: the test's click on one song after a range, before #683.

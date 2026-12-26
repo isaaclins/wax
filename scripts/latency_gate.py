@@ -9,8 +9,10 @@ mac: anything over 50 ms that isn't listed under `known` fails, and so does a li
      more than twice as slow as when it was listed (or past its own `failsAboveMs`), or stopped
      showing.
 ci:  GitHub's runner is 2-4 times slower than a Mac, so each interaction is held to its own median
-     there (`ci`): it fails when its median doubles, when its checked time is over four times that
-     median, or when more than one try never showed.
+     there (`ci`): it fails when all its odd or all its even tries take more than twice that, or
+     when more than one try never showed. Slower code slows every try, or every other one where
+     the tries alternate (open, close, open); a runner that is busy for a few seconds slows only
+     the tries it falls on. Slow tries in no such pattern are left to the Mac run.
 """
 import json
 import math
@@ -38,6 +40,13 @@ def checked(times, timed_out):
     if not tries:
         return None
     return tries[-2] if len(tries) >= 3 else tries[-1]
+
+
+def unhindered(times):
+    """What the code takes when the machine lets it: the fastest of the odd and of the even tries,
+    in the order they were made, and the slower of those two. A toggle opens on the one and closes
+    on the other, so a slow opening doesn't hide behind a fast closing."""
+    return max(min(times[first::2]) for first in (0, 1) if times[first::2])
 
 
 def judge(report, baseline, mode):
@@ -83,12 +92,10 @@ def judge(report, baseline, mode):
                 why = None
                 if m["timedOut"] == 0:
                     fixed.append(f"{m['id']} (shows here now: set its ci time to {mid:.0f})")
-            elif m["timedOut"] > 1:
+            elif m["timedOut"] > 1 or not m["milliseconds"]:
                 why = f"{m['timedOut']} of {m['timedOut'] + len(m['milliseconds'])} tries never showed"
-            elif mid > 2 * ref:
-                why = f"median over twice its {ref:.0f} ms here"
-            elif chk > 4 * ref:
-                why = f"checked time over four times its {ref:.0f} ms median here"
+            elif unhindered(m["milliseconds"]) > 2 * ref:
+                why = f"every try, or every other one, over twice its {ref:.0f} ms here"
             else:
                 why = None
             note = "never showed here before" if ref is None else (why or f"was {ref:.0f} ms here")
