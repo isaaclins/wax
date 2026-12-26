@@ -934,6 +934,34 @@ final class InteractionLatencyProbe {
                     _ = await probe.waitUntil { _ in !StoredFlag.queuePanelVisible.isOn }
                 }
             ),
+            // The most used press on a page of songs, here over 1,000 of them (#1469): the bar shows
+            // the song starting (#679) and the sidebar marks the playlist, both in the press's frame.
+            Step(
+                id: "page.play",
+                title: "Click Play at the top of a long playlist",
+                prepare: { probe in
+                    guard await probe.showLongPlaylist() else { return false }
+                    // Untimed: no playlist is marked as playing, as before a first press.
+                    probe.playback.activePlaylistID = nil
+                    return await probe.waitUntil(timeout: 8) { !$0.playback.isStartingPlay }
+                },
+                start: { probe in
+                    guard let id = probe.longPlaylistID, let list = probe.scrollViewUnderTrackList(),
+                        let play = Self.headerPlayPoint(above: list)
+                    else { return nil }
+                    probe.click(at: play)
+                    // Set with the start itself, and it stays: screenshot mode answers a play within
+                    // about 20 ms, so the start could be over before the frame that shows it.
+                    return { probe.playback.activePlaylistID == id }
+                },
+                finish: { probe in _ = await probe.waitUntil(timeout: 8) { !$0.playback.isStartingPlay } },
+                // The steps after it find the player as they did before it. Its stand-in never
+                // changes the song, so the last play would wait 5 s for one.
+                done: { probe in
+                    probe.playback.activePlaylistID = nil
+                    probe.playback.clearPendingPlay()
+                }
+            ),
             Step(
                 id: "switcher.open",
                 title: "Click the service switcher",
@@ -2248,6 +2276,24 @@ final class InteractionLatencyProbe {
         // The bar sits inside a margin, and its row inside a padding (#976).
         let inset = SpotiglassDesign.spacingM + SpotiglassDesign.spacingS
         return (frame.maxX - inset, artworkFrame.midY)
+    }
+
+    /// Where Play is in the header above the songs `list` scrolls, in window coordinates. SwiftUI
+    /// draws the button itself, with no view of its own to look up, so it's found by place: the
+    /// header ends where the list starts, its cover sits a margin in from the page's left edge and
+    /// the header's bottom, and Play is the first button beside the cover, level with the cover's
+    /// lowest fifth (#1469).
+    static func headerPlayPoint(above list: NSScrollView) -> NSPoint? {
+        guard let table = list.documentView as? NSTableView, table.numberOfRows > 0 else { return nil }
+        let margin = SpotiglassDesign.Layout.contentMargin
+        let cover = SpotiglassDesign.detailHeaderArtworkSize
+        // The list runs on under the sidebar, its rows start where the page does.
+        let pageLeft = table.convert(table.rect(ofRow: 0), to: nil).minX
+        return NSPoint(
+            // A few points into the button, on its icon.
+            x: pageLeft + margin + cover + SpotiglassDesign.spacingL * 2,
+            y: list.convert(list.bounds, to: nil).maxY + margin + cover / 5
+        )
     }
 
     /// Where the first artist under the song in the player bar is: the bar's only scroll view

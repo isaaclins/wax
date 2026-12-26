@@ -122,6 +122,7 @@
     "queue.clickPlaying": null,
     "queue.upToPlaying": null,
     "queue.playNow": 81,
+    "page.play": 81,
     "switcher.open": 48,
     "palette.pick": 168,
     "palette.pin": 47,
