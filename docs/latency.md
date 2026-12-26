@@ -392,8 +392,8 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `popOut.scrollKey` | The same key in the pop-out. Each try closes it while the key still glides, and that glide used to come back with the window and hold up the next key; since #1409 each opening has a new list, and the check no longer presses while the song moves to its next line (ten runs, load 22-50). | 33-34 → 34-57 → 35-41 | 35-49 → 37-124 → 36-47 | new in #1370, fixed in #1409 |
 | `lyrics.holdLine` | Holding the lyrics, drag one line further (the next line is held) | 42-44 | 45-47 | |
 | `lyrics.holdRelease` | Let go of the held lyrics (the hold ends, the timing is saved) | 41-43 | 42-45 | |
-| `popOut.open` | Pop Out Lyrics opens the pop-out again after ⌘W (its window is there) | 55-60 → @A | 58-61 → @B | new in #1418 ⌂ |
-| `popOut.open.lyrics` | The same, until its lyrics are on the current line | 77-86 → @C | 88-95 → @D | new in #1418 ⌂ |
+| `popOut.open` | Pop Out Lyrics opens the pop-out again after ⌘W (its window is there) | 55-60 → 28-32 | 58-61 → 28-35 | new in #1418 ⌂ |
+| `popOut.open.lyrics` | The same, until its lyrics are on the current line | 77-86 → 27-32 | 88-95 → 28-31 | new in #1418 ⌂ |
 | `popOut.toggle.click` | Click Play/Pause in the pop-out (in front, as after a first click on it) | 35-43 → 40-51 → 37-47 → 32-33 | 36-47 → 43-58 → 40-52 → 33-42 | #977; fixed in #1289 |
 | `popOut.resize` | A two-finger swipe grows or shrinks the pop-out, until the glass starts to move | 25-33 | 29-35 | #977 |
 | `popOut.resize.frames` | The slowest frame of that resize, every step both ways since #993 (held to 16.7 ms) | 9-19 → 15-18 → 10-12 | 19-28 → 22-26 → 11-14 | #977; fixed in #993 ‡ |
@@ -411,7 +411,7 @@ was even ordered in, and the lyrics, a new list for each opening since #1409, we
 top of the song and reached the current line a frame or two later. Now closing the pop-out only hides
 its window: the views stay in it, the next opening's list is built right after it closes, and nothing
 in it follows the song until it opens again. The window and the lyrics come in one frame. Release runs
-on the Mac mini on 2026-12-25 and 26: two before (load 19-25), @N after (load @L). The first opening
+on the Mac mini on 2026-12-25 and 26: two before (load 19-25), 13 after (load 7-121). The first opening
 after launch still builds the window and isn't timed.
 
 ※ Three Release runs each of 0.8.270 and of the fix, on the Mac mini on 2026-12-20 (load 4-11
