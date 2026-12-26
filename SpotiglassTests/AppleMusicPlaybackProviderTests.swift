@@ -3456,6 +3456,10 @@ final class ScriptedAppleMusicPlayer: AppleMusicPlayerControlling {
     /// Like MusicKit on a Mac mini (#1038): a play sets its queue paused at 0:00 and announces
     /// it, and the player reports playing only 85 ms after its play returned.
     var startsPausedAtZero = false
+    /// MusicKit refuses the whole queue and takes it only from the pressed song on (#476).
+    var takesQueueOnlyFromStart = false
+    /// Songs of a list the player can't queue (not found, blocked): it plays the others.
+    var leftOutURIs: Set<String> = []
     /// The songs of each album a play can start by its id, like an album's header Play.
     var albums: [String: [String]] = [:]
     private var lookupWaiters: [(name: String, resume: CheckedContinuation<Void, Never>)] = [] {
@@ -3540,24 +3544,25 @@ final class ScriptedAppleMusicPlayer: AppleMusicPlayerControlling {
             .filter(queue.indices.contains)
             .map { queue[$0] }
         let startIndex = start ?? 0
-        var newQueue = uris
-        newQueue.insert(contentsOf: carried, at: startIndex + 1)
-        queue = newQueue
-        index = startIndex
+        let kept = uris.filter { !leftOutURIs.contains($0) }
+        let keptStart = start.flatMap { uris.place(of: $0, in: kept) } ?? 0
+        var rows = zip(kept, uris.places(of: kept)).map { AppleMusicQueueBook.Row(uri: $0, title: $0, place: $1) }
+        rows.insert(contentsOf: carried.map { AppleMusicQueueBook.Row(uri: $0, title: $0) }, at: keptStart + 1)
+        book.replace(with: rows, carryingAdded: carried.count, after: keptStart)
+        // Like the live player's second try after a refused start (#476).
+        let leftOut = takesQueueOnlyFromStart ? keptStart : 0
+        book.dropFirst(leftOut)
+        queue = book.rows.map(\.uri)
+        index = keptStart - leftOut
         playing = true
         positionBase = 0
         positionAnchor = now
-        book.replace(
-            with: newQueue.map { AppleMusicQueueBook.Row(uri: $0, title: $0) },
-            carryingAdded: carried.count,
-            after: startIndex
-        )
         if startsPausedAtZero {
             playing = false
             onPlayerChange?()
         }
         if holdAfterQueueSet {
-            await withCheckedContinuation { lookupWaiters.append(("started \(newQueue[startIndex])", $0)) }
+            await withCheckedContinuation { lookupWaiters.append(("started \(uris[startIndex])", $0)) }
         }
         if startsPausedAtZero {
             pending.append(
@@ -3662,7 +3667,7 @@ final class ScriptedAppleMusicPlayer: AppleMusicPlayerControlling {
         positionBase = 0
         positionAnchor = now
         later("next") { [self] in
-            index = min(index + 1, queue.count - 1)
+            index = index + 1 < queue.count ? index + 1 : repeatMode == .context ? 0 : index
             positionBase = 0
             positionAnchor = now
         }
@@ -3746,6 +3751,8 @@ final class ScriptedAppleMusicPlayer: AppleMusicPlayerControlling {
         guard queue.indices.contains(index) else { return [] }
         return queue[(index + 1)...].map(track)
     }
+
+    var queuedListSongs: [QueuedListSong]? { book.listSongs(entryCount: queue.count) }
 
     /// The URIs queued after the current song, as the player holds them.
     var upcomingURIs: [String] {

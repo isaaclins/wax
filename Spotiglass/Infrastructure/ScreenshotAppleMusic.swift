@@ -314,6 +314,10 @@ final class ScreenshotAppleMusicPlayer: AppleMusicPlayerControlling {
         )
     }
 
+    var queuedListSongs: [QueuedListSong]? {
+        queue.enumerated().map { QueuedListSong(index: $0.offset, uri: $0.element) }
+    }
+
     func readUpcoming(after entry: AppleMusicPlayerState.Entry?) -> [MusicTrack] {
         advancePastEndedSongs()
         let index = entry?.index ?? index

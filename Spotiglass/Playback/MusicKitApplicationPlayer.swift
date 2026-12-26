@@ -93,10 +93,13 @@ final class MusicKitApplicationPlayer: AppleMusicPlayerControlling {
         // the same song twice, so the song alone doesn't say which row it was (#1437).
         var startURI: String?
         var startPlace: ([String]) -> Int? = { _ in nil }
+        // Each queued song's place in the list, to tell which rows the player holds (#1461).
+        var listPlaces: ([String]) -> [Int] = { _ in [] }
         switch request {
         case .items(let uris, let start):
             startURI = start.map { uris[$0] }
             startPlace = { kept in start.flatMap { uris.place(of: $0, in: kept) } }
+            if start != nil { listPlaces = uris.places(of:) }
             resolved = try await Self.resolveEntries(uris, lookingUpFirst: startURI)
         case .album(let id):
             // The browser's reads, which follow long catalog albums and playlists without
@@ -167,17 +170,21 @@ final class MusicKitApplicationPlayer: AppleMusicPlayerControlling {
         let carriedInQueue = shuffleWanted ? [] : carried
         var queued = ordered
         queued.insert(contentsOf: carriedInQueue, at: startIndex + 1)
+        let places = listPlaces(ordered.map(\.uri))
+        var rows = ordered.enumerated().map { index, song in
+            AppleMusicQueueBook.Row(
+                uri: song.uri, title: song.entry.title, place: places.indices.contains(index) ? places[index] : nil)
+        }
+        rows.insert(
+            contentsOf: carriedInQueue.map { AppleMusicQueueBook.Row(uri: $0.uri, title: $0.entry.title) },
+            at: startIndex + 1)
         let current = RestorePoint(book: book, uris: uriByEntryKey)
         uriByEntryKey = [:]
         uriMapGeneration += 1
         for item in queued + (shuffleWanted ? carried : []) {
             remember(item.uri, for: item.entry)
         }
-        book.replace(
-            with: queued.map { AppleMusicQueueBook.Row(uri: $0.uri, title: $0.entry.title) },
-            carryingAdded: carriedInQueue.count,
-            after: startIndex
-        )
+        book.replace(with: rows, carryingAdded: carriedInQueue.count, after: startIndex)
         let ownBook = book
         let ownURIs = uriByEntryKey
         // MusicKit may only take the queue from the pressed song on.
@@ -555,6 +562,11 @@ final class MusicKitApplicationPlayer: AppleMusicPlayerControlling {
             repeatMode: Self.repeatMode(player.state.repeatMode),
             entry: current.flatMap { song in currentIndex.map { .init(id: song.id, index: $0) } }
         )
+    }
+
+    var queuedListSongs: [QueuedListSong]? {
+        noteEntries()
+        return book.listSongs(entryCount: player.queue.entries.count)
     }
 
     func readUpcoming(after entry: AppleMusicPlayerState.Entry?) -> [MusicTrack] {

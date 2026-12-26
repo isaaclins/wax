@@ -182,6 +182,9 @@ protocol AppleMusicPlayerControlling: AnyObject {
     /// Adds an item at the very end of the queue, after everything queued (Autoplay, #613).
     func append(uri: String, isCurrent: @escaping @MainActor () -> Bool) async throws
     func readState() -> AppleMusicPlayerState
+    /// The songs of the last played list that are in the queue now, in the queue's order (#1461).
+    /// `nil` when the queue's rows aren't known.
+    var queuedListSongs: [QueuedListSong]? { get }
     /// The queue after the current entry, or the one the player is returning to.
     func readUpcoming(after entry: AppleMusicPlayerState.Entry?) -> [MusicTrack]
     /// Takes the entries at these places in ``readUpcoming()`` out of the queue (#628) and keeps
@@ -269,6 +272,8 @@ final class AppleMusicPlaybackProvider: MusicPlaybackProvider {
     private let queueReadWaitLimit: Duration
 
     var isQueueSettling: Bool { runningPlayGeneration != nil }
+
+    var queuedListSongs: [QueuedListSong]? { player.queuedListSongs }
 
     init(
         player: (any AppleMusicPlayerControlling)? = nil,
@@ -819,6 +824,8 @@ struct AppleMusicQueueBook: Equatable {
     struct Row: Equatable {
         let uri: String
         let title: String
+        /// Where the song is in the list that was played; `nil` for one that was added.
+        var place: Int?
     }
 
     /// The run of added songs: `count` entries from queue position `start`.
@@ -862,6 +869,13 @@ struct AppleMusicQueueBook: Equatable {
         rowsByEntryID = [:]
         added = nil
         generation = UUID()
+    }
+
+    /// The songs of the played list in a queue of `entryCount` entries, in the queue's order.
+    /// `nil` when the rows don't match the queue.
+    func listSongs(entryCount: Int) -> [QueuedListSong]? {
+        guard rows.count == entryCount else { return nil }
+        return rows.compactMap { row in row.place.map { QueuedListSong(index: $0, uri: row.uri) } }
     }
 
     /// Notes the ids of the queue's entries, in queue order, for the positions that still
