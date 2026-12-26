@@ -243,8 +243,11 @@ final class PlaylistTrackSorts: ObservableObject {
 }
 
 extension PlaylistBrowserViewModel {
+    /// The sort the page lists its songs by: the one picked, once all songs are read. The first
+    /// page of a longer list stays in the playlist's order, as sorting it would show songs that
+    /// aren't the first ones by that column.
     func trackSort(forPlaylist playlistID: String) -> PlaylistTrackSort {
-        trackSorts.sort(forPlaylist: playlistID)
+        showsOnlyFirstPage(of: playlistID) ? .playlistOrder : trackSorts.sort(forPlaylist: playlistID)
     }
 
     func setTrackSort(_ sort: PlaylistTrackSort, forPlaylist playlistID: String) {
@@ -252,9 +255,13 @@ extension PlaylistBrowserViewModel {
     }
 
     /// The page's rows in the order it shows them, for playing from it: a double-click or Play
-    /// goes on through the songs in the order on screen, as in the Spotify and Music apps.
+    /// goes on through the songs in the order on screen, as in the Spotify and Music apps. A play
+    /// that waited for the whole list gets it in the picked order, although the page may show its
+    /// first page for a moment longer.
     func shownOrder(of detail: PlaylistDetailViewModel) -> PlaylistDetailViewModel {
-        let sort = trackSort(forPlaylist: detail.playlist.id)
+        let isFirstPage =
+            showsOnlyFirstPage(of: detail.playlist.id) && detail.tracks == shownPlaylistDetail?.tracks
+        let sort = isFirstPage ? .playlistOrder : trackSorts.sort(forPlaylist: detail.playlist.id)
         guard !sort.isPlaylistOrder, !detail.playlist.isAlbumDetail else { return detail }
         return PlaylistDetailViewModel(playlist: detail.playlist, tracks: sort.apply(to: detail.tracks))
     }

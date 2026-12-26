@@ -376,7 +376,7 @@ extension PlaylistBrowserViewModel {
         if let savedSince { return savedSince }
 
         if case .playlist(let detail) = detailState.currentValue,
-            detail.playlist.id == summary.id
+            detail.playlist.id == summary.id, !showsOnlyFirstPage(of: summary.id)
         {
             let shown = detail.tracks.compactMap { $0.spotifyTrackForPinning() }
             return shown.isEmpty ? nil : shown

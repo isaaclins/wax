@@ -213,8 +213,8 @@ final class PlaylistBrowserViewModel: ObservableObject {
         switch content {
         case .artist:
             return true
-        case .playlist:
-            guard let selection = sidebarSelection else { return false }
+        case .playlist(let detail):
+            guard let selection = sidebarSelection, !showsOnlyFirstPage(of: detail.playlist.id) else { return false }
             switch selection {
             case .playlist, .likedSongs: return true
             case .home, .search, .pinnedItem: return false
@@ -225,7 +225,15 @@ final class PlaylistBrowserViewModel: ObservableObject {
     }
 
     /// Top/loaded tracks for the current **playlist** or **artist** detail, for palette “Here” / merged-in-page search.
+    /// `nil` while only the first page of a list is read, as before anything is: "Here" would say a
+    /// song further down isn't in the list.
     var loadedContextTracksForPalette: [TrackRowViewModel]? {
+        if let shown = shownPlaylistDetail, showsOnlyFirstPage(of: shown.playlist.id) { return nil }
+        return loadedContextTracks
+    }
+
+    /// The songs of the playlist or artist page as they are on screen.
+    var loadedContextTracks: [TrackRowViewModel]? {
         guard let content = detailState.currentValue else { return nil }
         switch content {
         case .playlist(let vm): return vm.tracks
@@ -341,6 +349,13 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// The detail session in which Liked Songs showed the first page of a read still running
     /// (#442); playing from them then waits for the rest (`detailForPlayback`).
     var likedSongsFirstPageSession: Int?
+    /// The playlist (or Liked Songs) whose page shows only the first page of a read: one still
+    /// running, or one that failed after it. Nothing that needs the whole list counts from those
+    /// rows (``showsOnlyFirstPage(of:)``).
+    var firstPageOnScreen: String?
+    /// The read of a playlist opened with nothing to show; playing from its first page waits for
+    /// it (`detailForPlayback`).
+    var playlistFirstPageRead: (session: Int, playlistID: String, read: Task<Void, Never>)?
     /// The complete rows of the list last put on screen, while the screen may still show only
     /// their start (a long list's first screen, #442); playing from those rows plays these.
     var completeRowsOnScreen: (session: Int, playlistID: String, tracks: [TrackRowViewModel])?
@@ -514,6 +529,8 @@ final class PlaylistBrowserViewModel: ObservableObject {
         likedSongsRevalidationTask = nil
         likedSongsRevalidationTaskGeneration = nil
         likedSongsFirstPageSession = nil
+        firstPageOnScreen = nil
+        playlistFirstPageRead = nil
         completeRowsOnScreen = nil
         likedSongsMutationGeneration += 1
         lastLikedSongsRevalidationAt = nil

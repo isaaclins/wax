@@ -186,10 +186,12 @@ extension PlaylistBrowserViewModel {
     }
 
     /// The rows of the playlist's or album's page when it is the page on screen, in the
-    /// service's order (a sorted page's order is the page's own, #1052).
+    /// service's order (a sorted page's order is the page's own, #1052). Not while it shows only
+    /// the first page of its songs.
     private func openPageTracks(of collection: PlayableCollection) -> [TrackRowViewModel]? {
         guard case .playlist(let detail) = detailState.currentValue, detail.playlist.id == collection.id,
-            detail.playlist.isAlbumDetail == (collection.kind == .album), !detail.tracks.isEmpty
+            detail.playlist.isAlbumDetail == (collection.kind == .album), !detail.tracks.isEmpty,
+            !showsOnlyFirstPage(of: collection.id)
         else { return nil }
         return detail.tracks
     }
