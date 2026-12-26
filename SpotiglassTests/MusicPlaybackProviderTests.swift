@@ -30,10 +30,10 @@ final class MusicPlaybackProviderTests: XCTestCase {
         try await provider.play(
             .items(uris: ["spotify:track:1", "spotify:track:2"], startURI: "spotify:track:2"), deviceID: "device")
         XCTAssertEqual(api.lastPlayedURIQueue, ["spotify:track:1", "spotify:track:2"])
-        XCTAssertEqual(api.lastPlayedOffsetURI, "spotify:track:2")
+        XCTAssertEqual(api.lastPlayedStartIndex, 1)
         try await provider.play(.items(uris: ["spotify:track:3"], startURI: nil), deviceID: "device")
         XCTAssertEqual(api.lastPlayedURIQueue, ["spotify:track:3"])
-        XCTAssertNil(api.lastPlayedOffsetURI)
+        XCTAssertNil(api.lastPlayedStartIndex)
 
         XCTAssertEqual(api.actions.count, 4)
         XCTAssertTrue(api.actions[0].contains("spotify:track:1"))
@@ -699,8 +699,8 @@ final class ReadOnlyStatePlaybackProvider: MusicPlaybackProvider {
         switch request {
         case .item(let uri): commands.append("play item \(uri) on \(deviceID)")
         case .context(let uri): commands.append("play context \(uri) on \(deviceID)")
-        case .items(let uris, let startURI):
-            commands.append("play \(uris.count) items from \(startURI ?? "start") on \(deviceID)")
+        case .items(let uris, let startIndex):
+            commands.append("play \(uris.count) items from \(startIndex.map { uris[$0] } ?? "start") on \(deviceID)")
         }
     }
 

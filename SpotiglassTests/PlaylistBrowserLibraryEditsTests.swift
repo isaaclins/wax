@@ -355,7 +355,7 @@ final class PlaylistBrowserLibraryEditsTests: XCTestCase {
         let pins = PinnedItemsStore(cache: InMemoryPinnedItemsCache())
         pins.bind(userID: "delete-key-tests")
         let view = PlaylistDetailContent(
-            detail: detail, playURI: { _ in }, playback: .nothingPlaying, togglePlayPause: {},
+            detail: detail, playTrack: { _ in }, playback: .nothingPlaying, togglePlayPause: {},
             hasPlaybackDevice: false, addToQueue: { _ in }, openArtist: { _ in }, browserViewModel: viewModel
         )
         .pinnedItemsStore(pins)

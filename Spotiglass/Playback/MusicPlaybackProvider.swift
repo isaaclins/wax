@@ -7,8 +7,20 @@ enum MusicPlaybackRequest: Equatable {
     case item(uri: String)
     /// A playlist, album or artist, in the service's own order.
     case context(uri: String)
-    /// An explicit list of items, starting at `startURI` (the first item when nil).
-    case items(uris: [String], startURI: String?)
+    /// An explicit list of items, starting at the one at `startIndex` (the first item when nil).
+    /// A position, not a URI: a list can hold the same song twice (#1437).
+    case items(uris: [String], startIndex: Int?)
+}
+
+extension [String] {
+    /// Where the item at `index` is in `kept`, this list with some songs left out: the same copy
+    /// of a song that is in it more than once (#1437). `nil` when the song was left out. A song
+    /// is left out with all its copies.
+    func place(of index: Int, in kept: [String]) -> Int? {
+        guard indices.contains(index) else { return nil }
+        let copiesBefore = self[..<index].count { $0 == self[index] }
+        return kept.indices.lazy.filter { kept[$0] == self[index] }.dropFirst(copiesBefore).first
+    }
 }
 
 /// Optional behaviour a playback provider has. The session and the UI ask for

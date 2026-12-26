@@ -816,7 +816,7 @@ final class TrackListSelectionFeed {
 struct TrackListRowActions {
     /// Whether the row plays, pauses or can't play: the menu's first item and the double-click.
     let invocation: (TrackRowViewModel) -> TrackRowPlaybackInvocation
-    let playURI: (String) -> Void
+    let playTrack: (TrackRowViewModel) -> Void
     let togglePlayPause: () -> Void
     /// The rest of the menu, for the rows it acts on in list order: the selection when the
     /// right-click was on a selected row, else that row.
@@ -838,7 +838,7 @@ struct TrackListRowActions {
     }
 
     func activate(_ track: TrackRowViewModel) {
-        TrackListRow.perform(invocation(track), playURI: playURI, togglePlayPause: togglePlayPause)
+        TrackListRow.perform(invocation(track), playURI: { _ in playTrack(track) }, togglePlayPause: togglePlayPause)
     }
 }
 

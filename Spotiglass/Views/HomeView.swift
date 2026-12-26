@@ -63,12 +63,12 @@ struct HomeView: View {
                     marks.row(for: track) { mark in topTrackRow(track, mark: mark, in: tracks) }
                 },
                 playSelection: { selectedIDs in
-                    guard let uri = tracks.first(where: { selectedIDs.contains($0.id) })?.playableURI else { return }
-                    play(uri, in: tracks)
+                    guard let track = tracks.first(where: { selectedIDs.contains($0.id) }) else { return }
+                    play(track, in: tracks)
                 },
                 rowActions: TrackListRowActions(
                     invocation: { TrackListRow.playbackInvocation(of: $0, mark: marks.mark(of: $0)) },
-                    playURI: { uri in play(uri, in: tracks) },
+                    playTrack: { play($0, in: tracks) },
                     togglePlayPause: { playbackViewModel.requestTogglePlayPause() },
                     menuItems: { targets in
                         AnyView(
@@ -239,7 +239,7 @@ struct HomeView: View {
         TrackListRow(
             trackNumber: track.listPosition,
             track: track,
-            playURI: { uri in play(uri, in: tracks) },
+            playURI: { _ in play(track, in: tracks) },
             togglePlayPause: {
                 playbackViewModel.requestTogglePlayPause()
             },
@@ -253,11 +253,8 @@ struct HomeView: View {
         )
     }
 
-    private func play(_ uri: String, in tracks: [TrackRowViewModel]) {
-        let playableURIs = tracks.compactMap(\.playableURI)
-        Task {
-            await playbackViewModel.playFromPlaylist(clickedURI: uri, playableURIs: playableURIs, playlistID: nil)
-        }
+    private func play(_ track: TrackRowViewModel, in tracks: [TrackRowViewModel]) {
+        Task { await playbackViewModel.play(track, in: tracks) }
     }
 
     // MARK: - Navigation

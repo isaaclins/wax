@@ -38,7 +38,7 @@ struct ArtistDetailContent: View {
     let detail: ArtistDetailViewModel
     @ObservedObject var browserViewModel: PlaylistBrowserViewModel
     /// Starts playback of one track; caller supplies playlist-style queue of URIs.
-    let playTrack: (String) -> Void
+    let playTrack: (TrackRowViewModel) -> Void
     let openAlbum: (ArtistAlbumRowViewModel) -> Void
     let playAlbumContext: (String) -> Void
     /// Each row reads from here whether it is the playing one (#422).
@@ -81,7 +81,7 @@ struct ArtistDetailContent: View {
     init(
         detail: ArtistDetailViewModel,
         browserViewModel: PlaylistBrowserViewModel,
-        playTrack: @escaping (String) -> Void,
+        playTrack: @escaping (TrackRowViewModel) -> Void,
         openAlbum: @escaping (ArtistAlbumRowViewModel) -> Void,
         playAlbumContext: @escaping (String) -> Void,
         playback: TrackRowPlaybackSource,
@@ -127,12 +127,12 @@ struct ArtistDetailContent: View {
                 selection: selection,
                 rowBuilder: { track in trackRow(for: track, marks: marks) },
                 playSelection: { selectedIDs in
-                    guard let uri = Self.trackToPlay(of: selectedIDs, in: detail)?.playableURI else { return }
-                    playTrack(uri)
+                    guard let track = Self.trackToPlay(of: selectedIDs, in: detail) else { return }
+                    playTrack(track)
                 },
                 rowActions: TrackListRowActions(
                     invocation: { TrackListRow.playbackInvocation(of: $0, mark: marks.mark(of: $0)) },
-                    playURI: playTrack,
+                    playTrack: playTrack,
                     togglePlayPause: togglePlayPause,
                     menuItems: trackMenu,
                     prepareMenus: { browserViewModel.prepareTrackMenus(for: $0) }
@@ -339,7 +339,7 @@ struct ArtistDetailContent: View {
         TrackListRow(
             trackNumber: track.listPosition,
             track: track,
-            playURI: playTrack,
+            playURI: { _ in playTrack(track) },
             togglePlayPause: togglePlayPause,
             isCurrent: mark.isCurrent,
             isPlaying: mark.isPlaying,
@@ -359,7 +359,7 @@ struct ArtistDetailContent: View {
         TrackListRow(
             trackNumber: track.listPosition,
             track: track,
-            playURI: playTrack,
+            playURI: { _ in playTrack(track) },
             togglePlayPause: togglePlayPause,
             isCurrent: mark.isCurrent,
             isPlaying: mark.isPlaying,

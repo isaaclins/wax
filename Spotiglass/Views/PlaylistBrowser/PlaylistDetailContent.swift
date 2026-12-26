@@ -42,7 +42,7 @@ enum PlaylistDetailHeaderPinning {
 struct PlaylistDetailContent: View {
     let detail: PlaylistDetailViewModel
     var currentUserID: String?
-    let playURI: (String) -> Void
+    let playTrack: (TrackRowViewModel) -> Void
     /// Each row reads from here whether it is the playing one, so play/pause and a new track
     /// re-render only the rows that change, not this view and every row (#422).
     let playback: TrackRowPlaybackSource
@@ -84,7 +84,7 @@ struct PlaylistDetailContent: View {
     init(
         detail: PlaylistDetailViewModel,
         currentUserID: String? = nil,
-        playURI: @escaping (String) -> Void,
+        playTrack: @escaping (TrackRowViewModel) -> Void,
         playback: TrackRowPlaybackSource,
         togglePlayPause: @escaping () -> Void,
         hasPlaybackDevice: Bool,
@@ -98,7 +98,7 @@ struct PlaylistDetailContent: View {
     ) {
         self.detail = detail
         self.currentUserID = currentUserID
-        self.playURI = playURI
+        self.playTrack = playTrack
         self.playback = playback
         self.togglePlayPause = togglePlayPause
         self.hasPlaybackDevice = hasPlaybackDevice
@@ -239,7 +239,7 @@ struct PlaylistDetailContent: View {
                                 TrackListRow(
                                     trackNumber: track.listPosition,
                                     track: track,
-                                    playURI: playURI,
+                                    playURI: { _ in playTrack(track) },
                                     togglePlayPause: togglePlayPause,
                                     isCurrent: mark.isCurrent,
                                     isPlaying: mark.isPlaying,
@@ -253,15 +253,15 @@ struct PlaylistDetailContent: View {
                             // Play the first selected row in list order, so a
                             // multi-row selection has a defined result.
                             guard let track = shownTracks.first(where: { selectedIDs.contains($0.id) }),
-                                let uri = track.playableURI
+                                track.playableURI != nil
                             else { return }
-                            playURI(uri)
+                            playTrack(track)
                         },
                         moveRows: moveRows,
                         deleteSelection: deleteSelection(in: shownTracks),
                         rowActions: TrackListRowActions(
                             invocation: { TrackListRow.playbackInvocation(of: $0, mark: marks.mark(of: $0)) },
-                            playURI: playURI,
+                            playTrack: playTrack,
                             togglePlayPause: togglePlayPause,
                             menuItems: { targets in
                                 AnyView(

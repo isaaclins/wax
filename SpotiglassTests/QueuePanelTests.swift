@@ -1881,7 +1881,7 @@ private final class QueueTestPlaybackAPI: SpotifyPlaybackControlling {
         appendAction("play-list:\(deviceID):\(uris.joined(separator: ","))")
     }
 
-    func play(uris: [String], offsetURI: String, deviceID: String) async throws {
+    func play(uris: [String], startIndex: Int, deviceID: String) async throws {
         appendAction("play-list:\(deviceID):\(uris.joined(separator: ","))")
     }
 

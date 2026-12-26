@@ -129,7 +129,7 @@ protocol SpotifyPlaybackControlling {
     func play(uri: String, deviceID: String) async throws
     func play(contextURI: String, deviceID: String) async throws
     func play(uris: [String], deviceID: String) async throws
-    func play(uris: [String], offsetURI: String, deviceID: String) async throws
+    func play(uris: [String], startIndex: Int, deviceID: String) async throws
     func pause(deviceID: String) async throws
     func resume(deviceID: String) async throws
     func seek(to milliseconds: Int, deviceID: String) async throws
@@ -229,31 +229,29 @@ struct SpotifyPlaybackAPI: SpotifyPlaybackControlling {
         // Explicitly reset track position to 0ms when starting a new URI list.
         // Without this, Spotify can occasionally resume at the previous
         // playback offset when switching tracks on the same device.
-        try await sendURIPlay(uris: uris, offsetURI: nil, deviceID: deviceID)
+        try await sendURIPlay(uris: uris, startIndex: nil, deviceID: deviceID)
     }
 
-    func play(uris: [String], offsetURI: String, deviceID: String) async throws {
-        try await sendURIPlay(uris: uris, offsetURI: offsetURI, deviceID: deviceID)
+    func play(uris: [String], startIndex: Int, deviceID: String) async throws {
+        try await sendURIPlay(uris: uris, startIndex: startIndex, deviceID: deviceID)
     }
 
     /// The songs one play request can take out of a longer list: always including the one it
     /// starts at, with up to half of them before it (for Previous) and the rest after it (#1428).
-    private static func queueWindow(of uris: [String], startingAt offsetURI: String?) -> [String] {
-        guard uris.count > maxQueuedURIs, let offsetURI, let start = uris.firstIndex(of: offsetURI) else {
-            return Array(uris.prefix(maxQueuedURIs))
-        }
-        let first = min(max(0, start - maxQueuedURIs / 2), uris.count - maxQueuedURIs)
-        return Array(uris[first..<(first + maxQueuedURIs)])
+    private static func queueWindow(of uris: [String], startingAt startIndex: Int) -> Range<Int> {
+        let first = max(0, min(startIndex - maxQueuedURIs / 2, uris.count - maxQueuedURIs))
+        return first..<min(first + maxQueuedURIs, uris.count)
     }
 
-    private func sendURIPlay(uris: [String], offsetURI: String?, deviceID: String) async throws {
-        let sanitizedURIs = Self.queueWindow(of: uris, startingAt: offsetURI)
-        guard !sanitizedURIs.isEmpty else {
+    private func sendURIPlay(uris: [String], startIndex: Int?, deviceID: String) async throws {
+        let window = Self.queueWindow(of: uris, startingAt: startIndex ?? 0)
+        guard !window.isEmpty else {
             throw SpotifyAPIError.invalidRequest("At least one Spotify URI is required to start playback.")
         }
         let body = PlayURIRequest(
-            uris: sanitizedURIs,
-            offset: offsetURI.map { ["uri": $0] },
+            uris: Array(uris[window]),
+            // The place in the list, not the song: a list can hold the same song twice (#1437).
+            offset: startIndex.map { ["position": $0 - window.lowerBound] },
             positionMilliseconds: 0
         )
         try await send(
@@ -630,7 +628,7 @@ private struct PlayContextRequest: Encodable {
 
 private struct PlayURIRequest: Encodable {
     let uris: [String]
-    let offset: [String: String]?
+    let offset: [String: Int]?
     let positionMilliseconds: Int
 
     enum CodingKeys: String, CodingKey {

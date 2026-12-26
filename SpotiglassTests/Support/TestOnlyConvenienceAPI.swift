@@ -33,3 +33,16 @@ extension SpotifyGETResponseCache {
         store(body: body, cacheKey: key, ttl: ttl, ownership: beginWrite(forCacheKey: key))
     }
 }
+
+// Most tests name the song a list starts at; the app always says its place (#1437).
+extension MusicPlaybackRequest {
+    static func items(uris: [String], startURI: String?) -> Self {
+        .items(uris: uris, startIndex: startURI.flatMap { uris.firstIndex(of: $0) })
+    }
+}
+
+extension AppleMusicQueueRequest {
+    static func items(uris: [String], startURI: String?) -> Self {
+        .items(uris: uris, startIndex: startURI.flatMap { uris.firstIndex(of: $0) })
+    }
+}

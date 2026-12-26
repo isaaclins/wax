@@ -259,16 +259,9 @@ struct CatalogSearchView: View {
         // Not lazy: each row's place is always there for Tab, and only the rows in it are lazy (#1337).
         return VStack(alignment: .leading, spacing: SpotiglassDesign.Layout.sectionTitleSpacing) {
             HomeSectionHeader(title: CatalogSearchCategory.tracks.pillLabel)
-            let playableURIs = tracks.compactMap(\.playableURI)
             let marks = TrackRowPlaybackSource(session: playbackViewModel).marks(in: tracks)
-            let playURI = { (uri: String) in
-                Task {
-                    await playbackViewModel.playFromPlaylist(
-                        clickedURI: uri,
-                        playableURIs: playableURIs,
-                        playlistID: nil
-                    )
-                }
+            let playTrack = { (track: TrackRowViewModel) in
+                Task { await playbackViewModel.play(track, in: tracks) }
                 return
             }
             let togglePlayPause: () -> Void = { playbackViewModel.requestTogglePlayPause() }
@@ -278,24 +271,22 @@ struct CatalogSearchView: View {
                     activate: {
                         let invocation = TrackListRow.playbackInvocation(of: track, mark: marks.mark(of: track))
                         TrackListRow.perform(
-                            invocation, playURI: playURI, togglePlayPause: togglePlayPause)
+                            invocation, playURI: { _ in playTrack(track) }, togglePlayPause: togglePlayPause)
                         return invocation.isAvailable
                     }
                 ) {
                     marks.row(for: track) { mark in
-                        trackRow(track, mark: mark, in: tracks, playURI: playURI, togglePlayPause: togglePlayPause)
+                        trackRow(
+                            track, mark: mark, in: tracks, playURI: { _ in playTrack(track) },
+                            togglePlayPause: togglePlayPause)
                     }
                 }
                 .trackStackSelectable(track.id, in: order, selection: $trackSelection)
             }
         }
         .trackStackKeyboard(order: order, selection: $trackSelection) { id in
-            guard let uri = tracks.first(where: { $0.id == id })?.playableURI else { return }
-            Task {
-                await playbackViewModel.playFromPlaylist(
-                    clickedURI: uri, playableURIs: tracks.compactMap(\.playableURI), playlistID: nil
-                )
-            }
+            guard let track = tracks.first(where: { $0.id == id }) else { return }
+            Task { await playbackViewModel.play(track, in: tracks) }
         }
         // Each song's album beside it (#1065).
         .environment(\.trackRowShowsAlbum, true)

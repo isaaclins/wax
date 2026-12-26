@@ -4,8 +4,9 @@ import OSLog
 /// What the Apple Music provider starts. URIs are the `applemusic:<kind>:<id>` references the
 /// Apple Music browsing provider hands out.
 enum AppleMusicQueueRequest: Equatable {
-    /// An explicit list of songs or music videos, starting at `startURI` (the first when nil).
-    case items(uris: [String], startURI: String?)
+    /// An explicit list of songs or music videos, starting at the one at `startIndex`
+    /// (the first when nil).
+    case items(uris: [String], startIndex: Int?)
     case album(id: String)
     case playlist(id: String)
     /// An artist's songs: the catalog's top songs, or the songs of a library artist.
@@ -628,18 +629,18 @@ final class AppleMusicPlaybackProvider: MusicPlaybackProvider {
         switch request {
         case .item(let uri):
             guard reference(uri) != nil else { throw notPlayable(uri) }
-            return .items(uris: [uri], startURI: uri)
-        case .items(let uris, let startURI):
+            return .items(uris: [uri], startIndex: 0)
+        case .items(let uris, let startIndex):
             let playable = uris.filter { reference($0) != nil }
-            guard !playable.isEmpty else { throw notPlayable(startURI ?? uris.first ?? "") }
-            return .items(uris: playable, startURI: startURI.flatMap { playable.contains($0) ? $0 : nil })
+            guard !playable.isEmpty else { throw notPlayable(uris.isEmpty ? "" : uris[startIndex ?? 0]) }
+            return .items(uris: playable, startIndex: startIndex.flatMap { uris.place(of: $0, in: playable) })
         case .context(let uri):
             guard let (kind, id) = reference(uri) else { throw notPlayable(uri) }
             switch kind {
             case "album": return .album(id: id)
             case "playlist": return .playlist(id: id)
             case "artist": return .artist(id: id)
-            case "song", "music-video", "track": return .items(uris: [uri], startURI: uri)
+            case "song", "music-video", "track": return .items(uris: [uri], startIndex: 0)
             default: throw notPlayable(uri)
             }
         }
