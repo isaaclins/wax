@@ -213,6 +213,7 @@ extension PlaybackSessionViewModel {
         activePlaylistID = playlistID
         let playingListBefore = playingList
         startPlayingList(rowIDs: rowIDs, uris: queue, startIndex: startIndex)
+        let replacedPlayingList = playingList != playingListBefore
         beginPendingPlay(uri: clickedURI, dispatch: dispatch)
 
         do {
@@ -251,7 +252,8 @@ extension PlaybackSessionViewModel {
                 finalizePlayCommandDispatchIfCurrent(dispatch)
                 return
             }
-            setPlayingList(playingListBefore)
+            // The old list still plays. One that was followed all along may have moved on since the click.
+            setPlayingList(replacedPlayingList ? playingListBefore : playingList)
             clearPendingPlay(ifOwnedBy: dispatch.id)
             showFailedPlay(error, key: commandKey) {
                 await $0.playFromPlaylist(

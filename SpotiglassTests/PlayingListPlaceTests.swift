@@ -282,6 +282,25 @@ final class PlayingListPlaceTests: XCTestCase {
         XCTAssertEqual(marked(player.session), [2])
     }
 
+    /// A click that fails late, with the old list two songs further by then, keeps the list's place.
+    func testAClickThatFailsLateKeepsWhereTheListGotTo() async {
+        let rows = Self.rows
+        let player = await makePlayer()
+        await player.session.play(rows[37], in: rows)
+        player.report(rows[37])
+        player.clock.advance(by: .seconds(1))
+        player.api.playErrors = [SpotifyAPIError.invalidRequest("refused")]
+        player.api.onPlay = { @MainActor _ in
+            player.session.clearPendingPlay()
+            player.report(rows[38])
+            player.report(rows[39])
+        }
+        await player.session.play(rows[10], in: rows)
+        XCTAssertNotNil(player.session.connectionStateError)
+        player.report(rows[39], position: 20_000)
+        XCTAssertEqual(marked(player.session), [39])
+    }
+
     /// The song played by itself (search, the palette) comes from no list: both copies are marked.
     func testASongPlayedByItselfMarksEveryCopy() async {
         let rows = Self.rows
