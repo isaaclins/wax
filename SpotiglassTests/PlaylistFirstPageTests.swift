@@ -227,7 +227,7 @@ final class PlaylistFirstPageTests: XCTestCase {
         var body: some View {
             if case .playlist(let detail)? = state.detailState.currentValue {
                 PlaylistDetailContent(
-                    detail: detail, playURI: { _ in }, playback: .nothingPlaying, togglePlayPause: {},
+                    detail: detail, playTrack: { _ in }, playback: .nothingPlaying, togglePlayPause: {},
                     hasPlaybackDevice: true, addToQueue: { _ in }, openArtist: { _ in }, browserViewModel: browser)
             }
         }
