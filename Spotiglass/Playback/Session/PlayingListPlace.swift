@@ -93,7 +93,9 @@ struct PlayingListPlace: Equatable {
         let next = row(after: index, in: order)
         if step == .next {
             if let next, uris[next] == uri { place = .at(next) }
-        } else if [next, row(before: index, in: order)].contains(where: { $0 != index && $0.map { uris[$0] } == uri }) {
+        } else if [next, row(before: index, in: order)].compactMap({ $0 })
+            .contains(where: { $0 != index && uris[$0] == uri })
+        {
             place = .unknown
         }
         updateCopy()
