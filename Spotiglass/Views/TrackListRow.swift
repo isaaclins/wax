@@ -267,8 +267,7 @@ struct TrackListRow: View {
         }
         .padding(.vertical, TrackRowMetrics.verticalPadding)
         .padding(.horizontal, TrackRowMetrics.horizontalPadding)
-        .background(selectionLook(.background))
-        .overlay(alignment: .leading) { selectionLook(.rail) }
+        .background(alignment: .leading) { selectionLook }
         .contentShape(Rectangle())
         .onHover { hovering in
             isHovering = hovering
@@ -390,9 +389,9 @@ struct TrackListRow: View {
         }
     }
 
-    private func selectionLook(_ part: TrackRowSelectionLook.Part) -> TrackRowSelectionLook {
+    private var selectionLook: TrackRowSelectionLook {
         TrackRowSelectionLook(
-            part: part, trackID: track.id, isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering,
+            trackID: track.id, isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering,
             drawsRowHighlights: drawsRowHighlights)
     }
 }
@@ -620,13 +619,11 @@ struct TrackAlbumLink: View {
     }
 }
 
-/// What of a ``TrackListRow`` shows whether it is selected: its tint behind the row and the accent
-/// rail at its edge. Its own view, so in a ``TrackListView`` a selection change runs only this for
-/// the rows it selects or leaves, not their whole bodies (#837).
+/// What of a ``TrackListRow`` shows whether it is selected: its tint and the accent rail at its edge,
+/// both behind the row's content, whose padding leaves the rail's place free. Its own view, so in a
+/// ``TrackListView`` a selection change runs only this for the rows it selects or leaves, not their
+/// whole bodies (#837). One view for both: with one each, ⌘A ran two for every row on screen (#1417).
 struct TrackRowSelectionLook: View {
-    enum Part { case background, rail }
-
-    let part: Part
     let trackID: String
     /// Whether the row is selected, for a row outside a ``TrackListView``.
     let isSelected: Bool
@@ -635,12 +632,15 @@ struct TrackRowSelectionLook: View {
     let drawsRowHighlights: Bool
 
     @Environment(\.trackListRowSelection) private var listSelection
+    /// `.increased` in a row the table draws blue. The table sets that itself, so a row of a
+    /// ``TrackListView`` looks selected with it, before the list's feed says so (#1417).
+    @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
         if let listSelection {
             PlaybackValueReader(
                 value: { listSelection.isSelected }, changes: listSelection.changes,
-                content: { look(isSelected: $0) })
+                content: { look(isSelected: $0 || prominence == .increased) })
         } else {
             look(isSelected: isSelected)
         }
@@ -652,39 +652,43 @@ struct TrackRowSelectionLook: View {
             let _ = ViewBodyTally.record("TrackRowSelectionLook:\(trackID):\(isSelected ? "selected" : "not selected")")
         #endif
         let visualState = TrackRowVisualState.resolve(isSelected: isSelected, isCurrent: isCurrent)
-        switch part {
-        case .rail:
-            if visualState.showsSelectionIndicator {
-                Capsule(style: .continuous)
-                    .fill(.spotiglassAccent)
-                    .frame(width: SpotiglassDesign.trackSelectionIndicatorWidth)
-                    .padding(.vertical, TrackRowMetrics.verticalPadding)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        case .background:
-            if listSelection != nil {
-                // A row of a song table: the table paints the selection, and the playing row and
-                // the row under the pointer get their tint over the frame it selects, so the three
-                // are one shape (#211, #1204).
-                TableRowHighlight(
-                    isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering,
-                    contentInset: SpotiglassDesign.Layout.contentMargin)
-            } else if drawsRowHighlights || visualState == .current {
-                ZStack {
-                    if isCurrent {
-                        RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
-                            .fill(Color.primary.opacity(TrackRowMetrics.currentTintOpacity))
-                    }
-                    if drawsRowHighlights, isHovering {
-                        RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
-                            .fill(Color.primary.opacity(TrackRowMetrics.hoverTintOpacity))
-                    }
-                    // Stacked rows have no table to paint their selection (#628).
-                    if drawsRowHighlights, isSelected {
-                        RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
-                            .fill(.spotiglassAccent.opacity(TrackRowMetrics.selectedTintOpacity))
-                    }
+        ZStack(alignment: .leading) {
+            highlight(isSelected: isSelected, visualState: visualState)
+            // Always there and only shown when selected, so ⌘A doesn't put a new view into every row
+            // on screen (#1417).
+            Capsule(style: .continuous)
+                .fill(.spotiglassAccent)
+                .frame(width: SpotiglassDesign.trackSelectionIndicatorWidth)
+                .padding(.vertical, TrackRowMetrics.verticalPadding)
+                .opacity(visualState.showsSelectionIndicator ? 1 : 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private func highlight(isSelected: Bool, visualState: TrackRowVisualState) -> some View {
+        if listSelection != nil {
+            // A row of a song table: the table paints the selection, and the playing row and
+            // the row under the pointer get their tint over the frame it selects, so the three
+            // are one shape (#211, #1204).
+            TableRowHighlight(
+                isSelected: isSelected, isCurrent: isCurrent, isHovering: isHovering,
+                contentInset: SpotiglassDesign.Layout.contentMargin)
+        } else if drawsRowHighlights || visualState == .current {
+            ZStack {
+                if isCurrent {
+                    RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
+                        .fill(Color.primary.opacity(TrackRowMetrics.currentTintOpacity))
+                }
+                if drawsRowHighlights, isHovering {
+                    RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
+                        .fill(Color.primary.opacity(TrackRowMetrics.hoverTintOpacity))
+                }
+                // Stacked rows have no table to paint their selection (#628).
+                if drawsRowHighlights, isSelected {
+                    RoundedRectangle(cornerRadius: SpotiglassDesign.cornerS, style: .continuous)
+                        .fill(.spotiglassAccent.opacity(TrackRowMetrics.selectedTintOpacity))
                 }
             }
         }

@@ -187,10 +187,10 @@ Interactions that are over 50 ms on a Mac today (a `.frames` one: over one displ
 close that a busy Mac takes them over (#1271), are listed under `known` in
 [`scripts/latency-baseline.json`](../scripts/latency-baseline.json), with the issue that fixes
 each one and its time when it was listed. They're reported but don't fail the run, unless one gets
-more than twice as slow as that time or stops showing. One listed while still within 50 ms has a
-ceiling of its own instead (`failsAboveMs`):
-twice 49 ms would let a real slowdown through, and a quick run under 40 ms doesn't call it fixed: it
-was within 50 when listed. Anything else over 50 ms fails it. When a fix lands, its entry goes.
+more than twice as slow as that time or stops showing. One listed while still within 50 ms can have
+a ceiling of its own instead (`failsAboveMs`; no entry has one now): twice its time would let a real
+slowdown through, and a quick run under 40 ms doesn't call it fixed: it was within 50 when listed.
+Anything else over 50 ms fails it. When a fix lands, its entry goes.
 
 ### Waiting for the display
 
@@ -306,12 +306,24 @@ page the selection right after that frame (`TrackListSelectionShortcuts.Coordina
 runs on 2026-12-25 (Release, Mac mini M4, load 6-7) ⌘A took 37-38 ms median and 38-39 checked, the
 shift-click 34-35 and 34-43, so both are off the list. In three more with the load between 4 and 11,
 ⌘A took 38-39 median and 40, 45 and 50 checked, the shift-click 35 and 36-37. Since then both steps
-end when the rows on screen are drawn selected, not when the page has the selection. What is left of
-⌘A is every row on screen turning selected; a shift-click changes about half of them. The menu bar's
-Pin and Add to Queue items now
-follow a selection after the frame that shows it. Edit > Select All sends the table `selectAll:`
-instead of a key and still built every row, 5.6 s for 2,000 songs; the list now takes it over too
-(`TrackListSelectAllCommand`), 22-24 ms in the long-list test.
+end when the rows on screen are drawn selected, not when the page has the selection.
+
+What is left of ⌘A is every row on screen turning selected; a shift-click changes about half of them.
+#1417 made that a tenth less work: 80 million instructions instead of 89 up to the frame, the app
+counting its own in the probe, 10-13 tries each. A row's accent rail and tint are one view instead of
+two, and follow the blue the table gives the row instead of a second message from the list. The
+clock hardly shows it. Time Profiler runs have the main thread on an efficiency core for the first
+17-20 ms of most tries (see [How it's measured](#how-its-measured)), so a tenth of the work is about
+1 ms, less than two runs differ by. In four runs at a load of 4-12 ⌘A took 37-42 ms median and 39,
+42, 42 and 47 checked; main without the change took 39-43 and 40 and 43 in two runs at 8 and 14. The
+rest is SwiftUI bringing each row's texts up to date for the blue, about 6 million instructions a
+row: simpler stacks, fixed column widths and plain texts in the row changed that by 3% at most.
+
+The menu bar's Pin and Add to Queue items now follow a selection after the frame that shows it.
+Edit > Select All sends the table `selectAll:` instead of a key and still built every row, 5.6 s for
+2,000 songs; the list now takes it over too (`TrackListSelectAllCommand`), 22-24 ms in the long-list
+test.
+
 Going from a range back to one song, with ↓ or a
 click, took 52-71 ms and shift-↓ up to 58 ms: each row the selection left or reached was built
 again, and its track number, a string literal, was looked up as a key in the app's language, which
