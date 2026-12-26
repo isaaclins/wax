@@ -735,8 +735,8 @@ private struct LyricsReturnToCurrentLine: View {
 
 // MARK: - Timed lyrics
 
-/// Compared by what it shows (#1289): a new position comes 60 times a second and changes the lines only
-/// when the next one starts, or the hold's label. Every line ran again for each, about 6 ms a refresh.
+/// Compared by what it shows (#1289): while the lyrics are held, a new position comes 30 times a second
+/// and changes only the hold's label. Every line ran again for each, about 6 ms a refresh.
 struct ImmersiveLyricsTimedLyricsScrollView: View, Equatable {
     let renderModel: LyricsScrollRenderModel
     let maxHeight: CGFloat

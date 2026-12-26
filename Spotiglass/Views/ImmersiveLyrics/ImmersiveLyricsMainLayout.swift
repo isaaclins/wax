@@ -38,7 +38,8 @@ struct ImmersiveLyricsMainLayout: View {
         LyricsPositionReader(
             playbackViewModel: playbackViewModel,
             songID: currentTrack?.uri,
-            timingStore: timingStore
+            timingStore: timingStore,
+            changesMs: lyricsModel.lyrics?.lineChangesMs(trackDurationMs: currentTrack?.durationMilliseconds) ?? []
         ) { positionMs in
             ImmersiveLyricsLyricsPhaseColumn(
                 lyricsModel: lyricsModel,
