@@ -8,9 +8,13 @@ import SwiftUI
 struct PlayingArtworkBadge: View {
     var isPlaying: Bool
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appearsActive) private var appearsActive
 
     var body: some View {
         PlayingWaveformIcon(isPlaying: isPlaying)
+            // The chip is dark in light mode too, where a background window's grey is dark (#1453):
+            // on the chip it takes dark mode's light one.
+            .environment(\.colorScheme, appearsActive ? colorScheme : .dark)
             .padding(SpotiglassDesign.spacingXXS)
             .background(
                 RoundedRectangle(cornerRadius: SpotiglassDesign.spacingXXS, style: .continuous)

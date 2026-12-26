@@ -237,13 +237,7 @@ struct LookAccents {
 
     init(_ look: AppLook) {
         let live = LookPaint.makeDynamicAccent(look)
-        let inactive = NSColor(name: nil) { appearance in
-            var resolved = live
-            appearance.performAsCurrentDrawingAppearance {
-                resolved = SpotiglassDesign.subduedForInactiveWindow(live)
-            }
-            return resolved
-        }
+        let inactive = SpotiglassDesign.greyedForInactiveWindow(live)
         func label(on fill: NSColor) -> Color {
             Color(
                 nsColor: NSColor(name: nil) { appearance in
