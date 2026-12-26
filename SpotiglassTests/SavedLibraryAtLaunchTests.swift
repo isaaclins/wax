@@ -310,6 +310,17 @@ final class SavedLibraryAtLaunchTests: XCTestCase {
         await end(launch)
     }
 
+    /// Dragging the scroll bar moves a list whose wheel is off, so there must be none, also for
+    /// someone whose Mac always shows scroll bars.
+    func testTheSavedListHasNoScrollBarToDrag() async throws {
+        let launch = try await launch(.success((Self.grant, 200)))
+        await assertShowsSavedList(launch.window)
+        let (table, _, _) = try longList(in: launch)
+        let scrollView = try XCTUnwrap(table.enclosingScrollView)
+        XCTAssertFalse(scrollView.hasVerticalScroller && scrollView.verticalScroller?.isHidden != true)
+        await end(launch)
+    }
+
     private func longList(in launch: Launch) throws -> (NSTableView, NSClipView, NSWindow) {
         let table = try XCTUnwrap(launch.window.library)
         let clip = try XCTUnwrap(table.enclosingScrollView?.contentView)
