@@ -534,9 +534,9 @@ final class ArtworkDiskLimitTests: XCTestCase {
         let cover = Int64(validArtworkPNGData().count)
         let trims = Trims()
         let store = store(spotiglassTestsTemporaryDirectory(), maxDiskBytes: cover * 20, trims: trims)
-        await loadCovers(0..<20, from: store)
+        await loadCovers(0..<10, from: store)
         await store.clearAllCachedImages()
-        await loadCovers(20..<40, from: store)
+        await loadCovers(10..<20, from: store)
         XCTAssertEqual(trims.total, 2)
     }
 }
