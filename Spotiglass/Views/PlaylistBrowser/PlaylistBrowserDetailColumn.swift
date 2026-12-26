@@ -334,11 +334,13 @@ struct PlaylistBrowserMainDetailColumn: View {
                     )
                 else { return }
                 // A sorted page plays in the order it shows (#1052). Shuffle doesn't need it.
+                let shown = viewModel.shownOrder(of: playing)
                 await DetailHeaderPlayback.play(
                     target: DetailHeaderPlayback.target(
-                        for: viewModel.shownOrder(of: playing),
+                        for: shown,
                         inShownOrder: !viewModel.trackSort(forPlaylist: playing.playlist.id).isPlaylistOrder
                     ),
+                    rows: shown.tracks,
                     using: playbackViewModel
                 )
             },
