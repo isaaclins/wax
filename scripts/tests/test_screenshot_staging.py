@@ -81,14 +81,11 @@ class StageApp(unittest.TestCase):
         env.pop('LOCAL_SIGN_IDENTITY', None)
         if local_sign_identity is not None:
             env['LOCAL_SIGN_IDENTITY'] = local_sign_identity
-        # Its own home and a stand-in for lsregister: the placeholder never reaches this Mac's list of apps.
-        # Only for the screenshot id; the real id needs the keychain of the real home.
+        # A stand-in for lsregister: the placeholder never reaches this Mac's list of apps.
         lsregister = self.tmp / 'lsregister'
         lsregister.write_text(f'#!/bin/sh\necho "$@" >>"{self.tmp}/registered"\n')
         lsregister.chmod(0o755)
         env['LSREGISTER'] = str(lsregister)
-        if bundle_id == SCREENSHOT_BUNDLE_ID:
-            env['HOME'] = str(self.tmp / 'home')
         if without_signing_identities:
             # A Mac with no signing identity: `security` lists none.
             bin_dir = self.tmp / 'bin'
@@ -114,7 +111,7 @@ class StageApp(unittest.TestCase):
         self.assertIn('Signature=adhoc', self.signature())
 
     def placeholders(self):
-        return sorted((self.tmp / 'home').rglob('Placeholder.app'))
+        return sorted(self.tmp.rglob('Placeholder.app'))
 
     def test_the_screenshot_id_keeps_one_app_that_outranks_every_copy(self):
         """Without it every copy is a new app to macOS, which then indexes all apps' actions again."""
@@ -128,6 +125,14 @@ class StageApp(unittest.TestCase):
         self.assertEqual(info['CFBundleVersion'], '999999')
         self.assertTrue(os.access(placeholder / 'Contents' / 'MacOS' / info['CFBundleExecutable'], os.X_OK))
         self.assertEqual((self.tmp / 'registered').read_text().splitlines(), [str(placeholder)] * 2)
+
+    def test_a_checkout_that_moved_gets_a_placeholder_for_its_new_id(self):
+        """The id comes from the checkout's path, and the build folder moves along with the old one."""
+        for bundle_id in (SCREENSHOT_BUNDLE_ID + '.old', SCREENSHOT_BUNDLE_ID):
+            self.stage(bundle_id, without_signing_identities=True)
+        [placeholder] = self.placeholders()
+        with open(placeholder / 'Contents' / 'Info.plist', 'rb') as f:
+            self.assertEqual(plistlib.load(f)['CFBundleIdentifier'], SCREENSHOT_BUNDLE_ID)
 
     def test_the_real_bundle_id_gets_no_placeholder(self):
         """It would outrank the installed Wax."""
