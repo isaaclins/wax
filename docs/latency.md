@@ -205,12 +205,6 @@ the results change is in the first case, so the target for typing counts the wai
 to one refresh of waiting and one for the frame to reach the screen, which leaves about 16 ms for
 macOS and Wax to handle the letter. They take about 12. The 40 ms #1289 aimed for left 7.
 
-The palette's searching icon was such an animation (#1425): the symbol's own effect, drawn again on
-every refresh. It shows only while the list is empty, which is signed out: signed in, "Show all
-results" is there with the second letter. A letter typed while it moved took 33-36 ms (median) and
-22-24 while it held still. Core Animation moves it now, outside the app: 22-26 ms (Release, Mac mini
-M4, 2026-12-26, 24 tries a run).
-
 ## Long lists
 
 The `list.*` interactions are the ones `LongListScrollCostTests` makes in a 2,000-song playlist

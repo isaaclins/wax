@@ -113,11 +113,24 @@ struct CommandPaletteSearchingPlaceholderView: View {
 
     var body: some View {
         VStack {
-            CommandPaletteSearchingIcon(isMoving: !accessibilityReduceMotion)
-                .accessibilityElement(children: .ignore)
-                .accessibilityAddTraits(.isImage)
-                .accessibilityLabel(
-                    SpotiglassL10n.format("palette.searching", MusicServiceSelection.current.displayName))
+            Group {
+                if accessibilityReduceMotion {
+                    Image(systemName: "sparkles")
+                        .font(SpotiglassDesign.Typography.commandPaletteEmptyState)
+                        .foregroundStyle(.secondary)
+                        .symbolRenderingMode(.hierarchical)
+                        .accessibilityLabel(
+                            SpotiglassL10n.format("palette.searching", MusicServiceSelection.current.displayName))
+                } else {
+                    Image(systemName: "sparkles")
+                        .font(SpotiglassDesign.Typography.commandPaletteEmptyState)
+                        .foregroundStyle(.secondary)
+                        .symbolRenderingMode(.hierarchical)
+                        .symbolEffect(.variableColor.iterative.reversing, options: .repeating)
+                        .accessibilityLabel(
+                            SpotiglassL10n.format("palette.searching", MusicServiceSelection.current.displayName))
+                }
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, SpotiglassDesign.spacingXL)
