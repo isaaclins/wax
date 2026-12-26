@@ -32,6 +32,7 @@ extension PlaybackSessionViewModel {
         // However it ends, the play is no longer starting: the bar stops showing it (#679).
         defer { finalizePlayCommandDispatchIfCurrent(dispatch) }
         activePlaylistID = nil
+        let playingListBefore = playingList
         setPlayingList(nil)
         beginPendingPlay(uri: uri, dispatch: dispatch)
 
@@ -65,6 +66,7 @@ extension PlaybackSessionViewModel {
                 finalizePlayCommandDispatchIfCurrent(dispatch)
                 return
             }
+            setPlayingList(playingListBefore)
             clearPendingPlay(ifOwnedBy: dispatch.id)
             showFailedPlay(error, key: commandKey) { await $0.play(uri: uri) }
             finalizePlayCommandDispatchIfCurrent(dispatch)
@@ -95,6 +97,7 @@ extension PlaybackSessionViewModel {
         // However it ends, the play is no longer starting: the bar stops showing it (#679).
         defer { finalizePlayCommandDispatchIfCurrent(dispatch) }
         activePlaylistID = playlistID
+        let playingListBefore = playingList
         setPlayingList(nil)
         beginPendingContextPlay(dispatch: dispatch)
 
@@ -123,6 +126,7 @@ extension PlaybackSessionViewModel {
                 finalizePlayCommandDispatchIfCurrent(dispatch)
                 return
             }
+            setPlayingList(playingListBefore)
             clearPendingPlay(ifOwnedBy: dispatch.id)
             showFailedPlay(error, key: commandKey) { await $0.play(contextURI: contextURI, playlistID: playlistID) }
             finalizePlayCommandDispatchIfCurrent(dispatch)
