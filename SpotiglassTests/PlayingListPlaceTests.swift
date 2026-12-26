@@ -255,6 +255,21 @@ final class PlayingListPlaceTests: XCTestCase {
         XCTAssertEqual(marked(player.session, in: long), [0, 50])
     }
 
+    /// Two plays at once: the rows are those of the last one, also when the first is answered later.
+    func testALateAnswerFromSpotifyDoesNotBringBackTheEarlierRows() async throws {
+        let api = MockPlaybackAPI()
+        let provider = SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander())
+        let uris = (0..<200).map { "spotify:track:\($0)" }
+        api.onPlay = { @MainActor uri in
+            XCTAssertNil(provider.queuedListSongs, "not known until Spotify answers")
+            guard uri == uris[0] else { return }
+            try? await provider.play(.items(uris: uris, startIndex: 199), deviceID: "device-1")
+            XCTAssertEqual(provider.queuedListSongs?.map(\.index), Array(100..<200))
+        }
+        try await provider.play(.items(uris: uris, startIndex: 0), deviceID: "device-1")
+        XCTAssertEqual(provider.queuedListSongs?.map(\.index), Array(100..<200))
+    }
+
     /// The issue's list: the same song at 1 and 4, and a click on 4 with repeat on.
     private func appleMusicAfterRepeat(
         _ setUp: (ScriptedAppleMusicPlayer) -> Void
