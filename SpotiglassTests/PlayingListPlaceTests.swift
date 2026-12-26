@@ -81,12 +81,52 @@ final class PlayingListPlaceTests: XCTestCase {
     func testRepeatGoesFromTheLastRowToTheFirst() throws {
         for (wraps, row) in [(true, "0"), (false, nil)] {
             var place = try place("xaxb", at: 3)
-            place.move(to: "x", step: .next, order: .init(followsList: true, wraps: wraps))
+            place.move(to: "x", step: .next, order: .init(followsList: true, wraps: wraps, rows: [0, 1, 2, 3]))
             XCTAssertEqual(place.copy?.rowID, row)
         }
         var place = try place("axbx", at: 0)
-        place.move(to: "x", step: .previous, order: .init(followsList: true, wraps: true))
+        place.move(to: "x", step: .previous, order: .init(followsList: true, wraps: true, rows: [0, 1, 2, 3]))
         XCTAssertEqual(place.copy?.rowID, "3")
+    }
+
+    /// The player holds only some rows: repeat goes between the first and the last of those (#1461).
+    func testRepeatStaysInTheRowsThePlayerHolds() throws {
+        let fromThree = PlayingListPlace.Order(followsList: true, wraps: true, rows: [3, 4])
+        var place = try place("xabxc", at: 4)
+        place.move(to: "x", step: .next, order: fromThree)
+        XCTAssertEqual(place.copy?.rowID, "3")
+        place.move(to: "c", step: .previous, order: fromThree)
+        place.move(to: "x", step: .previous, order: fromThree)
+        XCTAssertEqual(place.copy?.rowID, "3")
+
+        // Its last row is followed by its first one, not by the next one of the list.
+        var middle = try self.place("xaxbx", at: 3)
+        middle.move(to: "x", step: .next, order: .init(followsList: true, wraps: true, rows: [2, 3]))
+        XCTAssertEqual(middle.copy?.rowID, "2")
+
+        // The last song, the same as the first one, is the only one it holds.
+        for step in [PlayingListPlace.Step.next, .previous, nil] {
+            var alone = try self.place("xax", at: 2)
+            alone.startOver(step: step, order: .init(followsList: true, wraps: true, rows: [2]))
+            XCTAssertEqual(alone.copy?.rowID, "2")
+        }
+    }
+
+    /// Which rows the player holds isn't known: with repeat on, no copy is certain (#1461).
+    func testRepeatWithoutTheHeldRowsLeavesTheCopyOpen() throws {
+        let unknown = PlayingListPlace.Order(followsList: true, wraps: true, rows: nil)
+        var moved = try place("xabxc", at: 4)
+        moved.move(to: "x", step: .next, order: unknown)
+        XCTAssertNil(moved.copy)
+        var again = try place("xax", at: 2)
+        again.startOver(step: .next, order: unknown)
+        XCTAssertNil(again.copy)
+
+        let place = try place("xax", at: 2)
+        XCTAssertEqual(place.rows(of: [.init(index: 2, uri: "x")]), [2])
+        XCTAssertNil(place.rows(of: [.init(index: 1, uri: "x")]), "another list's songs")
+        XCTAssertNil(place.rows(of: [.init(index: 3, uri: "x")]))
+        XCTAssertNil(place.rows(of: nil))
     }
 
     func testASongStartingOverCanBeTheCopyRightAfterIt() throws {
@@ -184,6 +224,110 @@ final class PlayingListPlaceTests: XCTestCase {
         player.report(rows[2], position: 50_000)
         player.report(rows[39])
         XCTAssertEqual(marked(player.session), [39])
+    }
+
+    /// Spotify takes 100 songs of a list: from number 51 on for a click on number 101 of 150, and
+    /// repeat goes back to 51, not to the same song at number 1 (#1461).
+    func testRepeatMarksTheFirstCopySpotifyHolds() async {
+        var items = (1...150).map { PlaylistBrowsingTestFixtures.track(id: "t\($0)") }
+        items[50] = MusicPlaylistTrackItem(id: "held-copy", content: items[0].content)
+        let long = TrackRowViewModel.numberedPlaylistRows(items)
+        for (rows, expected) in [(long, [50]), (Array(long[..<100]), [0])] {
+            let player = await makePlayer()
+            player.session.repeatMode = .context
+            let clicked = min(100, rows.count - 1)
+            await player.session.play(rows[clicked], in: rows)
+            for row in rows[clicked...] { player.report(row) }
+            player.report(rows[expected[0]])
+            XCTAssertEqual(marked(player.session, in: rows), expected)
+        }
+
+        // The answer to a second click got lost: Spotify can hold either part of the list.
+        let player = await makePlayer()
+        player.session.repeatMode = .context
+        await player.session.play(long[100], in: long)
+        for row in long[100...] { player.report(row) }
+        player.clock.advance(by: .seconds(1))
+        player.api.playErrors = [URLError(.timedOut)]
+        await player.session.play(long[10], in: long)
+        player.report(long[149], position: 1_000)
+        player.report(long[50])
+        XCTAssertEqual(marked(player.session, in: long), [0, 50])
+    }
+
+    /// Two plays at once: the rows are those of the last one, also when the first is answered later.
+    func testALateAnswerFromSpotifyDoesNotBringBackTheEarlierRows() async throws {
+        let api = MockPlaybackAPI()
+        let provider = SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander())
+        let uris = (0..<200).map { "spotify:track:\($0)" }
+        api.onPlay = { @MainActor uri in
+            XCTAssertNil(provider.queuedListSongs, "not known until Spotify answers")
+            guard uri == uris[0] else { return }
+            try? await provider.play(.items(uris: uris, startIndex: 199), deviceID: "device-1")
+            XCTAssertEqual(provider.queuedListSongs?.map(\.index), Array(100..<200))
+        }
+        try await provider.play(.items(uris: uris, startIndex: 0), deviceID: "device-1")
+        XCTAssertEqual(provider.queuedListSongs?.map(\.index), Array(100..<200))
+    }
+
+    /// The issue's list: the same song at 1 and 4, and a click on 4 with repeat on.
+    private func appleMusicAfterRepeat(
+        _ setUp: (ScriptedAppleMusicPlayer) -> Void
+    ) async -> (player: ScriptedAppleMusicPlayer, marked: [Int]) {
+        var tracks = (1...6).map { Self.appleSong("applemusic:song:\($0)") }
+        tracks[3] = tracks[0]
+        let rows = TrackRowViewModel.numberedPlaylistRows(AppleMusicItemMapping.playlistItems(tracks))
+        let player = ScriptedAppleMusicPlayer()
+        setUp(player)
+        player.setRepeat(.context)
+        let session = PlaybackSessionViewModel(
+            provider: AppleMusicPlaybackProvider(player: player), clock: ManualPlaybackClock(),
+            skipCommandMinimumSpacing: .zero)
+        session.deviceID = AppleMusicPlaybackProvider.deviceID
+        session.setActivePlaybackDeviceID(AppleMusicPlaybackProvider.deviceID)
+        await session.play(rows[3], in: rows)
+        XCTAssertEqual(marked(session, in: rows), [3])
+        await session.syncTransportFromSpotify()
+        // Through the rest of the queue and on to its first song.
+        for _ in 0...player.upcomingURIs.count {
+            await session.next()
+            player.advance(by: 1)
+            await session.syncTransportFromSpotify()
+        }
+        XCTAssertEqual(session.currentNowPlayingURI, "applemusic:song:1")
+        return (player, marked(session, in: rows))
+    }
+
+    func testRepeatMarksTheFirstCopyAppleMusicHolds() async {
+        // The whole list is in the player: back to number 1.
+        let whole = await appleMusicAfterRepeat { _ in }
+        XCTAssertEqual(whole.marked, [0])
+
+        // Refused, then taken from the clicked song on: back to number 4.
+        let part = await appleMusicAfterRepeat { $0.takesQueueOnlyFromStart = true }
+        XCTAssertEqual(part.player.queuedListSongs?.map(\.index), [3, 4, 5])
+        XCTAssertEqual(part.marked, [3])
+
+        // Without the last song, which it can't play.
+        let left = await appleMusicAfterRepeat { $0.leftOutURIs = ["applemusic:song:2", "applemusic:song:6"] }
+        XCTAssertEqual(left.player.queuedListSongs?.map(\.index), [0, 2, 3, 4])
+        XCTAssertEqual(left.marked, [0])
+    }
+
+    /// Added songs aren't the list's, and a queue the rows don't match names none (#1461).
+    func testTheAppleMusicQueueNamesTheListsSongs() {
+        var book = AppleMusicQueueBook()
+        book.replace(
+            with: [.init(uri: "a", title: "A", place: 0), .init(uri: "b", title: "B", place: 1)])
+        book.finishAdd(book.planAdd(.init(uri: "b", title: "B"), currentIndex: 0, entryCount: 2))
+        XCTAssertEqual(book.listSongs(entryCount: 3), [.init(index: 0, uri: "a"), .init(index: 1, uri: "b")])
+        XCTAssertNil(book.listSongs(entryCount: 2))
+        let removal = book.remove(at: [2], entryCount: 3)
+        XCTAssertEqual(book.listSongs(entryCount: 2), [.init(index: 0, uri: "a")])
+        book.restore(removal, at: [2], entryCount: 2)
+        XCTAssertEqual(book.listSongs(entryCount: 3)?.map(\.index), [0, 1])
+        book.forgetPositions()
+        XCTAssertNil(book.listSongs(entryCount: 3))
     }
 
     private static func appleSong(_ uri: String) -> MusicTrack {

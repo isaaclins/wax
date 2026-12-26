@@ -21,6 +21,19 @@ extension [String] {
         let copiesBefore = self[..<index].count { $0 == self[index] }
         return kept.indices.lazy.filter { kept[$0] == self[index] }.dropFirst(copiesBefore).first
     }
+
+    /// Where each song of `kept`, this list with some songs left out, is in this list. A song is
+    /// left out with all its copies.
+    func places(of kept: [String]) -> [Int] {
+        let keptSongs = Set(kept)
+        return indices.filter { keptSongs.contains(self[$0]) }
+    }
+}
+
+/// A song of a played list that the player holds, by its place in that list (#1461).
+struct QueuedListSong: Equatable {
+    let index: Int
+    let uri: String
 }
 
 /// Optional behaviour a playback provider has. The session and the UI ask for
@@ -271,6 +284,10 @@ protocol MusicPlaybackProvider: AnyObject {
     /// the queue from before it. The queue panel reads again until it isn't (#413).
     var isQueueSettling: Bool { get }
 
+    /// The songs of the last ``MusicPlaybackRequest/items(uris:startIndex:)`` the player holds, in
+    /// its order: it can hold less than the list (#1461). `nil` when that isn't known.
+    var queuedListSongs: [QueuedListSong]? { get }
+
     /// Spotify Connect style device transfer, or `nil` when the service has none.
     var deviceTransfer: (any MusicPlaybackDeviceTransfer)? { get }
 
@@ -338,6 +355,8 @@ extension MusicPlaybackProvider {
     var queueEditing: (any MusicQueueEditing)? { nil }
 
     var isQueueSettling: Bool { false }
+
+    var queuedListSongs: [QueuedListSong]? { nil }
 
     func didStartLocalPlayback(uri: String) async throws {}
 

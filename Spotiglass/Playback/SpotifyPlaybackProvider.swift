@@ -20,6 +20,10 @@ final class SpotifyPlaybackProvider: MusicPlaybackProvider, MusicPlaybackDeviceT
 
     var deviceTransfer: (any MusicPlaybackDeviceTransfer)? { self }
 
+    /// The part of the list Spotify was sent with the last play it took (#1461).
+    private(set) var queuedListSongs: [QueuedListSong]?
+    private var playsSent = 0
+
     init(playbackAPI: SpotifyPlaybackControlling, webCommander: WebPlaybackCommanding) {
         self.playbackAPI = playbackAPI
         self.webCommander = webCommander
@@ -47,6 +51,20 @@ final class SpotifyPlaybackProvider: MusicPlaybackProvider, MusicPlaybackDeviceT
     // MARK: - Commands for a device
 
     func play(_ request: MusicPlaybackRequest, deviceID: String) async throws {
+        // Until Spotify answers it holds the old songs or the new ones, and only the answer of a
+        // play that failed may be lost.
+        queuedListSongs = nil
+        playsSent += 1
+        let play = playsSent
+        try await send(request, deviceID: deviceID)
+        // A newer play replaced this one before its answer came.
+        guard play == playsSent, case .items(let uris, let startIndex) = request else { return }
+        queuedListSongs = SpotifyPlaybackAPI.queueWindow(of: uris, startingAt: startIndex ?? 0).map {
+            QueuedListSong(index: $0, uri: uris[$0])
+        }
+    }
+
+    private func send(_ request: MusicPlaybackRequest, deviceID: String) async throws {
         switch request {
         case .item(let uri):
             try await playbackAPI.play(uri: uri, deviceID: deviceID)

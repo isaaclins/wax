@@ -23,6 +23,13 @@ struct PlayingListPlace: Equatable {
         var followsList: Bool
         /// The first song follows the last one.
         var wraps: Bool
+        /// The rows the player holds, in its order: it can hold less than the list (#1461).
+        /// `nil` when that isn't known.
+        var rows: [Int]?
+
+        /// Starting over goes to the first row the player holds, so without its rows a move
+        /// says nothing about the row it went to.
+        var namesRows: Bool { followsList && (rows != nil || !wraps) }
     }
 
     private enum Place: Equatable {
@@ -54,6 +61,14 @@ struct PlayingListPlace: Equatable {
         updateCopy()
     }
 
+    /// The rows of this list the player holds; `nil` when its songs aren't this list's.
+    func rows(of songs: [QueuedListSong]?) -> [Int]? {
+        guard let songs, songs.allSatisfy({ uris.indices.contains($0.index) && uris[$0.index] == $0.uri }) else {
+            return nil
+        }
+        return songs.map(\.index)
+    }
+
     /// The player went on to the song `newURI`. `step`: which way, when that is known.
     mutating func move(to newURI: String, step: Step?, order: Order) {
         place = placeAfterMove(to: newURI, step: step, order: order)
@@ -70,10 +85,15 @@ struct PlayingListPlace: Equatable {
             updateCopy()
             return
         }
+        guard order.namesRows else {
+            if copy != nil { place = .unknown }
+            updateCopy()
+            return
+        }
         let next = row(after: index, in: order)
         if step == .next {
             if let next, uris[next] == uri { place = .at(next) }
-        } else if [next, row(before: index, in: order)].contains(where: { $0.map { uris[$0] } == uri }) {
+        } else if [next, row(before: index, in: order)].contains(where: { $0 != index && $0.map { uris[$0] } == uri }) {
             place = .unknown
         }
         updateCopy()
@@ -101,7 +121,7 @@ struct PlayingListPlace: Equatable {
             }
         }
         var reached = Set<Int>()
-        if order.followsList {
+        if order.namesRows {
             if step != .previous, let next, rows.contains(next) { reached.insert(next) }
             if step != .next, let previous, rows.contains(previous) { reached.insert(previous) }
         }
@@ -113,11 +133,15 @@ struct PlayingListPlace: Equatable {
     }
 
     private func row(after index: Int, in order: Order) -> Int? {
-        index + 1 < uris.count ? index + 1 : order.wraps ? 0 : nil
+        guard let rows = order.rows else { return index + 1 < uris.count ? index + 1 : nil }
+        guard let at = rows.firstIndex(of: index) else { return nil }
+        return at + 1 < rows.count ? rows[at + 1] : order.wraps ? rows.first : nil
     }
 
     private func row(before index: Int, in order: Order) -> Int? {
-        index > 0 ? index - 1 : order.wraps ? uris.count - 1 : nil
+        guard let rows = order.rows else { return index > 0 ? index - 1 : nil }
+        guard let at = rows.firstIndex(of: index) else { return nil }
+        return at > 0 ? rows[at - 1] : order.wraps ? rows.last : nil
     }
 
     private mutating func updateCopy() {
@@ -183,10 +207,14 @@ extension PlaybackSessionViewModel {
                 $0.durationMilliseconds > 0 && position >= $0.durationMilliseconds - Self.songEdgeMilliseconds
             } ?? false
         let skip = playingListSkip.flatMap { clock.now < $0.at.advanced(by: Self.skipStepLifetime) ? $0.step : nil }
-        let order = PlayingListPlace.Order(
-            followsList: isTransportStateKnown && !shuffleEnabled, wraps: repeatMode == .context)
+        // Read only when the song changed or started over: the list can be long.
+        func order() -> PlayingListPlace.Order {
+            PlayingListPlace.Order(
+                followsList: isTransportStateKnown && !shuffleEnabled, wraps: repeatMode == .context,
+                rows: place.rows(of: provider.queuedListSongs))
+        }
         if uri != place.uri {
-            place.move(to: uri, step: skip ?? (isAtEnd ? .next : nil), order: order)
+            place.move(to: uri, step: skip ?? (isAtEnd ? .next : nil), order: order())
         } else {
             // A play still on its way starts its own song over; the click named the row.
             guard inFlightPlayCommandID == nil, pendingPlayTransition == nil,
@@ -195,7 +223,7 @@ extension PlaybackSessionViewModel {
             else { return }
             // Repeat one plays the same row again.
             if isAtEnd, skip == nil, repeatMode == .track { return }
-            place.startOver(step: skip ?? (isAtEnd ? .next : nil), order: order)
+            place.startOver(step: skip ?? (isAtEnd ? .next : nil), order: order())
         }
         playingListSkip = nil
         playingList = place
