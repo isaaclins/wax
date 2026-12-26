@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.329] - 2026-12-26
+
+### Fixed
+
+- Opening the lyrics pop-out again (⌘K, Pop Out Lyrics) took over 50 ms before its window appeared. The lyrics then showed at the top of the song and jumped to the current line a frame or two later. The pop-out opens in about half the time, with the lyrics already on the current line. ([#1418](https://github.com/isaaclins/wax/issues/1418), [#1438](https://github.com/isaaclins/wax/pull/1438))
+
+### Behind the scenes
+
+- The latency check had no step for opening the lyrics pop-out, so a slowdown there would go unnoticed. The latency check now times opening the pop-out, both the window and the lyrics on the current line. ([#1418](https://github.com/isaaclins/wax/issues/1418), [#1438](https://github.com/isaaclins/wax/pull/1438))
+
 ## [0.8.328] - 2026-12-26
 
 ### Fixed
