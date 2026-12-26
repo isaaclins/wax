@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.332] - 2026-12-26
+
+### Fixed
+
+- Typing in ⌘K over a long playlist lagged. Every letter rebuilt and rescored every song on the main thread, which took about a quarter of a second per letter with 10,000 songs. Each letter searches names that were prepared once in the background, and only the songs shown are built, so results keep up with typing. ([#1449](https://github.com/isaaclins/wax/pull/1449))
+
 ## [0.8.331] - 2026-12-26
 
 ### Fixed
