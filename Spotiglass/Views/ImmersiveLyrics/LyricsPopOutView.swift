@@ -13,6 +13,8 @@ struct LyricsPositionReader<Content: View>: View {
     /// Closed lyrics stay built (#674) but stop following the song: a frame each 1/60 s for
     /// nobody to see.
     @Environment(\.lyricsAreShowing) private var isShowing
+    /// Nor do they follow it while they fade (``LyricsCatchingUp/holdsPosition``).
+    @Environment(\.lyricsCatchingUp) private var catchingUp
     /// Counts the saved timing changing while the lyrics show. Only this view follows the store,
     /// not the window around it: letting go of a hold rebuilt the whole pop-out, its header and
     /// controls too, and the main window's closed lyrics with it (#867). Closed lyrics read the
@@ -37,13 +39,14 @@ struct LyricsPositionReader<Content: View>: View {
     private var positionTimeline: some View {
         // Read here, in this view's own update, so a new timing updates it.
         let offsetMs = offsetMs
+        let follows = isShowing && catchingUp?.holdsPosition != true
         return PlaybackProgressReader(progress: playbackViewModel.progress) { anchor in
             let advancing = anchor?.isAdvancing == true
-            // One timeline, paused while the song is or the lyrics are closed, rather than a
+            // One timeline, paused while the song is or the lyrics are closed or fade, rather than a
             // timeline only while the song plays: switching between the two built everything
             // under it again, every line of the lyrics, on each play and pause, and the closed
             // lyrics in the main window too (#674).
-            TimelineView(.animation(minimumInterval: nil, paused: !(advancing && isShowing))) { context in
+            TimelineView(.animation(minimumInterval: nil, paused: !(advancing && follows))) { context in
                 let positionMs =
                     if let anchor, advancing {
                         anchor.interpolatedPositionMs(at: context.date)

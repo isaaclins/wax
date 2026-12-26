@@ -402,6 +402,7 @@ final class InteractionLatencyProbe {
             Step(
                 id: "lyrics.toggle",
                 title: "⌥⌘L opens or closes the lyrics",
+                prepare: { await $0.leaveRoomInTheSong() },
                 start: { probe in
                     let lyrics = probe.scene.lyricsOverlayController
                     let was = lyrics.isPresented
@@ -2256,6 +2257,24 @@ final class InteractionLatencyProbe {
             queue.append(contentsOf: view.subviews)
         }
         return nil
+    }
+
+    /// Untimed: goes back to a quarter into the song when less than 30 s of it are left. The steps before
+    /// ⌥⌘L take the sample song near its end. In a slow run it ended between two of its tries, and one fade
+    /// was timed with everything the next song changes in the lyrics (#1411).
+    private func leaveRoomInTheSong() async -> Bool {
+        func left(_ probe: InteractionLatencyProbe) -> Int? {
+            guard let duration = probe.playback.currentNowPlaying?.durationMilliseconds,
+                let anchor = probe.playback.progressAnchor
+            else { return nil }
+            return duration - anchor.interpolatedPositionMs(at: Date())
+        }
+        guard let remaining = left(self), let duration = playback.currentNowPlaying?.durationMilliseconds else {
+            return false
+        }
+        guard remaining < 30_000, duration > 60_000 else { return true }
+        await playback.seek(to: duration / 4)
+        return await waitUntil { left($0).map { $0 >= 30_000 } ?? false }
     }
 
     /// Where a scrubber try clicks: a quarter or three quarters into the song, whichever is further
