@@ -144,6 +144,28 @@ final class LibraryContinuationOffMainThreadTests: XCTestCase {
         XCTAssertNil(try cache.disk.loadLibraryContinuationIndex(), "what was collected before the read was saved")
     }
 
+    /// A page opened early in a long collection says nothing about the playlists loaded after it.
+    func testSongsLoadedAfterAPageWasOpenedAreStillKept() async throws {
+        let listed = playlists(3)
+        let api = MockBrowsingAPI(
+            playlistResults: [], trackResults: ["p2": [.success([item("song-p2")])]],
+            savedTracksResult: .success(MusicSavedTracksResult(tracks: [item("liked")], totalAvailable: 1)))
+        let (viewModel, cache, _) = try makeBrowser(
+            listed: listed, cached: Array(listed.prefix(2)), likedSongsCached: false, api: api)
+        let isFirst = FirstCall()
+        cache.onTracksRead = {
+            if isFirst.take() { onMainThread { viewModel.invalidateLibraryContinuationCache() } }
+        }
+
+        let queued = await continueQueue(viewModel)
+
+        XCTAssertEqual(queued?.count, 4)
+        XCTAssertNotNil(try cache.disk.loadTracksIgnoringAge(playlistID: "p2", snapshotID: listed[2].snapshotID))
+        XCTAssertNotNil(
+            try cache.disk.loadTracksIgnoringAge(playlistID: likedSongsID, snapshotID: likedSongsSnapshotID))
+        XCTAssertNil(try cache.disk.loadLibraryContinuationIndex(), "it lacks what the page read")
+    }
+
     func testAnotherAccountMeanwhileDropsTheContinuation() async throws {
         let listed = playlists(3)
         let (viewModel, cache, _) = try makeBrowser(listed: listed, cached: listed)

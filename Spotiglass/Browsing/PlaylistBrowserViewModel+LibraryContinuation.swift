@@ -327,8 +327,7 @@ extension PlaylistBrowserViewModel {
     }
 
     /// The songs of every playlist that has them in the cache, by playlist ID. A few files are
-    /// read at once, and the generation is checked after each one, so a cancelled or outdated
-    /// collection stops after the files being read.
+    /// read at once, and after each one a cancelled collection, or one for another account, stops.
     private func cachedPlaylistTracks(
         for summaries: [MusicPlaylistSummary],
         generation: LibraryContinuationGeneration
@@ -383,6 +382,9 @@ extension PlaylistBrowserViewModel {
             return shown.isEmpty ? nil : shown
         }
 
+        // Compared with the moment this playlist is asked for: a page opened before that says
+        // nothing about these songs, and they are worth keeping.
+        let asked = libraryContinuationGeneration
         do {
             let fetched = try await api.playlistTracks(
                 playlistID: summary.id,
@@ -390,7 +392,7 @@ extension PlaylistBrowserViewModel {
                 maxPages: 200
             )
             let cachedAt = now()
-            try await saveIfStillCurrent(generation) {
+            try await saveIfStillCurrent(asked) {
                 try cache.stageTracks(
                     fetched,
                     playlistID: summary.id,
@@ -423,10 +425,11 @@ extension PlaylistBrowserViewModel {
         try checkLibraryContinuationIsCurrent(generation)
         if let cached { return cached }
 
+        let asked = libraryContinuationGeneration  // as for a playlist
         do {
             let result = try await api.currentUserSavedTracks(limit: 50, maxPages: nil)
             let cachedAt = now()
-            try await saveIfStillCurrent(generation) {
+            try await saveIfStillCurrent(asked) {
                 try cache.stageTracks(
                     result.tracks,
                     playlistID: playlistID,
