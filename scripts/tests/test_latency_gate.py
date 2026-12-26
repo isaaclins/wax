@@ -74,6 +74,10 @@ class CIGateTests(unittest.TestCase):
         failed, _ = verdict("ci", m("playback.toggle.key", [70], 7))
         self.assertIn("7 of 8 tries never showed", failed[0])
 
+    def test_one_made_only_once_that_never_shows_fails(self):
+        failed, _ = verdict("ci", m("playback.toggle.key", [], 1))
+        self.assertIn("1 of 1 tries never showed", failed[0])
+
     def test_a_toggle_that_got_slow_only_one_way_fails(self):
         # The queue on the runner in 0.8.262, opening (~400 ms) and closing (~70 ms) in turn, passes
         # at its 279 ms; the same with an opening twice as slow doesn't.

@@ -92,7 +92,7 @@ def judge(report, baseline, mode):
                 why = None
                 if m["timedOut"] == 0:
                     fixed.append(f"{m['id']} (shows here now: set its ci time to {mid:.0f})")
-            elif m["timedOut"] > 1:
+            elif m["timedOut"] > 1 or not m["milliseconds"]:
                 why = f"{m['timedOut']} of {m['timedOut'] + len(m['milliseconds'])} tries never showed"
             elif unhindered(m["milliseconds"]) > 2 * ref:
                 why = f"every try, or every other one, over twice its {ref:.0f} ms here"
