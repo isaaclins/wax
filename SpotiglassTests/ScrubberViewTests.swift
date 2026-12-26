@@ -62,9 +62,10 @@ final class ScrubberViewTests: XCTestCase {
         }
     }
 
-    /// The latency run's 8 scrubber clicks with someone moving the pointer meanwhile (#1455): it moves
-    /// onto the bar, the real pointer is somewhere else before the press, or between press and
-    /// release, and every click still seeks once. Posted to the app's queue, as the run does.
+    /// The latency run's 8 scrubber clicks with pointer moves to somewhere else in between (#1455):
+    /// before the press, or between press and release, and every click still seeks once. Posted to
+    /// the app's queue, as the run does. Posted moves don't change the bar's hover, only the real
+    /// pointer does, so this covers the events, not the hover.
     func testClicksSeekWhileThePointerMovesElsewhere() {
         for elsewhere in [NSPoint(x: 5, y: 46), NSPoint(x: -300, y: -200)] {
             for beforeThePress in [true, false] {

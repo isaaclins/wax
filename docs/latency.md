@@ -178,8 +178,8 @@ step). Before each input the app waits until they are gone, at most 30 s; then i
 doesn't lose its input to a menu (`losesClicksToMenus`) doesn't look for one, so its own misses count.
 A try that one of them took is done again, and the report counts it. When that happens as often as
 there are tries (at least three times), the step fails as `SETUP` and names the app. A sheet or a
-permission prompt of another app doesn't take clicks this way. Neither does the pointer moving somewhere
-else before or during a click in the scrubber (`ScrubberViewTests`, #1455).
+permission prompt of another app doesn't take clicks this way. Neither does the pointer leaving the
+scrubber before or during a click there (#1455; `ScrubberViewTests` covers the events, not the hover).
 
 Interactions that are over 50 ms on a Mac today (a `.frames` one: over one display refresh), or so
 close that a busy Mac takes them over (#1271), are listed under `known` in
