@@ -345,8 +345,8 @@ jobs:
           AFTER: ${{ github.sha }}
         run: python3 scripts/ci_release_only.py "$BEFORE" "$AFTER" "$RUNNER_TEMP/before-jobs.json" >> "$GITHUB_OUTPUT"
 
-  latency:
-    name: Interaction latency (Release)
+  latency-probe:
+    name: Interaction latency probe
     needs: release-check
     # Runs when the unit tests run (see the note on the test job), except on a
     # push the release check above proved holds only a release. When that
@@ -378,12 +378,6 @@ jobs:
       - name: Time every interaction
         run: ./scripts/latency-test.sh --ci
 
-      - name: Build the Release test bundle
-        # `make test-speed` measures the long-list times in this bundle. It can fail to link
-        # while the Debug one the unit tests use is fine (#782), so it's built here too.
-        if: ${{ !cancelled() }}
-        run: make test-speed SPEED_ACTION=build-for-testing UNSIGNED=1
-
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -395,3 +389,47 @@ jobs:
             build/screenshot-mode/mock.log
           if-no-files-found: warn
           retention-days: 14
+
+  release-test-bundle:
+    name: Release test bundle
+    # `make test-speed` measures the long-list times in this bundle. It can fail to link while the
+    # Debug one the unit tests use is fine (#782), so it's built here too. It shares nothing with
+    # the probe's build (other flags, other folder), so it runs next to it instead of after it.
+    needs: release-check
+    if: >-
+      !cancelled()
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
+      && needs.release-check.outputs.release_only != 'true'
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Select Xcode 26.6
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: '26.6'
+
+      - name: Build the Release test bundle
+        run: make test-speed SPEED_ACTION=build-for-testing UNSIGNED=1
+
+  latency:
+    name: Interaction latency (Release)
+    # The one result for both jobs above, under the name the release check looks for on the commit
+    # before a release: it's green only when both passed, and skipped only when they were.
+    needs: [release-check, latency-probe, release-test-bundle]
+    if: >-
+      !cancelled()
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
+      && needs.release-check.outputs.release_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the probe and the Release test bundle
+        env:
+          PROBE: ${{ needs.latency-probe.result }}
+          BUNDLE: ${{ needs.release-test-bundle.result }}
+        run: |
+          echo "latency probe: $PROBE, Release test bundle: $BUNDLE"
+          [ "$PROBE" = success ] && [ "$BUNDLE" = success ]
