@@ -2019,7 +2019,7 @@ final class InteractionLatencyProbe {
 
     enum Key {
         case space, escape, delete, `return`, rightArrow, leftArrow, upArrow, downArrow, comma, a, b, k, m, s, q, l, f,
-            r, one, two
+            r, w, one, two
 
         var code: UInt16 {
             switch self {
@@ -2041,6 +2041,7 @@ final class InteractionLatencyProbe {
             case .l: 37
             case .f: 3
             case .r: 15
+            case .w: 13
             case .one: 18
             case .two: 19
             }
@@ -2066,6 +2067,7 @@ final class InteractionLatencyProbe {
             case .l: "l"
             case .f: "f"
             case .r: "r"
+            case .w: "w"
             case .one: "1"
             case .two: "2"
             }
@@ -3151,14 +3153,16 @@ final class InteractionLatencyProbe {
     private var popOutLyricsTop: CGFloat?
 
     /// Untimed: opens the pop-out with its lyrics, notes where they stand on the current line and closes
-    /// it, early enough before the next line that the song is still on this one when it opens again.
+    /// it with ⌘W, early enough before the next line that the song is still on this one when it opens again.
     private func closePopOutWithLyrics() async -> Bool {
         popOutLyricsTop = nil
         guard await openLyricsForKeys(.popOut), let list = lyricsList(.popOut) else { return false }
         popOutLyricsTop = list.contentView.bounds.minY
-        popOutWindow?.close()
+        // Without the keyboard, ⌘W would close the main window.
+        if popOutWindow?.isKeyWindow == true { press(.w, [.command]) } else { popOutWindow?.close() }
+        guard await waitUntil({ $0.popOutWindow == nil }) else { return false }
         window?.makeKeyAndOrderFront(nil)
-        return await waitUntil { $0.popOutWindow == nil }
+        return true
     }
 
     /// Timed: the command the palette, the View menu and its shortcut run.
