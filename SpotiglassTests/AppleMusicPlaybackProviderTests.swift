@@ -109,6 +109,44 @@ final class AppleMusicPlaybackProviderTests: XCTestCase {
         }
     }
 
+    /// The same song at 3 and 40, and in a list longer than 100 songs: a click on either copy is
+    /// followed by the songs after that copy (#1437).
+    func testEitherCopyOfARepeatedSongIsFollowedByTheSongsAfterIt() async throws {
+        for (count, second) in [(60, 40), (150, 140)] {
+            var list = (1...count).map { "applemusic:song:\($0)" }
+            list[second - 1] = list[2]
+            for clicked in [3, second] {
+                let player = ScriptedAppleMusicPlayer()
+                let provider = AppleMusicPlaybackProvider(player: player)
+                let session = PlaybackSessionViewModel(provider: provider)
+                session.setActivePlaybackDeviceID(AppleMusicPlaybackProvider.deviceID)
+
+                await session.playFromPlaylist(clickedURI: list[2], clickedIndex: clicked - 1, playableURIs: list)
+
+                XCTAssertEqual(session.currentNowPlayingURI, list[2])
+                let next = try await provider.fetchQueue().queue.first.flatMap(Self.uri)
+                XCTAssertEqual(next, "applemusic:song:\(clicked + 1)", "song \(clicked) of \(count)")
+            }
+        }
+    }
+
+    /// Songs Apple Music can't queue (blocked, not found, another service's) move the clicked copy
+    /// up in the queue; it must still be that copy (#1437).
+    func testTheClickedCopyKeepsItsPlaceWhenSongsAreLeftOut() throws {
+        let list = ["a", "out", "twice", "b", "out", "twice", "c"]
+        let kept = ["a", "twice", "b", "twice", "c"]
+        XCTAssertEqual(list.place(of: 2, in: kept), 1)
+        XCTAssertEqual(list.place(of: 5, in: kept), 3)
+        XCTAssertEqual(list.place(of: 6, in: kept), 4)
+        XCTAssertNil(list.place(of: 1, in: kept), "a song that was left out has no place")
+
+        let song = "applemusic:song:1"
+        XCTAssertEqual(
+            try AppleMusicPlaybackProvider.queueRequest(
+                for: .items(uris: [song, "spotify:track:x", song, "applemusic:song:2"], startIndex: 2)),
+            .items(uris: [song, song, "applemusic:song:2"], startIndex: 1))
+    }
+
     func testReadsMapThePlayerStateAndTheQueue() async throws {
         let player = ScriptedAppleMusicPlayer()
         let provider = AppleMusicPlaybackProvider(player: player)
@@ -3483,16 +3521,16 @@ final class ScriptedAppleMusicPlayer: AppleMusicPlayerControlling {
         if let failure = failure as? MusicPlaybackError { throw failure }
         if let failure { throw MusicPlaybackError(service: .appleMusic, reason: .failed, detail: "\(failure)") }
         let uris: [String]
-        let start: String?
+        let start: Int?
         switch request {
-        case .items(let items, let startURI): (uris, start) = (items, startURI)
+        case .items(let items, let startIndex): (uris, start) = (items, startIndex)
         case .album(let id): (uris, start) = (albums[id] ?? [], nil)
         case .playlist, .artist:
             uris = []
             start = nil
         }
         guard !uris.isEmpty else { throw MusicPlaybackError(service: .appleMusic, reason: .notFound) }
-        await lookup("play \(start ?? uris.first ?? "")")
+        await lookup("play \(uris[start ?? 0])")
         // The live player's contract: a play overtaken during its lookup leaves the queue alone.
         guard isCurrent() else { throw CancellationError() }
         commands.append("play")
@@ -3501,7 +3539,7 @@ final class ScriptedAppleMusicPlayer: AppleMusicPlayerControlling {
         let carried = (book.addedAhead(of: queue.indices.contains(index) ? index : nil) ?? 0..<0)
             .filter(queue.indices.contains)
             .map { queue[$0] }
-        let startIndex = start.flatMap { uris.firstIndex(of: $0) } ?? 0
+        let startIndex = start ?? 0
         var newQueue = uris
         newQueue.insert(contentsOf: carried, at: startIndex + 1)
         queue = newQueue

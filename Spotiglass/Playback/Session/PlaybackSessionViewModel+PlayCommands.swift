@@ -71,7 +71,7 @@ extension PlaybackSessionViewModel {
     }
 
     /// `playlistID` marks the sidebar row of the list that plays (the header Play and Shuffle
-    /// of a playlist or album, #396), the way ``playFromPlaylist(clickedURI:playableURIs:playlistID:)`` does.
+    /// of a playlist or album, #396), the way ``playFromPlaylist(clickedURI:clickedIndex:playableURIs:playlistID:)`` does.
     func play(contextURI: String, playlistID: String? = nil, file: String = #fileID, line: Int = #line) async {
         trace.request("play \(contextURI) (\(service))", file: file, line: line)
         playbackCommandCount &+= 1
@@ -127,8 +127,25 @@ extension PlaybackSessionViewModel {
         }
     }
 
+    /// Plays `row` of a list and on through the songs after it. A song the list holds twice
+    /// starts at the row that was clicked, not at the first copy (#1437).
+    func play(
+        _ row: TrackRowViewModel, in rows: [TrackRowViewModel], playlistID: String? = nil,
+        file: String = #fileID, line: Int = #line
+    ) async {
+        guard let uri = row.playableURI else { return }
+        // Rows that can't play aren't in the queue, so they don't count for the place in it.
+        let place = rows.firstIndex { $0.id == row.id }.map { rows[..<$0].count { $0.playableURI != nil } }
+        await playFromPlaylist(
+            clickedURI: uri, clickedIndex: place, playableURIs: rows.compactMap(\.playableURI),
+            playlistID: playlistID, file: file, line: line)
+    }
+
+    /// `clickedIndex`: which of `playableURIs` was clicked. Without it, or when the list changed
+    /// and another song is there now, the first one that is `clickedURI`.
     func playFromPlaylist(
         clickedURI: String,
+        clickedIndex: Int? = nil,
         playableURIs: [String],
         playlistID: String? = nil,
         file: String = #fileID,
@@ -156,7 +173,10 @@ extension PlaybackSessionViewModel {
             "playFromPlaylist entry clickedURI=\(clickedURI) playlistID=\(playlistID ?? "<nil>") playableCount=\(playableURIs.count) currentURI=\(currentNowPlayingURI ?? "<nil>") hasTransferred=\(hasTransferredPlaybackToCurrentDevice)"
         )
 
-        guard playableURIs.contains(clickedURI) else {
+        let clickedPlace = clickedIndex.flatMap {
+            playableURIs.indices.contains($0) && playableURIs[$0] == clickedURI ? $0 : nil
+        }
+        guard let startIndex = clickedPlace ?? playableURIs.firstIndex(of: clickedURI) else {
             SpotiglassLog.info(
                 .playback,
                 "playFromPlaylist: clicked URI not in list, falling back to single-URI play. clickedURI=\(clickedURI)")
@@ -176,6 +196,7 @@ extension PlaybackSessionViewModel {
         let commandKey = PlayCommandKey.uriQueue(
             deviceID: commandDeviceID,
             headURI: clickedURI,
+            headIndex: startIndex,
             queueCount: queue.count
         )
         guard let dispatch = beginPlayCommandDispatchIfNeeded(for: commandKey) else {
@@ -191,7 +212,7 @@ extension PlaybackSessionViewModel {
             try await performPrioritizedControlCommand {
                 try await ensurePlaybackTransferredIfNeeded(deviceID: commandDeviceID)
                 try await provider.play(
-                    .items(uris: queue, startURI: clickedURI),
+                    .items(uris: queue, startIndex: startIndex),
                     deviceID: commandDeviceID
                 )
             }
@@ -225,7 +246,9 @@ extension PlaybackSessionViewModel {
             }
             clearPendingPlay(ifOwnedBy: dispatch.id)
             showFailedPlay(error, key: commandKey) {
-                await $0.playFromPlaylist(clickedURI: clickedURI, playableURIs: playableURIs, playlistID: playlistID)
+                await $0.playFromPlaylist(
+                    clickedURI: clickedURI, clickedIndex: startIndex, playableURIs: playableURIs,
+                    playlistID: playlistID)
             }
             finalizePlayCommandDispatchIfCurrent(dispatch)
         }

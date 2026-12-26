@@ -888,7 +888,7 @@ final class ListDetailViewsTests: XCTestCase {
         let liked = PlaylistRowViewModel(likedSongsOwnerDisplay: "You", totalTrackCount: 1, artworkURL: nil)
         let view = PlaylistDetailContent(
             detail: PlaylistDetailViewModel(playlist: liked, tracks: [song]),
-            playURI: { _ in },
+            playTrack: { _ in },
             playback: .nothingPlaying,
             togglePlayPause: {},
             hasPlaybackDevice: true,
@@ -1643,7 +1643,7 @@ final class ListDetailViewsTests: XCTestCase {
     ) -> some View {
         PlaylistDetailContent(
             detail: PlaylistDetailViewModel(playlist: playlist, tracks: songs),
-            playURI: { _ in },
+            playTrack: { _ in },
             playback: .nothingPlaying,
             togglePlayPause: {},
             hasPlaybackDevice: true,
@@ -1842,7 +1842,7 @@ final class ListDetailViewsTests: XCTestCase {
         let detail = PlaylistDetailViewModel(playlist: playlist, tracks: tracks)
         let view = PlaylistDetailContent(
             detail: detail,
-            playURI: { _ in },
+            playTrack: { _ in },
             playback: .nothingPlaying,
             togglePlayPause: {},
             hasPlaybackDevice: true,
@@ -1866,7 +1866,7 @@ final class ListDetailViewsTests: XCTestCase {
         let detail = PlaylistDetailViewModel(playlist: playlist, tracks: [])
         let view = PlaylistDetailContent(
             detail: detail,
-            playURI: { _ in },
+            playTrack: { _ in },
             playback: .nothingPlaying,
             togglePlayPause: {},
             hasPlaybackDevice: false,
@@ -1887,7 +1887,7 @@ final class ListDetailViewsTests: XCTestCase {
         let detail = PlaylistDetailViewModel(playlist: liked, tracks: [])
         let view = PlaylistDetailContent(
             detail: detail,
-            playURI: { _ in },
+            playTrack: { _ in },
             playback: .nothingPlaying,
             togglePlayPause: {},
             hasPlaybackDevice: false,

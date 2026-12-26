@@ -814,7 +814,7 @@ final class PlaybackSessionViewModel: ObservableObject {
     enum PlayCommandKey: Equatable {
         case singleURI(deviceID: String, uri: String)
         case contextURI(deviceID: String, contextURI: String)
-        case uriQueue(deviceID: String, headURI: String, queueCount: Int)
+        case uriQueue(deviceID: String, headURI: String, headIndex: Int, queueCount: Int)
     }
 
     /// Why a transfer is being requested. Drives idempotency, budget, and cooldown gating in the transfer funnel so

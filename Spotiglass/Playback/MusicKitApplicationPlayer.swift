@@ -89,11 +89,15 @@ final class MusicKitApplicationPlayer: AppleMusicPlayerControlling {
     func play(_ request: AppleMusicQueueRequest, isCurrent: @escaping @MainActor () -> Bool) async throws {
         try await requireSubscription()
         let resolved: [(uri: String, entry: MusicPlayer.Queue.Entry)]
+        // The clicked row's song, and its place among the songs that can play. A list can hold
+        // the same song twice, so the song alone doesn't say which row it was (#1437).
         var startURI: String?
+        var startPlace: ([String]) -> Int? = { _ in nil }
         switch request {
         case .items(let uris, let start):
-            resolved = try await Self.resolveEntries(uris, lookingUpFirst: start)
-            startURI = start
+            startURI = start.map { uris[$0] }
+            startPlace = { kept in start.flatMap { uris.place(of: $0, in: kept) } }
+            resolved = try await Self.resolveEntries(uris, lookingUpFirst: startURI)
         case .album(let id):
             // The browser's reads, which follow long catalog albums and playlists without
             // MusicKit's batches (#465).
@@ -153,7 +157,7 @@ final class MusicKitApplicationPlayer: AppleMusicPlayerControlling {
             startURI == nil && shuffleWanted
             ? Self.movingToFront(queueable, index: Int.random(in: queueable.indices))
             : queueable
-        let startIndex = ordered.firstIndex { $0.uri == startURI } ?? 0
+        let startIndex = startPlace(ordered.map(\.uri)) ?? 0
         // Songs added with Add to queue that haven't played yet stay queued, right after the
         // new first song, like Spotify's queue. With shuffle off they go into the new queue
         // as it is set; with shuffle on MusicKit reshuffles a new queue, so they are inserted

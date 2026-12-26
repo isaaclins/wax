@@ -222,10 +222,10 @@ final class ScreenshotAppleMusicPlayer: AppleMusicPlayerControlling {
 
     func play(_ request: AppleMusicQueueRequest, isCurrent: @escaping @MainActor () -> Bool) async throws {
         let uris: [String]
-        let start: String?
+        let start: Int?
         switch request {
-        case .items(let items, let startURI):
-            (uris, start) = (items, startURI)
+        case .items(let items, let startIndex):
+            (uris, start) = (items, startIndex)
         case .playlist(let id):
             uris = ScreenshotAppleMusic.playlists.first { $0.id == id }?.tracks.map(\.uri) ?? []
             start = nil
@@ -236,7 +236,7 @@ final class ScreenshotAppleMusicPlayer: AppleMusicPlayerControlling {
         guard !uris.isEmpty else { throw MusicPlaybackError(service: .appleMusic, reason: .notFound) }
         guard isCurrent() else { throw CancellationError() }
         queue = uris
-        index = start.flatMap { uris.firstIndex(of: $0) } ?? 0
+        index = start ?? 0
         restart(playing: true)
     }
 

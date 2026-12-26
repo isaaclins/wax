@@ -70,7 +70,7 @@ final class SpotifyPlaybackAPIStepTests: XCTestCase {
 
         try await api.play(
             uris: uris,
-            offsetURI: "spotify:track:clicked",
+            startIndex: 1,
             deviceID: "device-1"
         )
 
@@ -79,7 +79,7 @@ final class SpotifyPlaybackAPIStepTests: XCTestCase {
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
         XCTAssertEqual(object["uris"] as? [String], uris)
         let offset = try XCTUnwrap(object["offset"] as? [String: Any])
-        XCTAssertEqual(offset["uri"] as? String, "spotify:track:clicked")
+        XCTAssertEqual(offset["position"] as? Int, 1)
         XCTAssertEqual(object["position_ms"] as? Int, 0)
     }
 

@@ -301,7 +301,7 @@ struct PlaylistBrowserMainDetailColumn: View {
         return PlaylistDetailContent(
             detail: detail,
             currentUserID: viewModel.currentUserID,
-            playURI: { uri in
+            playTrack: { track in
                 Task {
                     guard
                         let playing = await viewModel.detailForPlayback(
@@ -310,11 +310,8 @@ struct PlaylistBrowserMainDetailColumn: View {
                         )
                     else { return }
                     // On through the songs in the order the page shows them (#1052).
-                    await playbackViewModel.playFromPlaylist(
-                        clickedURI: uri,
-                        playableURIs: viewModel.shownOrder(of: playing).tracks.compactMap(\.playableURI),
-                        playlistID: playing.playlist.id
-                    )
+                    await playbackViewModel.play(
+                        track, in: viewModel.shownOrder(of: playing).tracks, playlistID: playing.playlist.id)
                 }
             },
             playback: TrackRowPlaybackSource(session: playbackViewModel),
@@ -367,16 +364,11 @@ struct PlaylistBrowserMainDetailColumn: View {
         return ArtistDetailContent(
             detail: detail,
             browserViewModel: viewModel,
-            playTrack: { uri in
+            playTrack: { track in
                 // A song from "In your library" plays on through the saved songs (#658).
-                let list = detail.tracks.contains { $0.playableURI == uri } ? detail.tracks : detail.libraryTracks
-                let playableURIs = list.compactMap(\.playableURI)
+                let isTopTrack = detail.tracks.contains { $0.playableURI == track.playableURI }
                 Task {
-                    await playbackViewModel.playFromPlaylist(
-                        clickedURI: uri,
-                        playableURIs: playableURIs,
-                        playlistID: nil
-                    )
+                    await playbackViewModel.play(track, in: isTopTrack ? detail.tracks : detail.libraryTracks)
                 }
             },
             openAlbum: { album in

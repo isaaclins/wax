@@ -91,7 +91,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         let view = ArtistDetailContent(
             detail: detail,
             browserViewModel: browserViewModel,
-            playTrack: { played.append($0) },
+            playTrack: { played.append($0.id) },
             openAlbum: { _ in },
             playAlbumContext: { _ in },
             playback: .nothingPlaying,
@@ -109,7 +109,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         let actions = try XCTUnwrap(table.rowActions, "the artist page's table has no double-click or song menu")
         let topRow = detail.tracks[0]
         actions.activate(topRow)
-        XCTAssertEqual(played, [topRow.playableURI].compactMap { $0 }, "a double-click didn't play the artist's song")
+        XCTAssertEqual(played, [topRow.id], "a double-click didn't play the artist's song")
         let tableMenu = try actions.menuItems([topRow]).inspect().find(TrackOpsMenuItems.self).actualView()
         XCTAssertEqual(tableMenu.targets.map(\.id), [topRow.id], "the table's menu isn't for its row")
 
@@ -128,10 +128,10 @@ final class DetailSurfaceRegressionTests: XCTestCase {
         played = []
         playSelection([detail.libraryTracks[0].id])
         XCTAssertEqual(
-            played, [detail.libraryTracks[0].playableURI].compactMap { $0 }, "Return didn't play the saved song")
+            played, [detail.libraryTracks[0].id], "Return didn't play the saved song")
         played = []
         playSelection([detail.libraryTracks[0].id, topRow.id])
-        XCTAssertEqual(played, [topRow.playableURI].compactMap { $0 })
+        XCTAssertEqual(played, [topRow.id])
     }
 
     func testNativeTrackListWritesSelectionBinding() throws {
@@ -716,7 +716,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                 },
                 rowActions: TrackListRowActions(
                     invocation: { .play(uri: $0.id) },
-                    playURI: { record.activated.append($0) },
+                    playTrack: { record.activated.append($0.id) },
                     togglePlayPause: {},
                     menuItems: { targets in AnyView(Button("Rows \(targets.map(\.id).joined(separator: ","))") {}) },
                     prepareMenus: { record.prepared += $0.map(\.id) }
@@ -894,7 +894,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                     )
                 },
                 rowActions: TrackListRowActions(
-                    invocation: { .play(uri: $0.id) }, playURI: { _ in }, togglePlayPause: {},
+                    invocation: { .play(uri: $0.id) }, playTrack: { _ in }, togglePlayPause: {},
                     menuItems: { _ in AnyView(EmptyView()) }
                 ),
                 rowContentKey: AnyHashable("list")
@@ -1104,7 +1104,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
                 },
                 rowActions: TrackListRowActions(
                     invocation: { .play(uri: $0.id) },
-                    playURI: { _ in },
+                    playTrack: { _ in },
                     togglePlayPause: {},
                     menuItems: { targets in AnyView(Button("Rows \(targets.map(\.id).joined(separator: ","))") {}) }
                 ),
@@ -1393,7 +1393,7 @@ final class DetailSurfaceRegressionTests: XCTestCase {
     private func playlistView(detail: PlaylistDetailViewModel) -> PlaylistDetailContent {
         PlaylistDetailContent(
             detail: detail,
-            playURI: { _ in },
+            playTrack: { _ in },
             playback: .nothingPlaying,
             togglePlayPause: {},
             hasPlaybackDevice: false,
