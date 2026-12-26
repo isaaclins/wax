@@ -216,6 +216,13 @@ final class PlaybackSessionViewModel: ObservableObject {
     /// `nil` if playback was started from a single track URI or external context.
     /// Used by the sidebar to highlight which playlist row is "now playing".
     @PublishedWhenChanged var activePlaylistID: String?
+    /// Where the player is in a list with repeated songs, and the one a click is starting (#1441).
+    var playingList: PlayingListPlace?
+    var startingList: PlayingListPlace?
+    /// The last next or previous: which way the player goes through the list.
+    var playingListSkip: (step: PlayingListPlace.Step, at: ContinuousClock.Instant)?
+    /// The playing row changed while its song may have stayed the same.
+    let playingCopyChanges = PassthroughSubject<Void, Never>()
     /// Upcoming tracks from Web Playback SDK `track_window.next_tracks` (immediate UI).
     @PublishedWhenChanged var sdkNextTracks: [PlaybackNowPlaying] = []
     /// ``sdkNextTracks`` with every state Wax's own player reports, before that report's
@@ -1307,7 +1314,10 @@ final class PlaybackSessionViewModel: ObservableObject {
         updateStableTransportTrackURI(from: state)
         let previousState = connectionState
         let wasPolling = shouldRunTransportPolling(for: previousState)
+        let previousCopy = playingList?.copy
+        followPlayingList(to: state)
         connectionState = state
+        if playingList?.copy != previousCopy { playingCopyChanges.send() }
         syncProgressAnchorWithConnectionState()
         noteSkipPreviewPlayState()
         if shouldRunTransportPolling(for: nil) != wasPolling {
