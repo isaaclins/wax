@@ -71,13 +71,20 @@ enum InteractionLatency {
     /// up to as many times as there are tries (at least three) (#1195). That holds wherever the
     /// window went: before the try got ready, after the input, or in the pause between them,
     /// where `start` then finds nothing to press (#1309). The same goes for a try another app was in
-    /// the way of (`inTheWay(windows:ownPID:heldAt:)`).
+    /// the way of (`inTheWay(windows:ownPID:menusCount:heldAt:)`).
     struct MissedTries: Equatable {
         let wanted: Int
         private(set) var problems: [String] = []
         private(set) var redone = 0
-        /// What took the last try that is done again, in the words of the report.
-        private(set) var lostTo = ""
+        /// What took the tries that are done again, in the order they went, once each.
+        private var lostTo: [String] = []
+        /// Why no more tries are done, in the words of the report.
+        var setupProblem: String {
+            lostTo == [Self.keyboard]
+                ? "the app had no key window in \(redone) tries: \(Self.keyboard)"
+                : "\(redone) tries got lost: \(lostTo.joined(separator: ", "))"
+        }
+        private static let keyboard = "another app kept the keyboard"
 
         init(wanted: Int) { self.wanted = wanted }
 
@@ -89,29 +96,35 @@ enum InteractionLatency {
         /// what to note in the progress file.
         mutating func miss(_ problem: String, hadKeyWindow: Bool, inTheWay: String? = nil, state: String) -> String {
             guard hadKeyWindow else {
-                redone += 1
-                lostTo = "the app had no key window in \(redone) tries: another app kept the keyboard"
+                lose(to: Self.keyboard)
                 return "no key window (\(state))"
             }
             if let inTheWay {
-                redone += 1
-                lostTo = "\(redone) tries got lost: \(inTheWay) was in the way"
+                lose(to: "\(inTheWay) was in the way")
                 return "\(inTheWay) in the way (\(state))"
             }
             problems.append("\(problem) (\(state))")
             return problems[problems.count - 1]
         }
+
+        private mutating func lose(to cause: String) {
+            redone += 1
+            if !lostTo.contains(cause) { lostTo.append(cause) }
+        }
     }
 
-    /// What of another app takes clicks and keys away from this one right now, though this one is
-    /// active and has its key window: an open menu, Spotlight, or the mouse button held for a drag.
+    /// What of another app takes input away from this one right now, though this one is active and
+    /// has its key window: the mouse button held for a drag, or, for the few interactions whose
+    /// clicks they take (`menusCount`), an open menu or Spotlight.
     /// `windows` are the ones on screen, front to back, as `CGWindowListCopyWindowInfo` lists them;
     /// `heldAt` is where the pointer is while the real mouse button is down.
-    static func inTheWay(windows: [[String: Any]], ownPID: Int, heldAt pointer: CGPoint?) -> String? {
+    static func inTheWay(
+        windows: [[String: Any]], ownPID: Int, menusCount: Bool, heldAt pointer: CGPoint?
+    ) -> String? {
         func name(_ window: [String: Any]) -> String {
             "\(window[kCGWindowOwnerName as String] as? String ?? "an app") (\(window[kCGWindowOwnerPID as String] as? Int ?? 0))"
         }
-        for window in windows where window[kCGWindowOwnerPID as String] as? Int != ownPID {
+        for window in windows where menusCount && window[kCGWindowOwnerPID as String] as? Int != ownPID {
             switch window[kCGWindowLayer as String] as? Int {
             case 101: return "an open menu of \(name(window))"
             case 23: return "\(name(window)), over all windows,"  // Spotlight; its window is Siri's

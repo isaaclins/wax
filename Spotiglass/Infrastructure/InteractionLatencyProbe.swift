@@ -86,6 +86,7 @@ final class InteractionLatencyProbe {
     /// What of another app was in the way since the current try began (`inTheWay`), and what stayed
     /// there for so long that the probe no longer waits for it.
     private var blockedBy: String?
+    private var menusCount = false
     private var staysInTheWay: String?
 
     /// Takes the launch's times (#1236) while they count.
@@ -169,6 +170,9 @@ final class InteractionLatencyProbe {
         /// Timed on one try only: for the first time something happens after launch, which the
         /// tries after it can't show again (#862).
         var once = false
+        /// Whether another app's open menu or Spotlight takes this interaction's clicks. Set only
+        /// where that was seen: a try they are the excuse for is done again.
+        var losesClicksToMenus = false
         /// Whether the app offers the interaction at all: one it doesn't is left out of the run.
         var available: (InteractionLatencyProbe) -> Bool = { _ in true }
     }
@@ -852,7 +856,8 @@ final class InteractionLatencyProbe {
                         guard let now = probe.playback.progressAnchor else { return false }
                         return abs(now.interpolatedPositionMs(at: Date()) - point.target) < point.duration / 10
                     }
-                }
+                },
+                losesClicksToMenus: true
             ),
             Step(
                 id: "player.volume",
@@ -1613,17 +1618,23 @@ final class InteractionLatencyProbe {
         // The probe's own clicks never press the real button.
         let isHeld = CGEventSource.buttonState(.combinedSessionState, button: .left)
         return InteractionLatency.inTheWay(
-            windows: windows, ownPID: Int(ProcessInfo.processInfo.processIdentifier),
+            windows: windows, ownPID: Int(ProcessInfo.processInfo.processIdentifier), menusCount: menusCount,
             heldAt: isHeld ? CGEvent(source: nil)?.location : nil)
     }
 
     private func lookAround() { blockedBy = blockedBy ?? inTheWay }
 
-    /// Untimed: waits until the other app's menu is closed, its Spotlight gone, its drag dropped. One
-    /// that is still there after 30 s is waited for once; the tries it takes fail the step as `SETUP`.
-    private func waitUntilNothingIsInTheWay() async {
-        guard let found = inTheWay, found != staysInTheWay else { return }
+    /// Untimed: waits until the other app's menu is closed, its Spotlight gone, its drag dropped, and
+    /// returns what it waited for. What is still there after 30 s isn't waited for again until it
+    /// was gone once: the tries go on, and as many lost to it as the step has fail it as `SETUP`.
+    private func waitUntilNothingIsInTheWay() async -> String? {
+        guard let found = inTheWay else {
+            staysInTheWay = nil
+            return nil
+        }
+        guard found != staysInTheWay else { return nil }
         staysInTheWay = await waitUntil(timeout: 30, { $0.inTheWay == nil }) ? nil : inTheWay
+        return found
     }
 
     private func measure(_ step: Step, frameMilliseconds: Double) async -> [InteractionLatency.Measurement] {
@@ -1634,6 +1645,7 @@ final class InteractionLatencyProbe {
         var frameProblems: [String] = []
         var missed = InteractionLatency.MissedTries(wanted: step.once ? 1 : Self.tries)
         var setupProblem: String?
+        menusCount = step.losesClicksToMenus
         // Every try that didn't get through goes to `missed`, which does it again when the app
         // had no key window for it (#1195, #1309) or another app was in the way.
         func miss(_ problem: String) {
@@ -1645,7 +1657,7 @@ final class InteractionLatencyProbe {
         }
         while times.count + missed.problems.count < missed.wanted {
             guard missed.mayRedo else {
-                setupProblem = "\(missed.lostTo) (\(stateDescription))"
+                setupProblem = "\(missed.setupProblem) (\(stateDescription))"
                 break
             }
             // Before the pause ahead of the input, so the write never lands in a timed frame.
@@ -1656,7 +1668,7 @@ final class InteractionLatencyProbe {
                 miss("no key window")
                 continue
             }
-            await waitUntilNothingIsInTheWay()
+            _ = await waitUntilNothingIsInTheWay()
             blockedBy = nil
             // Getting ready is clicks and keys too, and isn't timed.
             let watch = Task {
@@ -1672,11 +1684,13 @@ final class InteractionLatencyProbe {
                 continue
             }
             try? await Task.sleep(for: .seconds(Self.settleSeconds))  // try?: only cancelled when the app quits
-            await waitUntilNothingIsInTheWay()
+            let waitedFor = await waitUntilNothingIsInTheWay()
             inputSentAt = nil
             menuOpenedAt = nil
             // The window can go in the pause above too: then there is nothing to press (#1309).
             guard let shown = step.start(self), let started = inputSentAt else {
+                // What was ready before a wait can be gone after it (the next song, say).
+                blockedBy = blockedBy ?? waitedFor
                 miss("nothing to press")
                 continue
             }

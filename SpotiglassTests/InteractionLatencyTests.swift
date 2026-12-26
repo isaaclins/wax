@@ -530,8 +530,8 @@ final class InteractionLatencyTests: XCTestCase {
                 "kCGWindowBounds": ["X": x, "Y": 0, "Width": 100, "Height": 100],
             ]
         }
-        func found(_ windows: [[String: Any]], heldAt: CGPoint? = nil) -> String? {
-            InteractionLatency.inTheWay(windows: windows, ownPID: 1, heldAt: heldAt)
+        func found(_ windows: [[String: Any]], menusCount: Bool = true, heldAt: CGPoint? = nil) -> String? {
+            InteractionLatency.inTheWay(windows: windows, ownPID: 1, menusCount: menusCount, heldAt: heldAt)
         }
         let usual = [
             window("Window Server", 9, layer: 24), window("UserNotificationCenter", 8, layer: 8),
@@ -541,17 +541,23 @@ final class InteractionLatencyTests: XCTestCase {
         XCTAssertNil(found([window("Wax", 1, layer: 101)] + usual), "the app's own menu")
         let menu = found([window("Wax", 2, layer: 101)] + usual)
         XCTAssertEqual(menu, "an open menu of Wax (2)")
+        XCTAssertNil(found([window("Wax", 2, layer: 101)] + usual, menusCount: false), "keys aren't taken")
         XCTAssertEqual(found([window("Siri", 5, layer: 23)] + usual), "Siri (5), over all windows,")
-        XCTAssertEqual(found(usual, heldAt: CGPoint(x: 250, y: 50)), "the mouse button held in Finder (7)")
+        let held = found(usual, menusCount: false, heldAt: CGPoint(x: 250, y: 50))
+        XCTAssertEqual(held, "the mouse button held in Finder (7)")
         XCTAssertEqual(found(usual, heldAt: CGPoint(x: 900, y: 50)), "the mouse button held in the desktop")
 
         var missed = InteractionLatency.MissedTries(wanted: 8)
         let noted = missed.miss("not shown after 3 s", hadKeyWindow: true, inTheWay: menu, state: "key window main")
         XCTAssertEqual(noted, "an open menu of Wax (2) in the way (key window main)")
         XCTAssertEqual(missed.problems, [])
-        for _ in 0..<7 { _ = missed.miss("not shown after 3 s", hadKeyWindow: true, inTheWay: menu, state: "") }
+        for _ in 0..<6 { _ = missed.miss("not shown after 3 s", hadKeyWindow: true, inTheWay: menu, state: "") }
+        XCTAssertTrue(missed.mayRedo)
+        _ = missed.miss("no key window", hadKeyWindow: false, inTheWay: menu, state: "")
         XCTAssertFalse(missed.mayRedo, "a menu that never closes ends the step")
-        XCTAssertEqual(missed.lostTo, "8 tries got lost: an open menu of Wax (2) was in the way")
+        XCTAssertEqual(
+            missed.setupProblem,
+            "8 tries got lost: an open menu of Wax (2) was in the way, another app kept the keyboard")
     }
 
     /// With the key window still there, nothing to press is the app's own fault and counts.
