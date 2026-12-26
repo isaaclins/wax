@@ -168,13 +168,11 @@ jobs:
     # they run on every push to main, as a second look on GitHub's runner,
     # and right away on pull requests from forks.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    # Pinned to macos-26 (Tahoe) because Spotiglass and SpotiglassTests both
-    # have a macOS 26.0 deployment target. The macos-latest label currently
-    # maps to macOS 15, whose host OS is older than the deployment target, so
-    # xcodebuild refuses to launch the test runner with: "My Mac's macOS
-    # 15.7.4 doesn't match SpotiglassTests's macOS 26.0 deployment target."
-    # See: https://github.com/actions/runner-images/issues/13739
-    runs-on: macos-26
+    # The xcode-27 runner (macOS 27) has the Xcode my own Mac builds with, so
+    # both compilers agree on what builds (#1480); the macos-26 runner only gets
+    # Xcode 26. The host has to be at least macOS 26, the deployment target of
+    # Spotiglass and SpotiglassTests, or xcodebuild won't launch the tests.
+    runs-on: xcode-27
     timeout-minutes: 45
     env:
       PROJECT: Spotiglass.xcodeproj
@@ -188,10 +186,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Select Xcode 26.6
+      - name: Select Xcode 27.3
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: '26.6'
+          xcode-version: '27.3'
 
       - name: Show toolchain versions
         run: |
@@ -210,6 +208,10 @@ jobs:
         # Release and screenshot scripts must stop on a failed step and leave no
         # app copies or real preferences behind (#600). They use macOS tools.
         run: python3 -m unittest discover -s scripts/tests -p 'test_script_failures.py' -v
+
+      - name: The Xcode of the tests before a merge
+        # They build with the version pinned here, not a newer one (#1480).
+        run: python3 -m unittest discover -s scripts/tests -p 'test_ci_xcode.py' -v
 
       - name: Installer layout test
         # Builds and mounts a real disk image with the pinned dmgbuild: every
@@ -361,16 +363,16 @@ jobs:
     # slower than its time here in scripts/latency-baseline.json, or stops showing
     # (scripts/latency_gate.py); the 50 ms check itself is the same script run on a Mac.
     # docs/latency.md.
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Select Xcode 26.6
+      - name: Select Xcode 27.3
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: '26.6'
+          xcode-version: '27.3'
 
       - name: Resolve Swift packages
         run: xcodebuild -resolvePackageDependencies -project Spotiglass.xcodeproj -scheme Spotiglass
@@ -400,16 +402,16 @@ jobs:
       !cancelled()
       && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
       && needs.release-check.outputs.release_only != 'true'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Select Xcode 26.6
+      - name: Select Xcode 27.3
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: '26.6'
+          xcode-version: '27.3'
 
       - name: Build the Release test bundle
         run: make test-speed SPEED_ACTION=build-for-testing UNSIGNED=1
