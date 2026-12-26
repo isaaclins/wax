@@ -2,6 +2,16 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.341] - 2026-12-26
+
+### Fixed
+
+- On a Mac that always shows scroll bars, the saved playlists at launch got 17 points narrower when the library took over, so ⌘K jumped to the left. The launch list leaves room for the scroll bar, so the playlists stay in place when the library takes over. ([#1474](https://github.com/isaaclins/wax/pull/1474))
+
+### Behind the scenes
+
+- The test that checks the rows stay in place failed on CI, whose runner always shows scroll bars, so main has been red since the last change to that layout. The test now sets up both scroll bar styles itself instead of using the Mac's own setting, so it passes on any Mac. ([#1474](https://github.com/isaaclins/wax/pull/1474))
+
 ## [0.8.340] - 2026-12-26
 
 ### Fixed
