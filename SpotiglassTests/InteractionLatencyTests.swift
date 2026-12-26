@@ -468,7 +468,7 @@ final class InteractionLatencyTests: XCTestCase {
             setupFailure: nil
         )
         XCTAssertFalse(report.passes)
-        XCTAssertTrue(report.summaryLines()[0].hasSuffix("a check couldn't run: another app was in the way"))
+        XCTAssertTrue(report.summaryLines()[0].hasSuffix("a check couldn't run, see SETUP below"))
         let line = report.summaryLines()[1]
         XCTAssertTrue(line.hasPrefix("SETUP player.scrub"), line)
         XCTAssertTrue(line.contains("setup failed: \(lost)"), line)
@@ -582,6 +582,120 @@ final class InteractionLatencyTests: XCTestCase {
         for _ in 0..<3 { _ = once.miss("couldn't get ready", hadKeyWindow: false, state: "key window none") }
         XCTAssertFalse(once.mayRedo)
         XCTAssertEqual(once.redone, 3)
+    }
+
+    // MARK: - The window's size (#1450)
+
+    /// The window as a checkout's first launch opens it, 900 by 450.
+    @MainActor
+    private func smallWindow(_ type: NSWindow.Type = NSWindow.self) -> NSWindow {
+        let window = type.init(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 450), styleMask: [.borderless, .resizable],
+            backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        return window
+    }
+
+    /// The part of the screen windows can use, on a Mac and on GitHub's runner with its low screen.
+    private static let macScreen = NSRect(x: 0, y: 0, width: 1920, height: 1050)
+    private static let lowScreen = NSRect(x: 0, y: 63, width: 1024, height: 674)
+
+    /// A window that keeps its size whatever it is asked.
+    private final class StubbornWindow: NSWindow {
+        override func setFrame(_ frameRect: NSRect, display flag: Bool) {}
+    }
+
+    /// The run on #1438: sized once after the launch, 900 by 450 again when the steps ran.
+    @MainActor
+    func testAWindowThatIsTooSmallAgainAfterTheFirstSizingIsMadeBigEnough() async {
+        let window = smallWindow()
+        defer { AppKitTestSupport.closeWindowSafely(window) }
+        var waits = 0
+        let sizing = InteractionLatencyProbe.WindowSizing(
+            window: { window },
+            visibleFrame: { _ in Self.macScreen },
+            wait: { _ in
+                waits += 1
+                // Put back while it lays itself out after the first sizing.
+                if waits == 1 { window.setFrame(NSRect(x: 0, y: 0, width: 900, height: 450), display: false) }
+            })
+        XCTAssertEqual(sizing.problem, "the window was 900×450 instead of 1320×860")
+        let first = await sizing.run()
+        XCTAssertNil(first)
+        XCTAssertEqual(window.frame.size, NSSize(width: 1320, height: 860))
+        XCTAssertEqual(waits, 2)
+
+        // Small again between two steps: the look before the next try finds it.
+        window.setFrame(NSRect(x: 0, y: 0, width: 900, height: 450), display: false)
+        let later = await sizing.run()
+        XCTAssertNil(later)
+        XCTAssertEqual(window.frame.size, NSSize(width: 1320, height: 860))
+
+        // Big enough: left alone, without waiting.
+        window.setFrame(NSRect(x: 7, y: 9, width: 1400, height: 900), display: false)
+        waits = 0
+        let bigger = await sizing.run()
+        XCTAssertNil(bigger)
+        XCTAssertEqual(waits, 0)
+        XCTAssertEqual(window.frame, NSRect(x: 7, y: 9, width: 1400, height: 900))
+    }
+
+    @MainActor
+    func testAWindowThatAppearsLateIsSized() async {
+        let window = smallWindow()
+        defer { AppKitTestSupport.closeWindowSafely(window) }
+        var shown: NSWindow?
+        let sizing = InteractionLatencyProbe.WindowSizing(
+            window: { shown }, visibleFrame: { _ in Self.macScreen }, wait: { _ in shown = window })
+        let problem = await sizing.run()
+        XCTAssertNil(problem)
+        XCTAssertEqual(window.frame.size, NSSize(width: 1320, height: 860))
+    }
+
+    @MainActor
+    func testAWindowThatStaysTooSmallIsASetupProblem() async {
+        let window = smallWindow(StubbornWindow.self)
+        defer { AppKitTestSupport.closeWindowSafely(window) }
+        func problem(_ window: NSWindow?) async -> String? {
+            await InteractionLatencyProbe.WindowSizing(
+                window: { window }, visibleFrame: { _ in Self.macScreen }, wait: { _ in }
+            ).run()
+        }
+        let stubborn = await problem(window)
+        XCTAssertEqual(stubborn, "the window was 900×450 instead of 1320×860")
+        let none = await problem(nil)
+        XCTAssertEqual(none, "the app had no main window")
+    }
+
+    /// A screen lower than 860 points can't hold the full height, so the window gets all of the
+    /// screen's and stays on it; its width isn't limited. The numbers are the runner's.
+    @MainActor
+    func testOnALowScreenTheWindowIsAsTallAsTheScreen() async {
+        let window = smallWindow()
+        defer { AppKitTestSupport.closeWindowSafely(window) }
+        let sizing = InteractionLatencyProbe.WindowSizing(
+            window: { window }, visibleFrame: { _ in Self.lowScreen }, wait: { _ in })
+        XCTAssertEqual(sizing.problem, "the window was 900×450 instead of 1320×674")
+        let problem = await sizing.run()
+        XCTAssertNil(problem)
+        XCTAssertEqual(window.frame, NSRect(x: 120, y: 63, width: 1320, height: 674))
+    }
+
+    /// `list.down` in that run: "not shown", with the window at 900 by 450. Done again, and never
+    /// counted as an interaction that didn't show.
+    func testATryInAWindowTooSmallIsRedoneNotAMiss() {
+        let small = "the window was 900×450 instead of 1320×860"
+        var missed = InteractionLatency.MissedTries(wanted: 8)
+        let noted = missed.miss(
+            "not shown after 3 s", hadKeyWindow: true, windowProblem: small, state: "key window main")
+        XCTAssertEqual(noted, "\(small) (key window main)")
+        XCTAssertEqual(missed.problems, [])
+        for _ in 0..<7 {
+            XCTAssertTrue(missed.mayRedo)
+            _ = missed.miss("nothing to press", hadKeyWindow: true, windowProblem: small, state: "")
+        }
+        XCTAssertFalse(missed.mayRedo, "a window that never stays big enough ends the step")
+        XCTAssertEqual(missed.setupProblem, "8 tries got lost: \(small)")
     }
 
     // MARK: - Getting the keyboard back (#1240)

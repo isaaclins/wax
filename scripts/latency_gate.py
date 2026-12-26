@@ -61,8 +61,8 @@ def judge(report, baseline, mode):
     fmt = lambda v: "     -" if v is None else ("never " if math.isinf(v) else f"{v:6.1f}")
     failed, fixed = [], []
     for m in report["measurements"]:
-        # Another app had the keyboard, or a menu or a drag of it was in the way: the inputs went
-        # there, which says nothing about how fast this one is (#1195).
+        # Another app had the keyboard, a menu or a drag of it was in the way, or the window stayed
+        # too small (#1450): that says nothing about how fast this one is (#1195).
         if m.get("setupProblem"):
             failed.append(f"{m['id']} (setup failed: {m['setupProblem']})")
             lines.append(f"{'SETUP':<5} {m['id']:<22} setup failed: {m['setupProblem']}  {m['title']}")
@@ -116,7 +116,7 @@ def judge(report, baseline, mode):
         never = f"  ({m['timedOut']} never showed: {'; '.join(problems)})" if m["timedOut"] else ""
         if m.get("triesRedone"):
             n = m["triesRedone"]
-            never += f"  ({n} {'try' if n == 1 else 'tries'} redone: another app was in the way)"
+            never += f"  ({n} {'try' if n == 1 else 'tries'} redone: another app was in the way or the window too small)"
         lines.append(
             f"{verdict:<5} {m['id']:<22} median {fmt(mid)} ms  checked {fmt(chk)} ms  {m['title']}"
             + (f"  [{note}]" if note else "")
@@ -130,8 +130,8 @@ def judge(report, baseline, mode):
     setup = [f for f in failed if "(setup failed:" in f]
     slow = [f for f in failed if f not in setup]
     if setup:
-        lines += ["", f"{len(setup)} check(s) couldn't run because another app on the same "
-                  "desktop had the keyboard or the pointer, which says nothing about speed"]
+        lines += ["", f"{len(setup)} check(s) couldn't run: another app on the same desktop had the "
+                  "keyboard or the pointer, or the window stayed too small. That says nothing about speed"]
     if slow:
         what = "got slower than before on this runner" if mode == "ci" else f"over {BUDGET:.0f} ms or their own budget"
         lines += ["", f"{len(slow)} interaction(s) {what}: {', '.join(slow)}"]

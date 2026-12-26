@@ -1501,10 +1501,13 @@ final class InteractionLatencyProbe {
         var setupFailure: String?
 
         let launch = await waitForLaunch(stageLimit: 90)
-        if launch.isReady {
+        if !launch.isReady {
+            setupFailure = launch.failure
+        } else if let problem = await windowSizing.run() {
+            setupFailure = problem
+        } else {
             // Keys reach the window and the menu bar only while the app is active. Launched from a
             // script it may start behind another app, and a polite activate() is turned down (#1240).
-            ensureWindowSize()
             await takeKeyboardBack()
             // The launch script places the window and the library finishes loading its artwork.
             try? await Task.sleep(for: .seconds(6))  // try?: only cancelled when the app quits
@@ -1516,8 +1519,6 @@ final class InteractionLatencyProbe {
                 measurements += InteractionLatency.reported(
                     await measure(step, frameMilliseconds: frame), inRun)
             }
-        } else {
-            setupFailure = launch.failure
         }
 
         let report = InteractionLatency.Report(
@@ -1540,19 +1541,77 @@ final class InteractionLatencyProbe {
         NSApp.terminate(nil)
     }
 
-    /// The window as `scripts/screenshots.sh` places it, 1320 by 860 points. The script sizes it
-    /// through System Events, which can be refused (a run over ssh); a smaller window lays the
-    /// player bar out differently (the volume turns into a button), so the probe makes sure.
-    private func ensureWindowSize() {
-        guard let window else { return }
-        let wanted = NSSize(width: 1320, height: 860)
-        guard window.frame.width < wanted.width || window.frame.height < wanted.height else { return }
-        var frame = window.frame
-        frame.size = NSSize(width: max(frame.width, wanted.width), height: max(frame.height, wanted.height))
-        if let visible = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
-            frame.origin = NSPoint(x: visible.minX + 120, y: visible.maxY - 80 - frame.height)
+    private var windowSizing: WindowSizing {
+        WindowSizing(
+            window: { [self] in window },
+            visibleFrame: { ($0.screen ?? NSScreen.main)?.visibleFrame },
+            // try?: only cancelled when the app quits
+            wait: { seconds in try? await Task.sleep(for: .seconds(seconds)) }
+        )
+    }
+
+    /// Keeps the window at least as big as `scripts/screenshots.sh` places it, 1320 by 860 points.
+    /// The script sizes it through System Events, which can be refused (a run over ssh). A smaller
+    /// window lays the app out differently: the volume turns into a button, and only three songs
+    /// of a list are where a click reaches them. The probe used to size it once, right after the
+    /// launch, and a run whose window was 900 by 450 after that reported seven steps that never
+    /// showed (#1450). So it looks before every try, and says so when the window won't take the size.
+    struct WindowSizing {
+        static let wanted = NSSize(width: 1320, height: 860)
+        /// How often the size is set, and how long the window gets each time to lay itself out.
+        static let attempts = 5
+        static let settleSeconds = 0.5
+
+        /// The main window now: it can appear late, or be another one than before.
+        var window: @MainActor () -> NSWindow?
+        /// The part of the window's screen that windows can use.
+        var visibleFrame: @MainActor (NSWindow) -> NSRect?
+        var wait: @MainActor (_ seconds: Double) async -> Void
+
+        /// macOS never makes a window taller than its screen, and GitHub's runner has a screen lower
+        /// than 860 points: there it is as tall as the screen allows. Its width has no such limit.
+        @MainActor
+        private func wanted(for window: NSWindow) -> NSSize {
+            let room = visibleFrame(window)?.height.rounded(.down) ?? Self.wanted.height
+            return NSSize(width: Self.wanted.width, height: min(Self.wanted.height, room))
         }
-        window.setFrame(frame, display: true)
+
+        /// What is wrong with the window's size now, if anything.
+        @MainActor
+        var problem: String? {
+            guard let window = window() else { return "the app had no main window" }
+            let size = window.frame.size
+            let wanted = wanted(for: window)
+            guard size.width < wanted.width || size.height < wanted.height else { return nil }
+            return "the window was \(Int(size.width))×\(Int(size.height)) "
+                + "instead of \(Int(wanted.width))×\(Int(wanted.height))"
+        }
+
+        /// Makes the window big enough when it isn't, untimed. Returns what is still wrong with it
+        /// after the last attempt.
+        @MainActor
+        func run() async -> String? {
+            for _ in 0..<Self.attempts {
+                guard problem != nil else { return nil }
+                if let window = window() { enlarge(window) }
+                // The size holds only if it is still there once the window has laid itself out.
+                await wait(Self.settleSeconds)
+            }
+            return problem
+        }
+
+        @MainActor
+        private func enlarge(_ window: NSWindow) {
+            var frame = window.frame
+            let wanted = wanted(for: window)
+            frame.size = NSSize(width: max(frame.width, wanted.width), height: max(frame.height, wanted.height))
+            if let visible = visibleFrame(window) {
+                // On a low screen there is no room above it, and the player bar has to stay on the screen.
+                frame.origin = NSPoint(
+                    x: visible.minX + 120, y: max(visible.minY, visible.maxY - 80 - frame.height))
+            }
+            window.setFrame(frame, display: true)
+        }
     }
 
     /// Writes the step about to run next to the report. `scripts/latency-test.sh` waits for the
@@ -1673,12 +1732,14 @@ final class InteractionLatencyProbe {
         var setupProblem: String?
         menusCount = step.losesClicksToMenus
         // Every try that didn't get through goes to `missed`, which does it again when the app
-        // had no key window for it (#1195, #1309) or another app was in the way.
+        // had no key window for it (#1195, #1309), another app was in the way, or the window had
+        // become too small (#1450).
         func miss(_ problem: String) {
             lookAround()
             noteProblem(
                 missed.miss(
-                    problem, hadKeyWindow: NSApp.keyWindow != nil, inTheWay: blockedBy, state: stateDescription),
+                    problem, hadKeyWindow: NSApp.keyWindow != nil, inTheWay: blockedBy,
+                    windowProblem: windowSizing.problem, state: stateDescription),
                 of: step.id)
         }
         while times.count + missed.problems.count < missed.wanted {
@@ -1693,6 +1754,11 @@ final class InteractionLatencyProbe {
             guard NSApp.keyWindow != nil else {
                 miss("no key window")
                 continue
+            }
+            if let problem = await windowSizing.run() {
+                noteProblem(problem, of: step.id)
+                setupProblem = "\(problem) (\(stateDescription))"
+                break
             }
             _ = await waitUntilNothingIsInTheWay()
             blockedBy = nil
@@ -1721,17 +1787,24 @@ final class InteractionLatencyProbe {
                 continue
             }
             let followUp = step.followUp?(self)
-            if let committed = await nextFrame(where: shown, recordingFramesFor: followUp?.seconds) {
+            let committed = await nextFrame(where: shown, recordingFramesFor: followUp?.seconds)
+            if committed != nil, let followUp {
+                // The frames that start while the animation runs, up to the first one after it,
+                // however long the last of them stalls.
+                // try?: only cancelled when the app quits
+                try? await Task.sleep(for: .seconds(followUp.seconds))
+                await waitUntil { $0.followingFramesEnded }
+            }
+            if committed != nil, windowSizing.problem != nil {
+                // Shown, but in a window laid out differently: that time isn't this step's (#1450).
+                followingFrames = nil
+                miss("shown in a window too small")
+            } else if let committed {
                 // A menu reaches the screen in its own loop, so its try ends where it opened.
                 let end = menuOpenedAt.map { min($0, committed) } ?? committed
                 times.append((end - started) * 1000 + frameMilliseconds)
                 triesThrough += 1
                 if let followUp {
-                    // The frames that start while the animation runs, up to the first one after it,
-                    // however long the last of them stalls.
-                    // try?: only cancelled when the app quits
-                    try? await Task.sleep(for: .seconds(followUp.seconds))
-                    await waitUntil { $0.followingFramesEnded }
                     let frames = followingFrames?.all ?? []
                     followingFrames = nil
                     if followUp.settled(), let slowest = frames.max() {
