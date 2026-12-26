@@ -1,0 +1,307 @@
+import Combine
+import XCTest
+
+@testable import Spotiglass
+
+/// A list with the same song twice: only the copy that plays is marked, and a click on the other
+/// one starts there instead of pausing (#1441).
+@MainActor
+final class PlayingListPlaceTests: XCTestCase {
+    private static let inOrder = PlayingListPlace.Order(followsList: true, wraps: false)
+    private static let shuffled = PlayingListPlace.Order(followsList: false, wraps: false)
+
+    /// A place in `songs`, whose rows are called by their position.
+    private func place(_ songs: String, at index: Int) throws -> PlayingListPlace {
+        let uris = songs.map(String.init)
+        return try XCTUnwrap(
+            PlayingListPlace(rowIDs: uris.indices.map(String.init), uris: uris, startIndex: index))
+    }
+
+    func testAListWithoutRepeatsIsNotFollowed() {
+        XCTAssertNil(PlayingListPlace(rowIDs: ["0", "1"], uris: ["a", "b"], startIndex: 0))
+    }
+
+    func testTheCopyIsFollowedThroughTheListInBothDirections() throws {
+        var place = try place("xabxc", at: 0)
+        XCTAssertEqual(place.copy, PlayingCopy(rowID: "0", uri: "x", copyIDs: ["0", "3"]))
+        for song in ["a", "b"] {
+            place.move(to: song, step: nil, order: Self.inOrder)
+            XCTAssertNil(place.copy)
+        }
+        place.move(to: "x", step: nil, order: Self.inOrder)
+        XCTAssertEqual(place.copy?.rowID, "3")
+        place.move(to: "b", step: .previous, order: Self.inOrder)
+        place.move(to: "a", step: .previous, order: Self.inOrder)
+        place.move(to: "x", step: .previous, order: Self.inOrder)
+        XCTAssertEqual(place.copy?.rowID, "0")
+    }
+
+    func testBetweenTwoCopiesTheDirectionDecides() throws {
+        for (step, row) in [(PlayingListPlace.Step.next, "2"), (.previous, "0"), (nil, nil)] {
+            var place = try place("xax", at: 1)
+            place.move(to: "x", step: step, order: Self.inOrder)
+            XCTAssertEqual(place.copy?.rowID, row)
+        }
+    }
+
+    func testAMoveThatIsNotInTheListsOrderLeavesTheCopyOpen() throws {
+        var shuffledPlace = try place("axbxc", at: 0)
+        shuffledPlace.move(to: "x", step: .next, order: Self.shuffled)
+        XCTAssertNil(shuffledPlace.copy, "shuffle can go to either copy")
+
+        var jumped = try place("axbcxd", at: 0)
+        jumped.move(to: "d", step: nil, order: Self.inOrder)
+        jumped.move(to: "x", step: nil, order: Self.inOrder)
+        XCTAssertNil(jumped.copy, "d may have been a queued song, then the list goes on at row 1")
+
+        // Two songs in the list's order again: the place is certain from there.
+        jumped.move(to: "b", step: nil, order: Self.inOrder)
+        jumped.move(to: "c", step: nil, order: Self.inOrder)
+        jumped.move(to: "x", step: nil, order: Self.inOrder)
+        XCTAssertEqual(jumped.copy?.rowID, "4")
+    }
+
+    func testAQueuedSongDoesNotLoseThePlace() throws {
+        var place = try place("axbx", at: 0)
+        place.move(to: "queued", step: nil, order: Self.inOrder)
+        place.move(to: "another", step: nil, order: Self.inOrder)
+        place.move(to: "x", step: nil, order: Self.inOrder)
+        XCTAssertEqual(place.copy?.rowID, "1")
+        place.move(to: "queued", step: nil, order: Self.inOrder)
+        place.move(to: "x", step: .previous, order: Self.inOrder)
+        XCTAssertEqual(place.copy?.rowID, "1", "back from the queued song")
+
+        var jumped = try self.place("axbcxd", at: 0)
+        jumped.move(to: "c", step: nil, order: Self.inOrder)
+        jumped.move(to: "queued", step: nil, order: Self.inOrder)
+        jumped.move(to: "x", step: nil, order: Self.inOrder)
+        XCTAssertNil(jumped.copy)
+    }
+
+    func testRepeatGoesFromTheLastRowToTheFirst() throws {
+        for (wraps, row) in [(true, "0"), (false, nil)] {
+            var place = try place("xaxb", at: 3)
+            place.move(to: "x", step: .next, order: .init(followsList: true, wraps: wraps))
+            XCTAssertEqual(place.copy?.rowID, row)
+        }
+        var place = try place("axbx", at: 0)
+        place.move(to: "x", step: .previous, order: .init(followsList: true, wraps: true))
+        XCTAssertEqual(place.copy?.rowID, "3")
+    }
+
+    func testASongStartingOverCanBeTheCopyRightAfterIt() throws {
+        var next = try place("xxa", at: 0)
+        next.startOver(step: .next, order: Self.inOrder)
+        XCTAssertEqual(next.copy?.rowID, "1")
+        next.startOver(step: .next, order: Self.inOrder)
+        XCTAssertEqual(next.copy?.rowID, "1", "no copy after it")
+
+        var unknown = try place("xxa", at: 0)
+        unknown.startOver(step: nil, order: Self.inOrder)
+        XCTAssertNil(unknown.copy)
+        unknown.startOver(step: .next, order: Self.inOrder)
+        XCTAssertNil(unknown.copy)
+
+        var apart = try place("xax", at: 0)
+        apart.startOver(step: nil, order: Self.inOrder)
+        apart.startOver(step: nil, order: Self.shuffled)
+        XCTAssertEqual(apart.copy?.rowID, "0")
+        apart.startOver(step: .next, order: Self.shuffled)
+        XCTAssertNil(apart.copy)
+    }
+
+    // MARK: - In the player
+
+    /// Sixty songs with the third one again at 40, for Spotify.
+    private static let rows: [TrackRowViewModel] = {
+        var items = (1...60).map { PlaylistBrowsingTestFixtures.track(id: "t\($0)") }
+        items[39] = MusicPlaylistTrackItem(id: "second-copy", content: items[2].content)
+        return TrackRowViewModel.numberedPlaylistRows(items)
+    }()
+
+    private struct Player {
+        let session: PlaybackSessionViewModel
+        let api: MockPlaybackAPI
+        let clock: ManualPlaybackClock
+
+        /// Spotify's page reports `row`'s song.
+        @MainActor func report(_ row: TrackRowViewModel, position: Int = 0) {
+            session.handle(
+                .stateChanged(
+                    PlaybackNowPlaying(
+                        name: row.title, artists: ["Artist"], albumName: nil, albumID: nil, albumArtURL: nil,
+                        durationMilliseconds: 180_000, positionMilliseconds: position, uri: row.playableURI),
+                    isPaused: false, nextTracks: []))
+        }
+    }
+
+    private func makePlayer() async -> Player {
+        let api = MockPlaybackAPI()
+        let clock = ManualPlaybackClock()
+        let session = PlaybackSessionViewModel(
+            provider: SpotifyPlaybackProvider(playbackAPI: api, webCommander: MockWebPlaybackCommander()),
+            clock: clock, skipCommandMinimumSpacing: .zero)
+        session.handle(.ready(deviceID: "device-1"))
+        await session.syncTransportFromSpotify()
+        return Player(session: session, api: api, clock: clock)
+    }
+
+    /// The rows shown as playing.
+    private func marked(_ session: PlaybackSessionViewModel, in rows: [TrackRowViewModel] = rows) -> [Int] {
+        let marks = TrackRowPlaybackSource(session: session).marks(in: rows)
+        return rows.indices.filter { marks.mark(of: rows[$0]).isCurrent }
+    }
+
+    /// What a click on `row` does.
+    private func click(_ row: TrackRowViewModel, _ session: PlaybackSessionViewModel) -> TrackRowPlaybackInvocation {
+        TrackListRow.playbackInvocation(
+            of: row, mark: TrackRowPlaybackSource(session: session).marks(in: Self.rows).mark(of: row))
+    }
+
+    /// The report: number 3 plays, number 40 is the same song, and a click on 40 paused it.
+    func testClickingTheOtherCopyStartsThereWithSpotify() async {
+        let rows = Self.rows
+        let player = await makePlayer()
+        await player.session.play(rows[2], in: rows)
+        player.report(rows[2])
+        XCTAssertEqual(marked(player.session), [2])
+        XCTAssertEqual(click(rows[2], player.session), .toggle(action: .pause))
+        XCTAssertEqual(click(rows[39], player.session), .play(uri: "spotify:track:t3"))
+
+        // The rows on screen hear of it though the song stays the same.
+        let marks = TrackRowPlaybackSource(session: player.session).marks(in: rows)
+        XCTAssertTrue(marks.mark(of: rows[2]).isCurrent)
+        var heard = 0
+        let listener = player.session.playingCopyChanges.sink { heard += 1 }
+        await player.session.play(rows[39], in: rows)
+        listener.cancel()
+        XCTAssertEqual(heard, 1)
+        XCTAssertEqual(player.api.lastPlayedStartIndex, 39)
+        XCTAssertFalse(marks.mark(of: rows[2]).isCurrent)
+        XCTAssertTrue(marks.mark(of: rows[39]).isCurrent)
+
+        // Spotify's page still at the old place, then at the start of the new copy.
+        player.report(rows[2], position: 50_000)
+        player.report(rows[39])
+        XCTAssertEqual(marked(player.session), [39])
+    }
+
+    private static func appleSong(_ uri: String) -> MusicTrack {
+        MusicTrack(
+            id: uri, name: uri, artists: ["Artist"], albumArtworkURL: nil, albumName: nil,
+            durationMilliseconds: 180_000, isExplicit: false, isPlayable: true, linkedFromID: nil, uri: uri)
+    }
+
+    func testClickingTheOtherCopyStartsThereWithAppleMusic() async throws {
+        var tracks = (1...60).map { Self.appleSong("applemusic:song:\($0)") }
+        tracks[39] = tracks[2]
+        let rows = TrackRowViewModel.numberedPlaylistRows(AppleMusicItemMapping.playlistItems(tracks))
+        let player = ScriptedAppleMusicPlayer()
+        let session = PlaybackSessionViewModel(
+            provider: AppleMusicPlaybackProvider(player: player), clock: ManualPlaybackClock(),
+            skipCommandMinimumSpacing: .zero)
+        session.deviceID = AppleMusicPlaybackProvider.deviceID
+        session.setActivePlaybackDeviceID(AppleMusicPlaybackProvider.deviceID)
+
+        await session.play(rows[2], in: rows)
+        XCTAssertEqual(marked(session, in: rows), [2])
+        let marks = TrackRowPlaybackSource(session: session).marks(in: rows)
+        XCTAssertEqual(
+            TrackListRow.playbackInvocation(of: rows[39], mark: marks.mark(of: rows[39])),
+            .play(uri: "applemusic:song:3"))
+
+        await session.play(rows[39], in: rows)
+        XCTAssertEqual(player.upcomingURIs.first, "applemusic:song:41")
+        XCTAssertEqual(marked(session, in: rows), [39])
+
+        // On to 41 and back.
+        player.advance(by: 1)
+        await session.next()
+        player.advance(by: 1)
+        await session.syncTransportFromSpotify()
+        XCTAssertEqual(marked(session, in: rows), [40])
+        await session.previous()
+        player.advance(by: 1)
+        await session.syncTransportFromSpotify()
+        XCTAssertEqual(marked(session, in: rows), [39])
+        await session.disconnect()
+        XCTAssertNil(session.playingList)
+    }
+
+    /// Up to the second copy, song by song.
+    func testTheSecondCopyIsMarkedWhenTheListGetsThere() async {
+        let rows = Self.rows
+        let player = await makePlayer()
+        await player.session.play(rows[37], in: rows)
+        player.report(rows[37])
+        player.report(rows[38])
+        player.report(rows[39])
+        XCTAssertEqual(marked(player.session), [39])
+
+        // The same list sorted another way keeps its rows, so the mark goes with the row.
+        XCTAssertEqual(marked(player.session, in: rows.reversed()), [20])
+        // Another list with that song twice says nothing about which one plays.
+        let other = [
+            MusicPlaylistTrackItem(id: "x", content: PlaylistBrowsingTestFixtures.track(id: "t3").content),
+            MusicPlaylistTrackItem(id: "y", content: PlaylistBrowsingTestFixtures.track(id: "t3").content),
+        ]
+        XCTAssertEqual(marked(player.session, in: TrackRowViewModel.numberedPlaylistRows(other)), [0, 1])
+    }
+
+    /// The same song right after itself: when the first copy ends, the second one plays.
+    func testACopyRightAfterTheOneThatEndedIsMarked() async {
+        let song = PlaylistBrowsingTestFixtures.track(id: "twice")
+        let rows = TrackRowViewModel.numberedPlaylistRows([
+            song, MusicPlaylistTrackItem(id: "again", content: song.content),
+            PlaylistBrowsingTestFixtures.track(id: "last"),
+        ])
+        for (position, repeatMode, expected) in [
+            (179_000, MusicRepeatMode.off, [1]), (179_000, .track, [0]), (90_000, .off, [0, 1]),
+        ] {
+            let player = await makePlayer()
+            await player.session.play(rows[0], in: rows)
+            player.report(rows[0], position: position)
+            XCTAssertEqual(marked(player.session, in: rows), [0])
+            player.session.repeatMode = repeatMode
+            player.report(rows[0])
+            XCTAssertEqual(marked(player.session, in: rows), expected, "\(position) \(repeatMode)")
+        }
+    }
+
+    /// A click that failed leaves the copy that still plays marked.
+    func testAFailedClickKeepsTheCopyThatPlays() async {
+        let rows = Self.rows
+        let player = await makePlayer()
+        await player.session.play(rows[2], in: rows)
+        player.report(rows[2])
+        player.clock.advance(by: .seconds(1))
+        player.api.playErrors = [SpotifyAPIError.invalidRequest("refused")]
+        await player.session.play(rows[39], in: rows)
+        XCTAssertNotNil(player.session.connectionStateError)
+        player.report(rows[2], position: 20_000)
+        XCTAssertEqual(marked(player.session), [2])
+    }
+
+    /// The song played by itself (search, the palette) comes from no list: both copies are marked.
+    func testASongPlayedByItselfMarksEveryCopy() async {
+        let rows = Self.rows
+        let player = await makePlayer()
+        await player.session.play(rows[2], in: rows)
+        player.report(rows[2])
+        await player.session.play(uri: "spotify:track:t3")
+        player.report(rows[2])
+        XCTAssertEqual(marked(player.session), [2, 39])
+    }
+
+    /// Another song than the clicked one started: the click no longer names the row.
+    func testAClickThePlayerDidNotTakeIsForgotten() async {
+        let rows = Self.rows
+        let player = await makePlayer()
+        player.report(rows[10])
+        await player.session.play(rows[39], in: rows)
+        player.session.clearPendingPlay()
+        player.report(rows[20])
+        player.report(rows[39])
+        XCTAssertEqual(marked(player.session), [2, 39])
+    }
+}

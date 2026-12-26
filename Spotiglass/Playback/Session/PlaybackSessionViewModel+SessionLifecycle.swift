@@ -205,6 +205,7 @@ extension PlaybackSessionViewModel {
         setActivePlaybackDeviceID(nil)
         hasTransferredPlaybackToCurrentDevice = false
         activePlaylistID = nil
+        setPlayingList(nil)
         sdkNextTracks = []
         sdkPreviousTracks = []
         endSkipPreview()
