@@ -198,6 +198,12 @@ enum LibraryContinuationRanking {
             }
         }
 
+        // Looked up once per candidate: a library has tens of thousands of them.
+        let topTrackRanks = firstIndexByKey(library.topTracks.map(trackIdentityKeys))
+        let topArtistRanks = firstIndexByKey(library.topArtists.map(artistKeys(for:)))
+        let followedArtistRanks = firstIndexByKey(library.followedArtists.map(artistKeys(for:)))
+        let artistTopTrackRanks = firstIndexByKey(library.artistTopTracks.map(trackIdentityKeys))
+
         var rankedCandidates: [Candidate] = []
         rankedCandidates.reserveCapacity(candidatesByKey.count)
         for (key, track) in candidatesByKey {
@@ -209,7 +215,8 @@ enum LibraryContinuationRanking {
                 }
             )
             var sharedPlaylistIDs: Set<String> = []
-            for identityKey in trackIdentityKeys(track) {
+            let candidateIdentity = trackIdentityKeys(track)
+            for identityKey in candidateIdentity {
                 sharedPlaylistIDs.formUnion(playlistIDsByTrackIdentity[identityKey] ?? [])
             }
             let sharedPlaylistCount = sharedPlaylistIDs.intersection(seedTrackPlaylistIDs).count
@@ -230,10 +237,10 @@ enum LibraryContinuationRanking {
                     band: band,
                     cooccurrenceCount: cooccurrenceIDs.count,
                     sharedPlaylistCount: sharedPlaylistCount,
-                    topTrackRank: firstTrackIndex(track, in: library.topTracks),
-                    topArtistRank: firstArtistIndex(candidateArtistKeys, in: library.topArtists),
-                    followedArtistRank: firstArtistIndex(candidateArtistKeys, in: library.followedArtists),
-                    artistTopTrackRank: firstTrackIndex(track, in: library.artistTopTracks),
+                    topTrackRank: firstIndex(of: candidateIdentity, in: topTrackRanks),
+                    topArtistRank: firstIndex(of: candidateArtistKeys, in: topArtistRanks),
+                    followedArtistRank: firstIndex(of: candidateArtistKeys, in: followedArtistRanks),
+                    artistTopTrackRank: firstIndex(of: candidateIdentity, in: artistTopTrackRanks),
                     encounter: encounterByKey[key] ?? Int.max
                 )
             )
@@ -289,13 +296,18 @@ enum LibraryContinuationRanking {
         value ?? Int.max
     }
 
-    private static func firstTrackIndex(_ candidate: MusicTrack, in tracks: [MusicTrack]) -> Int? {
-        let candidateIdentity = trackIdentityKeys(candidate)
-        return tracks.firstIndex { !trackIdentityKeys($0).isDisjoint(with: candidateIdentity) }
+    /// Where each key comes up first in a list of tracks or artists, given each one's keys.
+    private static func firstIndexByKey(_ keysInOrder: [Set<String>]) -> [String: Int] {
+        var firstIndex: [String: Int] = [:]
+        for (index, keys) in keysInOrder.enumerated() {
+            for key in keys where firstIndex[key] == nil { firstIndex[key] = index }
+        }
+        return firstIndex
     }
 
-    private static func firstArtistIndex(_ candidateKeys: Set<String>, in artists: [MusicArtist]) -> Int? {
-        artists.firstIndex { !artistKeys(for: $0).isDisjoint(with: candidateKeys) }
+    /// The first entry that shares any of `keys`.
+    private static func firstIndex(of keys: Set<String>, in indexByKey: [String: Int]) -> Int? {
+        keys.compactMap { indexByKey[$0] }.min()
     }
 
     private static func isPlayable(_ track: MusicTrack) -> Bool {

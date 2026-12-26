@@ -92,6 +92,30 @@ final class LibraryContinuationRankingTests: XCTestCase {
         XCTAssertEqual(result.map(\.id), ["top-artist-track", "followed", "ordinary"])
     }
 
+    /// A song can match several top songs or artists, each by another ID or its name; its best
+    /// place counts.
+    func testATrackOrArtistMatchingSeveralEntriesCountsAsTheFirstOfThem() {
+        let seed = track("seed", artistID: "seed-artist")
+        let relinked = track("new-id", artistID: "one", linkedFromID: "old-id")
+        let second = track("second", artistID: "two")
+        let byTrack = LibraryContinuationRanking.rank(
+            seed: seed,
+            library: LibraryContinuationLibrary(
+                savedTracks: [seed, second, relinked],
+                topTracks: [track("old-id", artistID: "one"), second, track("new-id", artistID: "one")]
+            ))
+        XCTAssertEqual(byTrack.map(\.id), ["new-id", "second"])
+
+        let namesake = track("namesake", artistID: "late-id", artistName: "Same Name")
+        let byArtist = LibraryContinuationRanking.rank(
+            seed: seed,
+            library: LibraryContinuationLibrary(
+                savedTracks: [seed, second, namesake],
+                topArtists: [artist("early-id", name: "same name"), artist("two"), artist("late-id")]
+            ))
+        XCTAssertEqual(byArtist.map(\.id), ["namesake", "second"])
+    }
+
     func testArtistTopTracksAreOnlyUsedWhenTheyAreAlreadyInTheCollectedLibrary() {
         let seed = track("seed", artistID: "seed-artist")
         let ownedSameArtist = track("owned", artistID: "seed-artist")
