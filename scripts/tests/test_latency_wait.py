@@ -84,7 +84,8 @@ class LatencyWaitTests(unittest.TestCase):
             shutil.copy2(SCRIPTS / name, scripts / name)
         (scripts / "screenshots.sh").write_text("#!/bin/sh\nexit 0\n")
         (scripts / "screenshots.sh").chmod(0o755)
-        env = dict(os.environ, TMPDIR=self.dir.name, LATENCY_STEP_LIMIT="20", LATENCY_LAUNCH_LIMIT="20")
+        env = dict(os.environ, TMPDIR=self.dir.name, WAX_LATENCY_LOCK=self.dir.name + "/lock",
+                   LATENCY_STEP_LIMIT="20", LATENCY_LAUNCH_LIMIT="20")
         started = time.monotonic()
         result = subprocess.run(
             [str(scripts / "latency-test.sh")], env=env, capture_output=True, text=True, timeout=60

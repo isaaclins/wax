@@ -16,6 +16,10 @@ scripts/latency-test.sh --only palette.open,list.scroll # just these
 scripts/latency-test.sh --look '{"colors":[{"hue":0.05,"reach":0.8}],"grain":0.45}' # with a look of my own saved
 ```
 
+Only one timing run goes at a time on a Mac: each brings its window to the front to measure real key
+presses, so two would take the keyboard from each other. A second one stops at once and says so (with
+`--ci` it waits). Checkouts taking screenshots next to it are fine.
+
 The script builds the Release app and starts it in [screenshot mode](screenshots.md) on the sample
 library, with a 1000-song playlist added for scrolling. No account and no sound are involved. The
 window is 1320 by 860 points; when the script can't place it (System Events refused, as over ssh),
@@ -74,7 +78,7 @@ macOS would hold the app's writes there until someone allowed access to a remova
 There's no limit for the whole run, so more steps never turn a slow run into "no report".
 
 The run's sample-library mock takes a free port of its own unless `SPOTIGLASS_MOCK_PORT` gives
-one, so screenshot mode open in another checkout on 43900 doesn't stop it (#1274). With screenshot
+one, so screenshot mode open in another checkout doesn't stop it (#1274). With screenshot
 mode open in this checkout, the run refuses to start: its cleanup would stop that session.
 
 `menu.firstShortcut` runs before every other step and has one try: the first menu bar shortcut

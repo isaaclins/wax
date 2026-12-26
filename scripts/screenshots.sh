@@ -13,17 +13,19 @@
 #   scripts/screenshots.sh stop                                       quit app, stop mock, remove all state
 #   scripts/screenshots.sh mock-pid                                   print the process of this checkout's running mock
 #
-# Between `shot`s, drive the app by hand, with `key`, or with cliclick for clicks and typing.
+# The app runs behind your other windows and several checkouts can run at once: `shot` and `key`
+# reach only this checkout's app. cliclick uses the real pointer and keyboard, so bring the app forward first.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd -P "$(dirname "$0")/.."   # the real path, as macOS lists the app under it: through a link app_pid never found it
 ROOT="$PWD"
 WORK="$ROOT/build/screenshot-mode"
 SHOTS_DIR="${SHOTS_DIR:-$WORK/shots}"
-PORT="${SPOTIGLASS_MOCK_PORT:-43900}"
+# Checkouts run side by side: each has its own bundle id, and `start` picks a free port for its mock.
+PORT="${SPOTIGLASS_MOCK_PORT:-$(cat "$WORK/mock.port" 2>/dev/null || true)}"
 # A separate bundle id keeps the run's UserDefaults out of the real app's domain; the fake home
 # keeps settings, caches and logs out of ~/Library.
-BUNDLE_ID="com.isaaclins.spotiglass.screenshots"
+BUNDLE_ID="com.isaaclins.spotiglass.screenshots.$(printf '%s' "$ROOT" | shasum | cut -c1-12)"
 APP="$WORK/Wax.app"
 # On the startup disk, one per checkout: with the checkout on an external drive, macOS holds the
 # app's first write there until someone answers "would like to access files on a removable
@@ -98,7 +100,7 @@ release_state_if_unused() {
 # The checkout that owns the backups, empty when none does or its folder was deleted.
 state_owner() {
     local owner; owner="$(cat "$STATE_OWNER" 2>/dev/null || true)"
-    if [ -n "$owner" ] && [ -d "$owner" ]; then echo "$owner"; fi
+    if [ -n "$owner" ] && [ -d "$owner" ]; then (cd -P "$owner" && pwd); fi
 }
 
 # Prints "<windowID> <title>" for each on-screen window of the screenshot app, largest first.
@@ -147,6 +149,8 @@ start() {
         exit 1
     fi
     [ -z "$(app_pid)" ] || { echo "screenshots: already running; run 'stop' first" >&2; exit 1; }
+    [ -n "${SPOTIGLASS_MOCK_PORT:-}" ] \
+        || PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
     # Another checkout's mock on the same port would answer the mock's health check, and the app
     # would show that library instead (without --long-playlist, say).
     if curl -sf "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
@@ -159,6 +163,7 @@ start() {
         refuse_if_owned_elsewhere
     fi
     mkdir -p "$WORK" "$SHOTS_DIR"
+    echo "$PORT" >"$WORK/mock.port"
 
     echo "==> building $configuration app"
     if [ "$configuration" = "Release" ]; then
@@ -242,7 +247,8 @@ JSON
     # a new main window. Until #1311 Wax's restore gave back no window, so a launch that stayed
     # behind (`open -g`) ran with none at all. Screenshot mode wants a fresh window anyway; `restore`
     # checks the restore itself.
-    open -n --env "SPOTIGLASS_MOCK_BASE=http://127.0.0.1:$PORT" --env "CFFIXED_USER_HOME=$FAKE_HOME" \
+    # -g: behind whatever is in front, so a run takes nobody's keyboard.
+    open -n -g --env "SPOTIGLASS_MOCK_BASE=http://127.0.0.1:$PORT" --env "CFFIXED_USER_HOME=$FAKE_HOME" \
         --env "SPOTIGLASS_SCREENSHOT_APPLE_MUSIC=$apple_music" \
         ${WAX_LATENCY_PROBE:+--env "WAX_LATENCY_PROBE=$WAX_LATENCY_PROBE"} \
         ${WAX_LATENCY_ONLY:+--env "WAX_LATENCY_ONLY=$WAX_LATENCY_ONLY"} \
@@ -258,7 +264,6 @@ JSON
         echo "screenshots: the app still shows no window" >&2
     else
         osascript -e "tell application \"System Events\" to tell (first process whose unix id is $(app_pid))
-            set frontmost to true
             set {x, y, w, h} to {$WINDOW_FRAME}
             set position of window 1 to {x, y}
             set size of window 1 to {w, h}
@@ -314,7 +319,8 @@ key() {
 import CoreGraphics
 import Foundation
 let code = CGKeyCode(CommandLine.arguments[1])!
-let modifiers: [(CGKeyCode, CGEventFlags)] = CommandLine.arguments.dropFirst(2).compactMap {
+let pid = pid_t(CommandLine.arguments[2])!
+let modifiers: [(CGKeyCode, CGEventFlags)] = CommandLine.arguments.dropFirst(3).compactMap {
     switch $0 {
     case "cmd": return (55, .maskCommand)
     case "shift": return (56, .maskShift)
@@ -327,7 +333,7 @@ var flags: CGEventFlags = []
 func post(_ key: CGKeyCode, _ down: Bool) {
     let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)!
     event.flags = flags
-    event.post(tap: .cghidEventTap)
+    event.postToPid(pid)   // this app only: it needn't be in front, and no other window sees the key
     usleep(25_000)
 }
 for (key, flag) in modifiers { flags.insert(flag); post(key, true) }
@@ -337,7 +343,9 @@ for (key, flag) in modifiers.reversed() { flags.remove(flag); post(key, false) }
 SWIFT
         swiftc -O "$WORK/key.swift" -o "$WORK/key"
     fi
-    "$WORK/key" "$@"
+    local pid; pid="$(app_pid)"
+    [ -n "$pid" ] || { echo "screenshots: not running; run 'start' first" >&2; exit 1; }
+    "$WORK/key" "$1" "$pid" "${@:2}"
 }
 
 # Times resizes of the app's window made from code, the way Hammerspoon, Rectangle or Magnet make
@@ -456,9 +464,7 @@ appearance() {
 stop() {
     local pid; pid="$(app_pid || true)"
     if [ -n "$pid" ]; then
-        osascript -e "tell application \"System Events\" to tell (first process whose unix id is $pid) to set frontmost to true" \
-            -e 'tell application "System Events" to keystroke "q" using command down' >/dev/null 2>&1 || true
-        sleep 2
+        # By its process, never with ⌘Q: a key goes to whatever is in front, which may be another app.
         kill "$pid" 2>/dev/null || true
         # The app saves settings while it quits (a text field ends editing as its window closes).
         # Put the real app's defaults back only once it is gone, or such a write lands after them.
@@ -470,7 +476,7 @@ stop() {
     fi
     local mock; mock="$(mock_pid)"
     [ -z "$mock" ] || kill "$mock" 2>/dev/null || true
-    rm -f "$WORK/mock.pid"
+    rm -f "$WORK/mock.pid" "$WORK/mock.port"
     defaults delete "$BUNDLE_ID" >/dev/null 2>&1 || true
     defaults delete "$SERVICES_SUITE" >/dev/null 2>&1 || true
     # Each backup goes only once its restore worked, so a failed one can be retried, and one failing

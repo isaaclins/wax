@@ -15,7 +15,34 @@
 # scripts/latency_gate.py.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd -P "$(dirname "$0")/.."
+start_args=()
+mode=mac
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --ci) mode=ci; shift ;;
+        --only) export WAX_LATENCY_ONLY="${2:?--only needs a comma-separated list of ids}"; shift 2 ;;
+        *) start_args+=("$1"); shift ;;
+    esac
+done
+
+# One timing run at a time on this Mac: each brings its window to the front to measure real key
+# presses, so two take the keyboard from each other and lose checks. By hand it stops at once;
+# --ci waits for the other run, and gives up with 75 ("not now") rather than with a verdict. The
+# lock is held by file descriptor 9 of this script, so it is free again however the script ends.
+if command -v lockf >/dev/null 2>&1; then
+    lock="${WAX_LATENCY_LOCK:-/tmp/wax-latency-$(id -u).lock}"
+    patience=0
+    [ "$mode" = mac ] || patience=1800
+    exec 9>>"$lock"
+    rc=0
+    lockf -s -t "$patience" 9 || rc=$?
+    if [ "$rc" = 75 ]; then
+        echo "latency-test: another timing run is going on this Mac, and two spoil each other; try again when it is done" >&2
+        exit "$rc"
+    fi
+fi
+
 OUT="$PWD/build/latency"
 mkdir -p "$OUT"
 rm -f "$OUT/report.json"
@@ -27,16 +54,6 @@ REPORT="$RUN_DIR/report.json"
 mkdir -p "$RUN_DIR"
 rm -f "$REPORT" "$REPORT.progress"
 
-start_args=()
-mode=mac
-while [ $# -gt 0 ]; do
-    case "$1" in
-        --ci) mode=ci; shift ;;
-        --only) export WAX_LATENCY_ONLY="${2:?--only needs a comma-separated list of ids}"; shift 2 ;;
-        *) start_args+=("$1"); shift ;;
-    esac
-done
-
 # A screenshot session already open in this checkout is someone else's: refuse before the cleanup
 # below could stop it (#1274). A mock.pid is a leftover, not a session, when its process is gone or
 # is some other process that got its number (#1327).
@@ -47,9 +64,8 @@ if [ -n "$(scripts/screenshots.sh mock-pid)" ] \
     exit 1
 fi
 
-# The mock gets a free port of its own unless one is given: screenshot mode in another checkout
-# holds the default 43900, and the run stopped at that port check for a reason that had nothing to
-# do with the change under test (#1274).
+# The mock gets a free port of its own unless one is given, chosen here so that the cleanup below
+# and `start` mean the same one (#1274).
 if [ -z "${SPOTIGLASS_MOCK_PORT:-}" ]; then
     SPOTIGLASS_MOCK_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 fi
@@ -62,11 +78,11 @@ cleanup() {
 trap cleanup EXIT
 
 # A playlist long enough that scrolling it is real work (#655).
-WAX_LATENCY_PROBE="$REPORT" scripts/screenshots.sh start --release --long-playlist 1000 ${start_args[@]+"${start_args[@]}"}
+WAX_LATENCY_PROBE="$REPORT" scripts/screenshots.sh start --release --long-playlist 1000 ${start_args[@]+"${start_args[@]}"} 9>&-   # nothing it starts may keep the lock
 
 pid="$(pgrep -f "$PWD/build/screenshot-mode/Wax.app/Contents/MacOS/Wax" | head -1 || true)"
 echo "==> measuring (the app quits by itself when it's done)"
-scripts/latency-wait.sh "$REPORT" "$pid"
+scripts/latency-wait.sh "$REPORT" "$pid" 9>&-
 cp "$REPORT" "$OUT/report.json"
 
 python3 scripts/latency_gate.py "$OUT/report.json" scripts/latency-baseline.json "$mode"
