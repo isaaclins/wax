@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.333] - 2026-12-26
+
+### Fixed
+
+- Opening a long Spotify playlist or Liked Songs that Wax had no saved copy of showed only the loading spinner until every page was read. A 5,000-song playlist took about 11 seconds before anything appeared. The first 50 songs appear as soon as they arrive, and the rest of the list fills in below them. ([#1432](https://github.com/isaaclins/wax/pull/1432))
+
 ## [0.8.332] - 2026-12-26
 
 ### Fixed
