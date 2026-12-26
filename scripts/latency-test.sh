@@ -10,9 +10,9 @@
 # time means are in docs/latency.md.
 #
 # On a Mac, anything over 50 ms that isn't listed in scripts/latency-baseline.json fails. GitHub's
-# macOS runners are 2-4 times slower than a Mac, so no interaction gets near 50 ms there; with --ci
-# each one is checked against its own time on that runner instead. The rules are in
-# scripts/latency_gate.py.
+# macOS runner is mostly a little slower than a Mac, up to 3 times for a few interactions, and swings
+# more, so 50 ms can't be checked there; with --ci each one is checked against its own time on that
+# runner instead. The rules are in scripts/latency_gate.py.
 set -euo pipefail
 
 cd -P "$(dirname "$0")/.."

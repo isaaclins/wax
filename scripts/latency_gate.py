@@ -8,8 +8,8 @@ app wrote; the rules are in docs/latency.md.
 mac: anything over 50 ms that isn't listed under `known` fails, and so does a listed one that got
      more than twice as slow as when it was listed (or past its own `failsAboveMs`), or stopped
      showing.
-ci:  GitHub's runner is 2-4 times slower than a Mac, so each interaction is held to its own median
-     there (`ci`): it fails when all its odd or all its even tries take more than twice that, or
+ci:  GitHub's runner is mostly a little slower than a Mac, up to 3 times for a few interactions, and
+     swings more, so each interaction is held to its own time there (`ci`): it fails when all its odd or all its even tries take more than twice that, or
      when more than one try never showed. Slower code slows every try, or every other one where
      the tries alternate (open, close, open); a runner that is busy for a few seconds slows only
      the tries it falls on. Slow tries in no such pattern are left to the Mac run.

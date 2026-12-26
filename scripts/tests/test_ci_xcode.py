@@ -44,16 +44,16 @@ class PicksCIsXcode(unittest.TestCase):
         )
 
     def test_a_newer_xcode_does_not_stand_in_for_cis(self):
-        self.pin("26.6", "26.6")
+        self.pin("26.6.0", "26.6.0")
         self.install("Xcode.app", "27.3")
         result = self.run_script()
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
-        self.assertIn("Xcode 26.6", result.stderr)
+        self.assertIn("Xcode 26.6.0", result.stderr)
         self.assertIn("27.3", result.stderr)
 
     def test_finds_cis_next_to_a_newer_one(self):
-        self.pin("26.6")
+        self.pin("26.6.0")
         self.install("Xcode.app", "27.3")
         self.install("Xcode_26.6.app", "26.6")
         result = self.run_script()
@@ -61,9 +61,24 @@ class PicksCIsXcode(unittest.TestCase):
         self.assertEqual(result.stdout.strip(), str(self.apps / "Xcode_26.6.app/Contents/Developer"))
 
     def test_workflow_that_disagrees_with_itself_is_an_error(self):
-        self.pin("26.6", "27.3")
+        self.pin("26.6.0", "27.3.0")
         self.install("Xcode.app", "27.3")
         self.assertNotEqual(self.run_script().returncode, 0)
+
+    def test_a_patch_release_does_not_stand_in_for_cis(self):
+        self.pin("27.3.0")
+        self.install("Xcode.app", "27.3.1")
+        result = self.run_script()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("27.3.1", result.stderr)
+
+    def test_a_pin_that_leaves_the_patch_open_is_an_error(self):
+        # setup-xcode takes 27.3 as any 27.3.x, so CI could be on 27.3.1 already (#1484).
+        self.pin("27.3")
+        self.install("Xcode.app", "27.3")
+        result = self.run_script()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
 
     def test_reads_the_real_workflow(self):
         real = SCRIPT.parents[1] / ".github" / "workflows" / "ci.yml"
@@ -71,7 +86,7 @@ class PicksCIsXcode(unittest.TestCase):
         workflows.mkdir(parents=True)
         shutil.copy(real, workflows)
         result = self.run_script()
-        self.assertRegex(result.stderr, r"CI builds with Xcode \d+\.\d+")
+        self.assertRegex(result.stderr, r"CI builds with Xcode \d+\.\d+\.\d+")
 
 
 if __name__ == "__main__":

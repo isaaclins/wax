@@ -51,7 +51,7 @@ class CIGateTests(unittest.TestCase):
         self.assertEqual(verdict("ci", CI_TOGGLE, CI_PALETTE, CI_QUEUE), ([], []))
 
     def test_play_pause_as_slow_as_before_645_fails(self):
-        # 50-610 ms per press on a Mac; on the runner, 2-4 times that.
+        # 50-610 ms per press on a Mac; on the macOS 26 runner of the time, 2-4 times that.
         failed, _ = verdict("ci", m("playback.toggle.key", [180, 1830, 420, 290, 210, 260, 690]))
         self.assertEqual(len(failed), 1)
         self.assertIn("every other one, over twice", failed[0])
