@@ -358,7 +358,7 @@ Mac gets it under 40.
 CI runs `scripts/latency-test.sh --ci` on every push to `main` and right away on pull requests from forks (job "Interaction latency (Release)", see [ci-and-releases.md](ci-and-releases.md)). For a pull request from this repo it runs on my own Mac before merge, with the rest of the full tests. The one push to `main` it skips is a release commit that changes only version numbers, release notes, the changelog and the appcast, and only when the run on the merge it ships passed this job (#1264).
 GitHub's macOS runners are slower than a Mac and swing more. On the macOS 26 runner play/pause took about
 80 ms and ⌘K 200-290 ms. On the macOS 27 one CI uses since #1480 they took 40 and 34 ms in the first run, but a
-new color 122 ms and a jump to an artist 100 ms, so the 50 ms line can't be checked there either. Instead every interaction has its median
+new color 122 ms and a jump to an artist 100 ms, so the 50 ms line can't be checked there either. Instead every interaction has its time
 on that runner under `ci` in the baseline file, and the job fails when all its odd or all its even
 tries take more than twice that, when more than one try never shows, or when it is new and has no
 time there yet. That catches a change like #645 (play/pause going from 50 to 610 ms with a long
@@ -372,7 +372,8 @@ once it shows. Whether something is within 50 ms is what the run on a Mac says, 
 that touches an interaction puts that run's times in its description.
 
 When a change makes an interaction faster, set its `ci` time from the job's uploaded report, so it
-can't drift back. The times listed now are from the slower macOS 26 runner.
+can't drift back. Each time is the highest median of at least five runs, because the runner swings: the same code
+took 91 ms for a new grain in one run and 158 ms in another. One run is too little to set them.
 
 ## Every interaction
 
