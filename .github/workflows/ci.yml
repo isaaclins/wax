@@ -361,8 +361,8 @@ jobs:
     # library of screenshot mode and presses each shortcut and clicks each control itself. This
     # runner is mostly a little slower than a Mac and up to 3 times for a few interactions, so the
     # job fails when an interaction gets clearly slower than its time here in
-    # scripts/latency-baseline.json, or stops showing (scripts/latency_gate.py); the 50 ms check itself is the same script run on a Mac.
-    # docs/latency.md.
+    # scripts/latency-baseline.json, or stops showing (scripts/latency_gate.py); the 50 ms check
+    # itself is the same script run on a Mac. docs/latency.md.
     runs-on: xcode-27
     timeout-minutes: 40
     steps:
