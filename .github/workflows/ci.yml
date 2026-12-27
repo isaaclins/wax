@@ -186,10 +186,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Select Xcode 27.3
+      - name: Select Xcode 27.3.0
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: '27.3'
+          xcode-version: '27.3.0'
 
       - name: Show toolchain versions
         run: |
@@ -359,20 +359,20 @@ jobs:
       && needs.release-check.outputs.release_only != 'true'
     # Every interaction shows its result within 50 ms (#656). The Release app runs on the sample
     # library of screenshot mode and presses each shortcut and clicks each control itself. This
-    # runner is 2-4 times slower than a Mac, so the job fails when an interaction gets clearly
-    # slower than its time here in scripts/latency-baseline.json, or stops showing
-    # (scripts/latency_gate.py); the 50 ms check itself is the same script run on a Mac.
-    # docs/latency.md.
+    # runner is mostly a little slower than a Mac and up to 3 times for a few interactions, so the
+    # job fails when an interaction gets clearly slower than its time here in
+    # scripts/latency-baseline.json, or stops showing (scripts/latency_gate.py); the 50 ms check
+    # itself is the same script run on a Mac. docs/latency.md.
     runs-on: xcode-27
     timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Select Xcode 27.3
+      - name: Select Xcode 27.3.0
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: '27.3'
+          xcode-version: '27.3.0'
 
       - name: Resolve Swift packages
         run: xcodebuild -resolvePackageDependencies -project Spotiglass.xcodeproj -scheme Spotiglass
@@ -408,10 +408,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Select Xcode 27.3
+      - name: Select Xcode 27.3.0
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: '27.3'
+          xcode-version: '27.3.0'
 
       - name: Build the Release test bundle
         run: make test-speed SPEED_ACTION=build-for-testing UNSIGNED=1

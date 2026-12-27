@@ -101,6 +101,8 @@ class XcodePinAgrees(unittest.TestCase):
             step_names.update(XCODE_STEP.findall(text))
         self.assertEqual(len(versions), 1, f"workflows select different Xcode versions: {sorted(versions)}")
         version = versions.pop()
+        # setup-xcode reads 27.3 as any 27.3.x and would move to a newer patch by itself (#1484).
+        self.assertRegex(version, r"^\d+\.\d+\.\d+$", "pin all three parts of the Xcode version")
         self.assertEqual(step_names, {version}, "a 'Select Xcode' step name disagrees with its xcode-version")
         doc = CI_DOC.read_text()
         self.assertIn(f"Xcode {version}", doc, "docs/ci-and-releases.md still names the old Xcode version")

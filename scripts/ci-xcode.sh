@@ -9,6 +9,8 @@
 # them and broke main on GitHub's runner (#1480).
 #
 # Fails when that Xcode isn't installed: another version's answer doesn't count.
+# It also fails when the pin has fewer than three parts: setup-xcode reads 27.3 as
+# any 27.3.x, so CI would move to 27.3.1 by itself while this one didn't (#1484).
 # XCODE_FOLDER is the folder it looks in (default /Applications).
 set -euo pipefail
 
@@ -16,8 +18,8 @@ folder="${XCODE_FOLDER:-/Applications}"
 workflow="$(dirname "$0")/../.github/workflows/ci.yml"
 
 pins="$(sed -nE "s/^[[:space:]]*xcode-version:[[:space:]]*['\"]?([^'\"[:space:]#]+).*/\1/p" "$workflow" | sort -u)"
-if [[ ! "$pins" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
-  echo "error: ci.yml doesn't name exactly one Xcode version (found: ${pins//$'\n'/, })" >&2
+if [[ ! "$pins" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "error: ci.yml doesn't name exactly one Xcode version with all three parts, like 27.3.0 (found: ${pins//$'\n'/, })" >&2
   exit 1
 fi
 
@@ -25,6 +27,8 @@ found=()
 for app in "$folder"/Xcode*.app; do
   [[ -f "$app/Contents/Info.plist" ]] || continue
   version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" || continue
+  # Xcode calls its x.y.0 just x.y.
+  [[ "$version" =~ ^[0-9]+\.[0-9]+$ ]] && version="$version.0"
   if [[ "$version" == "$pins" ]]; then
     echo "$app/Contents/Developer"
     exit 0
