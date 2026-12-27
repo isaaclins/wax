@@ -300,12 +300,9 @@ row. The probe tries one before the first click step; where it doesn't select, e
 posted, and handed out at once, and for a plain click the table then selects the row itself, as
 the test does; the report says so next to those steps' names. Shift-click and ⌘A (#710) and the
 arrow keys after a shift-click (#718) are the list's own there too, so a slowdown in them fails CI
-(#840). What CI can't hold is the table's own selection on a plain click. Their `ci` times: the
-first click, a click and the flick are the slower median of two runs (51, 50 and 62 ms). The rest
-showed in one run so far and have half again on top: the click after a range 40 ms (60) and the
-right-click 24 (36) on 2026-12-02, and on 2026-12-03, once they went through the list's own
-handling, the 30-song shift-click 46 ms (69), shift-↓ 50 (74), ↓ 51 (77) and ⌘A 65 (98). Before
-that the table made the range there, at 163, 97, 106 and 140 ms.
+(#840). What CI can't hold is the table's own selection on a plain click. Going
+through the list's own handling took the 30-song shift-click there from 163 to 46 ms, shift-↓ from
+97 to 50, ↓ from 106 to 51 and ⌘A from 140 to 65 (2026-12-03, on the macOS 26 runner).
 
 #694 has ⌘A at 7.7 s and a shift-click over 30 songs at 98 ms in the test's 2,000-song playlist.
 In the probe's playlist they were at 42-43 ms checked, and with the Mac overloaded (load over 100) at
@@ -374,6 +371,7 @@ that touches an interaction puts that run's times in its description.
 When a change makes an interaction faster, set its `ci` time from the job's uploaded report, so it
 can't drift back. Each time is the highest median of at least five runs, because the runner swings: the same code
 took 91 ms for a new grain in one run and 158 ms in another. One run is too little to set them.
+A new step can start from its first run, or the job fails on it; set it again once five have timed it.
 
 ## Every interaction
 
@@ -425,7 +423,7 @@ in ms. These are the "before": the probe changes no behaviour. Each fix adds its
 | `queue.clickPlaying` | Click the playing song in the queue (it shows selected). The list refused to select it before, and a double-click gesture on every queue row held each click back until macOS knew it wasn't the first of two. Since #1261 a selection change builds no queue row's song and menu again, since #1328 it doesn't run the list at all ※ | never → 382 → 41 → 41-44 → 39-40 → 38-41 → 27-29 | never → 397 → 48 → 46-57 → 40-43 → 41-55 → 28-35 | new in #1218 (#1215), fixed in #1261 and #1328 |
 | `queue.upToPlaying` | ↑ from the first song of Up next in the queue (the playing song shows selected) ※ | never → 39-41 → 40-47 → 37-39 → 36-40 → 26-27 | never → 41-53 → 45-55 → 40-46 → 37-50 → 27-35 | new in #1218 (#1215), fixed in #1261 and #1328 |
 | `queue.playNow` | Play Now on a song in the queue (the bar shows it starting) | 29 | 33-36 | |
-| `page.play` | Click Play at the top of the 1000-song playlist (the bar shows it starting and the sidebar marks the playlist). The button is found by place, beside the cover above the list. Its `ci` limit starts from `queue.playNow`'s, until CI has timed it | 34 | 40 | new in #1469 |
+| `page.play` | Click Play at the top of the 1000-song playlist (the bar shows it starting and the sidebar marks the playlist). The button is found by place, beside the cover above the list. | 34 | 40 | new in #1469 |
 | `switcher.open` | Click the service switcher (its list opens) | 21-22 | 26-27 | |
 | `service.switch` | ⌃1 / ⌃2 switches to the other service (it shows with its sidebar's playlists) | 81-95 | 92-102 | #939 |
 | `playback.toggle.mediaKey.appleMusic` | A media key pauses or resumes Apple Music: screenshot mode's stand-in player pauses itself and sends the change notice MusicKit sends | 23 | 24-26 | new in #1259 |
@@ -778,9 +776,8 @@ shows the new place, not when the page's songs do. Timed to the songs instead (t
 alternating, load 5-11), a sidebar click took 89-103 / 98-114 on main and 71-79 / 76-94 with the change,
 and a pick 74-85 / 89-93 and 73-81 / 81-95: the page doesn't come any later.
 Back stayed listed with #675 then: its checked time was 30-42 across those runs, and a listed step comes off at
-40. On CI's runner the change gave medians of 27-52 for ⌘F, 23-29 for Back and 35-62 for a sidebar click over
-four runs, so their `ci` times are the slowest of those with half again on top: 78, 43 and 93 (were 104, 79
-and 129). A pick's medians there swung from 44 to 161 with the same code, so its 168 stays.
+40. On CI's macOS 26 runner of the time the change gave medians of 27-52 for ⌘F, 23-29 for Back and 35-62 for a
+sidebar click over four runs. A pick's medians there swung from 44 to 161 with the same code.
 
 After #675's last part (2026-12-25, Release, four runs, load 8-11): a sidebar click shows at 31-34 / 34-45
 ms (median / checked), and it and Back are off the `known` list. A Time Profiler trace of 32 clicks gave
@@ -872,11 +869,9 @@ updates the browser twice for one selection.
 A sidebar click never showed on CI's runner (#688): its window is too narrow for the sidebar and
 the queue side by side, so the queue step before it left the sidebar folded away, and the probe
 clicked a row of the page's list instead. The probe now brings the sidebar back (untimed) before it
-clicks. On the runner it then showed in all 8 tries of two runs, medians 73 and 86 ms; its `ci`
-time is the slower one with half again on top, 129 ms.
-On CI's runner ⌘F to Search went from 370 ms to 46-69 ms (median of three runs). The runner's
-speed swings between runs (the lyrics toggle's median went from 351 to 793 ms with the same code),
-so its `ci` time is the slowest of those medians with half again on top, 104 ms.
+clicks. On the macOS 26 runner it then showed in all 8 tries of two runs, medians 73 and 86 ms.
+On that runner ⌘F to Search went from 370 ms to 46-69 ms (median of three runs). Its speed swung
+between runs: the lyrics toggle's median went from 351 to 793 ms with the same code.
 On the Mac, ⌘F's median is under 50 ms (43-45 ms with other builds running), but the try that's
 checked is still 50-52 ms under load, above the 40 ms a listed interaction needs to come off the
 list, so it stays listed at 52 ms with #675.
@@ -1132,46 +1127,6 @@ So 50 ms can't be reached for resume and skips with Apple Music. What Wax does i
   `sound skipToNext: playing 95.0 ms after the command, 98.0 ms after the press`. That position is
   what the app can see; the sound follows it by about another 30-200 ms (the table's times minus
   the log's). A start that never comes is logged after 10 s.
-
-## CI times of the newer steps
-
-Seek, shuffle, repeat and ⌘[ have shown on CI's runner since #677; their CI times are the slower
-median of two runs each (seek 27 and 41 ms, ⌘[ 59 and 79), as one run is a thin base for a 2x
-check. Next and previous (shown since #687), the interactions #680 and #801 added and
-`settings.shortcut` (#800) and the lyrics' hold steps got theirs the same way (#802): the slower
-median of the two main runs on the morning of 2026-12-03 (06:41 and 06:58 UTC) with half again
-on top, in ms. ⌥⌘P and ⌥⌘E 0.35 s after a click selected a song (#1002) got theirs the same way
-from the two main runs of 2026-12-08 that started at 08:08 and 08:31 UTC (the last two rows):
-
-| Step | Medians | `ci` |
-|---|---|---|
-| `playback.next` | 45, 36 | 68 |
-| `playback.previous` | 34, 39 | 58 |
-| `menu.playlist` | 21, 21 | 32 |
-| `menu.album` | 20, 21 | 32 |
-| `player.scrub` | 57, 88 | 133 |
-| `player.volume` | 41, 44 | 66 |
-| `page.artistFromSong` | 78, 102 | 153 |
-| `queue.playNow` | 42, 54 | 81 |
-| `switcher.open` | 29, 32 | 48 |
-| `palette.pick` | 64, 112 | 168 |
-| `palette.pin` | 25, 32 | 47 |
-| `settings.colorScheme` | 259, 296 | 443 |
-| `settings.language` | 296, 304 | 457 |
-| `settings.shortcut` | 25, 25 | 38 |
-| `lyrics.holdLine` | 47, 53 | 79 |
-| `lyrics.holdRelease` | 49, 41 | 73 |
-| `popOut.holdLine` | 43, 48 | 72 |
-| `popOut.holdRelease` | 46, 33 | 69 |
-| `popOut.strip.holdLine` | 35, 33 | 53 |
-| `popOut.strip.holdRelease` | 42, 37 | 62 |
-| `menu.pinAfterClick` | 56, 44 | 84 |
-| `menu.enqueueAfterClick` | 21, 22 | 33 |
-
-None of the 18 green runs of the latency job between the 2026-12-03 runs and the evening before
-would have failed against their times. `player.scrub` missed one of its 8 tries in every run
-there: the first, pressed where the pointer had never been. The probe now moves the pointer onto
-the scrubber before each click, as a real pointer does (#936).
 
 ## What isn't measured yet
 

@@ -101,7 +101,7 @@ class CIGateTests(unittest.TestCase):
     def test_once_it_shows_on_the_runner_the_gate_asks_for_its_time(self):
         failed, fixed = verdict("ci", m("playback.next", [40, 42, 41, 39, 40, 43, 41, 40]))
         self.assertEqual(failed, [])
-        self.assertEqual(fixed, ["playback.next (shows here now: set its ci time to 40)"])
+        self.assertEqual(fixed, ["playback.next (shows here now: start its ci time at 40, set it again after five runs)"])
 
 
 class MacGateTests(unittest.TestCase):
@@ -190,9 +190,10 @@ class KeyWindowTests(unittest.TestCase):
             self.assertIn("or the window stayed too small", "\n".join(lines))
 
     def test_a_step_with_a_follow_up_fails_as_setup_on_both_lines(self):
-        # lyrics.toggle's frames line is null in the real ci list: an empty one there used to raise.
+        # A step with no time on the runner yet is null in the ci list: an empty one there used to raise.
         with open(os.path.join(os.path.dirname(__file__), "..", "latency-baseline.json")) as file:
             real = json.load(file)
+        real["ci"]["lyrics.toggle.frames"] = None
         toggle = dict(m("lyrics.toggle", []), setupProblem=self.LOST)
         frames = dict(m("lyrics.toggle.frames", []), budgetMilliseconds=16.7, setupProblem=self.LOST)
         for mode in ("mac", "ci"):

@@ -88,11 +88,11 @@ def judge(report, baseline, mode):
         if mode == "ci":
             ref = ci.get(m["id"], "missing")
             if ref == "missing":
-                why = "not in the ci list yet: add its median from this run"
+                why = "not in the ci list yet: start with its median here, set it again after five runs (docs/latency.md)"
             elif ref is None:
                 why = None
                 if m["timedOut"] == 0:
-                    fixed.append(f"{m['id']} (shows here now: set its ci time to {mid:.0f})")
+                    fixed.append(f"{m['id']} (shows here now: start its ci time at {mid:.0f}, set it again after five runs)")
             elif m["timedOut"] > 1 or not m["milliseconds"]:
                 why = f"{m['timedOut']} of {m['timedOut'] + len(m['milliseconds'])} tries never showed"
             elif unhindered(m["milliseconds"]) > 2 * ref:
