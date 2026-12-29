@@ -26,6 +26,10 @@ extension PlaylistBrowserViewModel {
         let account = libraryContinuationGeneration.account
         let cache = cache
         while true {
+            // A page opened again within a save would show the songs from before it, and count as
+            // just read from the service.
+            let save = trackSaves[playlistID]
+            await save?.value
             let change = lastSavedTracksChange[playlistID]
             let readAt = now()
             let saved = await offMainThread {
@@ -33,8 +37,8 @@ extension PlaylistBrowserViewModel {
                 try? cache.loadTracksBundle(playlistID: playlistID, snapshotID: snapshotID, now: readAt)
             }
             guard account == libraryContinuationGeneration.account, !Task.isCancelled else { return nil }
-            // Saved or deleted during the read: what it found may be from before that.
-            if change == lastSavedTracksChange[playlistID] { return saved }
+            // Saved or deleted during the read, or a save began: what it found may be from before that.
+            if change == lastSavedTracksChange[playlistID], save == trackSaves[playlistID] { return saved }
         }
     }
 
@@ -50,7 +54,7 @@ extension PlaylistBrowserViewModel {
         let account = libraryContinuationGeneration.account
         let cache = cache
         let cachedAt = now()
-        return Task {
+        let save = Task {
             let staged = await offMainThread {
                 // try?: a cache that can't be written only means the next load asks the service.
                 try? cache.stageTracks(tracks, playlistID: playlistID, snapshotID: snapshotID, cachedAt: cachedAt)
@@ -69,6 +73,8 @@ extension PlaylistBrowserViewModel {
             // Only now: an index collected before the new songs were in place lacks them.
             invalidateLibraryContinuationCache()
         }
+        trackSaves[playlistID] = save
+        return save
     }
 
     /// Deletes a playlist's saved songs, also those a save that began earlier is about to put there.

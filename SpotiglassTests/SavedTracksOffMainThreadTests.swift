@@ -201,6 +201,29 @@ final class SavedTracksOffMainThreadTests: XCTestCase {
         XCTAssertEqual(try savedSongIDs(cache, playlist.id, playlist.snapshotID), [new.id])
     }
 
+    /// Liked Songs is opened again while the songs just read are still being encoded.
+    func testAReadDuringASaveWaitsForTheNewSongs() async throws {
+        let (viewModel, cache, _) = try makeBrowser(age: 0)
+        let id = likedSongsID
+        let snapshotID = likedSongsSnapshotID
+        let didRead = DispatchSemaphore(value: 0)
+        cache.onTracksRead = { didRead.signal() }
+        var reading: Task<[String]?, Never>?
+        cache.onStaged = { _ in
+            onMainThread {
+                reading = Task { await viewModel.savedTracks(playlistID: id, snapshotID: snapshotID)?.tracks.map(\.id) }
+            }
+            // The save isn't in place until this returns, so a read ending in here found the old songs.
+            XCTAssertEqual(didRead.wait(timeout: .now() + 0.2), .timedOut, "the songs from before the save were read")
+        }
+
+        await viewModel.startSavingTracks([new], playlistID: id, snapshotID: snapshotID).value
+
+        let read = await reading?.value
+        XCTAssertEqual(read, [new.id])
+        XCTAssertEqual(cache.reads(id), 1)
+    }
+
     /// It looks for the song in the saved list before it opens the list.
     func testGoToCurrentSongReadsTheFileOnce() async throws {
         let (viewModel, cache, _) = try makeBrowser(age: 0)

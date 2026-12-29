@@ -375,6 +375,8 @@ final class PlaylistBrowserViewModel: ObservableObject {
     var savedTracksChangeCount = 0
     /// The last of those numbers that took effect, by playlist.
     var lastSavedTracksChange: [String: Int] = [:]
+    /// The save asked for last, by playlist; it may have ended already.
+    var trackSaves: [String: Task<Void, Never>] = [:]
     /// Songs Go to Current Song read from the cache just before it opens their page.
     var savedTracksReadAhead: SavedTracksReadAhead?
     /// Published progress for the bulk prefetch run. Mirrored onto the command
