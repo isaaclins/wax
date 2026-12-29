@@ -281,6 +281,11 @@ final class AuthViewModel: ObservableObject {
         case .signedOut, .signingIn, .reconnecting:
             state = .signedOut
         }
+        // The browser step failed while the old sign-in's refresh is overdue: its requests already
+        // get the pause, so the pause shows too, until the refresh ends (#1488).
+        if let overdueRefreshPause, state.hasSpotifySession, currentSession?.expires(within: 60) ?? true {
+            state = .paused(overdueRefreshPause)
+        }
     }
 
     var isSignInRetryCoolingDown: Bool {
@@ -689,6 +694,9 @@ final class AuthViewModel: ObservableObject {
         let pause = SpotifySignInPause(
             session: previousSession ?? state.pausedOrLiveSession, reason: .unreachable, retryAt: nil)
         overdueRefreshPause = pause
+        // A cooldown left from a failed reconnect would make this refresh's own failure look
+        // settled already, and nothing would try again.
+        refreshCooldownUntil = nil
         SpotiglassLog.info(
             .auth,
             "Token refresh has no result after \(Int(Self.longestRefreshWait)) s; "

@@ -2916,6 +2916,94 @@ extension SpotifyAuthStepTests {
         XCTAssertEqual(session.accessToken, "late")
     }
 
+    /// A reconnect whose browser step works but whose code Spotify then refuses.
+    private func makeRefusedReconnectFlow() throws -> GatedAuthorizationFlow {
+        GatedAuthorizationFlow(
+            code: SpotifyAuthorizationCode(
+                code: "auth-code", codeVerifier: try PKCE.makeCodeVerifier(),
+                redirectURI: URL(string: "http://127.0.0.1:43824/callback")!))
+    }
+
+    /// Reconnect fails while the old sign-in's refresh is still silent: Wax shows the pause its
+    /// requests get, instead of looking signed in, and the late answer still ends it.
+    @MainActor
+    func testReconnectFailingDuringASilentRefreshShowsThePause() async throws {
+        let store = InMemoryRefreshTokenStore()
+        try store.saveRefreshToken("good-refresh-token")
+        let time = VirtualTime()
+        let http = TimedTokenHTTPClient(
+            time,
+            [
+                .init(after: 40, .json(Self.grantJSON("late"))),
+                .init(after: 0, .json(#"{"error":"invalid_grant"}"#, statusCode: 400)),
+            ])
+        let flow = try makeRefusedReconnectFlow()
+        let expiring = AuthenticatedSession(
+            accessToken: "expiring", tokenType: "Bearer", scope: Self.browsingScope,
+            expiresAt: Date().addingTimeInterval(10)
+        )
+        let viewModel = makeViewModel(http, time, store: store, flow: flow, initialState: .signedIn(expiring))
+        let reconnect = await startSignIn(viewModel, untilLaunched: flow.started)
+        guard reconnect.launched else { return XCTFail("signIn() returned without reaching the authorization flow") }
+        let request = Task { try await viewModel.accessToken() }
+        await time.waitForSleepers(2)
+        _ = await time.advanceToNextWake()
+        _ = await request.result
+
+        flow.release.signal()
+        await reconnect.finished.value
+        guard case .paused(let pause) = viewModel.state else {
+            return XCTFail("Expected the pause, got \(viewModel.state)")
+        }
+        XCTAssertEqual(pause.reason, .unreachable)
+        XCTAssertEqual(pause.session, expiring)
+        XCTAssertNotNil(viewModel.reconnectFailure)
+
+        _ = await time.advanceToNextWake()
+        let session = await signedInSession(of: viewModel)
+        XCTAssertEqual(session.accessToken, "late")
+    }
+
+    /// Spotify was busy during a reconnect that then failed, and the next refresh is silent before
+    /// it fails too: that failure still sets up the next try.
+    @MainActor
+    func testSilentRefreshAfterABusyReconnectStillTriesAgain() async throws {
+        let store = InMemoryRefreshTokenStore()
+        try store.saveRefreshToken("good-refresh-token")
+        let time = VirtualTime()
+        let busy = #"{"error":"rate_limited"}"#
+        let http = TimedTokenHTTPClient(
+            time,
+            [
+                .init(after: 0, .json(busy, statusCode: 429, headers: ["Retry-After": "600"])),
+                .init(after: 0, .json(#"{"error":"invalid_grant"}"#, statusCode: 400)),
+                .init(after: 40, .json(busy, statusCode: 429, headers: ["Retry-After": "900"])),
+            ])
+        let flow = try makeRefusedReconnectFlow()
+        let expiring = AuthenticatedSession(
+            accessToken: "expiring", tokenType: "Bearer", scope: Self.browsingScope,
+            expiresAt: Date().addingTimeInterval(10)
+        )
+        let retries = ManualSleeper()
+        let viewModel = makeViewModel(
+            http, time, store: store, retries: retries, flow: flow, initialState: .signedIn(expiring))
+        let reconnect = await startSignIn(viewModel, untilLaunched: flow.started)
+        guard reconnect.launched else { return XCTFail("signIn() returned without reaching the authorization flow") }
+        _ = try? await viewModel.accessToken()
+        flow.release.signal()
+        await reconnect.finished.value
+        await time.waitUntilNobodySleeps()
+
+        let request = Task { try await viewModel.accessToken() }
+        await time.waitForSleepers(2)
+        _ = await time.advanceToNextWake()
+        _ = await request.result
+        _ = await time.advanceToNextWake()
+
+        let retryDelay = await retries.nextSleep()
+        XCTAssertEqual(retryDelay, 900)
+    }
+
     /// Disconnect while the silent request is still on its way: its late end changes nothing.
     @MainActor
     func testSignOutWhileASilentTokenRequestIsOnItsWayStaysSignedOut() async throws {
@@ -3075,6 +3163,11 @@ private actor VirtualTime {
     func waitForSleepers(_ count: Int) async {
         guard sleepers.count < count else { return }
         await withCheckedContinuation { countWaiters.append((count, $0)) }
+    }
+
+    /// A cancelled sleep leaves a moment after its task was cancelled.
+    func waitUntilNobodySleeps() async {
+        while !sleepers.isEmpty { await Task.yield() }
     }
 
     /// Moves on to the earliest wake-up, ends that sleep and returns the time it is then.
