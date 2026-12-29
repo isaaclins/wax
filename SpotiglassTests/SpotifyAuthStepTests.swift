@@ -2965,21 +2965,23 @@ extension SpotifyAuthStepTests {
         XCTAssertEqual(session.accessToken, "late")
     }
 
-    /// Spotify was busy during a reconnect that then failed, and the next refresh is silent before
-    /// it fails too: that failure still sets up the next try.
+    /// The network was gone during a reconnect that then failed, and the next refresh is silent
+    /// before it fails too: that failure still sets up the next try.
     @MainActor
-    func testSilentRefreshAfterABusyReconnectStillTriesAgain() async throws {
+    func testSilentRefreshAfterAnOfflineReconnectStillTriesAgain() async throws {
         let store = InMemoryRefreshTokenStore()
         try store.saveRefreshToken("good-refresh-token")
         let time = VirtualTime()
-        let busy = #"{"error":"rate_limited"}"#
+        // The token client tries a lost connection three times.
         let http = TimedTokenHTTPClient(
             time,
-            [
-                .init(after: 0, .json(busy, statusCode: 429, headers: ["Retry-After": "600"])),
-                .init(after: 0, .json(#"{"error":"invalid_grant"}"#, statusCode: 400)),
-                .init(after: 40, .json(busy, statusCode: 429, headers: ["Retry-After": "900"])),
-            ])
+            Array(repeating: .init(after: 0, .failure(URLError(.notConnectedToInternet))), count: 3)
+                + [
+                    .init(after: 0, .json(#"{"error":"invalid_grant"}"#, statusCode: 400)),
+                    .init(
+                        after: 40,
+                        .json(#"{"error":"rate_limited"}"#, statusCode: 429, headers: ["Retry-After": "900"])),
+                ])
         let flow = try makeRefusedReconnectFlow()
         let expiring = AuthenticatedSession(
             accessToken: "expiring", tokenType: "Bearer", scope: Self.browsingScope,
@@ -3136,6 +3138,102 @@ extension SpotifyAuthStepTests {
         XCTAssertEqual(viewModel.state, .paused(busy))
         let retryDelay = await retries.nextSleep()
         XCTAssertEqual(retryDelay, 897, accuracy: 0.001)
+    }
+
+    /// The sign-in was live, and Spotify answers the old sign-in's token request with "too many
+    /// requests" during a Reconnect that then fails: Wax shows that Spotify is busy, and asks it
+    /// for a token again only once its Retry-After is over (#1495).
+    @MainActor
+    func testRetryAfterCountsWhenReconnectFailsOnALiveSignIn() async throws {
+        try await assertRetryAfterSurvivesAReconnectOnALiveSignIn(tokenIsValid: false) { _, flow in
+            flow.release.signal()
+        }
+    }
+
+    /// The same when I cancel the Reconnect (#1495).
+    @MainActor
+    func testRetryAfterCountsWhenReconnectIsCancelledOnALiveSignIn() async throws {
+        try await assertRetryAfterSurvivesAReconnectOnALiveSignIn(tokenIsValid: false) { viewModel, flow in
+            viewModel.cancelSignIn()
+            flow.release.signal()
+        }
+    }
+
+    /// One request was turned away although the token has time left: the token still answers
+    /// everything else while Spotify is busy, after a failed and after a cancelled Reconnect (#1495).
+    @MainActor
+    func testValidTokenKeepsWorkingWhileSpotifyIsBusyAfterAReconnect() async throws {
+        try await assertRetryAfterSurvivesAReconnectOnALiveSignIn(tokenIsValid: true) { _, flow in
+            flow.release.signal()
+        }
+        try await assertRetryAfterSurvivesAReconnectOnALiveSignIn(tokenIsValid: true) { viewModel, flow in
+            viewModel.cancelSignIn()
+            flow.release.signal()
+        }
+    }
+
+    @MainActor
+    private func assertRetryAfterSurvivesAReconnectOnALiveSignIn(
+        tokenIsValid: Bool, endReconnect: (AuthViewModel, GatedAuthorizationFlow) -> Void
+    ) async throws {
+        let store = InMemoryRefreshTokenStore()
+        try store.saveRefreshToken("good-refresh-token")
+        let time = VirtualTime()
+        // The second answer is for the refused code of a Reconnect that fails; a cancelled one
+        // never sends it, so a token request that goes out too early gets it and is counted.
+        let http = TimedTokenHTTPClient(
+            time,
+            [
+                .init(
+                    after: 0, .json(#"{"error":"rate_limited"}"#, statusCode: 429, headers: ["Retry-After": "900"])),
+                .init(after: 0, .json(#"{"error":"invalid_grant"}"#, statusCode: 400)),
+            ])
+        let flow = try makeRefusedReconnectFlow()
+        // The session checks its own expiry against the real clock, so this one starts there.
+        let clock = TestClock(Date())
+        let start = clock.now
+        let live = AuthenticatedSession(
+            accessToken: "live", tokenType: "Bearer", scope: Self.browsingScope,
+            expiresAt: start.addingTimeInterval(tokenIsValid ? 3_600 : 10)
+        )
+        let retries = ManualSleeper()
+        let viewModel = makeViewModel(
+            http, time, store: store, retries: retries, flow: flow, initialState: .signedIn(live),
+            now: { clock.now })
+        let reconnect = await startSignIn(viewModel, untilLaunched: flow.started)
+        guard reconnect.launched else {
+            return XCTFail("signIn() returned without reaching the authorization flow")
+        }
+        _ = try? await viewModel.refreshAccessTokenAfterUnauthorized(rejectedToken: "live")
+        XCTAssertEqual(http.requestCount, 1)
+
+        clock.now += 100
+        endReconnect(viewModel, flow)
+        await reconnect.finished.value
+        let requestsSoFar = http.requestCount
+
+        let pause = SpotifySignInPause(session: live, reason: .busy, retryAt: start.addingTimeInterval(900))
+        guard viewModel.state == .paused(pause) else {
+            return XCTFail("Expected the pause that says Spotify is busy, got \(viewModel.state)")
+        }
+        do {
+            let token = try await viewModel.accessToken()
+            XCTAssertTrue(tokenIsValid, "A token that ran out must not be handed out")
+            XCTAssertEqual(token, "live")
+        } catch let error as SpotifySignInPausedError {
+            XCTAssertFalse(tokenIsValid, "A token that is still valid keeps working")
+            XCTAssertEqual(error.pause, pause)
+        }
+        // A request Spotify turned away asks for a new token even while this one has time left.
+        do {
+            _ = try await viewModel.refreshAccessTokenAfterUnauthorized(rejectedToken: "live")
+            XCTFail("Expected the pause to answer the request")
+        } catch let error as SpotifySignInPausedError {
+            XCTAssertEqual(error.pause, pause)
+        }
+        XCTAssertEqual(http.requestCount, requestsSoFar, "Spotify is not asked before its Retry-After ends")
+        let retryDelay = await retries.nextSleep()
+        XCTAssertEqual(retryDelay, 800, accuracy: 0.001, "The next try comes when the Retry-After ends")
     }
 
     /// Disconnect while the silent request is still on its way: its late end changes nothing.
