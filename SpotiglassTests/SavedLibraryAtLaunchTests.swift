@@ -78,7 +78,7 @@ final class SavedLibraryAtLaunchTests: XCTestCase {
         let restore: Task<Void, Never>
 
         var window: Window { windows[0] }
-        var playerStarts: Int { player.playbackHostReloadAttemptCount }
+        var playerStarts: Int { player.diagnostics.playbackHostReloadAttemptCount }
 
         /// Lets Spotify answer. Each window's browser is the one RootView would make, on this
         /// test's cache and token instead of the app's.

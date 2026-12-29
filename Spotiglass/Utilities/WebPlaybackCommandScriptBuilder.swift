@@ -12,13 +12,6 @@ enum WebPlaybackCommandScriptBuilder {
             // A play / pause press's id comes back with the page's answer (#437).
             let id = (payload["id"] as? NSNumber).map { String($0.uint64Value) } ?? ""
             return "window.spotiglassPlayback && window.spotiglassPlayback.\(command.rawValue)(\(id));"
-        case .seek:
-            let milliseconds = payload["milliseconds"] as? Int ?? 0
-            return "window.spotiglassPlayback && window.spotiglassPlayback.seek(\(milliseconds));"
-        case .next:
-            return "window.spotiglassPlayback && window.spotiglassPlayback.next();"
-        case .previous:
-            return "window.spotiglassPlayback && window.spotiglassPlayback.previous();"
         case .playURI:
             let data = try JSONSerialization.data(withJSONObject: payload, options: [])
             let json = String(data: data, encoding: .utf8) ?? "{}"

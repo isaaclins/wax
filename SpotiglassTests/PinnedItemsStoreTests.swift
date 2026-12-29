@@ -385,26 +385,6 @@ final class PinnedItemsStoreTests: XCTestCase {
         XCTAssertEqual(store.items.count, 1)
     }
 
-    func testReorderMovesItem() {
-        let cache = RecordingPinnedCache()
-        let store = PinnedItemsStore(cache: cache)
-        store.bind(userID: "u1")
-        let a = PinnedItem.playlist(
-            MusicPlaylistSummary(
-                id: "a", name: "A",
-                ownerID: "test-owner", ownerName: "o", imageURL: nil, trackCount: 0, snapshotID: "1")
-        )
-        let b = PinnedItem.playlist(
-            MusicPlaylistSummary(
-                id: "b", name: "B",
-                ownerID: "test-owner", ownerName: "o", imageURL: nil, trackCount: 0, snapshotID: "2")
-        )
-        store.pin(a)
-        store.pin(b)
-        store.reorder(itemID: a.id, toInsertionIndex: 2)
-        XCTAssertEqual(store.items.map(\.spotifyID), ["b", "a"])
-    }
-
     func testPinAtIndexInsertsMultipleDistinctItems() {
         let cache = RecordingPinnedCache()
         let store = PinnedItemsStore(cache: cache)
@@ -429,27 +409,6 @@ final class PinnedItemsStoreTests: XCTestCase {
         XCTAssertTrue(store.pin(b, at: 0))
         XCTAssertTrue(store.pin(c, at: 1))
         XCTAssertEqual(store.items.map(\.spotifyID), ["b", "c", "a"])
-    }
-
-    func testReorderNoopWhenInsertionIndexKeepsSameOrder() {
-        let cache = RecordingPinnedCache()
-        let store = PinnedItemsStore(cache: cache)
-        store.bind(userID: "u1")
-        let a = PinnedItem.playlist(
-            MusicPlaylistSummary(
-                id: "a", name: "A",
-                ownerID: "test-owner", ownerName: "o", imageURL: nil, trackCount: 0, snapshotID: "1")
-        )
-        let b = PinnedItem.playlist(
-            MusicPlaylistSummary(
-                id: "b", name: "B",
-                ownerID: "test-owner", ownerName: "o", imageURL: nil, trackCount: 0, snapshotID: "2")
-        )
-        store.pin(a)
-        store.pin(b)
-
-        store.reorder(itemID: b.id, toInsertionIndex: 1)
-        XCTAssertEqual(store.items.map(\.spotifyID), ["a", "b"])
     }
 
     func testPersistenceRoundTripPerUser() throws {

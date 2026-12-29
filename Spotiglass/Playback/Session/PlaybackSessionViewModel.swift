@@ -269,91 +269,6 @@ final class PlaybackSessionViewModel: ObservableObject {
 
     var diagnostics = PlaybackSessionDiagnostics()
 
-    var playCommandAttemptedCount: Int {
-        get { diagnostics.playCommandAttemptedCount }
-        set { diagnostics.playCommandAttemptedCount = newValue }
-    }
-    var playCommandDedupedCount: Int {
-        get { diagnostics.playCommandDedupedCount }
-        set { diagnostics.playCommandDedupedCount = newValue }
-    }
-    var playCommandSentCount: Int {
-        get { diagnostics.playCommandSentCount }
-        set { diagnostics.playCommandSentCount = newValue }
-    }
-    var playCommandSupersededCount: Int {
-        get { diagnostics.playCommandSupersededCount }
-        set { diagnostics.playCommandSupersededCount = newValue }
-    }
-    var nextCommandAttemptedCount: Int {
-        get { diagnostics.nextCommandAttemptedCount }
-        set { diagnostics.nextCommandAttemptedCount = newValue }
-    }
-    var nextCommandSentCount: Int {
-        get { diagnostics.nextCommandSentCount }
-        set { diagnostics.nextCommandSentCount = newValue }
-    }
-    var nextCommandDroppedDedupeCount: Int {
-        get { diagnostics.nextCommandDroppedDedupeCount }
-        set { diagnostics.nextCommandDroppedDedupeCount = newValue }
-    }
-    var nextCommandDroppedLockoutCount: Int {
-        get { diagnostics.nextCommandDroppedLockoutCount }
-        set { diagnostics.nextCommandDroppedLockoutCount = newValue }
-    }
-    var nextCommandTimeoutUnlockCount: Int {
-        get { diagnostics.nextCommandTimeoutUnlockCount }
-        set { diagnostics.nextCommandTimeoutUnlockCount = newValue }
-    }
-    var playbackHostReloadAttemptCount: Int {
-        get { diagnostics.playbackHostReloadAttemptCount }
-        set { diagnostics.playbackHostReloadAttemptCount = newValue }
-    }
-    var playbackHostReloadSuppressedCooldownCount: Int {
-        get { diagnostics.playbackHostReloadSuppressedCooldownCount }
-        set { diagnostics.playbackHostReloadSuppressedCooldownCount = newValue }
-    }
-    var playbackHostReloadSuppressedBudgetCount: Int {
-        get { diagnostics.playbackHostReloadSuppressedBudgetCount }
-        set { diagnostics.playbackHostReloadSuppressedBudgetCount = newValue }
-    }
-    var playbackHostReuseConnectAttemptCount: Int {
-        get { diagnostics.playbackHostReuseConnectAttemptCount }
-        set { diagnostics.playbackHostReuseConnectAttemptCount = newValue }
-    }
-    var playbackHostReuseSoftResetAttemptCount: Int {
-        get { diagnostics.playbackHostReuseSoftResetAttemptCount }
-        set { diagnostics.playbackHostReuseSoftResetAttemptCount = newValue }
-    }
-    var playbackHostReuseSuccessCount: Int {
-        get { diagnostics.playbackHostReuseSuccessCount }
-        set { diagnostics.playbackHostReuseSuccessCount = newValue }
-    }
-    var playbackHostRecoveryFailureCount: Int {
-        get { diagnostics.playbackHostRecoveryFailureCount }
-        set { diagnostics.playbackHostRecoveryFailureCount = newValue }
-    }
-    var playbackHostReloadAttemptsByCause: [String: Int] {
-        get { diagnostics.playbackHostReloadAttemptsByCause }
-        set { diagnostics.playbackHostReloadAttemptsByCause = newValue }
-    }
-    var playbackHostReloadSuppressedCooldownByCause: [String: Int] {
-        get { diagnostics.playbackHostReloadSuppressedCooldownByCause }
-        set { diagnostics.playbackHostReloadSuppressedCooldownByCause = newValue }
-    }
-    var playbackHostReloadSuppressedBudgetByCause: [String: Int] {
-        get { diagnostics.playbackHostReloadSuppressedBudgetByCause }
-        set { diagnostics.playbackHostReloadSuppressedBudgetByCause = newValue }
-    }
-    var playbackHostReuseAttemptsByCause: [String: Int] {
-        get { diagnostics.playbackHostReuseAttemptsByCause }
-        set { diagnostics.playbackHostReuseAttemptsByCause = newValue }
-    }
-    var playbackHostRecoveryFailuresByCause: [String: Int] {
-        get { diagnostics.playbackHostRecoveryFailuresByCause }
-        set { diagnostics.playbackHostRecoveryFailuresByCause = newValue }
-    }
-
     /// The music service's player. Everything the session sends or reads goes through it.
     let provider: any MusicPlaybackProvider
     let macAudioOutput: MacDefaultAudioOutputProviding
@@ -424,8 +339,6 @@ final class PlaybackSessionViewModel: ObservableObject {
     /// The one extra read after Wax's player stopped in the background, when the first read
     /// didn't find where playback went yet (#1011).
     var handOverFollowUpReadTask: Task<Void, Never>?
-    /// Last non-empty track URI from SDK state; stabilizes poll keys when `uri` flickers nil.
-    var stableTransportTrackURI: String?
     var transportTransientErrorCount = 0
     var transportRateLimitedUntil: ContinuousClock.Instant?
     var localMutationSettleTicksRemaining = 0
@@ -1314,7 +1227,6 @@ final class PlaybackSessionViewModel: ObservableObject {
         failedCommand = nil
         let state = offeringOnlyRecoveryThatHelps(newState)
         updateSeekOwnership(from: state)
-        updateStableTransportTrackURI(from: state)
         let previousState = connectionState
         let wasPolling = shouldRunTransportPolling(for: previousState)
         let previousCopy = playingList?.copy
@@ -1369,21 +1281,6 @@ final class PlaybackSessionViewModel: ObservableObject {
                 self.controlCommandsInFlight == 0
             else { return }
             self.setConnectionState(.ready(deviceID: deviceID))
-        }
-    }
-
-    func updateStableTransportTrackURI(from state: PlaybackConnectionState) {
-        let uri: String? =
-            switch state {
-            case .playing(let nowPlaying):
-                nowPlaying.uri
-            case .paused(let nowPlaying):
-                nowPlaying?.uri
-            default:
-                nil
-            }
-        if let uri, !uri.isEmpty {
-            stableTransportTrackURI = uri
         }
     }
 }

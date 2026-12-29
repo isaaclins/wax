@@ -156,7 +156,8 @@ final class PlaylistBrowserCommandPaletteConfigurationTests: XCTestCase {
         XCTAssertFalse(pressConnectShortcut(appleManager), "⇧⌘K is swallowed for a command that does nothing")
         appleManager.execute(commandID: CommandPaletteCommandID.connectPlayback)
         XCTAssertEqual(appleMusic.connectionState, appleMusicError)
-        XCTAssertEqual(appleMusic.playbackHostReloadAttemptCount, 0, "Connect restarted the Apple Music session")
+        XCTAssertEqual(
+            appleMusic.diagnostics.playbackHostReloadAttemptCount, 0, "Connect restarted the Apple Music session")
 
         // Spotify keeps Connect Playback in the menu, the palette and the shortcut.
         let spotify = PlaybackSessionViewModel(
@@ -170,7 +171,7 @@ final class PlaylistBrowserCommandPaletteConfigurationTests: XCTestCase {
         spotify.setConnectionState(.error(.reported(failure)))
         XCTAssertTrue(pressConnectShortcut(spotifyManager))
         XCTAssertEqual(spotify.connectionState, .connecting)
-        XCTAssertEqual(spotify.playbackHostReloadAttemptCount, 1)
+        XCTAssertEqual(spotify.diagnostics.playbackHostReloadAttemptCount, 1)
 
         // Switching the window to Apple Music and back rewires the same manager each way.
         let (_, switchedToAppleMusic) = try wire(appleMusic, service: .appleMusic, onto: spotifyManager)

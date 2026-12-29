@@ -28,7 +28,7 @@ final class EqualizerABRMSTests: XCTestCase {
     func testFlatPresetIsBitExactToBypass() throws {
         let input = synthesiseRepresentativeStereoSignal()
         let bypassOutput = renderThroughCoefficientCascade(
-            input: input, frame: .bypass(sampleRateHz: UInt32(sampleRate)))
+            input: input, frame: .build(settings: EqualizerSettings(), sampleRateHz: UInt32(sampleRate)))
 
         var settings = EqualizerSettings(enabled: true)
         settings.apply(preset: EqualizerPreset.flat)
@@ -67,7 +67,7 @@ final class EqualizerABRMSTests: XCTestCase {
         settings.apply(preset: bassBoost)
         let bassFrame = EQCoefficientFrame.build(settings: settings, sampleRateHz: UInt32(sampleRate))
 
-        let bypassFrame = EQCoefficientFrame.bypass(sampleRateHz: UInt32(sampleRate))
+        let bypassFrame = EQCoefficientFrame.build(settings: EqualizerSettings(), sampleRateHz: UInt32(sampleRate))
         let lowsBypassRMS = rms(of: renderThroughCoefficientCascade(input: lows, frame: bypassFrame))
         let lowsBassRMS = rms(of: renderThroughCoefficientCascade(input: lows, frame: bassFrame))
         let highsBypassRMS = rms(of: renderThroughCoefficientCascade(input: highs, frame: bypassFrame))

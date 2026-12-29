@@ -67,17 +67,6 @@ extension PlaybackSessionViewModel {
         }
     }
 
-    /// Stable key for transport poll scheduling tests and diagnostics.
-    /// Ignores scrubber position and play/pause so SDK ticks do not restart polling.
-    func transportPollingKey(for state: PlaybackConnectionState) -> String {
-        TransportPollScheduling.transportPollingKey(for: state, resolvedTrackURI: resolvedTransportTrackURI)
-    }
-
-    func resolvedTransportTrackURI(_ uri: String?) -> String {
-        if let uri, !uri.isEmpty { return uri }
-        return stableTransportTrackURI ?? ""
-    }
-
     // Internal so tests can exercise each scheduling branch without waiting for the real interval.
     func currentTransportPollDelay() -> Duration {
         if let rateLimitedUntil = transportRateLimitedUntil, rateLimitedUntil <= clock.now {

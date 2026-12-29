@@ -604,12 +604,9 @@ extension PlaybackSessionViewModel {
     /// firehose that slipped through, or a rage click cannot stack overlapping
     /// requests against `POST /v1/me/player/{previous,next}`.
     private func dispatchSkipCommand(_ kind: SkipCommandDispatch.Kind) async {
-        if kind == .next {
-            nextCommandAttemptedCount += 1
-        }
         if isSkipCommandPending {
             if kind == .next {
-                nextCommandDroppedLockoutCount += 1
+                diagnostics.nextCommandDroppedLockoutCount += 1
             }
             return
         }
@@ -621,18 +618,15 @@ extension PlaybackSessionViewModel {
             let deadline = pendingSkipDeadline
         {
             if now < deadline {
-                nextCommandDroppedLockoutCount += 1
+                diagnostics.nextCommandDroppedLockoutCount += 1
                 return
             }
             clearPendingSkipCommand()
-            nextCommandTimeoutUnlockCount += 1
+            diagnostics.nextCommandTimeoutUnlockCount += 1
         }
         if let last = lastSkipDispatchInstant,
             now < last.advanced(by: skipCommandMinimumSpacing)
         {
-            if kind == .next {
-                nextCommandDroppedDedupeCount += 1
-            }
             return
         }
 
@@ -678,7 +672,7 @@ extension PlaybackSessionViewModel {
             pendingSkipDispatch = nil
             isNextCommandLockedOut = pendingNextSkipLockout != nil
         case .next:
-            nextCommandSentCount += 1
+            diagnostics.nextCommandSentCount += 1
             guard var completedDispatch = pendingSkipDispatch else { return }
             if hasObservedSkipAdvance(completedDispatch) {
                 pendingSkipDispatch = nil

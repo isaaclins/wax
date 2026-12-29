@@ -262,20 +262,6 @@ final class PinnedItemsStore: ObservableObject {
         persist()
     }
 
-    /// Direct-index move used by drop targets that compute insertion indices
-    /// against the current (post-removal) array layout. Avoids the +/-1
-    /// bookkeeping callers would otherwise have to do themselves.
-    func reorder(itemID: String, toInsertionIndex insertionIndex: Int) {
-        guard let source = items.firstIndex(where: { $0.id == itemID }) else { return }
-        let withoutSource = items.enumerated().filter { $0.offset != source }.map(\.element)
-        let clamped = max(0, min(insertionIndex, withoutSource.count))
-        var next = withoutSource
-        next.insert(items[source], at: clamped)
-        guard next != items else { return }
-        items = next
-        persist()
-    }
-
     /// Reorders the pinned list to match ``orderedIDs`` (the visible Library
     /// row order). Items missing from ``orderedIDs`` keep their relative order
     /// at the end; unknown IDs are ignored, so a stale order can never drop

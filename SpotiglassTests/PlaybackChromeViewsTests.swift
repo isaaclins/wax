@@ -1388,18 +1388,6 @@ final class PlaybackChromeViewsTests: XCTestCase {
                 isUserInteracting: false
             )
         )
-        XCTAssertNil(PlaybackArtistLineScrollPolicy.animation(duration: 2, reduceMotion: true))
-        XCTAssertNotNil(PlaybackArtistLineScrollPolicy.animation(duration: 2, reduceMotion: false))
-        XCTAssertNil(
-            PlaybackArtistLineScrollPolicy.resetOffset(
-                previousResetID: "track-1",
-                resetID: "track-1"
-            )
-        )
-        XCTAssertEqual(
-            PlaybackArtistLineScrollPolicy.resetOffset(previousResetID: "track-1", resetID: "track-2"),
-            0
-        )
         XCTAssertEqual(PlaybackArtistLineScrollPolicy.duration(for: 0), 0)
         XCTAssertEqual(
             PlaybackArtistLineScrollPolicy.duration(for: 1),

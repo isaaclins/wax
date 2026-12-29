@@ -214,7 +214,7 @@ final class PlaybackSessionPlayCommandsAndTrayTests: XCTestCase {
         releasePlay.signal()
         await firstPlay.value
         XCTAssertEqual(api.actions.filter { $0.hasPrefix("play:") }.count, 1)
-        XCTAssertEqual(viewModel.playCommandDedupedCount, 1)
+        XCTAssertEqual(viewModel.diagnostics.playCommandDedupedCount, 1)
     }
 
     func testQueuedPlayReownsURIFenceBeforeAPICompletion() async {

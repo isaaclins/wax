@@ -2,7 +2,7 @@ import Foundation
 
 /// One set of equalizer coefficients, mirroring `EQCoefficientFrame.h`, the
 /// layout the C filter (`SpotiglassEQDSP.c`) reads. The tap renderer
-/// (`EQTapRenderer.c`) holds it behind a seqlock: the 64-bit `sequence` field
+/// (`EQTapRenderer.c`) holds it behind a seqlock: its 64-bit `sequence`
 /// is odd while the main thread writes and even when stable, and the IO thread
 /// re-reads it after copying the payload to detect a torn read.
 ///
@@ -16,25 +16,10 @@ struct EQCoefficientFrame {
     static let bandCount = EqualizerSettings.bandCount
     static let coeffsPerBand = 5
 
-    var sequence: UInt64
     var preampLinear: Float
     var bands: [Float]  // length = bandCount * coeffsPerBand
     var sampleRateHz: UInt32
     var enabledMask: UInt32
-
-    init(
-        sequence: UInt64 = 0,
-        preampLinear: Float = 1.0,
-        bands: [Float] = Array(repeating: 0, count: Self.bandCount * Self.coeffsPerBand),
-        sampleRateHz: UInt32 = 48_000,
-        enabledMask: UInt32 = 0xFFFF_FFFF
-    ) {
-        self.sequence = sequence
-        self.preampLinear = preampLinear
-        self.bands = bands
-        self.sampleRateHz = sampleRateHz
-        self.enabledMask = enabledMask
-    }
 
     /// Translates an ``EqualizerSettings`` curve into the binary coefficient
     /// layout the C filter expects. Coefficients are derived from
@@ -68,29 +53,10 @@ struct EQCoefficientFrame {
             flat[base + 4] = Float(coeffs.a2)
         }
         return EQCoefficientFrame(
-            sequence: 0,
             preampLinear: Float(preampLinear),
             bands: flat,
             sampleRateHz: sampleRateHz,
             enabledMask: settings.enabled ? 0xFFFF_FFFF : 0
-        )
-    }
-
-    /// Bypass identity for an N-band biquad cascade: `y = preamp * x`, no
-    /// filtering. Used by the bypass A/B comparison test.
-    static func bypass(sampleRateHz: UInt32) -> EQCoefficientFrame {
-        var flat = [Float](repeating: 0, count: Self.bandCount * Self.coeffsPerBand)
-        for index in 0..<Self.bandCount {
-            let base = index * Self.coeffsPerBand
-            flat[base + 0] = 1  // b0
-            // b1, b2, a1, a2 all zero -> identity filter
-        }
-        return EQCoefficientFrame(
-            sequence: 0,
-            preampLinear: 1.0,
-            bands: flat,
-            sampleRateHz: sampleRateHz,
-            enabledMask: 0
         )
     }
 

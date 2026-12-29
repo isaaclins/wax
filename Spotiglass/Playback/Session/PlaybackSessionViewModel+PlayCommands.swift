@@ -200,30 +200,22 @@ extension PlaybackSessionViewModel {
             return
         }
 
-        let queue = playableURIs
-        guard !queue.isEmpty else {
-            SpotiglassLog.info(
-                .playback,
-                "playFromPlaylist: URI list is empty, falling back to single-URI play. clickedURI=\(clickedURI)")
-            await play(uri: clickedURI)
-            return
-        }
-
         let commandKey = PlayCommandKey.uriQueue(
             deviceID: commandDeviceID,
             headURI: clickedURI,
             headIndex: startIndex,
-            queueCount: queue.count
+            queueCount: playableURIs.count
         )
         guard let dispatch = beginPlayCommandDispatchIfNeeded(for: commandKey) else {
-            SpotiglassLog.info(.playback, "playFromPlaylist deduped clickedURI=\(clickedURI) queueCount=\(queue.count)")
+            SpotiglassLog.info(
+                .playback, "playFromPlaylist deduped clickedURI=\(clickedURI) queueCount=\(playableURIs.count)")
             return
         }
         // However it ends, the play is no longer starting: the bar stops showing it (#679).
         defer { finalizePlayCommandDispatchIfCurrent(dispatch) }
         activePlaylistID = playlistID
         let playingListBefore = playingList
-        startPlayingList(rowIDs: rowIDs, uris: queue, startIndex: startIndex)
+        startPlayingList(rowIDs: rowIDs, uris: playableURIs, startIndex: startIndex)
         let replacedPlayingList = playingList != playingListBefore
         beginPendingPlay(uri: clickedURI, dispatch: dispatch)
 
@@ -231,13 +223,14 @@ extension PlaybackSessionViewModel {
             try await performPrioritizedControlCommand {
                 try await ensurePlaybackTransferredIfNeeded(deviceID: commandDeviceID)
                 try await provider.play(
-                    .items(uris: queue, startIndex: startIndex),
+                    .items(uris: playableURIs, startIndex: startIndex),
                     deviceID: commandDeviceID
                 )
             }
             // The list's length, not what the player took: the Apple Music player logs how many
             // songs it really holds (#736).
-            SpotiglassLog.info(.playback, "playFromPlaylist API ok clickedURI=\(clickedURI) listCount=\(queue.count)")
+            SpotiglassLog.info(
+                .playback, "playFromPlaylist API ok clickedURI=\(clickedURI) listCount=\(playableURIs.count)")
             guard ownsPlaybackHostGeneration(generation), !Task.isCancelled,
                 isPlayCommandDispatchCurrent(dispatch)
             else {
@@ -404,10 +397,8 @@ extension PlaybackSessionViewModel {
     }
 
     func beginPlayCommandDispatchIfNeeded(for key: PlayCommandKey) -> PlayCommandDispatch? {
-        playCommandAttemptedCount += 1
-
         if inFlightPlayCommandKey == key {
-            playCommandDedupedCount += 1
+            diagnostics.playCommandDedupedCount += 1
             return nil
         }
 
@@ -415,12 +406,12 @@ extension PlaybackSessionViewModel {
             let lastInstant = lastDispatchedPlayCommandInstant,
             clock.now < lastInstant.advanced(by: playCommandDedupeWindow)
         {
-            playCommandDedupedCount += 1
+            diagnostics.playCommandDedupedCount += 1
             return nil
         }
 
         if let inFlightPlayCommandKey, inFlightPlayCommandKey != key {
-            playCommandSupersededCount += 1
+            diagnostics.playCommandSupersededCount += 1
         }
 
         playCommandSequence &+= 1
@@ -429,7 +420,7 @@ extension PlaybackSessionViewModel {
         inFlightPlayCommandKey = key
         lastDispatchedPlayCommandKey = key
         lastDispatchedPlayCommandInstant = clock.now
-        playCommandSentCount += 1
+        diagnostics.playCommandSentCount += 1
         return dispatch
     }
 
