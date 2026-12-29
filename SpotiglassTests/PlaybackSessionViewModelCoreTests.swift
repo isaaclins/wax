@@ -284,25 +284,10 @@ final class PlaybackSessionViewModelCoreTests: XCTestCase {
         XCTAssertFalse(PlaybackSessionViewModel.TransferOrigin.userManualConnect.isAutomatic)
     }
 
-    func testFallbackNowPlayingAndStableTrackURI() {
+    func testFallbackNowPlaying() {
         let viewModel = PlaybackSessionViewModel(
             provider: SpotifyPlaybackProvider(playbackAPI: MockPlaybackAPI(), webCommander: MockWebPlaybackCommander()))
         XCTAssertEqual(viewModel.fallbackNowPlaying().name, "Spotify playback")
-
-        let track = PlaybackNowPlaying(
-            name: "A",
-            artists: [],
-            albumName: nil,
-            albumID: nil,
-            albumArtURL: nil,
-            durationMilliseconds: 1,
-            positionMilliseconds: 0,
-            uri: "spotify:track:stable"
-        )
-        viewModel.setConnectionState(.playing(track))
-        XCTAssertEqual(viewModel.stableTransportTrackURI, "spotify:track:stable")
-        viewModel.setConnectionState(.disconnected)
-        XCTAssertEqual(viewModel.stableTransportTrackURI, "spotify:track:stable")
     }
 
     func testLoadStoredPlaybackVolumeFromUserDefaults() {

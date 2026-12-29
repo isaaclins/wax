@@ -612,9 +612,9 @@ final class MusicPlaybackProviderTests: XCTestCase {
         await session.attemptPlaybackHostRecovery(cause: .notReady)
 
         XCTAssertEqual(provider.commands, ["connect"])
-        XCTAssertEqual(session.playbackHostReuseSoftResetAttemptCount, 0)
-        XCTAssertEqual(session.playbackHostReloadAttemptCount, 0)
-        XCTAssertEqual(session.playbackHostRecoveryFailureCount, 1)
+        XCTAssertEqual(session.diagnostics.playbackHostReuseSoftResetAttemptCount, 0)
+        XCTAssertEqual(session.diagnostics.playbackHostReloadAttemptCount, 0)
+        XCTAssertEqual(session.diagnostics.playbackHostRecoveryFailureCount, 1)
     }
 
     func testQueueReadsAndEnqueuesThroughTheProvider() async {

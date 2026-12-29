@@ -41,22 +41,9 @@ final class AccessibilityHiddenPlaybackWebView: WKWebView {
     }
 }
 
-/// Legacy one-view representable retained for callers that need an isolated
-/// playback web view (for example, previews). Production uses
-/// ``SpotiglassPlaybackHost`` below so only one such view is created per app.
-struct HiddenPlaybackWebView: NSViewRepresentable {
-    let commander: WebPlaybackViewCommander
-    let coordinator: SpotifyPlaybackWebViewCoordinator
-
-    func makeNSView(context: Context) -> AccessibilityHiddenPlaybackWebView {
-        Self.makeWebView(commander: commander, coordinator: coordinator)
-    }
-
-    func updateNSView(_ nsView: AccessibilityHiddenPlaybackWebView, context: Context) {
-        Self.hideFromAccessibility(nsView)
-        commander.attach(webView: nsView)
-    }
-
+/// Builds the one web view the player page lives in. ``SpotiglassPlaybackHost`` below keeps it.
+@MainActor
+enum HiddenPlaybackWebView {
     static func makeWebView(
         commander: WebPlaybackViewCommander,
         coordinator: SpotifyPlaybackWebViewCoordinator
@@ -72,16 +59,6 @@ struct HiddenPlaybackWebView: NSViewRepresentable {
     private static func hideFromAccessibility(_ webView: AccessibilityHiddenPlaybackWebView) {
         webView.setAccessibilityElement(false)
         webView.setAccessibilityHidden(true)
-    }
-
-    static func dismantleNSView(_ nsView: AccessibilityHiddenPlaybackWebView, coordinator: ()) {
-        nsView.configuration.userContentController.removeScriptMessageHandler(
-            forName: HiddenPlaybackWebViewConfiguration.playbackHandlerName
-        )
-        nsView.configuration.userContentController.removeScriptMessageHandler(
-            forName: HiddenPlaybackWebViewConfiguration.tokenHandlerName,
-            contentWorld: .page
-        )
     }
 }
 

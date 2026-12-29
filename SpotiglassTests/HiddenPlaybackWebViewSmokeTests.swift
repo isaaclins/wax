@@ -49,17 +49,6 @@ final class HiddenPlaybackWebViewSmokeTests: XCTestCase {
         XCTAssertNotNil(host.commander)
     }
 
-    func testLegacyHostedRepresentableBuildsWebView() {
-        let commander = WebPlaybackViewCommander()
-        let coordinator = SpotifyPlaybackWebViewCoordinator(
-            tokenBridge: PlaybackTokenBridge(provider: UnansweredPlaybackTokenProvider())
-        )
-        let view = HiddenPlaybackWebView(commander: commander, coordinator: coordinator)
-            .frame(width: 4, height: 4)
-        ViewTestHost.host(view, size: CGSize(width: 8, height: 8))
-        XCTAssertNotNil(commander)
-    }
-
     func testMultipleSceneContainersReuseAndTransferOneWebView() {
         let host = SpotiglassPlaybackHost(
             tokenProvider: UnansweredPlaybackTokenProvider(),

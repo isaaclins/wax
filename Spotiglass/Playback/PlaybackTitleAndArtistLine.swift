@@ -131,14 +131,6 @@ enum PlaybackArtistLineScrollPolicy {
     ) -> Bool {
         maxScrollOffset > 0 && !reduceMotion && !isUserInteracting
     }
-
-    static func animation(duration: TimeInterval, reduceMotion: Bool) -> Animation? {
-        reduceMotion ? nil : .linear(duration: duration)
-    }
-
-    static func resetOffset(previousResetID: String, resetID: String) -> CGFloat? {
-        previousResetID == resetID ? nil : 0
-    }
 }
 
 private struct PlaybackArtistLineScrollTaskID: Equatable {
@@ -262,19 +254,13 @@ struct PlaybackArtistLine: View {
         .onAppear {
             scrollPosition.scrollTo(x: 0)
         }
-        .onChange(of: resetID) { oldID, newID in
-            guard
-                let resetOffset = PlaybackArtistLineScrollPolicy.resetOffset(
-                    previousResetID: oldID,
-                    resetID: newID
-                )
-            else { return }
+        .onChange(of: resetID) {
             // Track changes should never inherit the previous song's offset.
             // Keep the measured range: a different track can have the same
             // content width, in which case GeometryChange quite correctly has
             // no new value to report.
             isUserInteracting = false
-            scroll(to: resetOffset)
+            scroll(to: 0)
         }
         .onChange(of: reduceMotion) { _, nowReduced in
             guard nowReduced else { return }
@@ -314,29 +300,14 @@ struct PlaybackArtistLine: View {
     }
 
     private func autoScroll(to maxOffset: CGFloat) async {
-        let clampedMaxOffset = PlaybackArtistLineScrollPolicy.clampedScrollOffset(
-            maxOffset,
-            maxScrollOffset: maxScrollOffset
-        )
-        guard
-            PlaybackArtistLineScrollPolicy.shouldAutoScroll(
-                maxScrollOffset: clampedMaxOffset,
-                reduceMotion: reduceMotion,
-                isUserInteracting: isUserInteracting
-            ),
-            let animation = PlaybackArtistLineScrollPolicy.animation(
-                duration: PlaybackArtistLineScrollPolicy.duration(for: clampedMaxOffset),
-                reduceMotion: reduceMotion
-            )
-        else { return }
-
-        let duration = PlaybackArtistLineScrollPolicy.duration(for: clampedMaxOffset)
+        let duration = PlaybackArtistLineScrollPolicy.duration(for: maxOffset)
+        let animation = Animation.linear(duration: duration)
         do {
             while !Task.isCancelled {
                 try await Task.sleep(for: SpotiglassDesign.nowPlayingArtistLineScrollPause)
                 guard !Task.isCancelled else { return }
 
-                scroll(to: clampedMaxOffset, animation: animation)
+                scroll(to: maxOffset, animation: animation)
                 try await Task.sleep(for: .seconds(duration))
                 guard !Task.isCancelled else { return }
 

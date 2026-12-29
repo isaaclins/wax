@@ -894,7 +894,7 @@ final class PlaybackConnectDevicesAndTransferTests: XCTestCase {
         await viewModel.next()
         await viewModel.next()
         XCTAssertEqual(playbackAPI.actions.filter { $0 == "next:device-1" }.count, 1)
-        XCTAssertEqual(viewModel.nextCommandDroppedLockoutCount, 1)
+        XCTAssertEqual(viewModel.diagnostics.nextCommandDroppedLockoutCount, 1)
 
         viewModel.handle(
             .stateChanged(
@@ -945,7 +945,7 @@ final class PlaybackConnectDevicesAndTransferTests: XCTestCase {
         await viewModel.next()
 
         XCTAssertGreaterThanOrEqual(playbackAPI.actions.filter { $0 == "next:device-1" }.count, 2)
-        XCTAssertGreaterThanOrEqual(viewModel.nextCommandTimeoutUnlockCount, 1)
+        XCTAssertGreaterThanOrEqual(viewModel.diagnostics.nextCommandTimeoutUnlockCount, 1)
     }
 
     // MARK: - Transfer playback hardening (audit follow-up)

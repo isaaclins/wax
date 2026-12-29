@@ -224,7 +224,7 @@ final class PlaybackRecoveryAndPlaylistContextTests: XCTestCase {
         let recoveryConnectStarted = AsyncSignal()
         commander.onSend = { command in
             guard command == .connect,
-                viewModel.playbackHostReuseConnectAttemptCount >= 1
+                viewModel.diagnostics.playbackHostReuseConnectAttemptCount >= 1
             else { return }
             recoveryConnectStarted.signal()
         }
@@ -259,7 +259,7 @@ final class PlaybackRecoveryAndPlaylistContextTests: XCTestCase {
         // recovery should issue a host reuse connect
         await recoveryConnectStarted.wait()
 
-        XCTAssertGreaterThanOrEqual(viewModel.playbackHostReuseConnectAttemptCount, 1)
+        XCTAssertGreaterThanOrEqual(viewModel.diagnostics.playbackHostReuseConnectAttemptCount, 1)
         XCTAssertTrue(commander.commands.contains { $0.command == .connect })
 
         // Cancels the in-flight recovery so it cannot outlive the view model.
@@ -1277,8 +1277,8 @@ final class PlaybackRecoveryAndPlaylistContextTests: XCTestCase {
 
         XCTAssertEqual(
             commander.loadHostCallCount, 1, "Second rapid recovery should be suppressed by host reload cooldown.")
-        XCTAssertEqual(viewModel.playbackHostReloadAttemptCount, 1)
-        XCTAssertEqual(viewModel.playbackHostReloadSuppressedCooldownCount, 1)
+        XCTAssertEqual(viewModel.diagnostics.playbackHostReloadAttemptCount, 1)
+        XCTAssertEqual(viewModel.diagnostics.playbackHostReloadSuppressedCooldownCount, 1)
     }
 
     func testInitializationErrorRunsReuseAttemptsBeforeHardReload() async {
@@ -1297,8 +1297,8 @@ final class PlaybackRecoveryAndPlaylistContextTests: XCTestCase {
         // recovery should escalate to a hard host reload
         await hardReloadStarted.wait()
 
-        XCTAssertGreaterThanOrEqual(viewModel.playbackHostReuseConnectAttemptCount, 1)
-        XCTAssertGreaterThanOrEqual(viewModel.playbackHostReuseSoftResetAttemptCount, 1)
+        XCTAssertGreaterThanOrEqual(viewModel.diagnostics.playbackHostReuseConnectAttemptCount, 1)
+        XCTAssertGreaterThanOrEqual(viewModel.diagnostics.playbackHostReuseSoftResetAttemptCount, 1)
         XCTAssertEqual(
             commander.loadHostCallCount, 1,
             "Transient init recovery should escalate to a single hard reload after reuse attempts.")

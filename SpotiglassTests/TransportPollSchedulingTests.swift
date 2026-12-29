@@ -5,49 +5,6 @@ import XCTest
 final class TransportPollSchedulingTests: XCTestCase {
     private let clock = ContinuousClock()
 
-    func testTransportPollingKeyCoversDisconnectedAndErrorStates() {
-        let track = sampleTrack(uri: "spotify:track:1")
-        XCTAssertEqual(
-            TransportPollScheduling.transportPollingKey(for: .disconnected, resolvedTrackURI: { $0 ?? "" }),
-            "disconnected"
-        )
-        XCTAssertEqual(
-            TransportPollScheduling.transportPollingKey(for: .connecting, resolvedTrackURI: { $0 ?? "" }),
-            "connecting"
-        )
-        XCTAssertEqual(
-            TransportPollScheduling.transportPollingKey(for: .ready(deviceID: "d"), resolvedTrackURI: { $0 ?? "" }),
-            "ready:d"
-        )
-        XCTAssertEqual(
-            TransportPollScheduling.transportPollingKey(
-                for: .transferring(deviceID: "d"), resolvedTrackURI: { $0 ?? "" }),
-            "transferring:d"
-        )
-        XCTAssertEqual(
-            TransportPollScheduling.transportPollingKey(for: .playing(track), resolvedTrackURI: { $0 ?? "" }),
-            "track:spotify:track:1"
-        )
-        XCTAssertEqual(
-            TransportPollScheduling.transportPollingKey(for: .paused(.none), resolvedTrackURI: { $0 ?? "" }),
-            "paused-empty"
-        )
-        XCTAssertEqual(
-            TransportPollScheduling.transportPollingKey(
-                for: .unavailable("Premium"),
-                resolvedTrackURI: { $0 ?? "" }
-            ),
-            "unavailable:Premium"
-        )
-        XCTAssertEqual(
-            TransportPollScheduling.transportPollingKey(
-                for: .error(DisplayError.reported(ErrorMessage(title: "T", message: "M", action: nil))),
-                resolvedTrackURI: { $0 ?? "" }
-            ),
-            "error:T"
-        )
-    }
-
     func testShouldRunTransportPollingRespectsAppActiveDeviceAndMutationTicks() {
         let playing = PlaybackConnectionState.playing(sampleTrack(uri: "u"))
         XCTAssertFalse(

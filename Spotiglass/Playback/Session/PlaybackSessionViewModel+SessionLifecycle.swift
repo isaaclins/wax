@@ -90,8 +90,8 @@ extension PlaybackSessionViewModel {
             return
         }
         let generation = beginPlaybackHostLifecycle()
-        playbackHostReloadAttemptCount += 1
-        bumpCounter(&playbackHostReloadAttemptsByCause, key: recoveryCause.rawValue)
+        diagnostics.playbackHostReloadAttemptCount += 1
+        bumpCounter(&diagnostics.playbackHostReloadAttemptsByCause, key: recoveryCause.rawValue)
         hasTransferredPlaybackToCurrentDevice = false
         setTransportStateKnown(false)
         autoResumeOnNextReady = true
@@ -305,9 +305,10 @@ extension PlaybackSessionViewModel {
             guard registerHardReloadAttempt(cause: .missingDeviceRetryTransfer, enforceBudget: true) else {
                 return
             }
-            playbackHostReloadAttemptCount += 1
+            diagnostics.playbackHostReloadAttemptCount += 1
             bumpCounter(
-                &playbackHostReloadAttemptsByCause, key: PlaybackHostRecoveryCause.missingDeviceRetryTransfer.rawValue)
+                &diagnostics.playbackHostReloadAttemptsByCause,
+                key: PlaybackHostRecoveryCause.missingDeviceRetryTransfer.rawValue)
             hasTransferredPlaybackToCurrentDevice = false
             setTransportStateKnown(false)
             autoResumeOnNextReady = true
@@ -347,13 +348,13 @@ extension PlaybackSessionViewModel {
         if let last = playbackHostHardReloadInstants.last,
             now < last.advanced(by: playbackHostHardReloadCooldown)
         {
-            playbackHostReloadSuppressedCooldownCount += 1
-            bumpCounter(&playbackHostReloadSuppressedCooldownByCause, key: cause.rawValue)
+            diagnostics.playbackHostReloadSuppressedCooldownCount += 1
+            bumpCounter(&diagnostics.playbackHostReloadSuppressedCooldownByCause, key: cause.rawValue)
             return false
         }
         if playbackHostHardReloadInstants.count >= playbackHostHardReloadWindowMax {
-            playbackHostReloadSuppressedBudgetCount += 1
-            bumpCounter(&playbackHostReloadSuppressedBudgetByCause, key: cause.rawValue)
+            diagnostics.playbackHostReloadSuppressedBudgetCount += 1
+            bumpCounter(&diagnostics.playbackHostReloadSuppressedBudgetByCause, key: cause.rawValue)
             return false
         }
         playbackHostHardReloadInstants.append(now)
@@ -405,16 +406,14 @@ extension PlaybackSessionViewModel {
         let generation = generation ?? playbackHostGeneration
         guard ownsPlaybackHostGeneration(generation), !isPlaybackReadyStateForRecovery() else { return }
 
-        playbackHostReuseConnectAttemptCount += 1
-        bumpCounter(&playbackHostReuseAttemptsByCause, key: cause.rawValue)
+        diagnostics.playbackHostReuseConnectAttemptCount += 1
+        bumpCounter(&diagnostics.playbackHostReuseAttemptsByCause, key: cause.rawValue)
         try? await provider.connectPlayer(generation: generation)
         guard ownsPlaybackHostGeneration(generation), !Task.isCancelled else { return }
         if await waitForPlaybackReadyAfterRecovery(
             timeout: playbackHostRecoveryConnectTimeout,
             generation: generation
         ) {
-            guard ownsPlaybackHostGeneration(generation) else { return }
-            playbackHostReuseSuccessCount += 1
             return
         }
 
@@ -422,12 +421,12 @@ extension PlaybackSessionViewModel {
         // Soft reset and reload only exist for an embedded player page; any
         // other player gets the one connect retry above.
         guard provider.capabilities.contains(.reloadablePlayer) else {
-            playbackHostRecoveryFailureCount += 1
-            bumpCounter(&playbackHostRecoveryFailuresByCause, key: cause.rawValue)
+            diagnostics.playbackHostRecoveryFailureCount += 1
+            bumpCounter(&diagnostics.playbackHostRecoveryFailuresByCause, key: cause.rawValue)
             return
         }
-        playbackHostReuseSoftResetAttemptCount += 1
-        bumpCounter(&playbackHostReuseAttemptsByCause, key: cause.rawValue)
+        diagnostics.playbackHostReuseSoftResetAttemptCount += 1
+        bumpCounter(&diagnostics.playbackHostReuseAttemptsByCause, key: cause.rawValue)
         try? await provider.disconnectPlayer(generation: generation)
         guard ownsPlaybackHostGeneration(generation), !Task.isCancelled else { return }
         do {
@@ -442,8 +441,6 @@ extension PlaybackSessionViewModel {
             timeout: playbackHostRecoverySoftResetTimeout,
             generation: generation
         ) {
-            guard ownsPlaybackHostGeneration(generation) else { return }
-            playbackHostReuseSuccessCount += 1
             return
         }
 
@@ -453,8 +450,8 @@ extension PlaybackSessionViewModel {
         start(recoveryCause: cause)
         guard ownsPlaybackHostGeneration(reloadGeneration) else { return }
         if previousState == connectionState {
-            playbackHostRecoveryFailureCount += 1
-            bumpCounter(&playbackHostRecoveryFailuresByCause, key: cause.rawValue)
+            diagnostics.playbackHostRecoveryFailureCount += 1
+            bumpCounter(&diagnostics.playbackHostRecoveryFailuresByCause, key: cause.rawValue)
         }
     }
 }

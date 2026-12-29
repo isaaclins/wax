@@ -8,9 +8,6 @@ enum PlaybackBridgeCommand: String, Equatable {
     case togglePlay
     case pause
     case resume
-    case seek
-    case next
-    case previous
     case playURI
     case setVolume
 }

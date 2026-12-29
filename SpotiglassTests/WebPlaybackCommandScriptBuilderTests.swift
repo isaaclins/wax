@@ -9,8 +9,6 @@ final class WebPlaybackCommandScriptBuilderTests: XCTestCase {
         XCTAssertTrue(try WebPlaybackCommandScriptBuilder.script(for: .togglePlay).contains("togglePlay()"))
         XCTAssertTrue(try WebPlaybackCommandScriptBuilder.script(for: .pause).contains("pause()"))
         XCTAssertTrue(try WebPlaybackCommandScriptBuilder.script(for: .resume).contains("resume()"))
-        XCTAssertTrue(try WebPlaybackCommandScriptBuilder.script(for: .next).contains("next()"))
-        XCTAssertTrue(try WebPlaybackCommandScriptBuilder.script(for: .previous).contains("previous()"))
     }
 
     /// A play / pause press's id goes to the page, which sends it back with its answer (#437).
@@ -26,10 +24,7 @@ final class WebPlaybackCommandScriptBuilderTests: XCTestCase {
                 .contains("togglePlay(9)"))
     }
 
-    func testSeekPlayURIAndVolumeScripts() throws {
-        let seek = try WebPlaybackCommandScriptBuilder.script(for: .seek, payload: ["milliseconds": 12_500])
-        XCTAssertTrue(seek.contains("seek(12500)"))
-
+    func testPlayURIAndVolumeScripts() throws {
         let playURI = try WebPlaybackCommandScriptBuilder.script(
             for: .playURI,
             payload: ["uri": "spotify:track:abc"]

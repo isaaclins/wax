@@ -2,30 +2,6 @@ import Foundation
 
 /// Pure transport-poll scheduling rules for ``PlaybackSessionViewModel`` (testable without timers).
 enum TransportPollScheduling {
-    static func transportPollingKey(
-        for state: PlaybackConnectionState,
-        resolvedTrackURI: (String?) -> String
-    ) -> String {
-        switch state {
-        case .disconnected:
-            "disconnected"
-        case .connecting:
-            "connecting"
-        case .ready(let deviceID):
-            "ready:\(deviceID)"
-        case .transferring(let deviceID):
-            "transferring:\(deviceID)"
-        case .playing(let nowPlaying), .paused(.some(let nowPlaying)):
-            "track:\(resolvedTrackURI(nowPlaying.uri))"
-        case .paused(.none):
-            "paused-empty"
-        case .unavailable(let message):
-            "unavailable:\(message.string)"
-        case .error(let error):
-            "error:\(error.title)"
-        }
-    }
-
     /// `playerPushesState` is false for a player whose state is only read
     /// (no Web Playback SDK events). Reads are then the only way the session
     /// learns that a track advanced or ended, so polling keeps running while

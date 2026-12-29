@@ -55,13 +55,13 @@ final class WebPlaybackViewCommanderTests: XCTestCase {
         commander.loadHost(generation: .initial)
 
         try await commander.send(.togglePlay, payload: ["id": NSNumber(value: 7)])
-        try await commander.send(.seek, payload: ["milliseconds": 42_000])
+        try await commander.send(.setVolume, payload: ["volume": 0.5])
 
         XCTAssertEqual(
             webView.evaluatedScripts,
             [
                 "window.spotiglassPlayback && window.spotiglassPlayback.togglePlay(7);",
-                "window.spotiglassPlayback && window.spotiglassPlayback.seek(42000);",
+                "window.spotiglassPlayback && window.spotiglassPlayback.setVolume(0.500000);",
             ])
     }
 

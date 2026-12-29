@@ -481,7 +481,7 @@ final class PublishingInsideUpdatesTests: XCTestCase {
         for (index, song) in songs.enumerated() {
             browser.navigation.sidebar.listSelection = .pinnedItem(song.id)
             let isStarting = await AppKitTestSupport.settle(
-                until: { playbackHost.playbackViewModel.playCommandSentCount == index + 1 }, timeout: 10)
+                until: { playbackHost.playbackViewModel.diagnostics.playCommandSentCount == index + 1 }, timeout: 10)
             XCTAssertTrue(isStarting, "the song never started", line: line)
             XCTAssertEqual(browser.sidebarSelection, .pinnedItem(song.id), line: line)
         }
@@ -497,7 +497,7 @@ final class PublishingInsideUpdatesTests: XCTestCase {
         XCTAssertEqual(browser.sidebarSelection, row, line: line)
         XCTAssertEqual(browser.currentNavigationTarget, page, line: line)
         XCTAssertEqual(browser.detailSession, session, "a page was opened", line: line)
-        XCTAssertEqual(playbackHost.playbackViewModel.playCommandSentCount, songs.count, line: line)
+        XCTAssertEqual(playbackHost.playbackViewModel.diagnostics.playCommandSentCount, songs.count, line: line)
     }
 
     private func openAlbum(in browser: PlaylistBrowserViewModel) async {
@@ -714,7 +714,7 @@ final class PublishingInsideUpdatesTests: XCTestCase {
 
         browser.navigation.sidebar.listSelection = .pinnedItem(song.id)
         let isStarting = await AppKitTestSupport.settle(
-            until: { playbackHost.playbackViewModel.playCommandSentCount == 1 }, timeout: 10)
+            until: { playbackHost.playbackViewModel.diagnostics.playCommandSentCount == 1 }, timeout: 10)
         XCTAssertTrue(isStarting, "the song never started", line: line)
         browser.navigation.sidebar.listSelection = .pinnedItem(gone.id)
         let isOpening = await AppKitTestSupport.settle(

@@ -17,18 +17,6 @@ struct AppleMusicQueueChanges {
     let observe: @MainActor (_ changed: @escaping @MainActor () -> Void) -> AnyCancellable
     let clock: any PlaybackClock
 
-    init(
-        entryIDs: @escaping @MainActor () -> [String],
-        queueNumber: @escaping @MainActor () -> Int,
-        observe: @escaping @MainActor (_ changed: @escaping @MainActor () -> Void) -> AnyCancellable,
-        clock: any PlaybackClock = ContinuousClock()
-    ) {
-        self.entryIDs = entryIDs
-        self.queueNumber = queueNumber
-        self.observe = observe
-        self.clock = clock
-    }
-
     /// Returns once `done` holds, checked now and after every change MusicKit makes to the queue,
     /// or once `limit` has passed. Returns whether `done` held.
     @discardableResult

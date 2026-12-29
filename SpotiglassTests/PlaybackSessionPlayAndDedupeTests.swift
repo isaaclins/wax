@@ -496,7 +496,7 @@ final class PlaybackSessionPlayAndDedupeTests: XCTestCase {
 
         async let firstPlay: Void = viewModel.play(uri: "spotify:track:1")
         async let secondPlay: Void = viewModel.play(uri: "spotify:track:1")
-        while viewModel.playCommandDedupedCount < 1 { await Task.yield() }
+        while viewModel.diagnostics.playCommandDedupedCount < 1 { await Task.yield() }
         releasePlay.signal()
         _ = await (firstPlay, secondPlay)
 
@@ -506,9 +506,8 @@ final class PlaybackSessionPlayAndDedupeTests: XCTestCase {
                 "transfer:device-1:false",
                 "play:device-1:spotify:track:1",
             ])
-        XCTAssertEqual(viewModel.playCommandAttemptedCount, 2)
-        XCTAssertEqual(viewModel.playCommandDedupedCount, 1)
-        XCTAssertEqual(viewModel.playCommandSentCount, 1)
+        XCTAssertEqual(viewModel.diagnostics.playCommandDedupedCount, 1)
+        XCTAssertEqual(viewModel.diagnostics.playCommandSentCount, 1)
     }
 
     func testDifferentPlayCommandsIncrementSupersededCounterWhenOverlapping() async {
@@ -539,8 +538,8 @@ final class PlaybackSessionPlayAndDedupeTests: XCTestCase {
         async let second: Void = viewModel.play(uri: "spotify:track:2")
         _ = await (first, second)
 
-        XCTAssertEqual(viewModel.playCommandSentCount, 2)
-        XCTAssertGreaterThanOrEqual(viewModel.playCommandSupersededCount, 1)
+        XCTAssertEqual(viewModel.diagnostics.playCommandSentCount, 2)
+        XCTAssertGreaterThanOrEqual(viewModel.diagnostics.playCommandSupersededCount, 1)
     }
 
     func testTransportSyncDefersWhilePlayCommandIsInFlight() async {
