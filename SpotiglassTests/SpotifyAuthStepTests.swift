@@ -3096,6 +3096,48 @@ extension SpotifyAuthStepTests {
         }
     }
 
+    /// Spotify had asked the paused sign-in to wait 900 seconds, and Reconnect fails twice while the
+    /// old sign-in's token request stays silent: the pause shown in between still carries that
+    /// wait, so the second failure goes back to the rest of it (#1491).
+    @MainActor
+    func testASecondFailedReconnectDuringASilentRefreshKeepsTheRetryAfter() async throws {
+        let store = InMemoryRefreshTokenStore()
+        try store.saveRefreshToken("good-refresh-token")
+        let time = VirtualTime()
+        let refused = TimedTokenHTTPClient.Step(after: 0, .json(#"{"error":"invalid_grant"}"#, statusCode: 400))
+        let http = TimedTokenHTTPClient(time, [.init(after: 40, .json(Self.grantJSON("late"))), refused, refused])
+        let flow = try makeRefusedReconnectFlow()
+        let clock = TestClock(Date())
+        let expiring = AuthenticatedSession(
+            accessToken: "expiring", tokenType: "Bearer", scope: Self.browsingScope,
+            expiresAt: clock.now.addingTimeInterval(10)
+        )
+        let busy = SpotifySignInPause(
+            session: expiring, reason: .busy, retryAt: clock.now.addingTimeInterval(900))
+        let retries = ManualSleeper()
+        let viewModel = makeViewModel(
+            http, time, store: store, retries: retries, flow: flow, initialState: .paused(busy),
+            now: { clock.now })
+        let reconnect = await startSignIn(viewModel, untilLaunched: flow.started)
+        guard reconnect.launched else { return XCTFail("signIn() returned without reaching the authorization flow") }
+        let request = Task { try await viewModel.accessToken() }
+        await time.waitForSleepers(2)
+        _ = await time.advanceToNextWake()
+        _ = await request.result
+        flow.release.signal()
+        await reconnect.finished.value
+        XCTAssertEqual(viewModel.state, .paused(busy))
+
+        // Connect works again 2 s after a failure.
+        clock.now += 3
+        await viewModel.signIn()
+
+        XCTAssertEqual(http.requestCount, 3)
+        XCTAssertEqual(viewModel.state, .paused(busy))
+        let retryDelay = await retries.nextSleep()
+        XCTAssertEqual(retryDelay, 897, accuracy: 0.001)
+    }
+
     /// Disconnect while the silent request is still on its way: its late end changes nothing.
     @MainActor
     func testSignOutWhileASilentTokenRequestIsOnItsWayStaysSignedOut() async throws {

@@ -700,8 +700,11 @@ final class AuthViewModel: ObservableObject {
     /// can be used. The request itself goes on, because a late answer still signs in and may carry
     /// the only refresh token that works from then on (#947); it is this pause's retry.
     private func pauseForOverdueRefresh(previousSession: AuthenticatedSession?) -> SpotifySignInPause {
+        // Another Reconnect starts from this pause, so it carries a wait that is still running (#1491).
+        let earlierRetryAt = retryAtBeforeReconnect.flatMap { $0 > now() ? $0 : nil }
         let pause = SpotifySignInPause(
-            session: previousSession ?? state.pausedOrLiveSession, reason: .unreachable, retryAt: nil)
+            session: previousSession ?? state.pausedOrLiveSession,
+            reason: earlierRetryAt == nil ? .unreachable : .busy, retryAt: earlierRetryAt)
         overdueRefreshPause = pause
         // A cooldown left from a failed reconnect would make this refresh's own failure look
         // settled already, and nothing would try again.
