@@ -577,13 +577,6 @@ extension PlaylistBrowserViewModel {
     }
 }
 
-/// Runs blocking work (disk, JSON, ranking) on a background thread. The caller waits for it, so
-/// nothing is still running once the continuation returned.
-@concurrent
-private func offMainThread<Value: Sendable>(_ work: @Sendable () throws -> Value) async rethrows -> Value {
-    try work()
-}
-
 /// A playlist's playable songs from the cache whatever its age, or `nil` without a readable entry
 /// for this snapshot. Blocks on the disk: call it off the main thread.
 private func cachedContinuationTracks(

@@ -370,6 +370,13 @@ final class PlaylistBrowserViewModel: ObservableObject {
     /// task lets the same command toggle cancellation on re-invocation.
     var prefetchAllPlaylistsTask: Task<Void, Never>?
     var libraryContinuationGeneration = LibraryContinuationGeneration()
+    /// Numbers every save and deletion of a playlist's songs in the cache, in the order they were
+    /// asked for (``startSavingTracks(_:playlistID:snapshotID:)``).
+    var savedTracksChangeCount = 0
+    /// The last of those numbers that took effect, by playlist.
+    var lastSavedTracksChange: [String: Int] = [:]
+    /// Songs Go to Current Song read from the cache just before it opens their page.
+    var savedTracksReadAhead: SavedTracksReadAhead?
     /// Published progress for the bulk prefetch run. Mirrored onto the command
     /// palette view-model by the view-side binding so the palette header can
     /// render "Loading N of M playlists…".
@@ -500,10 +507,12 @@ final class PlaylistBrowserViewModel: ObservableObject {
         clearForSignOut()
         hasLoaded = false
         // try?: the memory cache never throws; a stale row would only show until the next read.
-        try? cache.invalidateTracks(playlistID: SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID)
+        deleteSavedTracks(playlistID: SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID)
     }
 
     func clearForSignOut() {
+        // A page still reading its saved songs or the service was opened for the account that left.
+        detailSession += 1
         libraryArrivalTask?.cancel()
         libraryArrivalTask = nil
         libraryArrivalReads = 0
@@ -586,10 +595,9 @@ final class PlaylistBrowserViewModel: ObservableObject {
 struct DisabledBrowsingCache: MusicBrowsingCache {
     func loadPlaylistsBundle(now: Date) throws -> (playlists: [MusicPlaylistSummary], age: TimeInterval)? { nil }
     func savePlaylists(_ playlists: [MusicPlaylistSummary], cachedAt: Date) throws {}
-    func loadTracks(playlistID: String, snapshotID: String, now: Date, maxAge: TimeInterval) throws
-        -> [MusicPlaylistTrackItem]?
+    func loadTracksBundle(playlistID: String, snapshotID: String, now: Date) throws
+        -> (tracks: [MusicPlaylistTrackItem], age: TimeInterval)?
     { nil }
-    func loadTracksIgnoringAge(playlistID: String, snapshotID: String) throws -> [MusicPlaylistTrackItem]? { nil }
     func saveTracks(_ tracks: [MusicPlaylistTrackItem], playlistID: String, snapshotID: String, cachedAt: Date) throws {
     }
     func invalidateTracks(playlistID: String) throws {}

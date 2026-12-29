@@ -688,9 +688,8 @@ extension PlaylistBrowserViewModel {
             if let known = playlistSongsForAddCheck[playlistID], known.snapshotID == current {
                 return (Self.positions(of: ids, others: others, among: known.songs), current)
             }
-            // try?: an unreadable cache entry is a miss; the rows are read from the service below.
-            if let saved = try? cache.loadTracksIgnoringAge(playlistID: playlistID, snapshotID: current) {
-                let listed = Self.listedSongs(saved, otherIDs: [])
+            if let saved = await savedTracks(playlistID: playlistID, snapshotID: current) {
+                let listed = Self.listedSongs(saved.tracks, otherIDs: [])
                 // Signed out or switched services while the snapshot was asked: not this account's.
                 if account == libraryArrivalGeneration { playlistSongsForAddCheck[playlistID] = (current, listed) }
                 return (Self.positions(of: ids, others: others, among: listed), current)
@@ -1472,7 +1471,7 @@ extension PlaylistBrowserViewModel {
 
     func invalidateTracksCache(playlistID: String) {
         guard !playlistID.isEmpty else { return }
-        try? cache.invalidateTracks(playlistID: playlistID)
+        deleteSavedTracks(playlistID: playlistID)
         invalidateLibraryContinuationCache()
         lastTracksRevalidationByID.removeValue(forKey: playlistID)
         if playlistID == SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID {

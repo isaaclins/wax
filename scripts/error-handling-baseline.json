@@ -99,21 +99,6 @@
     "count": 3
   },
   {
-    "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+LikedSongsDetailLoading.swift",
-    "rule": "try-reason",
-    "code": "try? cache.saveTracks("
-  },
-  {
-    "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+MainSurfaceRefresh.swift",
-    "rule": "try-reason",
-    "code": "try? cache.invalidateTracks(playlistID: SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID)"
-  },
-  {
-    "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+MainSurfaceRefresh.swift",
-    "rule": "try-reason",
-    "code": "try? cache.invalidateTracks(playlistID: playlistID)"
-  },
-  {
     "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+PlaylistLibrary.swift",
     "rule": "try-reason",
     "code": "guard let profile = try? await api.currentUserProfile(), !profile.id.isEmpty else { return }"
@@ -144,11 +129,6 @@
     "code": "try? await Task.sleep(for: Self.firstScreenDrawTime)"
   },
   {
-    "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+PlaylistTracksDetailLoading.swift",
-    "rule": "try-reason",
-    "code": "try? cache.saveTracks(tracks, playlistID: playlist.id, snapshotID: playlist.snapshotID, cachedAt: now())"
-  },
-  {
     "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+PrefetchAllTracks.swift",
     "rule": "catch-drops-error",
     "code": "} catch let urlError as URLError where urlError.code == .cancelled { … return .cancelled",
@@ -169,22 +149,7 @@
   {
     "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+PrefetchAllTracks.swift",
     "rule": "try-reason",
-    "code": "if let fresh = try? cache.loadTracks("
-  },
-  {
-    "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+PrefetchAllTracks.swift",
-    "rule": "try-reason",
     "code": "try? await Task.sleep(nanoseconds: Self.prefetchAllPlaylistsTerminalLingerSeconds * 1_000_000_000)"
-  },
-  {
-    "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+PrefetchAllTracks.swift",
-    "rule": "try-reason",
-    "code": "try? cache.saveTracks("
-  },
-  {
-    "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+PrefetchAllTracks.swift",
-    "rule": "try-reason",
-    "code": "try? cache.saveTracks(tracks, playlistID: summary.id, snapshotID: summary.snapshotID, cachedAt: now())"
   },
   {
     "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+SidebarAndAlbumSelection.swift",
@@ -200,11 +165,6 @@
     "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+TrackMutations.swift",
     "rule": "localized-text",
     "code": "return apiError.localizedDescription"
-  },
-  {
-    "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+TrackMutations.swift",
-    "rule": "try-reason",
-    "code": "try? cache.invalidateTracks(playlistID: playlistID)"
   },
   {
     "file": "Spotiglass/Browsing/PlaylistBrowserViewModel+TrackMutations.swift",

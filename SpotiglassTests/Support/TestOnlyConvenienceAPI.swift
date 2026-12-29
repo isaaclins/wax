@@ -46,3 +46,15 @@ extension AppleMusicQueueRequest {
         .items(uris: uris, startIndex: startURI.flatMap { uris.firstIndex(of: $0) })
     }
 }
+
+extension MusicBrowsingCache {
+    /// Saved songs no older than `maxAge`; the app asks for the age and decides itself.
+    func loadTracks(playlistID: String, snapshotID: String, now: Date, maxAge: TimeInterval) throws
+        -> [MusicPlaylistTrackItem]?
+    {
+        guard let saved = try loadTracksBundle(playlistID: playlistID, snapshotID: snapshotID, now: now),
+            saved.age <= maxAge
+        else { return nil }
+        return saved.tracks
+    }
+}

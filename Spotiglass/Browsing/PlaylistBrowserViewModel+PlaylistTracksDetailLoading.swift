@@ -23,51 +23,47 @@ extension PlaylistBrowserViewModel {
 
         let playlistRow = PlaylistRowViewModel(playlist)
 
-        if refreshCachedData,
-            // try?: an unreadable cache entry is a miss; the tracks load from the service below.
-            let cachedTracks = try? cache.loadTracks(
-                playlistID: playlist.id, snapshotID: playlist.snapshotID, now: now(), maxAge: maxCacheAge)
-        {
-            if cachedTracks.isEmpty {
-                detailState = .empty(LocalizedText(SpotiglassL10n.string("browser.noTracks.emptyPlaylist")))
-            } else {
-                await showPlaylistRows(
-                    PlaylistDetailViewModel(
-                        playlist: playlistRow, tracks: TrackRowViewModel.numberedPlaylistRows(cachedTracks)),
-                    session: session
-                )
-                guard session == detailSession else { return }
-            }
-            if let last = lastTracksRevalidationByID[playlist.id],
-                last.snapshotID == playlist.snapshotID,
-                now().timeIntervalSince(last.at) < tracksRevalidateMinInterval
+        if refreshCachedData {
+            let reorderGeneration = reorderGenerationByPlaylistID[playlist.id]
+            let wasSavingEdit = isSavingEdit(of: playlist.id)
+            // The page before stays on screen for the moment this takes.
+            let saved = await savedTracks(playlistID: playlist.id, snapshotID: playlist.snapshotID)
+            guard session == detailSession, !Task.isCancelled else { return }
+            // The playlist was on screen already and was edited there during the read: the saved
+            // songs are from before that, so the rows stay until the service is read.
+            if reorderGenerationByPlaylistID[playlist.id] != reorderGeneration
+                || (isSavingEdit(of: playlist.id) && !wasSavingEdit),
+                showsRowsBeingSaved(playlist.id)
             {
+                await revalidatePlaylistTracks(playlist: playlist, playlistRow: playlistRow, session: session)
                 return
             }
-            await revalidatePlaylistTracks(playlist: playlist, playlistRow: playlistRow, session: session)
-            return
-        }
-
-        if refreshCachedData,
-            // try?: an unreadable cache entry is a miss; the tracks load from the service below.
-            let staleTracks = try? cache.loadTracksIgnoringAge(playlistID: playlist.id, snapshotID: playlist.snapshotID)
-        {
-            if staleTracks.isEmpty {
-                detailState = .empty(LocalizedText(SpotiglassL10n.string("browser.noTracks.emptyPlaylist")))
-            } else {
-                await showPlaylistRows(
-                    PlaylistDetailViewModel(
-                        playlist: playlistRow, tracks: TrackRowViewModel.numberedPlaylistRows(staleTracks)),
-                    refreshing: true,
-                    session: session
-                )
-                guard session == detailSession else { return }
+            if let saved {
+                let isFresh = saved.age <= maxCacheAge
+                if saved.tracks.isEmpty {
+                    detailState = .empty(LocalizedText(SpotiglassL10n.string("browser.noTracks.emptyPlaylist")))
+                } else {
+                    await showPlaylistRows(
+                        PlaylistDetailViewModel(
+                            playlist: playlistRow, tracks: TrackRowViewModel.numberedPlaylistRows(saved.tracks)),
+                        refreshing: !isFresh,
+                        session: session
+                    )
+                    guard session == detailSession else { return }
+                }
+                if isFresh {
+                    if let last = lastTracksRevalidationByID[playlist.id],
+                        last.snapshotID == playlist.snapshotID,
+                        now().timeIntervalSince(last.at) < tracksRevalidateMinInterval
+                    {
+                        return
+                    }
+                } else if let existingDetail = detailState.currentValue {
+                    detailState = .refreshing(existingDetail)
+                }
+                await revalidatePlaylistTracks(playlist: playlist, playlistRow: playlistRow, session: session)
+                return
             }
-            if let existingDetail = detailState.currentValue {
-                detailState = .refreshing(existingDetail)
-            }
-            await revalidatePlaylistTracks(playlist: playlist, playlistRow: playlistRow, session: session)
-            return
         }
 
         // Songs the provider read earlier (Apple Music counts every playlist after launch) show
@@ -178,30 +174,17 @@ extension PlaylistBrowserViewModel {
                     reorderGenerationByPlaylistID[playlist.id] != reorderGeneration
                     || isSavingEdit(of: playlist.id)
             }
-            if !crossed {
-                try? cache.saveTracks(tracks, playlistID: playlist.id, snapshotID: playlist.snapshotID, cachedAt: now())
-                lastTracksRevalidationByID[playlist.id] = (playlist.snapshotID, now())
-            }
-            invalidateLibraryContinuationCache()
-            guard session == detailSession else { return }
-            // The service's songs replace whatever the page showed before (#1132), unless the read
-            // crossed an edit and may list the order from before it.
-            if !crossed { playlistsAwaitingServiceRead.remove(playlist.id) }
-            if tracks.isEmpty {
-                detailState = .empty(LocalizedText(SpotiglassL10n.string("browser.noTracks.emptyPlaylist")))
+            if crossed {
+                invalidateLibraryContinuationCache()
+                await showPlaylistRead(
+                    tracks, crossed: true, playlist: playlist, playlistRow: playlistRow, session: session)
             } else {
-                await showPlaylistRows(
-                    PlaylistDetailViewModel(
-                        playlist: withSidebarTrackCount(playlistRow),
-                        tracks: TrackRowViewModel.numberedPlaylistRows(tracks)
-                    ),
-                    session: session
-                )
-                // Rows from a read that crossed an edit, on a playlist waiting for a read: the page
-                // says so, with Retry, as Delete and drag take nothing from them (#1132).
-                if crossed, session == detailSession, playlistsAwaitingServiceRead.contains(playlist.id) {
-                    holdEditsUntilRead(playlist.id, readFailure: nil)
-                }
+                // The rows don't wait for the save.
+                let save = startSavingTracks(tracks, playlistID: playlist.id, snapshotID: playlist.snapshotID)
+                lastTracksRevalidationByID[playlist.id] = (playlist.snapshotID, now())
+                await showPlaylistRead(
+                    tracks, crossed: false, playlist: playlist, playlistRow: playlistRow, session: session)
+                await save.value
             }
         } catch is CancellationError {
             return
@@ -240,6 +223,34 @@ extension PlaylistBrowserViewModel {
                 detailState = .staleCache(existingDetail, displayError)
             } else {
                 detailState = .error(displayError)
+            }
+        }
+    }
+
+    /// Shows what a finished read of the service listed. `crossed`: an edit from here crossed the
+    /// read, which may list the order from before it.
+    private func showPlaylistRead(
+        _ tracks: [MusicPlaylistTrackItem], crossed: Bool, playlist: MusicPlaylistSummary,
+        playlistRow: PlaylistRowViewModel, session: Int
+    ) async {
+        guard session == detailSession else { return }
+        // The service's songs replace whatever the page showed before (#1132), unless the read
+        // crossed an edit and may list the order from before it.
+        if !crossed { playlistsAwaitingServiceRead.remove(playlist.id) }
+        if tracks.isEmpty {
+            detailState = .empty(LocalizedText(SpotiglassL10n.string("browser.noTracks.emptyPlaylist")))
+        } else {
+            await showPlaylistRows(
+                PlaylistDetailViewModel(
+                    playlist: withSidebarTrackCount(playlistRow),
+                    tracks: TrackRowViewModel.numberedPlaylistRows(tracks)
+                ),
+                session: session
+            )
+            // Rows from a read that crossed an edit, on a playlist waiting for a read: the page
+            // says so, with Retry, as Delete and drag take nothing from them (#1132).
+            if crossed, session == detailSession, playlistsAwaitingServiceRead.contains(playlist.id) {
+                holdEditsUntilRead(playlist.id, readFailure: nil)
             }
         }
     }

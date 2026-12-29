@@ -142,7 +142,7 @@ extension PlaylistBrowserViewModel {
 
         switch item {
         case .playlist(let summary):
-            if isPlaylistTrackCacheFresh(playlistID: summary.id, snapshotID: summary.snapshotID) {
+            if await isPlaylistTrackCacheFresh(playlistID: summary.id, snapshotID: summary.snapshotID) {
                 return .skipped
             }
             return await fetchAndCachePlaylistTracks(summary: summary, retryRemaining: 1)
@@ -150,14 +150,14 @@ extension PlaylistBrowserViewModel {
         case .likedSongs:
             let id = SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID
             let snap = SpotiglassSidebarLibrary.likedSongsCacheSnapshotID
-            if isPlaylistTrackCacheFresh(playlistID: id, snapshotID: snap) {
+            if await isPlaylistTrackCacheFresh(playlistID: id, snapshotID: snap) {
                 return .skipped
             }
             return await fetchAndCacheLikedSongs(retryRemaining: 1)
         }
     }
 
-    private func isPlaylistTrackCacheFresh(playlistID: String, snapshotID: String) -> Bool {
+    private func isPlaylistTrackCacheFresh(playlistID: String, snapshotID: String) async -> Bool {
         // Recently revalidated under the same snapshot — coalesce with the detail loader.
         if let last = lastTracksRevalidationByID[playlistID],
             last.snapshotID == snapshotID,
@@ -165,12 +165,8 @@ extension PlaylistBrowserViewModel {
         {
             return true
         }
-        if let fresh = try? cache.loadTracks(
-            playlistID: playlistID, snapshotID: snapshotID, now: now(), maxAge: maxCacheAge
-        ), !fresh.isEmpty {
-            return true
-        }
-        return false
+        guard let saved = await savedTracks(playlistID: playlistID, snapshotID: snapshotID) else { return false }
+        return saved.age <= maxCacheAge && !saved.tracks.isEmpty
     }
 
     private func fetchAndCachePlaylistTracks(
@@ -180,9 +176,9 @@ extension PlaylistBrowserViewModel {
             // Mirror the limits used by the per-playlist detail loader so we don't regress the
             // legacy `limit=100 → HTTP 400` issue called out in the inline comment there.
             let tracks = try await api.playlistTracks(playlistID: summary.id, limit: 50, maxPages: 200)
-            try? cache.saveTracks(tracks, playlistID: summary.id, snapshotID: summary.snapshotID, cachedAt: now())
-            invalidateLibraryContinuationCache()
+            let save = startSavingTracks(tracks, playlistID: summary.id, snapshotID: summary.snapshotID)
             lastTracksRevalidationByID[summary.id] = (summary.snapshotID, now())
+            await save.value
             return .completed
         } catch is CancellationError {
             return .cancelled
@@ -208,16 +204,15 @@ extension PlaylistBrowserViewModel {
     private func fetchAndCacheLikedSongs(retryRemaining: Int) async -> PrefetchItemOutcome {
         do {
             let result = try await api.currentUserSavedTracks(limit: 50, maxPages: nil)
-            try? cache.saveTracks(
+            let save = startSavingTracks(
                 result.tracks,
                 playlistID: SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID,
-                snapshotID: SpotiglassSidebarLibrary.likedSongsCacheSnapshotID,
-                cachedAt: now()
+                snapshotID: SpotiglassSidebarLibrary.likedSongsCacheSnapshotID
             )
-            invalidateLibraryContinuationCache()
             lastTracksRevalidationByID[SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID] =
                 (SpotiglassSidebarLibrary.likedSongsCacheSnapshotID, now())
             lastLikedSongsRevalidationAt = now()
+            await save.value
             return .completed
         } catch is CancellationError {
             return .cancelled

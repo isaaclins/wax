@@ -143,12 +143,10 @@ extension PlaylistBrowserViewModel {
         case .playlist:
             let summary = playlistsByID[collection.id] ?? knownPlaylistSummariesByID[collection.id]
             if let summary,
-                // try?: an unreadable cache entry is a miss; the songs load from the service below.
-                let cached = try? cache.loadTracks(
-                    playlistID: summary.id, snapshotID: summary.snapshotID, now: now(), maxAge: maxCacheAge),
-                !cached.isEmpty
+                let saved = await savedTracks(playlistID: summary.id, snapshotID: summary.snapshotID),
+                saved.age <= maxCacheAge, !saved.tracks.isEmpty
             {
-                let uris = TrackRowViewModel.numberedPlaylistRows(cached).compactMap(\.playableURI)
+                let uris = TrackRowViewModel.numberedPlaylistRows(saved.tracks).compactMap(\.playableURI)
                 return CollectionSongs(uris: uris, total: uris.count)
             }
             // The same page size and most pages as the playlist page's loader: 100 was refused
@@ -166,9 +164,7 @@ extension PlaylistBrowserViewModel {
             guard !read.reachedEnd else {
                 // The whole playlist came back: keep it for its page.
                 if let summary {
-                    // try?: a cache that can't be written only means the next load asks the service.
-                    try? cache.saveTracks(
-                        items, playlistID: summary.id, snapshotID: summary.snapshotID, cachedAt: now())
+                    startSavingTracks(items, playlistID: summary.id, snapshotID: summary.snapshotID)
                 }
                 return CollectionSongs(uris: uris, total: uris.count)
             }
