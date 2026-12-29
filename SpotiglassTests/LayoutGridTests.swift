@@ -97,8 +97,6 @@ final class LayoutGridTests: XCTestCase {
         ("shortcutFieldWidth", SpotiglassDesign.Layout.shortcutFieldWidth),
         ("shortcutFieldMinHeight", SpotiglassDesign.Layout.shortcutFieldMinHeight),
         ("textEditorMinHeight", SpotiglassDesign.Layout.textEditorMinHeight),
-        ("standaloneSettingsMinWidth", SpotiglassDesign.Layout.standaloneSettingsMinWidth),
-        ("standaloneSettingsMinHeight", SpotiglassDesign.Layout.standaloneSettingsMinHeight),
         ("paletteMaxWidth", SpotiglassDesign.Layout.paletteMaxWidth),
         ("paletteTopInset", SpotiglassDesign.Layout.paletteTopInset),
         ("paletteResultsHeight", SpotiglassDesign.Layout.paletteResultsHeight),

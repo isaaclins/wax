@@ -282,17 +282,23 @@ enum PlaylistBrowserCommandPaletteConfiguration {
         }
         let pinnedStore = dependencies.pinnedStore
         manager.spotifySearch = { query, category in
-            try await paletteSearch(
+            let viewModel = dependencies.viewModel
+            return try await PlaylistBrowserPaletteSearchBuilder.search(
                 query: query,
                 category: category,
                 catalogProvider: dependencies.catalogProvider,
-                commandPaletteManager: manager,
-                viewModel: dependencies.viewModel,
-                queueViewModel: dependencies.queueViewModel,
-                isPinnedByID: { pinnedStore.isPinned(id: $0) },
-                pin: { pinnedStore.pin($0) },
-                unpin: { pinnedStore.unpin(id: $0) },
-                otherPinIDs: { pinnedStore.otherPinIDs(ofPinID: $0) }
+                environment: makeEnvironment(
+                    commandPaletteManager: manager,
+                    queueViewModel: dependencies.queueViewModel,
+                    isPinnedByID: { pinnedStore.isPinned(id: $0) },
+                    pin: { pinnedStore.pin($0) },
+                    unpin: { pinnedStore.unpin(id: $0) },
+                    otherPinIDs: { pinnedStore.otherPinIDs(ofPinID: $0) }
+                ),
+                index: viewModel.paletteSearchIndex,
+                loadedContextTracks: viewModel.loadedContextTracksForPalette,
+                visiblePlaylists: viewModel.visiblePlaylists,
+                currentUserID: viewModel.currentUserID
             )
         }
         manager.localSpotifySearch = { [weak manager] query in
@@ -325,7 +331,7 @@ enum PlaylistBrowserCommandPaletteConfiguration {
     }
 
     /// Builds the action environment (play / open / pin / queue closures) shared by both the
-    /// network-backed ``paletteSearch`` and the synchronous local-first ``localSearch``.
+    /// network-backed search and the synchronous local-first ``localSearch``.
     static func makeEnvironment(
         commandPaletteManager: CommandPaletteManager,
         queueViewModel: QueueViewModel,
@@ -374,38 +380,6 @@ enum PlaylistBrowserCommandPaletteConfiguration {
                 await queueViewModel.addToQueue(uri: uri)
             },
             otherPinIDs: otherPinIDs
-        )
-    }
-
-    static func paletteSearch(
-        query: String,
-        category: CommandPaletteSearchCategory,
-        catalogProvider: any MusicBrowsingProvider,
-        commandPaletteManager: CommandPaletteManager,
-        viewModel: PlaylistBrowserViewModel,
-        queueViewModel: QueueViewModel,
-        isPinnedByID: @escaping (String) -> Bool,
-        pin: @escaping (PinnedItem) -> Void,
-        unpin: @escaping (String) -> Void,
-        otherPinIDs: @escaping (String) -> Set<String>
-    ) async throws -> CommandPaletteSearchResults {
-        let environment = makeEnvironment(
-            commandPaletteManager: commandPaletteManager,
-            queueViewModel: queueViewModel,
-            isPinnedByID: isPinnedByID,
-            pin: pin,
-            unpin: unpin,
-            otherPinIDs: otherPinIDs
-        )
-        return try await PlaylistBrowserPaletteSearchBuilder.search(
-            query: query,
-            category: category,
-            catalogProvider: catalogProvider,
-            environment: environment,
-            index: viewModel.paletteSearchIndex,
-            loadedContextTracks: viewModel.loadedContextTracksForPalette,
-            visiblePlaylists: viewModel.visiblePlaylists,
-            currentUserID: viewModel.currentUserID
         )
     }
 }

@@ -422,7 +422,6 @@ final class CatalogSearchViewTests: XCTestCase {
         viewModel.queryDidChange()
 
         XCTAssertEqual(callCount, 0, "A one-character query must not reach /v1/search.")
-        XCTAssertFalse(viewModel.meetsMinimumQueryLength)
         guard case .empty = viewModel.state else {
             return XCTFail("Expected the empty prompt state, got \(viewModel.state)")
         }
@@ -432,7 +431,7 @@ final class CatalogSearchViewTests: XCTestCase {
         var callCount = 0
         let viewModel = makeSearchViewModel { callCount += 1 }
 
-        viewModel.query = String(repeating: "a", count: CatalogSearchViewModel.minimumQueryCharacters)
+        viewModel.query = String(repeating: "a", count: CommandPaletteViewModel.minimumPaletteSearchQueryCharacters)
         viewModel.queryDidChange()
         await viewModel.waitForSearchCompletion()
 
@@ -520,13 +519,6 @@ final class CatalogSearchViewTests: XCTestCase {
             return XCTFail("A late error from the old query must not replace the newer results")
         }
         XCTAssertEqual(results.tracks.map(\.id), ["t1"])
-    }
-
-    func testMinimumQueryLengthIsSharedWithTheCommandPalette() {
-        XCTAssertEqual(
-            CatalogSearchViewModel.minimumQueryCharacters,
-            CommandPaletteViewModel.minimumPaletteSearchQueryCharacters
-        )
     }
 
     // MARK: - Palette handoff

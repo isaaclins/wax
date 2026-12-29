@@ -2,15 +2,7 @@ import AppKit
 import SwiftUI
 
 struct CommandPaletteSettingsView: View {
-    enum Presentation {
-        /// Full Settings window or standalone sheet (large title, fixed minimum size).
-        case standalone
-        /// Embedded in the tabbed Settings window (no large title; fills the pane).
-        case settingsTabs
-    }
-
     @ObservedObject var keymapStore: CommandPaletteKeymapStore
-    var presentation: Presentation = .standalone
     /// Settings has no palette of its own now that palette state is scene-owned,
     /// so it reports recording state outwards and the scene registry suspends
     /// every live main-window key monitor for the duration.
@@ -41,29 +33,16 @@ struct CommandPaletteSettingsView: View {
     }
 
     var body: some View {
-        Group {
-            switch presentation {
-            case .standalone:
-                ScrollView {
-                    content
-                }
-                .padding(SpotiglassDesign.spacingL)
-                .frame(
-                    minWidth: SpotiglassDesign.Layout.standaloneSettingsMinWidth,
-                    minHeight: SpotiglassDesign.Layout.standaloneSettingsMinHeight, alignment: .topLeading)
-            case .settingsTabs:
-                // Grouped Form to match the other settings panes. It also supplies
-                // this pane's scrolling: the settings shell deliberately has no
-                // ScrollView of its own, so a plain stack here would overflow the
-                // window and slide under the titlebar.
-                Form {
-                    Section {
-                        content
-                    }
-                }
-                .formStyle(.grouped)
+        // Grouped Form to match the other settings panes. It also supplies
+        // this pane's scrolling: the settings shell deliberately has no
+        // ScrollView of its own, so a plain stack here would overflow the
+        // window and slide under the titlebar.
+        Form {
+            Section {
+                content
             }
         }
+        .formStyle(.grouped)
         .onDisappear {
             onRecordingChange(false)
             captureErrorByCommand = [:]
@@ -72,11 +51,6 @@ struct CommandPaletteSettingsView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: SpotiglassDesign.spacingM) {
-            if presentation == .standalone {
-                Text(SpotiglassL10n.string("palette.settings.title"))
-                    .waxFont(.title2.weight(.semibold))
-            }
-
             if let unusable = keymapStore.unusableRowsNotice {
                 VStack(alignment: .leading, spacing: SpotiglassDesign.spacingXS) {
                     ErrorBanner(error: unusable)

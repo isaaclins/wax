@@ -18,7 +18,7 @@ enum PlaylistBrowserLibraryActions {
             uniqueKeysWithValues: visible.map {
                 (LibrarySidebarOrder.pinnedToken(for: $0.id), $0)
             })
-        let order = libraryRowOrderAfterSync(existing: order, visiblePinnedItemIDs: visible.map(\.id))
+        let order = LibrarySidebarOrder.normalizedOrder(existing: order, pinnedItemIDs: visible.map(\.id))
         return order.compactMap { token in
             switch token {
             case LibrarySidebarOrder.homeToken:
@@ -28,20 +28,6 @@ enum PlaylistBrowserLibraryActions {
                 return .pinned(item)
             }
         }
-    }
-
-    static func normalizedLibraryRowOrder(
-        existing: [String],
-        pinnedItemIDs: [String]
-    ) -> [String] {
-        LibrarySidebarOrder.normalizedOrder(existing: existing, pinnedItemIDs: pinnedItemIDs)
-    }
-
-    static func libraryRowOrderAfterSync(
-        existing: [String],
-        visiblePinnedItemIDs: [String]
-    ) -> [String] {
-        normalizedLibraryRowOrder(existing: existing, pinnedItemIDs: visiblePinnedItemIDs)
     }
 
     /// Applies a `List.onMove` reorder to the visible Library rows and returns

@@ -26,12 +26,7 @@ extension PlaylistBrowserViewModel {
             // Non-fatal: try album-derived tracks.
         }
 
-        let selectedAlbums = Self.albumsForTrackFallback(
-            from: albums,
-            maxCount: ArtistAlbumFallbackStrategy.maxAlbumRequests
-        )
-        artistFetchMetrics.albumFallbackAlbumAttempts = selectedAlbums.count
-        artistFetchMetrics.albumFallbackUniqueAlbums = Set(selectedAlbums.map { $0.id }).count
+        let selectedAlbums = Self.albumsForTrackFallback(from: albums)
         guard !selectedAlbums.isEmpty else {
             return []
         }
@@ -54,8 +49,6 @@ extension PlaylistBrowserViewModel {
                     market: market,
                     limit: 10
                 )
-                artistFetchMetrics.albumFallbackTrackRequests += 1
-                artistFetchMetrics.albumFallbackPagesFetched += 1
                 Self.appendUniqueFallbackTracks(
                     from: tracks,
                     albumArtworkFallback: albumImagesByID[album.id],
@@ -70,7 +63,6 @@ extension PlaylistBrowserViewModel {
                 throw CancellationError()
             } catch {
                 lastFailure = error
-                artistFetchMetrics.albumFallbackBudgetStops += 1
             }
         }
 
@@ -117,7 +109,8 @@ extension PlaylistBrowserViewModel {
         }
     }
 
-    /// Latest album and single releases first (by four-digit year when present).
+    /// Latest album and single releases first (by four-digit year when present). Each one costs a
+    /// request for its tracks, so `maxCount` keeps an artist load bounded.
     static func albumsForTrackFallback(from albums: [MusicArtistAlbum], maxCount: Int = 6) -> [MusicArtistAlbum] {
         let deduped = Self.dedupeAlbums(albums).filter { $0.group == .album || $0.group == .single }
         let sorted = deduped.sorted { lhs, rhs in

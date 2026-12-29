@@ -34,9 +34,6 @@ struct PlayingArtworkBadge: View {
 /// a list.
 struct PlayingWaveformIcon: View {
     var isPlaying: Bool
-    /// Overrides the bar color. Left nil the bars use the shared accent, which greys
-    /// itself out while the window is not the key window.
-    var color: Color?
 
     static let barCount = 3
     static let barWidth: CGFloat = 3
@@ -67,7 +64,7 @@ struct PlayingWaveformIcon: View {
         // the bars hold their frozen state instead (#118).
         WaveformBars(
             isAnimating: Self.shouldAnimate(isPlaying: isPlaying, reduceMotion: reduceMotion),
-            color: color ?? labelOnAccent ?? SpotiglassDesign.accent(appearsActive: appearsActive, look: customLook)
+            color: labelOnAccent ?? SpotiglassDesign.accent(appearsActive: appearsActive, look: customLook)
         )
         .frame(
             width: CGFloat(Self.barCount) * Self.barWidth + CGFloat(Self.barCount - 1) * Self.barSpacing,

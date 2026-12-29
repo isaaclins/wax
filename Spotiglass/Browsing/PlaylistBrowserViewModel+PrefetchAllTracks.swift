@@ -47,18 +47,6 @@ extension PlaylistBrowserViewModel {
         await loadIfNeeded()
 
         let worklist = buildPrefetchWorklist()
-        guard !worklist.isEmpty else {
-            publishPrefetchProgress(
-                PrefetchAllPlaylistsProgress(
-                    phase: .finished, total: 0, completed: 0, skipped: 0, failed: 0
-                ),
-                event: "finished"
-            )
-            scheduleTerminalProgressClear()
-            prefetchAllPlaylistsTask = nil
-            return
-        }
-
         publishPrefetchProgress(
             PrefetchAllPlaylistsProgress(
                 phase: .running, total: worklist.count, completed: 0, skipped: 0, failed: 0

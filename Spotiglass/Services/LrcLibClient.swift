@@ -48,13 +48,6 @@ enum FetchedLyrics: Equatable, Codable {
 }
 
 struct LrcLibClient: Sendable {
-    enum FetchMode: Sendable {
-        /// Preferred in production: call `get-cached` first and only call `get` when needed.
-        case sequentialCachedFirst
-        /// Optional pressure mode for experiments; calls both endpoints concurrently.
-        case parallel
-    }
-
     enum Failure: Error, Equatable {
         case invalidURL
         case http(Int)
@@ -65,30 +58,18 @@ struct LrcLibClient: Sendable {
 
     private let session: URLSession
     private let baseURL: URL
-    private let fetchMode: FetchMode
 
     init(
         session: URLSession = .shared,
-        baseURL: URL = URL(string: "https://lrclib.net")!,
-        fetchMode: FetchMode = .sequentialCachedFirst
+        baseURL: URL = URL(string: "https://lrclib.net")!
     ) {
         self.session = session
         self.baseURL = baseURL
-        self.fetchMode = fetchMode
     }
 
     /// Fetches `/api/get-cached` first, then falls back to `/api/get` only when
     /// the cached endpoint has no usable lyrics payload.
     func fetchLyrics(for track: PlaybackNowPlaying) async throws -> FetchedLyrics {
-        switch fetchMode {
-        case .sequentialCachedFirst:
-            return try await fetchLyricsSequentialCachedFirst(for: track)
-        case .parallel:
-            return try await fetchLyricsParallel(for: track)
-        }
-    }
-
-    private func fetchLyricsSequentialCachedFirst(for track: PlaybackNowPlaying) async throws -> FetchedLyrics {
         do {
             let cachedResponse = try await get(endpoint: "get-cached", track: track)
             if let cachedResponse, let lyrics = mapResponse(cachedResponse) {
@@ -112,31 +93,6 @@ struct LrcLibClient: Sendable {
         let fullResponse = try await get(endpoint: "get", track: track)
         if let fullResponse, let lyrics = mapResponse(fullResponse) {
             return lyrics
-        }
-        return try await searchBestMatch(for: track)
-    }
-
-    private func fetchLyricsParallel(for track: PlaybackNowPlaying) async throws -> FetchedLyrics {
-        async let cachedResult = getResult(endpoint: "get-cached", track: track)
-        async let fullResult = getResult(endpoint: "get", track: track)
-        let cached = try await cachedResult
-        let full = try await fullResult
-        for response in [cached, full] {
-            switch response {
-            case .success(let dto?):
-                if let lyrics = mapResponse(dto) { return lyrics }
-            case .success(nil):
-                continue
-            case .failure(let error):
-                if case .rateLimited(let retryAfter) = error {
-                    throw Failure.rateLimited(retryAfter: retryAfter)
-                }
-            }
-        }
-        for response in [cached, full] {
-            if case .failure(let error) = response {
-                throw error
-            }
         }
         return try await searchBestMatch(for: track)
     }
@@ -180,19 +136,6 @@ struct LrcLibClient: Sendable {
             throw Failure.noLyrics
         }
         return best.lyrics
-    }
-
-    private func getResult(
-        endpoint: String,
-        track: PlaybackNowPlaying
-    ) async throws -> Result<LrcLibResponseDTO?, Failure> {
-        do {
-            return .success(try await get(endpoint: endpoint, track: track))
-        } catch let failure as Failure {
-            return .failure(failure)
-        } catch {
-            throw error
-        }
     }
 
     private struct LrcLibResponseDTO: Decodable {

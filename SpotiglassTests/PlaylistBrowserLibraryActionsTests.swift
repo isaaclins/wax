@@ -184,14 +184,6 @@ final class PlaylistBrowserLibraryActionsTests: XCTestCase {
         XCTAssertEqual(cache.saves, savesBefore)
     }
 
-    func testLibraryRowOrderAfterSyncKeepsNewPinsAboveTrailingHome() {
-        let synced = PlaylistBrowserLibraryActions.libraryRowOrderAfterSync(
-            existing: ["pinned:a", LibrarySidebarOrder.homeToken],
-            visiblePinnedItemIDs: ["a", "b"]
-        )
-        XCTAssertEqual(synced, ["pinned:a", "pinned:b", LibrarySidebarOrder.homeToken])
-    }
-
     @MainActor
     func testLibraryRowOrderStoreRoundTrip() {
         let defaults = makeEphemeralDefaults()

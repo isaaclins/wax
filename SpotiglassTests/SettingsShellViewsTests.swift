@@ -269,9 +269,6 @@ final class SettingsShellViewsTests: XCTestCase {
     /// invariant that matters is unchanged and is what #21 and #22 actually
     /// regressed on: exactly one scrollable container per pane, never a
     /// hand-rolled `ScrollView` nested inside another one.
-    ///
-    /// The standalone Keyboard window is the deliberate exception. It is not
-    /// hosted in the settings shell and is not a Form, so it brings its own.
     func testSettingsPanesLeaveScrollingToTheirFormContainer() throws {
         let store = try ViewTestHost.makeSettingsStore()
         let manager = CommandPaletteManager()
@@ -282,18 +279,10 @@ final class SettingsShellViewsTests: XCTestCase {
         XCTAssertNoThrow(try appearance.inspect().find(ViewType.Form.self))
 
         let keyboard = CommandPaletteSettingsView(
-            keymapStore: manager.keymapStore,
-            presentation: .settingsTabs
+            keymapStore: manager.keymapStore
         )
         ViewTestHost.host(keyboard)
         XCTAssertThrowsError(try keyboard.inspect().find(ViewType.ScrollView.self))
-
-        let standaloneKeyboard = CommandPaletteSettingsView(
-            keymapStore: manager.keymapStore,
-            presentation: .standalone
-        )
-        ViewTestHost.host(standaloneKeyboard)
-        XCTAssertNoThrow(try standaloneKeyboard.inspect().find(ViewType.ScrollView.self))
     }
 
     /// A Form's trailing spacer is part of its scroll document, so it must be

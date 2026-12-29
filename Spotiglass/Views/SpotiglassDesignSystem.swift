@@ -10,11 +10,6 @@ enum SpotiglassDesign {
 
     // MARK: - Inactive window appearance
 
-    /// How much of the accent's color survives while its window is not the key window.
-    /// Zero matches AppKit, which paints a background window's controls in grey rather
-    /// than in a washed out tint.
-    static let inactiveWindowAccentSaturation: CGFloat = 0
-
     /// The accent a custom drawn control should paint with, given whether its window is key.
     ///
     /// macOS colors only the key window's controls, so a background window's accents turn
@@ -61,12 +56,12 @@ enum SpotiglassDesign {
         }
     }
 
-    /// Scales the saturation of `nsColor` while keeping its hue and alpha, and its brightness up to
-    /// `maximumBrightness`. Split out from ``greyedForInactiveWindow(_:)`` because the accent itself
-    /// is a live system color, so this is the part that can be pinned down in a test.
+    /// `nsColor` without its color, as AppKit greys a background window's controls rather than
+    /// washing out their tint. Keeps the alpha, and the brightness up to `maximumBrightness`.
+    /// Split out from ``greyedForInactiveWindow(_:)`` because the accent itself is a live system
+    /// color, so this is the part that can be pinned down in a test.
     static func subduedForInactiveWindow(
         _ nsColor: NSColor,
-        saturationScale: CGFloat = inactiveWindowAccentSaturation,
         maximumBrightness: CGFloat = 1
     ) -> NSColor {
         guard let rgb = nsColor.usingColorSpace(.sRGB) else { return nsColor }
@@ -77,7 +72,7 @@ enum SpotiglassDesign {
         rgb.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
         return NSColor(
             hue: hue,
-            saturation: max(0, min(1, saturation * saturationScale)),
+            saturation: 0,
             brightness: min(brightness, maximumBrightness),
             alpha: alpha
         )
@@ -322,9 +317,6 @@ enum SpotiglassDesign {
         static let shortcutFieldMinHeight: CGFloat = 28
         /// Smallest height of a multi-line text editor in Settings.
         static let textEditorMinHeight: CGFloat = 200
-        /// Smallest size of the keyboard settings when shown in a window of their own.
-        static let standaloneSettingsMinWidth: CGFloat = 720
-        static let standaloneSettingsMinHeight: CGFloat = 520
 
         // MARK: Command palette
 
