@@ -129,6 +129,7 @@ final class SavedLibraryAtLaunchTests: XCTestCase {
             signOutDataCleaner: { try? cache.clearPrivateAccountData() },
             artworkCacheClearer: {},
             sleep: { _ in try await Task.sleep(for: .seconds(3_600)) },
+            refreshDeadlineSleep: { _ in try await Task.sleep(for: .seconds(3_600)) },
             recoverySignals: AsyncStream { _ in }
         )
         let host = SpotiglassPlaybackHost.standIn()

@@ -1703,6 +1703,7 @@ extension SpotifyAuthStepTests {
             signOutDataCleaner: SignOutCacheCleanerSpy().invoke,
             artworkCacheClearer: {},
             sleep: { _ in try await Task.sleep(for: .seconds(3_600)) },
+            refreshDeadlineSleep: { _ in try await Task.sleep(for: .seconds(3_600)) },
             recoverySignals: AsyncStream { _ in }
         )
 
@@ -2718,6 +2719,315 @@ extension SpotifyAuthStepTests {
         XCTAssertEqual(waitAfterSuccess, 30)
     }
 
+    // MARK: A token server that never answers (#1488)
+
+    @MainActor
+    private func makeViewModel(
+        _ http: TimedTokenHTTPClient, _ time: VirtualTime, store: RefreshTokenStore,
+        retries: ManualSleeper = ManualSleeper(), flow: any SpotifyAuthorizationFlowing = SpotifyAuthorizationFlow(),
+        initialState: AppConnectionState = .signedOut
+    ) -> AuthViewModel {
+        AuthViewModel(
+            settings: makeSettings(clientID: "client-id"),
+            authorizationFlow: flow,
+            tokenClient: SpotifyTokenClient(httpClient: http, random: { _ in 0 }, sleep: { try await time.sleep($0) }),
+            refreshTokenStore: store,
+            signOutDataCleaner: {},
+            artworkCacheClearer: {},
+            initialState: initialState,
+            sleep: { try await retries.sleep($0) },
+            refreshDeadlineSleep: { try await time.sleep($0) },
+            recoverySignals: AsyncStream { _ in }
+        )
+    }
+
+    /// The issue's replay: `/api/token` takes every request and stays silent until the system's 60
+    /// seconds are over. The launch used to wait 180 seconds for its three tries; now the library
+    /// is usable within 15, and the sign-in still comes back once Spotify answers.
+    @MainActor
+    func testLaunchWithASilentTokenServerOpensTheLibraryWithinFifteenSeconds() async throws {
+        let store = InMemoryRefreshTokenStore()
+        try store.saveRefreshToken("good-refresh-token")
+        let time = VirtualTime()
+        let http = TimedTokenHTTPClient(
+            time,
+            Array(repeating: .init(after: 60, .failure(URLError(.timedOut))), count: 3)
+                + [.init(after: 1, .json(Self.grantJSON("spotify-is-back")))])
+        let retries = ManualSleeper()
+        let viewModel = makeViewModel(http, time, store: store, retries: retries)
+
+        let restore = Task { await viewModel.restoreSessionIfAvailable() }
+        await time.waitForSleepers(2)
+        let waited = await time.advanceToNextWake()
+        guard waited <= 15 else { return XCTFail("The launch waits \(waited) s for a silent Spotify") }
+        await restore.value
+
+        guard case .paused(let pause) = viewModel.state else {
+            return XCTFail("Expected the saved library with a calm pause, got \(viewModel.state)")
+        }
+        XCTAssertEqual(pause.reason, .unreachable)
+        do {
+            _ = try await viewModel.accessToken()
+            XCTFail("Expected the pause to answer the request")
+        } catch let error as SpotifySignInPausedError {
+            XCTAssertEqual(error.pause.reason, .unreachable)
+        }
+        XCTAssertEqual(http.requestCount, 1, "The request that is on its way is the only one.")
+
+        // Nobody waits for the rest of the tries, but how they end still counts.
+        var ends: [TimeInterval] = []
+        for _ in 0..<3 {
+            await time.waitForSleepers(1)
+            ends.append(await time.advanceToNextWake())
+        }
+        XCTAssertEqual(ends, [60, 120, 180])
+        let retryDelay = await retries.nextSleep()
+        XCTAssertEqual(retryDelay, 30, "The sign-in tries again by itself.")
+        XCTAssertEqual(http.requestCount, 3)
+        XCTAssertEqual(try store.loadRefreshToken(), "good-refresh-token")
+
+        await retries.wake()
+        await time.waitForSleepers(2)
+        _ = await time.advanceToNextWake()
+        let session = await signedInSession(of: viewModel)
+        XCTAssertEqual(session.accessToken, "spotify-is-back")
+    }
+
+    /// Spotify answers after the launch stopped waiting: that answer signs in, and the refresh
+    /// token it brings replaces the one Spotify may have retired with it (#947, #992).
+    @MainActor
+    func testAnswerAfterTheLaunchStoppedWaitingSignsInAndKeepsItsRefreshToken() async throws {
+        let store = InMemoryRefreshTokenStore()
+        try store.saveRefreshToken("good-refresh-token")
+        let time = VirtualTime()
+        let http = TimedTokenHTTPClient(
+            time, [.init(after: 40, .json(Self.grantJSON("late", refreshToken: "rotated-refresh-token")))])
+        let viewModel = makeViewModel(http, time, store: store)
+
+        let restore = Task { await viewModel.restoreSessionIfAvailable() }
+        await time.waitForSleepers(2)
+        _ = await time.advanceToNextWake()
+        await restore.value
+        guard case .paused = viewModel.state else { return XCTFail("Expected paused, got \(viewModel.state)") }
+
+        let answeredAt = await time.advanceToNextWake()
+        XCTAssertEqual(answeredAt, 40)
+        let session = await signedInSession(of: viewModel)
+        XCTAssertEqual(session.accessToken, "late")
+        XCTAssertEqual(try store.loadRefreshToken(), "rotated-refresh-token")
+        let token = try await viewModel.accessToken()
+        XCTAssertEqual(token, "late")
+        XCTAssertEqual(http.requestCount, 1)
+    }
+
+    /// A late "too many requests" is not lost either: its Retry-After holds back the next try.
+    @MainActor
+    func testRateLimitAfterTheLaunchStoppedWaitingBecomesItsCooldown() async throws {
+        let store = InMemoryRefreshTokenStore()
+        try store.saveRefreshToken("good-refresh-token")
+        let time = VirtualTime()
+        let http = TimedTokenHTTPClient(
+            time,
+            [.init(after: 40, .json(#"{"error":"rate_limited"}"#, statusCode: 429, headers: ["Retry-After": "600"]))])
+        let retries = ManualSleeper()
+        let viewModel = makeViewModel(http, time, store: store, retries: retries)
+
+        let restore = Task { await viewModel.restoreSessionIfAvailable() }
+        await time.waitForSleepers(2)
+        _ = await time.advanceToNextWake()
+        await restore.value
+        _ = await time.advanceToNextWake()
+
+        let retryDelay = await retries.nextSleep()
+        XCTAssertEqual(retryDelay, 600)
+        guard case .paused(let pause) = viewModel.state else {
+            return XCTFail("Expected paused, got \(viewModel.state)")
+        }
+        XCTAssertEqual(pause.reason, .busy)
+    }
+
+    /// A Spotify that answers "busy" and asks for the longest waits a refresh sleeps itself still
+    /// gets its three tries and is reported as busy, not as unreachable.
+    @MainActor
+    func testBusySpotifyKeepsItsRetriesWithinTheLongestWait() async throws {
+        let store = InMemoryRefreshTokenStore()
+        try store.saveRefreshToken("good-refresh-token")
+        let time = VirtualTime()
+        let http = TimedTokenHTTPClient(
+            time,
+            Array(
+                repeating: .init(
+                    after: 0, .json(#"{"error":"rate_limited"}"#, statusCode: 429, headers: ["Retry-After": "5"])),
+                count: 3))
+        let viewModel = makeViewModel(http, time, store: store)
+
+        let restore = Task { await viewModel.restoreSessionIfAvailable() }
+        for _ in 0..<2 {
+            await time.waitForSleepers(2)
+            _ = await time.advanceToNextWake()
+        }
+        await restore.value
+
+        XCTAssertEqual(http.requestCount, 3)
+        guard case .paused(let pause) = viewModel.state else {
+            return XCTFail("Expected paused, got \(viewModel.state)")
+        }
+        XCTAssertEqual(pause.reason, .busy)
+    }
+
+    /// The token runs out while Reconnect waits in the browser and Spotify stays silent: the
+    /// library's request stops waiting, the reconnect goes on, and the late answer is what a
+    /// Cancel then goes back to.
+    @MainActor
+    func testSilentTokenServerDuringReconnectKeepsTheReconnect() async throws {
+        let store = InMemoryRefreshTokenStore()
+        try store.saveRefreshToken("good-refresh-token")
+        let time = VirtualTime()
+        let http = TimedTokenHTTPClient(time, [.init(after: 40, .json(Self.grantJSON("late")))])
+        let flow = HangUntilCancelledAuthorizationFlow()
+        let expiring = AuthenticatedSession(
+            accessToken: "expiring", tokenType: "Bearer", scope: Self.browsingScope,
+            expiresAt: Date().addingTimeInterval(10)
+        )
+        let viewModel = makeViewModel(http, time, store: store, flow: flow, initialState: .signedIn(expiring))
+        let reconnect = await startSignIn(viewModel, untilLaunched: flow.launch.started)
+        guard reconnect.launched else { return XCTFail("signIn() returned without reaching the authorization flow") }
+
+        let request = Task { try await viewModel.accessToken() }
+        await time.waitForSleepers(2)
+        _ = await time.advanceToNextWake()
+        do {
+            _ = try await request.value
+            XCTFail("Expected the pause to answer the request")
+        } catch let error as SpotifySignInPausedError {
+            XCTAssertEqual(error.pause.reason, .unreachable)
+        }
+        XCTAssertEqual(viewModel.state, .reconnecting(expiring))
+
+        _ = await time.advanceToNextWake()
+        for await state in viewModel.$state.values {
+            if case .reconnecting(let session?) = state, session.accessToken == "late" { break }
+        }
+        viewModel.cancelSignIn()
+        await reconnect.finished.value
+        guard case .signedIn(let session) = viewModel.state else {
+            return XCTFail("Cancel goes back to the refreshed sign-in, got \(viewModel.state)")
+        }
+        XCTAssertEqual(session.accessToken, "late")
+    }
+
+    /// A reconnect whose browser step works but whose code Spotify then refuses.
+    private func makeRefusedReconnectFlow() throws -> GatedAuthorizationFlow {
+        GatedAuthorizationFlow(
+            code: SpotifyAuthorizationCode(
+                code: "auth-code", codeVerifier: try PKCE.makeCodeVerifier(),
+                redirectURI: URL(string: "http://127.0.0.1:43824/callback")!))
+    }
+
+    /// Reconnect fails while the old sign-in's refresh is still silent: Wax shows the pause its
+    /// requests get, instead of looking signed in, and the late answer still ends it.
+    @MainActor
+    func testReconnectFailingDuringASilentRefreshShowsThePause() async throws {
+        let store = InMemoryRefreshTokenStore()
+        try store.saveRefreshToken("good-refresh-token")
+        let time = VirtualTime()
+        let http = TimedTokenHTTPClient(
+            time,
+            [
+                .init(after: 40, .json(Self.grantJSON("late"))),
+                .init(after: 0, .json(#"{"error":"invalid_grant"}"#, statusCode: 400)),
+            ])
+        let flow = try makeRefusedReconnectFlow()
+        let expiring = AuthenticatedSession(
+            accessToken: "expiring", tokenType: "Bearer", scope: Self.browsingScope,
+            expiresAt: Date().addingTimeInterval(10)
+        )
+        let viewModel = makeViewModel(http, time, store: store, flow: flow, initialState: .signedIn(expiring))
+        let reconnect = await startSignIn(viewModel, untilLaunched: flow.started)
+        guard reconnect.launched else { return XCTFail("signIn() returned without reaching the authorization flow") }
+        let request = Task { try await viewModel.accessToken() }
+        await time.waitForSleepers(2)
+        _ = await time.advanceToNextWake()
+        _ = await request.result
+
+        flow.release.signal()
+        await reconnect.finished.value
+        guard case .paused(let pause) = viewModel.state else {
+            return XCTFail("Expected the pause, got \(viewModel.state)")
+        }
+        XCTAssertEqual(pause.reason, .unreachable)
+        XCTAssertEqual(pause.session, expiring)
+        XCTAssertNotNil(viewModel.reconnectFailure)
+
+        _ = await time.advanceToNextWake()
+        let session = await signedInSession(of: viewModel)
+        XCTAssertEqual(session.accessToken, "late")
+    }
+
+    /// Spotify was busy during a reconnect that then failed, and the next refresh is silent before
+    /// it fails too: that failure still sets up the next try.
+    @MainActor
+    func testSilentRefreshAfterABusyReconnectStillTriesAgain() async throws {
+        let store = InMemoryRefreshTokenStore()
+        try store.saveRefreshToken("good-refresh-token")
+        let time = VirtualTime()
+        let busy = #"{"error":"rate_limited"}"#
+        let http = TimedTokenHTTPClient(
+            time,
+            [
+                .init(after: 0, .json(busy, statusCode: 429, headers: ["Retry-After": "600"])),
+                .init(after: 0, .json(#"{"error":"invalid_grant"}"#, statusCode: 400)),
+                .init(after: 40, .json(busy, statusCode: 429, headers: ["Retry-After": "900"])),
+            ])
+        let flow = try makeRefusedReconnectFlow()
+        let expiring = AuthenticatedSession(
+            accessToken: "expiring", tokenType: "Bearer", scope: Self.browsingScope,
+            expiresAt: Date().addingTimeInterval(10)
+        )
+        let retries = ManualSleeper()
+        let viewModel = makeViewModel(
+            http, time, store: store, retries: retries, flow: flow, initialState: .signedIn(expiring))
+        let reconnect = await startSignIn(viewModel, untilLaunched: flow.started)
+        guard reconnect.launched else { return XCTFail("signIn() returned without reaching the authorization flow") }
+        _ = try? await viewModel.accessToken()
+        flow.release.signal()
+        await reconnect.finished.value
+        await time.waitUntilNobodySleeps()
+
+        let request = Task { try await viewModel.accessToken() }
+        await time.waitForSleepers(2)
+        _ = await time.advanceToNextWake()
+        _ = await request.result
+        _ = await time.advanceToNextWake()
+
+        let retryDelay = await retries.nextSleep()
+        XCTAssertEqual(retryDelay, 900)
+    }
+
+    /// Disconnect while the silent request is still on its way: its late end changes nothing.
+    @MainActor
+    func testSignOutWhileASilentTokenRequestIsOnItsWayStaysSignedOut() async throws {
+        let store = InMemoryRefreshTokenStore()
+        try store.saveRefreshToken("good-refresh-token")
+        let time = VirtualTime()
+        let http = TimedTokenHTTPClient(
+            time, [.init(after: 40, .json(Self.grantJSON("late", refreshToken: "rotated")))])
+        let viewModel = makeViewModel(http, time, store: store)
+        let restore = Task { await viewModel.restoreSessionIfAvailable() }
+        await time.waitForSleepers(2)
+        _ = await time.advanceToNextWake()
+        await restore.value
+
+        await viewModel.signOut()
+        // The next sign-in's refresh waits for the stopped request to end, so its end is handled.
+        try store.saveRefreshToken("next-sign-in")
+        http.enqueue(.init(after: 0, .json(Self.grantJSON("next"))))
+        let token = try await viewModel.accessToken()
+
+        XCTAssertEqual(token, "next")
+        XCTAssertEqual(try store.loadRefreshToken(), "next-sign-in")
+    }
+
     @MainActor
     private func signedInSession(of viewModel: AuthViewModel) async -> AuthenticatedSession {
         for await state in viewModel.$state.values {
@@ -2823,6 +3133,93 @@ private struct GatedAuthorizationFlow: SpotifyAuthorizationFlowing {
     }
 }
 
+/// Time that passes only when a test moves it on, for everything that sleeps on it.
+private actor VirtualTime {
+    private var now: TimeInterval = 0
+    private var sleepers: [UUID: (wakesAt: TimeInterval, continuation: CheckedContinuation<Void, Never>)] = [:]
+    private var countWaiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
+
+    func sleep(_ delay: TimeInterval) async throws {
+        guard delay > 0 else { return }
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else { return continuation.resume() }
+                sleepers[id] = (now + delay, continuation)
+                let ready = countWaiters.filter { $0.count <= sleepers.count }
+                countWaiters.removeAll { $0.count <= sleepers.count }
+                for waiter in ready { waiter.continuation.resume() }
+            }
+        } onCancel: {
+            Task { await self.wake(id) }
+        }
+        try Task.checkCancellation()
+    }
+
+    private func wake(_ id: UUID) {
+        sleepers.removeValue(forKey: id)?.continuation.resume()
+    }
+
+    func waitForSleepers(_ count: Int) async {
+        guard sleepers.count < count else { return }
+        await withCheckedContinuation { countWaiters.append((count, $0)) }
+    }
+
+    /// A cancelled sleep leaves a moment after its task was cancelled.
+    func waitUntilNobodySleeps() async {
+        while !sleepers.isEmpty { await Task.yield() }
+    }
+
+    /// Moves on to the earliest wake-up, ends that sleep and returns the time it is then.
+    func advanceToNextWake() -> TimeInterval {
+        guard let next = sleepers.min(by: { $0.value.wakesAt < $1.value.wakesAt }) else { return now }
+        now = next.value.wakesAt
+        wake(next.key)
+        return now
+    }
+}
+
+/// /api/token whose answers, or the system's timeout, each take their own time on a `VirtualTime`.
+private final class TimedTokenHTTPClient: HTTPClient, @unchecked Sendable {
+    struct Step {
+        let delay: TimeInterval
+        let answer: ScriptedTokenHTTPClient.Answer
+
+        init(after delay: TimeInterval, _ answer: ScriptedTokenHTTPClient.Answer) {
+            self.delay = delay
+            self.answer = answer
+        }
+    }
+
+    private let time: VirtualTime
+    private let answers = ScriptedTokenHTTPClient()
+    private let lock = NSLock()
+    private var delays: [TimeInterval] = []
+    private var count = 0
+
+    var requestCount: Int { lock.withLock { count } }
+
+    init(_ time: VirtualTime, _ steps: [Step]) {
+        self.time = time
+        for step in steps { enqueue(step) }
+    }
+
+    func enqueue(_ step: Step) {
+        answers.enqueue(step.answer)
+        lock.withLock { delays.append(step.delay) }
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let delay = lock.withLock {
+            count += 1
+            return delays.isEmpty ? 0 : delays.removeFirst()
+        }
+        let answer = Result { try answers.take(for: request) }
+        try await time.sleep(delay)
+        return try answer.get()
+    }
+}
+
 /// /api/token answers in the order the test queues them; it can queue more mid-test.
 private final class ScriptedTokenHTTPClient: HTTPClient, @unchecked Sendable {
     enum Answer {
@@ -2841,6 +3238,10 @@ private final class ScriptedTokenHTTPClient: HTTPClient, @unchecked Sendable {
     }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        try take(for: request)
+    }
+
+    func take(for request: URLRequest) throws -> (Data, HTTPURLResponse) {
         let answer: Answer? = lock.withLock {
             count += 1
             return answers.isEmpty ? nil : answers.removeFirst()

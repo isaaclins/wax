@@ -67,7 +67,15 @@ final class AuthViewModel: ObservableObject {
     private let artworkCacheClearer: () async -> Void
     private let now: () -> Date
     private let sleep: @Sendable (TimeInterval) async throws -> Void
+    private let refreshDeadlineSleep: @Sendable (TimeInterval) async throws -> Void
     private var inFlightRefreshTask: Task<String, Error>?
+    /// What everyone who asked for the refresh on its way gets: its result, or the pause once it
+    /// has taken ``longestRefreshWait``.
+    private var inFlightRefreshAnswer: Task<String, Error>?
+    private var refreshDeadlineTask: Task<Void, Never>?
+    /// Set while a refresh that took longer than ``longestRefreshWait`` is still on its way:
+    /// requests get this pause at once instead of waiting for it (#1488).
+    private var overdueRefreshPause: SpotifySignInPause?
     /// The last refresh a Cancel, a sign-out or a saved sign-in stopped. Spotify may already have
     /// answered it with a new refresh token that it is still about to save; the next refresh waits
     /// for that before it picks the token to send (#992).
@@ -99,6 +107,9 @@ final class AuthViewModel: ObservableObject {
         sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { delay in
             try await Task.sleep(for: .seconds(delay))
         },
+        refreshDeadlineSleep: @escaping @Sendable (TimeInterval) async throws -> Void = { delay in
+            try await Task.sleep(for: .seconds(delay))
+        },
         recoverySignals: AsyncStream<Void> = AuthRecoverySignals.live(),
         spotifyAccountID: (@Sendable (String) async throws -> String)? = nil
     ) {
@@ -112,6 +123,7 @@ final class AuthViewModel: ObservableObject {
         self.artworkCacheClearer = artworkCacheClearer
         self.now = now
         self.sleep = sleep
+        self.refreshDeadlineSleep = refreshDeadlineSleep
         self.state = initialState
         recoveryTask = Task { @MainActor [weak self] in
             for await _ in recoverySignals {
@@ -268,6 +280,11 @@ final class AuthViewModel: ObservableObject {
             state = restorePoint.state
         case .signedOut, .signingIn, .reconnecting:
             state = .signedOut
+        }
+        // The browser step failed while the old sign-in's refresh is overdue: its requests already
+        // get the pause, so the pause shows too, until the refresh ends (#1488).
+        if let overdueRefreshPause, state.hasSpotifySession, currentSession?.expires(within: 60) ?? true {
+            state = .paused(overdueRefreshPause)
         }
     }
 
@@ -568,6 +585,9 @@ final class AuthViewModel: ObservableObject {
         generation: Int
     ) async throws -> String {
         try ensureAuthTransitionIsCurrent(generation)
+        if let overdueRefreshPause {
+            throw SpotifySignInPausedError(pause: overdueRefreshPause)
+        }
         if let cooldownUntil = refreshCooldownUntil, cooldownUntil > now() {
             if case .paused(let pause) = state {
                 throw SpotifySignInPausedError(pause: pause)
@@ -577,14 +597,31 @@ final class AuthViewModel: ObservableObject {
             }
         }
 
-        if let inFlightRefreshTask {
-            return try await inFlightRefreshTask.value
+        if let inFlightRefreshAnswer {
+            return try await inFlightRefreshAnswer.value
+        }
+
+        let (outcomes, outcome) = AsyncStream<Result<String, Error>>.makeStream()
+        let answer = Task<String, Error> {
+            for await first in outcomes { return try first.get() }
+            throw CancellationError()
+        }
+        // Cancelled as soon as the refresh ends or is stopped, so past the sleep it is still this
+        // refresh that is on its way.
+        let deadlineSleep = refreshDeadlineSleep
+        let deadline = Task { @MainActor [weak self] in
+            // try?: the sleep only throws when it is cancelled, which the next line checks.
+            try? await deadlineSleep(Self.longestRefreshWait)
+            guard let self, !Task.isCancelled else { return }
+            let pause = self.pauseForOverdueRefresh(previousSession: previousSession)
+            outcome.yield(.failure(SpotifySignInPausedError(pause: pause)))
         }
 
         // Taken now: a stop that lands before this task's body starts makes this task the stopped
         // one, and it must not wait for itself.
         let stoppedBefore = stoppedRefreshTask
         let task = Task<String, Error> { @MainActor [weak self] in
+            defer { deadline.cancel() }
             guard let self else { throw SpotifyAPIError.unauthorized }
             do {
                 let refreshToken = try await self.refreshTokenAfterStoppedRefresh(
@@ -627,14 +664,66 @@ final class AuthViewModel: ObservableObject {
         }
 
         inFlightRefreshTask = task
+        inFlightRefreshAnswer = answer
+        refreshDeadlineTask = deadline
+        Task { @MainActor [weak self] in
+            let result = await task.result
+            outcome.yield(result)
+            outcome.finish()
+            await self?.settleOverdueRefresh(task, result: result, previousSession: previousSession)
+        }
         defer {
             // A sign-in that saved its grant meanwhile let go of this task; a refresh started since
-            // is another one and stays.
-            if authTransitionGeneration == generation, inFlightRefreshTask == task {
-                inFlightRefreshTask = nil
+            // is another one and stays. An overdue one is still on its way.
+            if authTransitionGeneration == generation, inFlightRefreshTask == task, overdueRefreshPause == nil {
+                forgetInFlightRefresh()
             }
         }
-        return try await task.value
+        return try await answer.value
+    }
+
+    /// The longest anyone waits for a refresh before the saved library opens without it (#1488).
+    /// Longer than the two Retry-After waits a refresh sleeps itself, so a Spotify that answers
+    /// "busy" is still reported as busy.
+    static let longestRefreshWait: TimeInterval = 2 * SpotifyTokenClient.longestInlineRetryAfter + 2
+
+    /// Spotify took the token request and stays silent: the sign-in pauses, so the saved library
+    /// can be used. The request itself goes on, because a late answer still signs in and may carry
+    /// the only refresh token that works from then on (#947); it is this pause's retry.
+    private func pauseForOverdueRefresh(previousSession: AuthenticatedSession?) -> SpotifySignInPause {
+        let pause = SpotifySignInPause(
+            session: previousSession ?? state.pausedOrLiveSession, reason: .unreachable, retryAt: nil)
+        overdueRefreshPause = pause
+        // A cooldown left from a failed reconnect would make this refresh's own failure look
+        // settled already, and nothing would try again.
+        refreshCooldownUntil = nil
+        SpotiglassLog.info(
+            .auth,
+            "Token refresh has no result after \(Int(Self.longestRefreshWait)) s; "
+                + (isRefreshingDuringReconnect ? "the reconnect goes on" : "sign-in paused")
+                + " while the request keeps waiting"
+        )
+        if !isRefreshingDuringReconnect { state = .paused(pause) }
+        return pause
+    }
+
+    /// An overdue refresh ended after everyone who asked for it had their answer: a success has
+    /// signed in by itself, a failure is settled here like any other.
+    private func settleOverdueRefresh(
+        _ task: Task<String, Error>, result: Result<String, Error>, previousSession: AuthenticatedSession?
+    ) async {
+        guard overdueRefreshPause != nil, inFlightRefreshTask == task else { return }
+        forgetInFlightRefresh()
+        if case .failure(let error) = result {
+            _ = await handleRefreshFailure(error: error, previousSession: previousSession)
+        }
+    }
+
+    private func forgetInFlightRefresh() {
+        inFlightRefreshTask = nil
+        inFlightRefreshAnswer = nil
+        refreshDeadlineTask = nil
+        overdueRefreshPause = nil
     }
 
     private func invalidateAuthOperations() -> Int {
@@ -656,8 +745,9 @@ final class AuthViewModel: ObservableObject {
     private func stopInFlightRefresh() {
         guard let inFlightRefreshTask else { return }
         inFlightRefreshTask.cancel()
+        refreshDeadlineTask?.cancel()
         stoppedRefreshTask = inFlightRefreshTask
-        self.inFlightRefreshTask = nil
+        forgetInFlightRefresh()
     }
 
     /// The refresh token a new refresh sends. A refresh that was stopped after Spotify answered
