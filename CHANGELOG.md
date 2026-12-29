@@ -2,6 +2,13 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.346] - 2026-12-29
+
+### Fixed
+
+- Opening a long saved playlist or Liked Songs froze the whole app while Wax read the saved copy. When that copy was more than 30 minutes old, it was read twice, and the fresh list was then saved on the same main thread. The saved copy is read once in the background, and the fresh list is saved there too, so the app keeps responding while it opens. ([#1487](https://github.com/isaaclins/wax/issues/1487), [#1490](https://github.com/isaaclins/wax/pull/1490))
+- Go to Current Song, playing or queueing a playlist you hadn't opened, loading all playlists in the palette, and the duplicate check when adding songs all read saved playlist files on the main thread. Go to Current Song also read the file twice. Those actions read their saved files in the background, and Go to Current Song reads the file only once. ([#1487](https://github.com/isaaclins/wax/issues/1487), [#1490](https://github.com/isaaclins/wax/pull/1490))
+
 ## [0.8.345] - 2026-12-29
 
 ### Fixed
