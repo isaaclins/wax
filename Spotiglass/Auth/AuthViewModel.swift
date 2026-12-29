@@ -263,9 +263,12 @@ final class AuthViewModel: ObservableObject {
             // The refresh it showed was cancelled by the sign-in; the next request refreshes.
             state = .signedIn(session)
         case .paused(let pause):
+            state = restorePoint.state
+            // A refresh still on its way is this pause's retry. A cooldown now would make its
+            // failure look settled already, and a longer Retry-After would be lost (#1491).
+            guard inFlightRefreshTask == nil else { break }
             // Starting the sign-in cancelled the pause's own retry: set it up again, keeping
             // Spotify's Retry-After.
-            state = restorePoint.state
             let wait =
                 pause.retryAt.map { max(0, $0.timeIntervalSince(now())) }
                 ?? Self.temporaryFailureCooldown(afterFailures: 0)
@@ -862,6 +865,11 @@ final class AuthViewModel: ObservableObject {
                 retryAt: reason == .busy ? cooldownUntil : nil
             )
             reconnectRefreshPause = pause
+            // A sign-in that was paused before the reconnect goes back to this newer pause, so its
+            // Retry-After holds back the next try, not the old one's (#1491).
+            if let restorePoint = signInRestorePoint, case .paused = restorePoint.state {
+                signInRestorePoint = (.paused(pause), restorePoint.session)
+            }
             return SpotifySignInPausedError(pause: pause)
         }
     }
