@@ -88,12 +88,6 @@ extension MusicSearchResults {
 /// about when a keystroke is worth a `/v1/search` round trip.
 @MainActor
 final class CatalogSearchViewModel: ObservableObject {
-    /// Same gate the command palette uses. Reused rather than redeclared so
-    /// tuning `/v1/search` traffic stays a one-line change in one place.
-    static var minimumQueryCharacters: Int {
-        CommandPaletteViewModel.minimumPaletteSearchQueryCharacters
-    }
-
     /// Keystroke settle time before the network call. Matches the palette's debounce.
     static let debounceMilliseconds = 200
 
@@ -138,11 +132,6 @@ final class CatalogSearchViewModel: ObservableObject {
 
     var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// True once the query is long enough to be worth a network round trip.
-    var meetsMinimumQueryLength: Bool {
-        trimmedQuery.count >= Self.minimumQueryCharacters
     }
 
     /// Sections to render for the active pill.
@@ -290,7 +279,7 @@ final class CatalogSearchViewModel: ObservableObject {
         category == .all ? 1 : Self.focusedCategoryPageCount
     }
 
-    /// Debounces, then fetches. Queries below ``minimumQueryCharacters`` never
+    /// Debounces, then fetches. Queries below the command palette's minimum never
     /// reach ``searchProvider``.
     func scheduleSearch(forceRefresh: Bool = false) {
         searchTask?.cancel()
@@ -303,7 +292,7 @@ final class CatalogSearchViewModel: ObservableObject {
             state = .empty(LocalizedText(SpotiglassL10n.string("search.empty.prompt")))
             return
         }
-        guard trimmed.count >= Self.minimumQueryCharacters else {
+        guard trimmed.count >= CommandPaletteViewModel.minimumPaletteSearchQueryCharacters else {
             resetCache()
             state = .empty(LocalizedText(SpotiglassL10n.string("search.empty.keepTyping")))
             return

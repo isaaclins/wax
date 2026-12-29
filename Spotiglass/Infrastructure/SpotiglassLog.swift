@@ -30,17 +30,6 @@ enum SpotiglassLog {
         case interaction, calls, performance, artwork
     }
 
-    // Back-compat aliases so existing `SpotiglassLog.info(SpotiglassLog.playback, ...)` call sites
-    // continue to compile unchanged. The type changed from `Logger` to `Category`; the entry-point
-    // functions overload on Category below.
-    static let auth = Category.auth
-    static let api = Category.api
-    static let playback = Category.playback
-    static let browsing = Category.browsing
-    static let pinning = Category.pinning
-    static let settings = Category.settings
-    static let persistence = Category.persistence
-
     private static let subsystem = AppMetadata.bundleIdentifier
 
     private static let osLoggers: [Category: Logger] = {

@@ -83,7 +83,7 @@ struct SpotiglassApp: App {
         if let diskCache = try? SpotifyLocalCache() {
             pinningCache = diskCache
         } else {
-            SpotiglassLog.info(SpotiglassLog.persistence, "Using in-memory pinned-items cache")
+            SpotiglassLog.info(.persistence, "Using in-memory pinned-items cache")
             pinningCache = InMemoryPinnedItemsCache()
         }
         _pinnedStore = State(

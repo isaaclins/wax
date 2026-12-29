@@ -99,9 +99,9 @@ extension PlaylistBrowserView {
             existing = LibraryRowOrderStore.load(userID: userID) ?? existing
             libraryRowOrderSeededUserID = userID
         }
-        let synced = PlaylistBrowserLibraryActions.libraryRowOrderAfterSync(
+        let synced = LibrarySidebarOrder.normalizedOrder(
             existing: existing,
-            visiblePinnedItemIDs: visiblePinnedLibraryItems.map(\.id)
+            pinnedItemIDs: visiblePinnedLibraryItems.map(\.id)
         )
         // A new pin shows already: `libraryRows` puts a pin the order doesn't know yet where this
         // puts it. Setting the state for it anyway rendered the whole browser a second time on

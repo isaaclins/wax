@@ -16,34 +16,16 @@ struct HomeView: View {
     let hasPlaybackDevice: Bool
     /// True while the Spotify sign-in is paused (offline or Spotify busy, #593): a section that
     /// couldn't load waits for it instead of looking broken, and Home reloads once it's back (#846).
-    let signInPaused: Bool
+    var signInPaused = false
     /// Shared playlist-creation prompt supplied by the browser detail host.
-    let onRequestCreatePlaylist: (([TrackRowViewModel]) -> Void)?
+    var onRequestCreatePlaylist: (([TrackRowViewModel]) -> Void)?
     /// Shared continuation action supplied by the browser host.
-    let onRequestLibraryContinuation: ((TrackRowViewModel) -> Void)?
+    var onRequestLibraryContinuation: ((TrackRowViewModel) -> Void)?
 
     private let quickAccessColumns = [
         GridItem(
             .adaptive(minimum: SpotiglassDesign.Layout.quickAccessTileMinWidth), spacing: SpotiglassDesign.spacingS)
     ]
-
-    init(
-        viewModel: PlaylistBrowserViewModel,
-        playbackViewModel: PlaybackSessionViewModel,
-        queueViewModel: QueueViewModel,
-        hasPlaybackDevice: Bool,
-        signInPaused: Bool = false,
-        onRequestCreatePlaylist: (([TrackRowViewModel]) -> Void)? = nil,
-        onRequestLibraryContinuation: ((TrackRowViewModel) -> Void)? = nil
-    ) {
-        self.viewModel = viewModel
-        self.playbackViewModel = playbackViewModel
-        self.queueViewModel = queueViewModel
-        self.hasPlaybackDevice = hasPlaybackDevice
-        self.signInPaused = signInPaused
-        self.onRequestCreatePlaylist = onRequestCreatePlaylist
-        self.onRequestLibraryContinuation = onRequestLibraryContinuation
-    }
 
     var body: some View {
         #if DEBUG

@@ -43,7 +43,7 @@ extension PlaylistBrowserViewModel {
             nowDate.timeIntervalSince(lastSelection) < artistSelectionDebounceWindow,
             artistDetailLoadTasks[id] != nil
         {
-            artistFetchMetrics.coalescedRequests += 1
+            coalescedArtistRequests += 1
             return
         }
         lastArtistSelectionAt[id] = nowDate
@@ -59,7 +59,6 @@ extension PlaylistBrowserViewModel {
             guard session == detailSession else { return }
             currentArtistAlbumsPaging = snapshot.paging
             if snapshot.usedStaleCache {
-                artistFetchMetrics.staleResponsesServed += 1
                 let staleVM = ArtistDetailViewModel(
                     artist: snapshot.artistDetail,
                     tracks: snapshot.tracks,
@@ -68,7 +67,6 @@ extension PlaylistBrowserViewModel {
                     extras: snapshot.extras
                 )
                 detailState = .refreshing(.artist(staleVM))
-                artistFetchMetrics.forcedRefreshRuns += 1
                 let refreshed = try await loadArtistDetailSnapshot(id: id, preferCached: false)
                 guard session == detailSession else { return }
                 currentArtistAlbumsPaging = refreshed.paging

@@ -10143,29 +10143,6 @@
         }
       }
     },
-    "palette.settings.title": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tastenkürzel der Befehls-Palette"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Command Palette Keymap"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Atajos de la paleta de comandos"
-          }
-        }
-      }
-    },
     "palette.showAllResults": {
       "extractionState": "stale",
       "localizations": {

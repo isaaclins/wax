@@ -34,7 +34,6 @@
 		A10000000000000000000003 /* AppConnectionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* AppConnectionState.swift */; };
 		A10000000000000000000004 /* AppMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014 /* AppMetadata.swift */; };
 		A10000000000000000000005 /* SpotiglassFoundationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015 /* SpotiglassFoundationTests.swift */; };
-		A1000000000000000000000B /* SpotifyPaletteSearchAugmentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000001A /* SpotifyPaletteSearchAugmentation.swift */; };
 		B20000000000000000000001 /* SpotifyAuthModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000011 /* SpotifyAuthModels.swift */; };
 		B20000000000000000000002 /* PKCE.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000012 /* PKCE.swift */; };
 		B20000000000000000000003 /* LoopbackOAuthCallback.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000013 /* LoopbackOAuthCallback.swift */; };
@@ -56,7 +55,6 @@
 		BB10000000000000000000006 /* PlaylistRowViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB10000000000000000000016 /* PlaylistRowViewModel.swift */; };
 		BB10000000000000000000007 /* TrackRowViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB10000000000000000000017 /* TrackRowViewModel.swift */; };
 		BB10000000000000000000008 /* ArtistBrowsingModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB10000000000000000000018 /* ArtistBrowsingModels.swift */; };
-		BB10000000000000000000009 /* ArtistFallbackCooldownStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB10000000000000000000019 /* ArtistFallbackCooldownStore.swift */; };
 		C30000000000000000000001 /* MusicDomain.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000011 /* MusicDomain.swift */; };
 		F10670000000000000000001 /* MusicShareLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10670000000000000000011 /* MusicShareLink.swift */; };
 		C30000000000000000000002 /* SpotifyAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000012 /* SpotifyAPIClient.swift */; };
@@ -640,7 +638,6 @@
 		A10000000000000000000015 /* SpotiglassFoundationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotiglassFoundationTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000016 /* Spotiglass.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Spotiglass.entitlements; sourceTree = "<group>"; };
 		A10000000000000000000017 /* SpotiglassTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpotiglassTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		A1000000000000000000001A /* SpotifyPaletteSearchAugmentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyPaletteSearchAugmentation.swift; sourceTree = "<group>"; };
 		B20000000000000000000011 /* SpotifyAuthModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyAuthModels.swift; sourceTree = "<group>"; };
 		B20000000000000000000012 /* PKCE.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PKCE.swift; sourceTree = "<group>"; };
 		B20000000000000000000013 /* LoopbackOAuthCallback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoopbackOAuthCallback.swift; sourceTree = "<group>"; };
@@ -662,7 +659,6 @@
 		BB10000000000000000000016 /* PlaylistRowViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistRowViewModel.swift; sourceTree = "<group>"; };
 		BB10000000000000000000017 /* TrackRowViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackRowViewModel.swift; sourceTree = "<group>"; };
 		BB10000000000000000000018 /* ArtistBrowsingModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistBrowsingModels.swift; sourceTree = "<group>"; };
-		BB10000000000000000000019 /* ArtistFallbackCooldownStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistFallbackCooldownStore.swift; sourceTree = "<group>"; };
 		C30000000000000000000011 /* MusicDomain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicDomain.swift; sourceTree = "<group>"; };
 		F10670000000000000000011 /* MusicShareLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicShareLink.swift; sourceTree = "<group>"; };
 		C30000000000000000000012 /* SpotifyAPIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyAPIClient.swift; sourceTree = "<group>"; };
@@ -1729,7 +1725,6 @@
 				POD00000000000000000000011 /* PlaylistOwnerDisplay.swift */,
 				BB10000000000000000000017 /* TrackRowViewModel.swift */,
 				BB10000000000000000000018 /* ArtistBrowsingModels.swift */,
-				BB10000000000000000000019 /* ArtistFallbackCooldownStore.swift */,
 				COV00000000000000000012 /* PlaylistBrowserPlaybackHelpers.swift */,
 				COV00000000000000000013 /* PlaylistBrowserPaletteSearchBuilder.swift */,
 				COV0000000000000000001C /* BrowsingPreviewSupport.swift */,
@@ -1739,7 +1734,6 @@
 				COV0000000000000000001D /* PlaylistBrowserSidebarSelectionHandling.swift */,
 				COV00000000000000000014 /* PlaylistBrowserTapTargetResolver.swift */,
 				COV00000000000000000015 /* PlaylistBrowserPinnedSidebarPolicy.swift */,
-				A1000000000000000000001A /* SpotifyPaletteSearchAugmentation.swift */,
 				D40000000000000000000011 /* PlaylistBrowserViewModel.swift */,
 				D4000000000000000000002A /* PlaylistBrowserViewModel+Navigation.swift */,
 				D4000000000000000000002E /* PlaylistBrowserViewModel+PlaylistLibrary.swift */,
@@ -2144,7 +2138,6 @@
 				728E7A0F2FEAA72E00FB3C01 /* HomeFeedComponents.swift in Sources */,
 				A10000000000000000000003 /* AppConnectionState.swift in Sources */,
 				A10000000000000000000004 /* AppMetadata.swift in Sources */,
-				A1000000000000000000000B /* SpotifyPaletteSearchAugmentation.swift in Sources */,
 				FC00000000000000000000001 /* ArtworkImageStore.swift in Sources */,
 				TDU000000000000000000001 /* TrackDuration.swift in Sources */,
 				SRC0000000000000000080300 /* LRUDictionary.swift in Sources */,
@@ -2230,7 +2223,6 @@
 				POD00000000000000000000001 /* PlaylistOwnerDisplay.swift in Sources */,
 				BB10000000000000000000007 /* TrackRowViewModel.swift in Sources */,
 				BB10000000000000000000008 /* ArtistBrowsingModels.swift in Sources */,
-				BB10000000000000000000009 /* ArtistFallbackCooldownStore.swift in Sources */,
 				E50000000000000000000022 /* LyricsDiskCache.swift in Sources */,
 				A1737BDF9C87A70336523100 /* LyricsHaptics.swift in Sources */,
 				P10000000000000000000002 /* PinnedItem.swift in Sources */,

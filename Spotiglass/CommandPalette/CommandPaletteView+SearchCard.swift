@@ -26,10 +26,7 @@ struct CommandPaletteSearchCardView: View {
                 )
             )
             .foregroundStyle(
-                CommandPaletteScopePresentation.iconStyle(
-                    scope: viewModel.currentScope,
-                    category: viewModel.searchCategoryFilter
-                )
+                viewModel.currentScope == .commands ? AnyShapeStyle(SpotiglassAccentStyle()) : AnyShapeStyle(.secondary)
             )
             .frame(width: SpotiglassDesign.Layout.smallArtworkSize)
             .accessibilityHidden(true)
@@ -81,21 +78,6 @@ enum CommandPaletteScopePresentation {
             case .artists: "person.wave.2"
             case .thisPlaylist: "music.note.list"
             case .myPlaylists: "books.vertical"
-            }
-        }
-    }
-
-    static func iconStyle(
-        scope: CommandPaletteScope,
-        category: CommandPaletteSearchCategory
-    ) -> AnyShapeStyle {
-        switch scope {
-        case .commands:
-            AnyShapeStyle(SpotiglassAccentStyle())
-        case .songs:
-            switch category {
-            case .all, .tracks, .artists, .thisPlaylist, .myPlaylists:
-                AnyShapeStyle(.secondary)
             }
         }
     }

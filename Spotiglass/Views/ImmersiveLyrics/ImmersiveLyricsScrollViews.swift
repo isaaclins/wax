@@ -9,9 +9,6 @@ enum LyricsMotion {
     /// Fast, slightly bouncy spring for per-line styling transitions (font, opacity, scale).
     static let lineSpring: Animation = .spring(response: 0.42, dampingFraction: 0.78)
 
-    /// Spring for the resume pill enter/exit.
-    static let pillSpring: Animation = .spring(response: 0.46, dampingFraction: 0.82)
-
     /// Spring for lyrics-text-size changes — slightly longer to let typography settle.
     static let sizeSpring: Animation = .spring(response: 0.48, dampingFraction: 0.82)
 
@@ -907,20 +904,6 @@ struct ImmersiveLyricsPlainLyricsScrollView: View, Equatable {
     let reduceMotion: Bool
     let usesLyricsScrollEdgeFade: Bool
     let lyricsTextSize: LyricsTextMetrics
-
-    init(
-        renderModel: LyricsScrollRenderModel,
-        maxHeight: CGFloat,
-        reduceMotion: Bool,
-        usesLyricsScrollEdgeFade: Bool,
-        lyricsTextSize: LyricsTextMetrics
-    ) {
-        self.renderModel = renderModel
-        self.maxHeight = maxHeight
-        self.reduceMotion = reduceMotion
-        self.usesLyricsScrollEdgeFade = usesLyricsScrollEdgeFade
-        self.lyricsTextSize = lyricsTextSize
-    }
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.renderModel == rhs.renderModel && lhs.maxHeight == rhs.maxHeight && lhs.reduceMotion == rhs.reduceMotion

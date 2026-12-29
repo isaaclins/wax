@@ -14,7 +14,6 @@ enum ImmersiveLyricsLayout {
     static let keyScrollFirstShare: CGFloat = 0.1
 
     static let resumePillBottomInset: CGFloat = SpotiglassDesign.spacingM
-    static let resumePillCornerRadius: CGFloat = 999
 
     static let scrollEdgeFadeGradient = LinearGradient(
         stops: [

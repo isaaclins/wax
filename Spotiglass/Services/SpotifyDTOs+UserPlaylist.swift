@@ -128,19 +128,6 @@ struct SpotifyImageDTO: Decodable {
     let url: URL?
     let height: Int?
     let width: Int?
-
-    enum CodingKeys: String, CodingKey {
-        case url
-        case height
-        case width
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        url = try container.decodeIfPresent(URL.self, forKey: .url)
-        height = try container.decodeIfPresent(Int.self, forKey: .height)
-        width = try container.decodeIfPresent(Int.self, forKey: .width)
-    }
 }
 
 struct SpotifyPlaylistTrackItemDTO: Decodable {

@@ -642,7 +642,7 @@ final class PlaylistBrowserArtistSelectionCoverageTests: XCTestCase {
         await vm.selectArtist(id: "coalesce")
         releaseSearch.signal()
         await first
-        XCTAssertGreaterThanOrEqual(vm.artistFetchMetrics.coalescedRequests, 1)
+        XCTAssertGreaterThanOrEqual(vm.coalescedArtistRequests, 1)
     }
 
     func testSelectArtistForceRefreshBypassesCache() async {

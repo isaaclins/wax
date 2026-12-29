@@ -3,21 +3,6 @@ import Foundation
 
 @MainActor
 final class PlaylistBrowserViewModel: ObservableObject {
-    struct ArtistFetchMetrics: Equatable {
-        var requestStarts = 0
-        var coalescedRequests = 0
-        var staleResponsesServed = 0
-        var forcedRefreshRuns = 0
-        var albumFallbackAlbumAttempts = 0
-        var albumFallbackUniqueAlbums = 0
-        /// Number of supported single-album track pages requested by the artist fallback.
-        var albumFallbackPagesFetched = 0
-        /// Number of supported single-album track requests made by the artist fallback.
-        var albumFallbackTrackRequests = 0
-        /// Incremented when a supported album-track fallback request fails.
-        var albumFallbackBudgetStops = 0
-    }
-
     /// `internal(set)` so split extensions in other files can update state (`private(set)` is file-private).
     @Published internal(set) var playlistState: BrowsingLoadState<[PlaylistRowViewModel]> = .loading
     /// The signed-in account's user ID on the current service. It hides the owner label on the
@@ -382,7 +367,8 @@ final class PlaylistBrowserViewModel: ObservableObject {
     var artistLibraryBannerID: UUID?
     var lastArtistSelectionAt: [String: Date] = [:]
     let artistSelectionDebounceWindow: TimeInterval = 0.4
-    internal(set) var artistFetchMetrics = ArtistFetchMetrics()
+    /// Artist loads that joined one already running. Only tests read it.
+    internal(set) var coalescedArtistRequests = 0
     /// Clears sidebar selection when opening an artist; SwiftUI then calls `selectSidebar(nil)`, which must not reset the detail pane or bump `detailSession`.
     var ignoreNextNilSidebarSelectionForDetail = false
     var backNavigationEntries: [BackNavigationEntry] = []

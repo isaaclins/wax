@@ -103,24 +103,6 @@ struct QueuePanelColumn: View {
     let onRequestCreatePlaylist: (([TrackRowViewModel]) -> Void)?
     let onRequestLibraryContinuation: ((TrackRowViewModel) -> Void)?
 
-    init(
-        browserViewModel: PlaylistBrowserViewModel,
-        queueViewModel: QueueViewModel,
-        playbackViewModel: PlaybackSessionViewModel,
-        openFlag: StoredFlag,
-        openArtist: @escaping (ArtistTapTarget) -> Void,
-        onRequestCreatePlaylist: (([TrackRowViewModel]) -> Void)? = nil,
-        onRequestLibraryContinuation: ((TrackRowViewModel) -> Void)? = nil
-    ) {
-        self.browserViewModel = browserViewModel
-        self.queueViewModel = queueViewModel
-        self.playbackViewModel = playbackViewModel
-        self.openFlag = openFlag
-        self.openArtist = openArtist
-        self.onRequestCreatePlaylist = onRequestCreatePlaylist
-        self.onRequestLibraryContinuation = onRequestLibraryContinuation
-    }
-
     var body: some View {
         QueuePanelView(
             queueViewModel: queueViewModel,

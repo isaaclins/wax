@@ -491,7 +491,7 @@ final class SpotiglassSettingsStore: ObservableObject {
             copy = try UnreadableFileBackup.preserve(snapshot.data, of: fileURL, now: now(), fileManager: fileManager)
         } catch {
             SpotiglassLog.error(
-                SpotiglassLog.settings,
+                .settings,
                 "Settings file \(fileURL.path) could not be fully read and no copy could be made, so it is not saved over. \(snapshot.problems.joined(separator: "; "))"
             )
             throw error
@@ -594,20 +594,20 @@ final class SpotiglassSettingsStore: ObservableObject {
         let newlyKept = unknownKeys.namesToLog(kept.carried)
         if !newlyKept.isEmpty {
             SpotiglassLog.info(
-                SpotiglassLog.settings,
+                .settings,
                 "Settings file \(fileURL.path) has keys this version doesn't read; kept them unchanged: \(newlyKept.joined(separator: ", "))."
             )
         }
         let newlyDropped = unknownKeys.namesToLog(kept.dropped)
         if !newlyDropped.isEmpty {
             SpotiglassLog.info(
-                SpotiglassLog.settings,
+                .settings,
                 "Settings file \(fileURL.path) has keys this version doesn't read in rows it can't match; they were not kept: \(newlyDropped.joined(separator: ", "))."
             )
         }
         if !merge.conflicts.isEmpty {
             SpotiglassLog.info(
-                SpotiglassLog.settings,
+                .settings,
                 "Merged local settings with concurrent external changes; local values won for: \(merge.conflicts.joined(separator: ", "))."
             )
         }
@@ -619,7 +619,7 @@ final class SpotiglassSettingsStore: ObservableObject {
                 // A link into a folder that isn't there yet (dotfiles not cloned): run on the
                 // defaults and leave the link alone. A change made now fails to save and says so.
                 SpotiglassLog.info(
-                    SpotiglassLog.settings,
+                    .settings,
                     "Settings file \(fileURL.path) links to \(target.path), whose folder doesn't exist; using defaults without saving."
                 )
                 return

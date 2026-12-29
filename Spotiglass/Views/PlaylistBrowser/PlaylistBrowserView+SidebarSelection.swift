@@ -138,7 +138,7 @@ extension PlaylistBrowserView {
                 return
             } catch {
                 SpotiglassLog.error(
-                    SpotiglassLog.pinning,
+                    .pinning,
                     "Current-user lookup failed (attempt \(attempt + 1)): \(SpotiglassLog.describe(error))"
                 )
                 guard attempt + 1 < Self.pinnedBindingAttempts else { break }

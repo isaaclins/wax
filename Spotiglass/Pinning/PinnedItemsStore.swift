@@ -170,14 +170,14 @@ final class PinnedItemsStore: ObservableObject {
         do {
             guard let copy = try cache?.preservePinnedItemsFile(userID: userID) else {
                 SpotiglassLog.error(
-                    SpotiglassLog.pinning,
+                    .pinning,
                     "Pins in \(SpotiglassLog.personal(location)) could not be fully read. \(SpotiglassLog.personal(problemList))"
                 )
                 return
             }
             guard copy.isNew else {
                 SpotiglassLog.info(
-                    SpotiglassLog.pinning,
+                    .pinning,
                     "Pins in \(SpotiglassLog.personal(location)) still have \(problems.count) unreadable row(s), already kept as \(SpotiglassLog.personal(copy.url.lastPathComponent))."
                 )
                 return

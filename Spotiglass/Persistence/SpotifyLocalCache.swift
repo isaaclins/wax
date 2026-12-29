@@ -247,7 +247,7 @@ struct SpotifyLocalCache: Sendable {
         let newlyKept = unknownPinKeys.namesToLog(kept.carried)
         if !newlyKept.isEmpty {
             SpotiglassLog.info(
-                SpotiglassLog.pinning,
+                .pinning,
                 "Pins in \(url.path) have fields this version doesn't read; kept them unchanged: \(newlyKept.joined(separator: ", "))."
             )
         }

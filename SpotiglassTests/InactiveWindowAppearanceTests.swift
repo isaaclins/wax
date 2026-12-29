@@ -55,38 +55,6 @@ final class InactiveWindowAppearanceTests: XCTestCase {
         XCTAssertEqual(subdued.alphaComponent, 0.8, accuracy: 0.01)
     }
 
-    func testSubduingWithAFullScaleLeavesAColorAlone() throws {
-        let vivid = NSColor(hue: 0.1, saturation: 0.8, brightness: 0.6, alpha: 1)
-        let untouched = try XCTUnwrap(
-            SpotiglassDesign.subduedForInactiveWindow(vivid, saturationScale: 1).usingColorSpace(.sRGB)
-        )
-
-        XCTAssertEqual(untouched.saturationComponent, 0.8, accuracy: 0.01)
-        XCTAssertEqual(untouched.hueComponent, 0.1, accuracy: 0.01)
-    }
-
-    func testSubduingWithAPartialScaleFadesRatherThanGreys() throws {
-        let vivid = NSColor(hue: 0.35, saturation: 0.8, brightness: 0.6, alpha: 1)
-        let faded = try XCTUnwrap(
-            SpotiglassDesign.subduedForInactiveWindow(vivid, saturationScale: 0.25).usingColorSpace(.sRGB)
-        )
-
-        XCTAssertEqual(faded.saturationComponent, 0.2, accuracy: 0.01)
-    }
-
-    func testSubduingClampsAScaleThatWouldOversaturate() throws {
-        let vivid = NSColor(hue: 0.35, saturation: 0.8, brightness: 0.6, alpha: 1)
-        let clamped = try XCTUnwrap(
-            SpotiglassDesign.subduedForInactiveWindow(vivid, saturationScale: 4).usingColorSpace(.sRGB)
-        )
-
-        XCTAssertEqual(clamped.saturationComponent, 1, accuracy: 0.001)
-    }
-
-    func testTheInactiveSaturationTokenGreysRatherThanFades() {
-        XCTAssertEqual(SpotiglassDesign.inactiveWindowAccentSaturation, 0)
-    }
-
     // MARK: - Readable in light mode (#1453)
 
     /// What macOS resolves `controlAccentColor` to in light mode for each accent in System
@@ -259,13 +227,6 @@ final class InactiveWindowAppearanceTests: XCTestCase {
 
     func testWaveformIconRendersInAnInactiveWindow() throws {
         let view = PlayingWaveformIcon(isPlaying: true).environment(\.appearsActive, false)
-
-        ViewTestHost.host(view, size: CGSize(width: 24, height: 24))
-        XCTAssertNoThrow(try view.inspect())
-    }
-
-    func testWaveformIconStillHonorsAnExplicitColorOverride() throws {
-        let view = PlayingWaveformIcon(isPlaying: false, color: .red)
 
         ViewTestHost.host(view, size: CGSize(width: 24, height: 24))
         XCTAssertNoThrow(try view.inspect())

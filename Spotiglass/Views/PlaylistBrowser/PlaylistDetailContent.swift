@@ -111,8 +111,6 @@ struct PlaylistDetailContent: View {
         _browserViewModel = ObservedObject(wrappedValue: browserViewModel)
     }
 
-    private var tracksSurfaceKey: String { "pl:\(detail.playlist.id)" }
-
     private var headerPinnedItem: PinnedItem {
         PlaylistDetailHeaderPinning.item(for: detail.playlist)
     }
@@ -415,7 +413,6 @@ struct PlaylistDetailContent: View {
             LibraryHeaderPinningModifier(
                 supportsHeaderPinning: supportsHeaderPinning,
                 headerPinnedItem: headerPinnedItem,
-                tracksSurfaceKey: tracksSurfaceKey,
                 canRenamePlaylist: canRenamePlaylist,
                 onEditPlaylistName: beginPlaylistNameEditing,
                 deletablePlaylist: deletablePlaylist,
@@ -553,8 +550,6 @@ enum PlaylistRenameEditingPolicy {
 enum TrackOpsMenuAction: Hashable {
     case openArtist
     case addToQueue
-    case pin
-    case unpin
     case copyURI
     /// Only for providers that support it (`MusicLibraryEdits.removeFromPlaylist`), on the
     /// user's own playlists and the ones they collaborate on.
@@ -674,26 +669,16 @@ struct TrackOpsMenuItems: View {
     /// item is left out instead, the way Copy Spotify URI is on a menu for several songs.
     static let mostArtistsToOpen = 30
 
-    /// The menu's actions. The pin state and the artists each walk every target, and a menu
-    /// for a selection of thousands is built again for each selected row on screen whenever
-    /// the selection changes (#694), so the menu works them out once and hands them in.
-    private func menuActionKinds(pinState: TrackSelectionPinState, artistTargets: [SongArtist]) -> Set<
-        TrackOpsMenuAction
-    > {
+    /// The menu's actions. The artists walk every target, and a menu for a selection of
+    /// thousands is built again for each selected row on screen whenever the selection
+    /// changes (#694), so the menu works them out once and hands them in.
+    private func menuActionKinds(artistTargets: [SongArtist]) -> Set<TrackOpsMenuAction> {
         var actions: Set<TrackOpsMenuAction> = []
         if goToArtist != nil, !artistTargets.isEmpty, artistTargets.count <= Self.mostArtistsToOpen {
             actions.insert(.openArtist)
         }
         if addToQueue != nil {
             actions.insert(.addToQueue)
-        }
-        switch pinState {
-        case .pin:
-            actions.insert(.pin)
-        case .unpin:
-            actions.insert(.unpin)
-        case .unavailable:
-            break
         }
         // One URI to copy only when the menu is for one track: on a selection of several it
         // would copy the clicked row alone (#628).
@@ -861,7 +846,7 @@ struct TrackOpsMenuItems: View {
         )
         let artistTargets = self.artistTargets
         let pinState = self.pinState
-        let actions = menuActionKinds(pinState: pinState, artistTargets: artistTargets)
+        let actions = menuActionKinds(artistTargets: artistTargets)
         let destinations = browserViewModel.userOwnedPlaylistsForMenu(
             excludingPlaylistID: sourcePlaylistID
         )
@@ -1126,7 +1111,6 @@ struct HeaderPinnedBadge: View {
 struct LibraryHeaderPinningModifier: ViewModifier {
     let supportsHeaderPinning: Bool
     let headerPinnedItem: PinnedItem
-    let tracksSurfaceKey: String
     /// Read here rather than by the page, and only whether this header is pinned, so a pin
     /// elsewhere renders neither this nor the page (#797).
     @Environment(\.pinnedItemsStoreReference) private var pinnedStore
