@@ -84,6 +84,9 @@ final class AuthViewModel: ObservableObject {
     private var refreshCooldownUntil: Date?
     /// Temporary failures in a row without a refresh that worked; each one doubles the wait.
     private var temporaryFailureStreak = 0
+    /// Until when Spotify had asked a sign-in that was paused before a reconnect to wait. Pressing
+    /// Reconnect tries again sooner, but a failure of that try never shortens this wait (#1491).
+    private var retryAtBeforeReconnect: Date?
     /// Tries a paused sign-in again once Spotify's Retry-After (or the busy cooldown) is over.
     private var pausedRetryTask: Task<Void, Never>?
     private var recoveryTask: Task<Void, Never>?
@@ -200,6 +203,7 @@ final class AuthViewModel: ObservableObject {
         reconnectFailure = nil
         // Set before the task starts, so a Cancel that comes first still goes back to it.
         signInRestorePoint = isReconnect ? (stateBeforeSignIn, sessionBeforeSignIn) : nil
+        if case .paused(let pause) = stateBeforeSignIn { retryAtBeforeReconnect = pause.retryAt }
         SpotiglassLog.info(.auth, isReconnect ? "Sign-in started (reconnect)" : "Sign-in started")
         // A session that is live keeps the library and the music going through the browser step
         // (#629); only the new sign-in being saved hands them over.
@@ -263,9 +267,12 @@ final class AuthViewModel: ObservableObject {
             // The refresh it showed was cancelled by the sign-in; the next request refreshes.
             state = .signedIn(session)
         case .paused(let pause):
+            state = restorePoint.state
+            // A refresh still on its way is this pause's retry. A cooldown now would make its
+            // failure look settled already, and a longer Retry-After would be lost (#1491).
+            guard inFlightRefreshTask == nil else { break }
             // Starting the sign-in cancelled the pause's own retry: set it up again, keeping
             // Spotify's Retry-After.
-            state = restorePoint.state
             let wait =
                 pause.retryAt.map { max(0, $0.timeIntervalSince(now())) }
                 ?? Self.temporaryFailureCooldown(afterFailures: 0)
@@ -342,6 +349,7 @@ final class AuthViewModel: ObservableObject {
             }
             step = "checking the granted scopes"
             signInRestorePoint = nil
+            retryAtBeforeReconnect = nil
             // A refresh of the old grant still on its way must not save its token over the new one
             // or put its session back on screen (#860).
             stopInFlightRefresh()
@@ -510,6 +518,7 @@ final class AuthViewModel: ObservableObject {
         pausedRetryTask?.cancel()
         pausedRetryTask = nil
         temporaryFailureStreak = 0
+        retryAtBeforeReconnect = nil
         reconnectRefreshPause = nil
         SpotiglassLog.info(
             .auth,
@@ -691,8 +700,11 @@ final class AuthViewModel: ObservableObject {
     /// can be used. The request itself goes on, because a late answer still signs in and may carry
     /// the only refresh token that works from then on (#947); it is this pause's retry.
     private func pauseForOverdueRefresh(previousSession: AuthenticatedSession?) -> SpotifySignInPause {
+        // Another Reconnect starts from this pause, so it carries a wait that is still running (#1491).
+        let earlierRetryAt = retryAtBeforeReconnect.flatMap { $0 > now() ? $0 : nil }
         let pause = SpotifySignInPause(
-            session: previousSession ?? state.pausedOrLiveSession, reason: .unreachable, retryAt: nil)
+            session: previousSession ?? state.pausedOrLiveSession,
+            reason: earlierRetryAt == nil ? .unreachable : .busy, retryAt: earlierRetryAt)
         overdueRefreshPause = pause
         // A cooldown left from a failed reconnect would make this refresh's own failure look
         // settled already, and nothing would try again.
@@ -738,6 +750,7 @@ final class AuthViewModel: ObservableObject {
         reconnectRefreshPause = nil
         isOldGrantRefusedDuringReconnect = false
         temporaryFailureStreak = 0
+        retryAtBeforeReconnect = nil
         signInRestorePoint = nil
         return authTransitionGeneration
     }
@@ -816,18 +829,9 @@ final class AuthViewModel: ObservableObject {
             if let refreshCooldownUntil, refreshCooldownUntil > now(), case .paused(let pause) = state {
                 return SpotifySignInPausedError(pause: pause)
             }
-            // Spotify's Retry-After when it is longer; a short or zero one doesn't undercut the
-            // backoff, or repeated 429s would ask again almost at once.
-            let cooldown = max(retryAfter ?? 0, Self.temporaryFailureCooldown(afterFailures: temporaryFailureStreak))
-            temporaryFailureStreak += 1
-            refreshCooldownUntil = now().addingTimeInterval(cooldown)
-            let pause = SpotifySignInPause(
-                session: previousSession ?? state.pausedOrLiveSession,
-                reason: reason,
-                retryAt: reason == .busy ? refreshCooldownUntil : nil
-            )
+            let (pause, cooldown) = startCooldown(reason, retryAfter: retryAfter, previousSession: previousSession)
             SpotiglassLog.info(
-                .auth, "Sign-in paused (\(reason)); it tries again by itself in \(Int(cooldown.rounded())) s")
+                .auth, "Sign-in paused (\(pause.reason)); it tries again by itself in \(Int(cooldown.rounded())) s")
             state = .paused(pause)
             schedulePausedRetry(after: cooldown)
             return SpotifySignInPausedError(pause: pause)
@@ -852,18 +856,38 @@ final class AuthViewModel: ObservableObject {
             if let refreshCooldownUntil, refreshCooldownUntil > now(), let reconnectRefreshPause {
                 return SpotifySignInPausedError(pause: reconnectRefreshPause)
             }
-            let cooldown = max(retryAfter ?? 0, Self.temporaryFailureCooldown(afterFailures: temporaryFailureStreak))
-            temporaryFailureStreak += 1
-            let cooldownUntil = now().addingTimeInterval(cooldown)
-            refreshCooldownUntil = cooldownUntil
-            let pause = SpotifySignInPause(
-                session: previousSession ?? state.pausedOrLiveSession,
-                reason: reason,
-                retryAt: reason == .busy ? cooldownUntil : nil
-            )
+            let pause = startCooldown(reason, retryAfter: retryAfter, previousSession: previousSession).pause
             reconnectRefreshPause = pause
+            // A sign-in that was paused before the reconnect goes back to this newer pause, so its
+            // Retry-After holds back the next try, not the old one's (#1491).
+            if let restorePoint = signInRestorePoint, case .paused = restorePoint.state {
+                signInRestorePoint = (.paused(pause), restorePoint.session)
+            }
             return SpotifySignInPausedError(pause: pause)
         }
+    }
+
+    /// Holds back the next refresh after a temporary failure, and returns the pause that says so.
+    private func startCooldown(
+        _ failureReason: SpotifySignInPause.Reason, retryAfter: TimeInterval?, previousSession: AuthenticatedSession?
+    ) -> (pause: SpotifySignInPause, cooldown: TimeInterval) {
+        // Spotify's Retry-After when it is longer; a short or zero one doesn't undercut the
+        // backoff, or repeated 429s would ask again almost at once.
+        var cooldown = max(retryAfter ?? 0, Self.temporaryFailureCooldown(afterFailures: temporaryFailureStreak))
+        temporaryFailureStreak += 1
+        var reason = failureReason
+        if let earlier = retryAtBeforeReconnect?.timeIntervalSince(now()), earlier > cooldown {
+            cooldown = earlier
+            reason = .busy
+        }
+        let cooldownUntil = now().addingTimeInterval(cooldown)
+        refreshCooldownUntil = cooldownUntil
+        let pause = SpotifySignInPause(
+            session: previousSession ?? state.pausedOrLiveSession,
+            reason: reason,
+            retryAt: reason == .busy ? cooldownUntil : nil
+        )
+        return (pause, cooldown)
     }
 
     /// How long a temporary failure holds back the next refresh, unless the network comes back
