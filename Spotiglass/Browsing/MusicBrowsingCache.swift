@@ -11,9 +11,10 @@ protocol MusicBrowsingCache: Sendable {
     /// On-disk playlist list and its age; used to skip a redundant `me/playlists` round-trip when the cache is still fresh.
     func loadPlaylistsBundle(now: Date) throws -> (playlists: [MusicPlaylistSummary], age: TimeInterval)?
     func savePlaylists(_ playlists: [MusicPlaylistSummary], cachedAt: Date) throws
-    func loadTracks(playlistID: String, snapshotID: String, now: Date, maxAge: TimeInterval) throws
-        -> [MusicPlaylistTrackItem]?
-    func loadTracksIgnoringAge(playlistID: String, snapshotID: String) throws -> [MusicPlaylistTrackItem]?
+    /// A playlist's saved songs and their age, or `nil` without any for this snapshot. The caller
+    /// decides what an old copy is good for, so one read answers both (#1487).
+    func loadTracksBundle(playlistID: String, snapshotID: String, now: Date) throws
+        -> (tracks: [MusicPlaylistTrackItem], age: TimeInterval)?
     func saveTracks(_ tracks: [MusicPlaylistTrackItem], playlistID: String, snapshotID: String, cachedAt: Date) throws
     func invalidateTracks(playlistID: String) throws
     /// The index whatever its age; the caller asks the entry whether it is still fresh.
@@ -39,6 +40,10 @@ struct StagedCacheWrite: Sendable {
 }
 
 extension MusicBrowsingCache {
+    func loadTracksIgnoringAge(playlistID: String, snapshotID: String) throws -> [MusicPlaylistTrackItem]? {
+        try loadTracksBundle(playlistID: playlistID, snapshotID: snapshotID, now: Date())?.tracks
+    }
+
     func loadLibraryContinuationIndex() throws -> LibraryContinuationCacheEntry? { nil }
     func saveLibraryContinuationIndex(_: LibraryContinuationLibrary, cachedAt _: Date) throws {}
     func invalidateLibraryContinuationIndex() throws {}
@@ -97,25 +102,14 @@ final class MemoryBrowsingCache: MusicBrowsingCache, @unchecked Sendable {
     func loadPlaylistsBundle(now: Date) throws -> (playlists: [MusicPlaylistSummary], age: TimeInterval)? { nil }
     func savePlaylists(_ playlists: [MusicPlaylistSummary], cachedAt: Date) throws {}
 
-    func loadTracks(playlistID: String, snapshotID: String, now: Date, maxAge: TimeInterval) throws
-        -> [MusicPlaylistTrackItem]?
+    func loadTracksBundle(playlistID: String, snapshotID: String, now: Date) throws
+        -> (tracks: [MusicPlaylistTrackItem], age: TimeInterval)?
     {
-        lock.withLock {
-            guard var entry = entries[playlistID],
-                entry.tracks.isValid(forPlaylist: playlistID, snapshotID: snapshotID, now: now, maxAge: maxAge)
-            else { return nil }
-            entry.lastUse = nextUse()
-            entries[playlistID] = entry
-            return entry.tracks.tracks
-        }
-    }
-
-    func loadTracksIgnoringAge(playlistID: String, snapshotID: String) throws -> [MusicPlaylistTrackItem]? {
         lock.withLock {
             guard var entry = entries[playlistID], entry.tracks.snapshotID == snapshotID else { return nil }
             entry.lastUse = nextUse()
             entries[playlistID] = entry
-            return entry.tracks.tracks
+            return (entry.tracks.tracks, now.timeIntervalSince(entry.tracks.cachedAt))
         }
     }
 

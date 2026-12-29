@@ -7,35 +7,28 @@ extension PlaylistBrowserViewModel {
         let virtualID = SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID
         let snapshotID = SpotiglassSidebarLibrary.likedSongsCacheSnapshotID
 
-        if refreshCachedData,
-            // try?: an unreadable cache entry is a miss; the tracks load from the service below.
-            let cachedTracks = try? cache.loadTracks(
-                playlistID: virtualID, snapshotID: snapshotID, now: now(), maxAge: maxCacheAge)
-        {
-            guard await setLikedSongsDetailState(from: cachedTracks, session: session) else { return }
-            if shouldSkipAutomaticLikedSongsRevalidation() {
+        if refreshCachedData {
+            // The page before stays on screen for the moment this takes.
+            let saved = await savedTracks(playlistID: virtualID, snapshotID: snapshotID)
+            guard session == detailSession, !Task.isCancelled else { return }
+            if let saved {
+                guard await setLikedSongsDetailState(from: saved.tracks, session: session) else { return }
+                if saved.age <= maxCacheAge {
+                    if shouldSkipAutomaticLikedSongsRevalidation() {
+                        return
+                    }
+                    if let last = lastTracksRevalidationByID[virtualID],
+                        last.snapshotID == snapshotID,
+                        now().timeIntervalSince(last.at) < tracksRevalidateMinInterval
+                    {
+                        return
+                    }
+                } else if let existingDetail = detailState.currentValue {
+                    detailState = .refreshing(existingDetail)
+                }
+                await revalidateLikedSongs(session: session)
                 return
             }
-            if let last = lastTracksRevalidationByID[virtualID],
-                last.snapshotID == snapshotID,
-                now().timeIntervalSince(last.at) < tracksRevalidateMinInterval
-            {
-                return
-            }
-            await revalidateLikedSongs(session: session)
-            return
-        }
-
-        if refreshCachedData,
-            // try?: an unreadable cache entry is a miss; the tracks load from the service below.
-            let staleTracks = try? cache.loadTracksIgnoringAge(playlistID: virtualID, snapshotID: snapshotID)
-        {
-            guard await setLikedSongsDetailState(from: staleTracks, session: session) else { return }
-            if let existingDetail = detailState.currentValue {
-                detailState = .refreshing(existingDetail)
-            }
-            await revalidateLikedSongs(session: session)
-            return
         }
 
         // No liked-songs cache to fall back to, so show a plain loading state.
@@ -197,38 +190,19 @@ extension PlaylistBrowserViewModel {
                 session, SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID,
                 TrackRowViewModel.numberedPlaylistRows(result.tracks)
             )
-            try? cache.saveTracks(
+            // The rows don't wait for the save.
+            let save = startSavingTracks(
                 result.tracks,
                 playlistID: SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID,
-                snapshotID: SpotiglassSidebarLibrary.likedSongsCacheSnapshotID,
-                cachedAt: now()
+                snapshotID: SpotiglassSidebarLibrary.likedSongsCacheSnapshotID
             )
-            invalidateLibraryContinuationCache()
             lastLikedSongsRevalidationAt = now()
             lastTracksRevalidationByID[SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID] = (
                 SpotiglassSidebarLibrary.likedSongsCacheSnapshotID,
                 now()
             )
-            guard session == detailSession else { return }
-            let profile = try? await api.currentUserProfile()
-            guard session == detailSession,
-                mutationGeneration == likedSongsMutationGeneration
-            else { return }
-            let ownerName = profile?.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let row = PlaylistRowViewModel(
-                likedSongsOwnerName: ownerName,
-                totalTrackCount: max(result.totalAvailable, result.tracks.count),
-                artworkURL: firstLikedSongsArtwork(from: result.tracks)
-            )
-            if result.tracks.isEmpty {
-                await showNoLikedSongs(session: session)
-            } else {
-                await showPlaylistRows(
-                    PlaylistDetailViewModel(
-                        playlist: row, tracks: TrackRowViewModel.numberedPlaylistRows(result.tracks)),
-                    session: session
-                )
-            }
+            await showLikedSongsRead(result, session: session, mutationGeneration: mutationGeneration)
+            await save.value
         } catch is CancellationError {
             return
         } catch let urlError as URLError where urlError.code == .cancelled {
@@ -243,6 +217,32 @@ extension PlaylistBrowserViewModel {
             } else {
                 detailState = .error(displayError)
             }
+        }
+    }
+
+    /// Shows what a finished read of the service listed.
+    private func showLikedSongsRead(
+        _ result: MusicSavedTracksResult, session: Int, mutationGeneration: Int
+    ) async {
+        guard session == detailSession else { return }
+        let profile = try? await api.currentUserProfile()
+        guard session == detailSession,
+            mutationGeneration == likedSongsMutationGeneration
+        else { return }
+        let ownerName = profile?.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let row = PlaylistRowViewModel(
+            likedSongsOwnerName: ownerName,
+            totalTrackCount: max(result.totalAvailable, result.tracks.count),
+            artworkURL: firstLikedSongsArtwork(from: result.tracks)
+        )
+        if result.tracks.isEmpty {
+            await showNoLikedSongs(session: session)
+        } else {
+            await showPlaylistRows(
+                PlaylistDetailViewModel(
+                    playlist: row, tracks: TrackRowViewModel.numberedPlaylistRows(result.tracks)),
+                session: session
+            )
         }
     }
 

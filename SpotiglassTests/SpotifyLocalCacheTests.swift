@@ -446,19 +446,4 @@ final class SpotifyLocalCacheTests: XCTestCase {
         XCTAssertNil(try newAccount.loadLibraryContinuationIndex())
         XCTAssertNil(try newAccount.loadTracksIgnoringAge(playlistID: "OLD", snapshotID: "S"))
     }
-
-    // MARK: - CachedPlaylistTracks.isValid TTL boundary
-
-    func testCachedPlaylistTracksValidityBoundary() {
-        let track = PlaylistBrowsingTestFixtures.track(id: "t")
-        let cached = CachedPlaylistTracks(
-            playlistID: "P", snapshotID: "S", tracks: [track], cachedAt: Date(timeIntervalSince1970: 0)
-        )
-        XCTAssertTrue(
-            cached.isValid(forPlaylist: "P", snapshotID: "S", now: Date(timeIntervalSince1970: 300), maxAge: 300))
-        XCTAssertFalse(
-            cached.isValid(forPlaylist: "P", snapshotID: "S", now: Date(timeIntervalSince1970: 301), maxAge: 300))
-        XCTAssertFalse(cached.isValid(forPlaylist: "OTHER", snapshotID: "S"))
-        XCTAssertFalse(cached.isValid(forPlaylist: "P", snapshotID: "OTHER"))
-    }
 }

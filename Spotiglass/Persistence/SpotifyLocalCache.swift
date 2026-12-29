@@ -10,12 +10,6 @@ struct CachedPlaylistTracks: Codable, Equatable {
     let snapshotID: String
     let tracks: [MusicPlaylistTrackItem]
     let cachedAt: Date
-
-    func isValid(forPlaylist playlistID: String, snapshotID: String, now: Date = Date(), maxAge: TimeInterval = 300)
-        -> Bool
-    {
-        self.playlistID == playlistID && self.snapshotID == snapshotID && now.timeIntervalSince(cachedAt) <= maxAge
-    }
 }
 
 private struct CachedGETResponsePayload: Codable, Equatable {
@@ -109,32 +103,19 @@ struct SpotifyLocalCache: Sendable {
         )
     }
 
-    func loadTracks(
+    /// Loads saved tracks whatever their age; still validates `snapshotID` to avoid showing tracks
+    /// from an old playlist revision.
+    func loadTracksBundle(
         playlistID: String,
         snapshotID: String,
-        now: Date = Date(),
-        maxAge: TimeInterval = 300
-    ) throws -> [MusicPlaylistTrackItem]? {
+        now: Date
+    ) throws -> (tracks: [MusicPlaylistTrackItem], age: TimeInterval)? {
         guard let cached: CachedPlaylistTracks = try read(from: tracksURL(playlistID: playlistID)),
-            cached.isValid(forPlaylist: playlistID, snapshotID: snapshotID, now: now, maxAge: maxAge)
+            cached.playlistID == playlistID, cached.snapshotID == snapshotID
         else {
             return nil
         }
-        return cached.tracks
-    }
-
-    /// Loads cached tracks without enforcing TTL; still validates `snapshotID`
-    /// to avoid showing tracks from an old playlist revision.
-    func loadTracksIgnoringAge(
-        playlistID: String,
-        snapshotID: String
-    ) throws -> [MusicPlaylistTrackItem]? {
-        guard let cached: CachedPlaylistTracks = try read(from: tracksURL(playlistID: playlistID)),
-            cached.snapshotID == snapshotID
-        else {
-            return nil
-        }
-        return cached.tracks
+        return (cached.tracks, now.timeIntervalSince(cached.cachedAt))
     }
 
     func stageTracks(

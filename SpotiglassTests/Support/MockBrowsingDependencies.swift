@@ -694,8 +694,7 @@ final class MockBrowsingCache: MusicBrowsingCache, @unchecked Sendable {
     private var trackSnapshotByPlaylistID: [String: String] = [:]
     /// Simulated age of the playlist list on disk; large values force `load()` to call `refreshPlaylists()` so tests exercise network refresh.
     var playlistListCacheAge: TimeInterval
-    /// Track caches treated as TTL-expired by `loadTracks(...)` but still
-    /// available to `loadTracksIgnoringAge(...)`.
+    /// Playlists whose saved tracks are too old to count as fresh.
     var expiredTrackIDs: Set<String>
     private(set) var savedPlaylists: [MusicPlaylistSummary]?
     private(set) var savedTracks: [String: [MusicPlaylistTrackItem]] = [:]
@@ -734,24 +733,14 @@ final class MockBrowsingCache: MusicBrowsingCache, @unchecked Sendable {
         cachedPlaylists = playlists
     }
 
-    func loadTracks(playlistID: String, snapshotID: String, now: Date, maxAge: TimeInterval) throws
-        -> [MusicPlaylistTrackItem]?
+    func loadTracksBundle(playlistID: String, snapshotID: String, now: Date) throws
+        -> (tracks: [MusicPlaylistTrackItem], age: TimeInterval)?
     {
-        if expiredTrackIDs.contains(playlistID) {
-            return nil
-        }
         // When no snapshot was seeded (tracks-only tests), accept any requested snapshot.
         if let bound = trackSnapshotByPlaylistID[playlistID], bound != snapshotID {
             return nil
         }
-        return cachedTracks[playlistID]
-    }
-
-    func loadTracksIgnoringAge(playlistID: String, snapshotID: String) throws -> [MusicPlaylistTrackItem]? {
-        if let bound = trackSnapshotByPlaylistID[playlistID], bound != snapshotID {
-            return nil
-        }
-        return cachedTracks[playlistID]
+        return cachedTracks[playlistID].map { ($0, expiredTrackIDs.contains(playlistID) ? .infinity : 0) }
     }
 
     func saveTracks(_ tracks: [MusicPlaylistTrackItem], playlistID: String, snapshotID: String, cachedAt: Date) throws {
