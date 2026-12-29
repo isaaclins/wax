@@ -2,6 +2,12 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.348] - 2026-12-29
+
+### Fixed
+
+- If Spotify had asked Wax to wait because it was busy, and a Reconnect on a sign-in that was still working then failed or was cancelled, Wax went back to looking signed in. It asked Spotify for a new token straight away, ignoring the wait. Wax stays paused and shows that Spotify is busy until the wait is over, then tries again on its own. A token that is still valid keeps working in the meantime. ([#1495](https://github.com/isaaclins/wax/issues/1495), [#1496](https://github.com/isaaclins/wax/pull/1496))
+
 ## [0.8.347] - 2026-12-29
 
 ### Fixed
