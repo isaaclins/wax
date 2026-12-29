@@ -42,46 +42,33 @@ final class CommandPaletteViewsBatchTests: XCTestCase {
         )
     }
 
-    func testSettingsViewStandaloneAndTabs() throws {
+    func testSettingsViewShowsItsResetButton() throws {
         let (_, keymap, _) = try makeHarness()
-        let standalone = CommandPaletteSettingsView(
-            keymapStore: keymap,
-            presentation: .standalone
-        )
-        ViewTestHost.host(standalone, size: CGSize(width: 760, height: 560))
-        XCTAssertNoThrow(try standalone.inspect().find(text: "Command Palette Keymap"))
-
-        let tabs = CommandPaletteSettingsView(
-            keymapStore: keymap,
-            presentation: .settingsTabs
-        )
-        ViewTestHost.host(tabs, size: CGSize(width: 760, height: 560))
-        XCTAssertNoThrow(try tabs.inspect().find(text: SpotiglassL10n.string("palette.settings.reset")))
+        let view = CommandPaletteSettingsView(keymapStore: keymap)
+        ViewTestHost.host(view, size: CGSize(width: 760, height: 560))
+        XCTAssertNoThrow(try view.inspect().find(text: SpotiglassL10n.string("palette.settings.reset")))
     }
 
     /// Bound and unbound rows used to end on different lines: an unbound row had
     /// no clear button, so its trailing-aligned field sat further right (#428).
-    /// Checked in the window's standalone layout and in the Settings pane's Form.
     func testKeyboardRowsKeepOneShortcutColumnWhetherBoundOrNot() throws {
         let (_, keymap, _) = try makeHarness()
         try keymap.clearBinding(commandID: CommandPaletteCommandID.nextTrack)
         XCTAssertNil(keymap.primaryShortcut(for: CommandPaletteCommandID.nextTrack))
         let bindable = CommandPaletteCommandCatalog.bindable
 
-        for presentation in [CommandPaletteSettingsView.Presentation.standalone, .settingsTabs] {
-            let controller = ViewTestHost.host(
-                CommandPaletteSettingsView(keymapStore: keymap, presentation: presentation),
-                size: CGSize(width: 760, height: 1_600)
-            )
-            let fields = recorderFields(in: controller.view)
-            XCTAssertEqual(fields.count, bindable.count, "\(presentation): one recorder per bindable command")
-            let frames = fields.map { $0.convert($0.bounds, to: nil) }
-            for frame in frames {
-                XCTAssertEqual(
-                    frame.width, SpotiglassDesign.Layout.shortcutFieldWidth, accuracy: 0.5, "\(presentation)")
-                XCTAssertEqual(
-                    frame.minX, frames[0].minX, accuracy: 0.5, "\(presentation): a shortcut field left the column")
-            }
+        let controller = ViewTestHost.host(
+            CommandPaletteSettingsView(keymapStore: keymap),
+            size: CGSize(width: 760, height: 1_600)
+        )
+        let fields = recorderFields(in: controller.view)
+        XCTAssertEqual(fields.count, bindable.count, "one recorder per bindable command")
+        let frames = fields.map { $0.convert($0.bounds, to: nil) }
+        for frame in frames {
+            XCTAssertEqual(
+                frame.width, SpotiglassDesign.Layout.shortcutFieldWidth, accuracy: 0.5)
+            XCTAssertEqual(
+                frame.minX, frames[0].minX, accuracy: 0.5, "a shortcut field left the column")
         }
     }
 
@@ -96,22 +83,20 @@ final class CommandPaletteViewsBatchTests: XCTestCase {
         )
         XCTAssertTrue(disconnect.isDestructive)
 
-        for presentation in [CommandPaletteSettingsView.Presentation.standalone, .settingsTabs] {
-            let view = CommandPaletteSettingsView(keymapStore: keymap, presentation: presentation)
-            let controller = ViewTestHost.host(view, size: CGSize(width: 760, height: 1_600))
-            let listed = recorderFields(in: controller.view).compactMap { $0.coordinator?.parent.commandID }
-            XCTAssertEqual(
-                Set(listed), Set(CommandPaletteCommandCatalog.bindable.map(\.commandID)),
-                "\(presentation): every row is a command a shortcut can be set for"
-            )
-            XCTAssertFalse(listed.contains(disconnect.commandID), "\(presentation)")
-            XCTAssertThrowsError(try view.inspect().find(text: disconnect.title), "\(presentation): no Disconnect row")
-            let columns = try view.inspect().findAll(where: {
-                (try? $0.fixedWidth()) == SpotiglassDesign.Layout.shortcutFieldWidth
-            })
-            XCTAssertEqual(
-                columns.count, CommandPaletteCommandCatalog.bindable.count, "\(presentation): no row without a field")
-        }
+        let view = CommandPaletteSettingsView(keymapStore: keymap)
+        let controller = ViewTestHost.host(view, size: CGSize(width: 760, height: 1_600))
+        let listed = recorderFields(in: controller.view).compactMap { $0.coordinator?.parent.commandID }
+        XCTAssertEqual(
+            Set(listed), Set(CommandPaletteCommandCatalog.bindable.map(\.commandID)),
+            "every row is a command a shortcut can be set for"
+        )
+        XCTAssertFalse(listed.contains(disconnect.commandID))
+        XCTAssertThrowsError(try view.inspect().find(text: disconnect.title), "no Disconnect row")
+        let columns = try view.inspect().findAll(where: {
+            (try? $0.fixedWidth()) == SpotiglassDesign.Layout.shortcutFieldWidth
+        })
+        XCTAssertEqual(
+            columns.count, CommandPaletteCommandCatalog.bindable.count, "no row without a field")
 
         // The store refuses it too, so no other path gives Disconnect a keypress.
         try keymap.setBinding(
@@ -136,7 +121,7 @@ final class CommandPaletteViewsBatchTests: XCTestCase {
     func testTypingInTheSearchFieldNarrowsTheShortcutList() throws {
         let (_, keymap, _) = try makeHarness()
         let controller = ViewTestHost.host(
-            CommandPaletteSettingsView(keymapStore: keymap, presentation: .settingsTabs),
+            CommandPaletteSettingsView(keymapStore: keymap),
             size: CGSize(width: 760, height: 1_600)
         )
         XCTAssertEqual(recorderFields(in: controller.view).count, CommandPaletteCommandCatalog.bindable.count)
@@ -211,7 +196,7 @@ final class CommandPaletteViewsBatchTests: XCTestCase {
         let (_, keymap, _) = try makeHarness()
         let taken = try XCTUnwrap(keymap.primaryShortcut(for: CommandPaletteCommandID.openPalette))
         let controller = ViewTestHost.host(
-            CommandPaletteSettingsView(keymapStore: keymap, presentation: .settingsTabs),
+            CommandPaletteSettingsView(keymapStore: keymap),
             size: CGSize(width: 760, height: 1_600)
         )
         func field(_ commandID: String) throws -> RecorderKeyContainerView {
@@ -317,8 +302,7 @@ final class CommandPaletteViewsBatchTests: XCTestCase {
             replaceConflicting: false
         )
         let view = CommandPaletteSettingsView(
-            keymapStore: keymap,
-            presentation: .standalone
+            keymapStore: keymap
         )
         ViewTestHost.host(view, size: CGSize(width: 760, height: 560))
 

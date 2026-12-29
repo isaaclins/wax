@@ -10,11 +10,11 @@ extension PlaylistBrowserViewModel {
             let session = detailSession
             switch sidebarSelection {
             case .playlist(let playlistID):
-                try? cache.invalidateTracks(playlistID: playlistID)
+                deleteSavedTracks(playlistID: playlistID)
                 invalidateLibraryContinuationCache()
                 lastTracksRevalidationByID[playlistID] = nil
             case .likedSongs:
-                try? cache.invalidateTracks(playlistID: SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID)
+                deleteSavedTracks(playlistID: SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID)
                 invalidateLibraryContinuationCache()
                 lastTracksRevalidationByID[SpotiglassSidebarLibrary.likedSongsVirtualPlaylistID] = nil
             case .home, .search, .pinnedItem:

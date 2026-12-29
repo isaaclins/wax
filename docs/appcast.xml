@@ -3,12 +3,19 @@
     <channel>
         <title>Wax</title>
         <item>
-            <title>0.8.344</title>
-            <pubDate>Sat, 26 Dec 2026 20:44:14 +0100</pubDate>
-            <sparkle:version>355</sparkle:version>
-            <sparkle:shortVersionString>0.8.344</sparkle:shortVersionString>
+            <title>0.8.346</title>
+            <pubDate>Tue, 29 Dec 2026 21:13:23 +0100</pubDate>
+            <sparkle:version>357</sparkle:version>
+            <sparkle:shortVersionString>0.8.346</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="plain-text"><![CDATA[0.8.344
+            <description sparkle:format="plain-text"><![CDATA[0.8.346
+• Long playlists and Liked Songs open without freezing the app.
+• Go to Current Song, playing or queueing a playlist, the playlist palette and adding songs no longer stall the app while saved playlists load.
+
+0.8.345
+• When Spotify's sign-in server doesn't answer, your saved library opens after 12 seconds instead of three minutes.
+
+0.8.344
 • Selecting everything with ⌘A in a long playlist shows up faster.
 
 0.8.343
@@ -684,16 +691,9 @@
 0.8.147
 • New playlists stay in the list after switching Apple Accounts.
 
-0.8.146
-• Artist pages show everything you saved from an artist, with a Show more button under In your library.
-
-0.8.145
-• Artists you only have uploads from keep their own page, even when another Apple Music artist has the same name.
-• Reopening an artist with no Apple Music match is quicker.
-
 Notes for older versions: https://github.com/isaaclins/wax/releases
 ]]></description>
-            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.344/Wax-0.8.344.zip" length="24489770" type="application/octet-stream" sparkle:edSignature="s6A8QEzAZ4s7zbcYcslGQbu2E/4SmBNAwxr7L0udzuBw082yirHswUVeum3oiMFwVQpSwqz8WjvrkMaK19iUAA=="/>
+            <enclosure url="https://github.com/isaaclins/spotiglass/releases/download/v0.8.346/Wax-0.8.346.zip" length="24526716" type="application/octet-stream" sparkle:edSignature="n11z+78QVtKIfhbKPu0V1mbTZlapJ2rIt5eDRXkG0AU7na5Yhy5UWCWCGGoV0iWYj+DYfBjPclpynvO5qlFACg=="/>
         </item>
     </channel>
 </rss>

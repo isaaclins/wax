@@ -14,9 +14,6 @@ enum SpotiglassMotion {
     /// Slightly slower spring for surface / card content changes (size pickers,
     /// settings tab swaps).
     static let surfaceSpring: Animation = .spring(response: 0.42, dampingFraction: 0.82)
-
-    /// Spring used for transitions that swap one view for another (pill enter/exit).
-    static let transitionSpring: Animation = .spring(response: 0.46, dampingFraction: 0.82)
 }
 
 // MARK: - Glass button style

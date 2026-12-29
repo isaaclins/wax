@@ -101,10 +101,9 @@ struct PreviewBrowsingAPI: MusicBrowsingProvider {
 struct PreviewBrowsingCache: MusicBrowsingCache {
     func loadPlaylistsBundle(now: Date) throws -> (playlists: [MusicPlaylistSummary], age: TimeInterval)? { nil }
     func savePlaylists(_ playlists: [MusicPlaylistSummary], cachedAt: Date) throws {}
-    func loadTracks(playlistID: String, snapshotID: String, now: Date, maxAge: TimeInterval) throws
-        -> [MusicPlaylistTrackItem]?
+    func loadTracksBundle(playlistID: String, snapshotID: String, now: Date) throws
+        -> (tracks: [MusicPlaylistTrackItem], age: TimeInterval)?
     { nil }
-    func loadTracksIgnoringAge(playlistID: String, snapshotID: String) throws -> [MusicPlaylistTrackItem]? { nil }
     func saveTracks(_ tracks: [MusicPlaylistTrackItem], playlistID: String, snapshotID: String, cachedAt: Date) throws {
     }
     func invalidateTracks(playlistID: String) throws {}

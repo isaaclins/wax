@@ -63,17 +63,6 @@ struct LibraryContinuationLibrary: Codable, Equatable {
         artistTopTracks = try container.decodeIfPresent([MusicTrack].self, forKey: .artistTopTracks) ?? []
         artistTopTrackArtistIDs = try container.decodeIfPresent([String].self, forKey: .artistTopTrackArtistIDs) ?? []
     }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(savedTracks, forKey: .savedTracks)
-        try container.encode(playlists, forKey: .playlists)
-        try container.encode(topTracks, forKey: .topTracks)
-        try container.encode(topArtists, forKey: .topArtists)
-        try container.encode(followedArtists, forKey: .followedArtists)
-        try container.encode(artistTopTracks, forKey: .artistTopTracks)
-        try container.encode(artistTopTrackArtistIDs, forKey: .artistTopTrackArtistIDs)
-    }
 }
 
 /// On-disk aggregate index for the library sources above. Playlist and Liked

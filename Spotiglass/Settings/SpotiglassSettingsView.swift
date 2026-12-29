@@ -267,7 +267,6 @@ struct SpotiglassSettingsView: View {
                     case .keyboard:
                         CommandPaletteSettingsView(
                             keymapStore: keymapStore,
-                            presentation: .settingsTabs,
                             onRecordingChange: { isRecording in
                                 isRecordingHotkey = isRecording
                                 onHotkeyRecordingChange(isRecording)

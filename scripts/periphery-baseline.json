@@ -10,14 +10,6 @@
   {
     "file": "Spotiglass/Browsing/CatalogSearchViewModel.swift",
     "kind": "var.instance",
-    "name": "meetsMinimumQueryLength",
-    "hints": [
-      "unused"
-    ]
-  },
-  {
-    "file": "Spotiglass/Browsing/CatalogSearchViewModel.swift",
-    "kind": "var.instance",
     "name": "visibleResults",
     "hints": [
       "unused"
@@ -32,14 +24,6 @@
     ]
   },
   {
-    "file": "Spotiglass/Browsing/SpotifyPaletteSearchAugmentation.swift",
-    "kind": "enum",
-    "name": "SpotifyPaletteSearchAugmentation",
-    "hints": [
-      "unused"
-    ]
-  },
-  {
     "file": "Spotiglass/CommandPalette/HotkeyRecorderField.swift",
     "kind": "function.method.instance",
     "name": "testing_beginKeyCapture()",
@@ -51,30 +35,6 @@
     "file": "Spotiglass/Infrastructure/SparkleConfiguration.swift",
     "kind": "enum",
     "name": "SparkleConfiguration",
-    "hints": [
-      "unused"
-    ]
-  },
-  {
-    "file": "Spotiglass/Infrastructure/SpotiglassLog.swift",
-    "kind": "var.static",
-    "name": "api",
-    "hints": [
-      "unused"
-    ]
-  },
-  {
-    "file": "Spotiglass/Infrastructure/SpotiglassLog.swift",
-    "kind": "var.static",
-    "name": "auth",
-    "hints": [
-      "unused"
-    ]
-  },
-  {
-    "file": "Spotiglass/Infrastructure/SpotiglassLog.swift",
-    "kind": "var.static",
-    "name": "browsing",
     "hints": [
       "unused"
     ]
@@ -128,41 +88,9 @@
     ]
   },
   {
-    "file": "Spotiglass/Views/ImmersiveLyrics/ImmersiveLyricsLayout.swift",
-    "kind": "var.static",
-    "name": "resumePillCornerRadius",
-    "hints": [
-      "unused"
-    ]
-  },
-  {
-    "file": "Spotiglass/Views/ImmersiveLyrics/ImmersiveLyricsScrollViews.swift",
-    "kind": "var.static",
-    "name": "pillSpring",
-    "hints": [
-      "unused"
-    ]
-  },
-  {
     "file": "Spotiglass/Views/PlaylistBrowser/PlaylistDetailContent.swift",
     "kind": "var.instance",
     "name": "colorScheme",
-    "hints": [
-      "unused"
-    ]
-  },
-  {
-    "file": "Spotiglass/Views/PlaylistBrowser/PlaylistDetailContent.swift",
-    "kind": "var.instance",
-    "name": "tracksSurfaceKey",
-    "hints": [
-      "assignOnlyProperty"
-    ]
-  },
-  {
-    "file": "Spotiglass/Views/SpotiglassComponents.swift",
-    "kind": "var.static",
-    "name": "transitionSpring",
     "hints": [
       "unused"
     ]

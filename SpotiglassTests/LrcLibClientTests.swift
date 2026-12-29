@@ -274,22 +274,6 @@ final class LrcLibClientTests: XCTestCase {
         XCTAssertEqual(LRCLIBStubURLProtocol.requestedEndpoints, ["get-cached"])
     }
 
-    func testParallelFetchModeUsesBothEndpoints() async throws {
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [LRCLIBStubURLProtocol.self] + (config.protocolClasses ?? [])
-        let session = URLSession(configuration: config)
-        let base = URL(string: "http://127.0.0.1:1")!
-        let client = LrcLibClient(session: session, baseURL: base, fetchMode: .parallel)
-        let track = sampleTrack()
-
-        let lyrics = try await client.fetchLyrics(for: track)
-        guard case .synced(let lines) = lyrics else {
-            return XCTFail("expected synced lyrics, got \(lyrics)")
-        }
-        XCTAssertFalse(lines.isEmpty)
-        XCTAssertEqual(Set(LRCLIBStubURLProtocol.requestedEndpoints), Set(["get-cached", "get"]))
-    }
-
     func testFetchLyricsInstrumentalAndPlain() async throws {
         LRCLIBStubURLProtocol.responseByEndpoint["get-cached"] = (
             statusCode: 200,
@@ -430,12 +414,11 @@ final class LrcLibClientTests: XCTestCase {
          {"id":35200874,"trackName":"Happy Birthday","artistName":"Tempo et El Alfa","albumName":"Happy Birthday","duration":156.0,"instrumental":false,"plainLyrics":"Yo lo que ando e'","syncedLyrics":"[00:00.73] Yo lo que ando e'"}]
         """#
 
-    private func makeReplayClient(fetchMode: LrcLibClient.FetchMode = .sequentialCachedFirst) -> LrcLibClient {
+    private func makeReplayClient() -> LrcLibClient {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [LRCLIBReplayURLProtocol.self] + (config.protocolClasses ?? [])
         return LrcLibClient(
-            session: URLSession(configuration: config), baseURL: URL(string: "http://127.0.0.1:1")!,
-            fetchMode: fetchMode
+            session: URLSession(configuration: config), baseURL: URL(string: "http://127.0.0.1:1")!
         )
     }
 
@@ -536,19 +519,6 @@ final class LrcLibClientTests: XCTestCase {
             LrcLibMatch.best(among: [plain], title: "Song", artists: ["C"], durationMilliseconds: 180_000),
             "Another artist's song never matches"
         )
-    }
-
-    func testTheParallelModeAlsoSearchesWhenBothExactLookupsMiss() async throws {
-        LRCLIBReplayURLProtocol.searchBody = Self.happyBirthdaySearch
-        let track = appleMusicTrack(
-            "Happy Birthday", artist: "Tempo & El Alfa", album: "Happy Birthday - Single", durationMilliseconds: 156_480
-        )
-
-        let lyrics = try await makeReplayClient(fetchMode: .parallel).fetchLyrics(for: track)
-
-        guard case .synced(let lines) = lyrics else { return XCTFail("expected synced lyrics, got \(lyrics)") }
-        XCTAssertEqual(lines.first?.words, "Yo lo que ando es")
-        XCTAssertEqual(LRCLIBReplayURLProtocol.requestedEndpoints.last, "search")
     }
 
     func testAFailedSearchStillSaysNoLyricsLikeBeforeTheSearchExisted() async {

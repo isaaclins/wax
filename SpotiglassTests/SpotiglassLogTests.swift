@@ -15,21 +15,21 @@ final class SpotiglassLogTests: XCTestCase {
     }
 
     func testInfoAndErrorOnAllCategories() {
-        SpotiglassLog.debug(SpotiglassLog.browsing, "browsing debug")
-        SpotiglassLog.info(SpotiglassLog.auth, "auth info")
-        SpotiglassLog.error(SpotiglassLog.auth, "auth error")
-        SpotiglassLog.info(SpotiglassLog.api, "api info")
-        SpotiglassLog.error(SpotiglassLog.api, "api error")
-        SpotiglassLog.info(SpotiglassLog.playback, "playback info")
-        SpotiglassLog.error(SpotiglassLog.playback, "playback error")
-        SpotiglassLog.info(SpotiglassLog.browsing, "browsing info")
-        SpotiglassLog.error(SpotiglassLog.browsing, "browsing error")
-        SpotiglassLog.info(SpotiglassLog.pinning, "pinning info")
-        SpotiglassLog.error(SpotiglassLog.pinning, "pinning error")
-        SpotiglassLog.info(SpotiglassLog.settings, "settings info")
-        SpotiglassLog.error(SpotiglassLog.settings, "settings error")
-        SpotiglassLog.info(SpotiglassLog.persistence, "persistence info")
-        SpotiglassLog.error(SpotiglassLog.persistence, "persistence error")
+        SpotiglassLog.debug(.browsing, "browsing debug")
+        SpotiglassLog.info(.auth, "auth info")
+        SpotiglassLog.error(.auth, "auth error")
+        SpotiglassLog.info(.api, "api info")
+        SpotiglassLog.error(.api, "api error")
+        SpotiglassLog.info(.playback, "playback info")
+        SpotiglassLog.error(.playback, "playback error")
+        SpotiglassLog.info(.browsing, "browsing info")
+        SpotiglassLog.error(.browsing, "browsing error")
+        SpotiglassLog.info(.pinning, "pinning info")
+        SpotiglassLog.error(.pinning, "pinning error")
+        SpotiglassLog.info(.settings, "settings info")
+        SpotiglassLog.error(.settings, "settings error")
+        SpotiglassLog.info(.persistence, "persistence info")
+        SpotiglassLog.error(.persistence, "persistence error")
     }
 
     /// `make test` used to rotate the user's real log away and fill it with test noise (#602).

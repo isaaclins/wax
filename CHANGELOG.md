@@ -2,6 +2,24 @@
 
 Wax was called Spotiglass until November 2026. Entries from before the rename use the old name.
 
+## [0.8.346] - 2026-12-29
+
+### Fixed
+
+- Opening a long saved playlist or Liked Songs froze the whole app while Wax read the saved copy. When that copy was more than 30 minutes old, it was read twice, and the fresh list was then saved on the same main thread. The saved copy is read once in the background, and the fresh list is saved there too, so the app keeps responding while it opens. ([#1487](https://github.com/isaaclins/wax/issues/1487), [#1490](https://github.com/isaaclins/wax/pull/1490))
+- Go to Current Song, playing or queueing a playlist you hadn't opened, loading all playlists in the palette, and the duplicate check when adding songs all read saved playlist files on the main thread. Go to Current Song also read the file twice. Those actions read their saved files in the background, and Go to Current Song reads the file only once. ([#1487](https://github.com/isaaclins/wax/issues/1487), [#1490](https://github.com/isaaclins/wax/pull/1490))
+
+## [0.8.345] - 2026-12-29
+
+### Fixed
+
+- When Spotify's sign-in server accepted a request but never answered, launch sat on "Refreshing Spotify session" for about three minutes, with the saved library greyed out. Nothing could be opened or played during that time. The saved library opens after 12 seconds with a note that Spotify can't be reached, and Wax reconnects on its own once Spotify answers. ([#1488](https://github.com/isaaclins/wax/issues/1488), [#1489](https://github.com/isaaclins/wax/pull/1489))
+
+### Behind the scenes
+
+- CI's latency times were still from the slower macOS 26 runner, so a slowdown could have gone unnoticed for a long time. The Xcode pin also allowed CI and local builds to drift onto different patch versions. The latency times come from five runs on the macOS 27 runner, and CI pins one exact Xcode version. ([#1484](https://github.com/isaaclins/wax/issues/1484), [#1486](https://github.com/isaaclins/wax/pull/1486))
+- A test for recoloured song rows measured CPU instructions, which GitHub's virtual runners report as zero, so it failed on main. The test counts how many times the text is drawn again instead, so it passes on GitHub's runners. ([#1485](https://github.com/isaaclins/wax/pull/1485))
+
 ## [0.8.344] - 2026-12-26
 
 ### Improved

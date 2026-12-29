@@ -44,7 +44,7 @@ final class BrowserChromeViewsTests: XCTestCase {
         ViewTestHost.host(playing, size: CGSize(width: 48, height: 32))
         XCTAssertNoThrow(try playing.inspect())
 
-        let paused = PlayingWaveformIcon(isPlaying: false, color: .red)
+        let paused = PlayingWaveformIcon(isPlaying: false)
             .frame(width: 24, height: 16)
         ViewTestHost.host(paused, size: CGSize(width: 48, height: 32))
         XCTAssertNoThrow(try paused.inspect())

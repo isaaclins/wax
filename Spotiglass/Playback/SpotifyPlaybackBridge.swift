@@ -52,7 +52,7 @@ enum SpotifyPlaybackHost {
             let data = try? Data(contentsOf: url),
             let text = String(data: data, encoding: .utf8)
         else {
-            SpotiglassLog.error(SpotiglassLog.playback, "Missing bundled SpotifyPlaybackHost.html")
+            SpotiglassLog.error(.playback, "Missing bundled SpotifyPlaybackHost.html")
             return "<html><body></body></html>"
         }
         return text

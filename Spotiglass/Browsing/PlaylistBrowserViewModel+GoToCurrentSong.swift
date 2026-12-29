@@ -51,10 +51,17 @@ extension PlaylistBrowserViewModel {
         // Another app or device may have changed the song since Wax started this list: when the
         // list's saved songs don't hold it, the album opens at once, with no detour through the
         // list and no stop there for Back.
-        if let saved = savedSongs(of: list), Self.row(of: song, in: saved) == nil {
+        let session = detailSession
+        let saved = await savedSongs(of: list)
+        // Somewhere else was picked during the read.
+        guard session == detailSession else { return }
+        if let saved, Self.row(of: song, in: TrackRowViewModel.numberedPlaylistRows(saved.saved.tracks)) == nil {
             await goToAlbum(of: song, openAlbum: openAlbum)
             return
         }
+        // The page opened below shows these songs, so it doesn't read them once more.
+        savedTracksReadAhead = saved
+        defer { savedTracksReadAhead = nil }
 
         // A playlist shows its saved songs first and reads the service after: the row is selected
         // as soon as it shows, not once the read is back.
@@ -106,7 +113,7 @@ extension PlaylistBrowserViewModel {
     }
 
     /// The songs saved on disk for a playlist or Liked Songs, however old; `nil` when none are.
-    private func savedSongs(of list: CurrentSongList) -> [TrackRowViewModel]? {
+    private func savedSongs(of list: CurrentSongList) async -> SavedTracksReadAhead? {
         let key: (id: String, snapshotID: String)
         switch list {
         case .likedSongs:
@@ -119,9 +126,9 @@ extension PlaylistBrowserViewModel {
         case .album:
             return nil
         }
-        // try?: an unreadable cache entry is a miss; the list then opens and is searched as it shows.
-        let tracks = try? cache.loadTracksIgnoringAge(playlistID: key.id, snapshotID: key.snapshotID)
-        return tracks.map(TrackRowViewModel.numberedPlaylistRows)
+        guard let saved = await savedTracks(playlistID: key.id, snapshotID: key.snapshotID) else { return nil }
+        return SavedTracksReadAhead(
+            playlistID: key.id, snapshotID: key.snapshotID, change: lastSavedTracksChange[key.id], saved: saved)
     }
 
     /// The playlist, album or Liked Songs page on screen.

@@ -3,10 +3,9 @@ import Foundation
 extension PlaylistBrowserViewModel {
     func loadArtistDetailSnapshot(id: String, preferCached: Bool) async throws -> ArtistDetailSnapshot {
         if let inFlight = artistDetailLoadTasks[id] {
-            artistFetchMetrics.coalescedRequests += 1
+            coalescedArtistRequests += 1
             return try await inFlight.value
         }
-        artistFetchMetrics.requestStarts += 1
         let task = Task { [api] in
             // Asked next to the releases; a page without them still opens.
             async let extrasRead = Self.artistPageExtras(api: api, id: id)
