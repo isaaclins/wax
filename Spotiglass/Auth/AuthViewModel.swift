@@ -859,9 +859,15 @@ final class AuthViewModel: ObservableObject {
             let pause = startCooldown(reason, retryAfter: retryAfter, previousSession: previousSession).pause
             reconnectRefreshPause = pause
             // A sign-in that was paused before the reconnect goes back to this newer pause, so its
-            // Retry-After holds back the next try, not the old one's (#1491).
-            if let restorePoint = signInRestorePoint, case .paused = restorePoint.state {
-                signInRestorePoint = (.paused(pause), restorePoint.session)
+            // Retry-After holds back the next try, not the old one's (#1491). A live one does too
+            // when Spotify is busy, or the next request would ask again at once (#1495); after a
+            // lost connection it may ask right away.
+            if let restorePoint = signInRestorePoint {
+                var wasPaused = false
+                if case .paused = restorePoint.state { wasPaused = true }
+                if wasPaused || pause.reason == .busy {
+                    signInRestorePoint = (.paused(pause), restorePoint.session)
+                }
             }
             return SpotifySignInPausedError(pause: pause)
         }
